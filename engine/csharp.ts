@@ -19,8 +19,10 @@ const MEMBER_KINDS: Record<string, Symbol["kind"]> = {
   method_declaration: "method",
   constructor_declaration: "ctor",
 };
-/** Where a declaration's one-line signature stops. */
-const SIGNATURE_END = new Set(["block", "arrow_expression_clause", "declaration_list", "enum_member_declaration_list", ";", "{"]);
+/** Where a declaration's one-line signature stops (`accessor_list`/`=`: property accessors and initializer). */
+const SIGNATURE_END = new Set([
+  "block", "arrow_expression_clause", "declaration_list", "enum_member_declaration_list", "accessor_list", "=", ";", "{",
+]);
 
 let parser: Parser | undefined;
 
@@ -135,6 +137,16 @@ function firstStringArg(attr: Node): string | undefined {
 
 /** Declaration text after the attributes up to the body, collapsed to one line. */
 function signatureOf(node: Node, source: string): string {
+  const head = headOf(node, source);
+  if (node.type !== "property_declaration") return head;
+  // Property: `<head> { get; set; }` with accessor bodies, initializer and `=> expr` dropped.
+  const accessors = node.childForFieldName("accessors")?.namedChildren
+    .filter((c): c is Node => c?.type === "accessor_declaration")
+    .map((a) => `${headOf(a, source)};`);
+  return `${head} { ${accessors?.length ? accessors.join(" ") : "get;"} }`;
+}
+
+function headOf(node: Node, source: string): string {
   const parts = node.children.filter((c): c is Node => !!c && c.type !== "attribute_list" && c.type !== "comment");
   const start = parts[0]?.startIndex ?? node.startIndex;
   const endNode = parts.find((c) => SIGNATURE_END.has(c.type));

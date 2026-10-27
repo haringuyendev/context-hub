@@ -87,6 +87,19 @@ test("entity properties are emitted with kind property", () => {
   ]);
 });
 
+test("property signatures drop accessor bodies, initializers and expression bodies", () => {
+  const src = `class P
+{
+    public string Full { get { return a + b; } private set { a = value; } }
+    public List<X> Xs { get; set; } = new List<X>();
+    public int Count => Xs.Count;
+}`;
+  const sig = (name: string) => parseCSharp("P.cs", src).symbols.find((s) => s.name === name)?.signature;
+  expect(sig("Full")).toBe("public string Full { get; private set; }");
+  expect(sig("Xs")).toBe("public List<X> Xs { get; set; }");
+  expect(sig("Count")).toBe("public int Count { get; }");
+});
+
 test("broken source yields parse_error and no symbols", () => {
   const r = parseCSharp("Broken.cs", "class {");
   expect(r.symbols).toEqual([]);
