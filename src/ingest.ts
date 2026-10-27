@@ -1,8 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { loadConfig } from "../engine/config.ts";
+import { chunkMarkdown } from "../engine/docs.ts";
+import { extractFeatureCodes } from "../engine/features.ts";
 import type { IndexJson } from "../engine/types.ts";
 import { HttpError, type AuthUser } from "./auth.ts";
+import { extractText } from "./documents.ts";
 import { isValidIndex, TABLES } from "./ingest-rows.ts";
 import { scanSecrets, SecretFoundError, throwIfSecrets } from "./secrets.ts";
 
@@ -141,20 +145,27 @@ function replaceChunks(db: Database, t: Target, id: number, index: IndexJson, su
   db.query(`DELETE FROM chunks_fts WHERE rowid IN (${oldRepoDocs})`).run(t.projectId, t.repo, t.branch);
   db.query(`DELETE FROM chunks WHERE id IN (${oldRepoDocs})`).run(t.projectId, t.repo, t.branch);
 
+  const add = chunkInserter(db, t.projectId, id);
+  for (const d of index.docs) add({ file: d.file, heading: d.heading ?? "", text: d.text, features: d.features ?? [], line: d.loc.line }, "repo-doc");
+  add({ file: "summary.md", heading: "", text: summary, features: [], line: 1 }, "summary");
+}
+
+export type NewChunk = { file: string; heading: string; text: string; features: string[]; line: number };
+
+/** Returns a function that inserts one chunk and its FTS row (rowid = chunk id). */
+export function chunkInserter(db: Database, projectId: number, submissionId: number) {
   const insert = db.prepare(
     `INSERT INTO chunks(submission_id, project_id, file, heading, text, features_json, line, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const fts = db.prepare("INSERT INTO chunks_fts(rowid, text, heading) VALUES (?, ?, ?)");
-  const add = (file: string, heading: string, text: string, features: string[], line: number, origin: string) => {
-    const rowid = insert.run(id, t.projectId, file, heading, text, JSON.stringify(features), line, origin).lastInsertRowid;
-    fts.run(rowid, text, heading);
+  return (c: NewChunk, origin: string): void => {
+    const rowid = insert.run(submissionId, projectId, c.file, c.heading, c.text, JSON.stringify(c.features), c.line, origin).lastInsertRowid;
+    fts.run(rowid, c.text, c.heading);
   };
-  for (const d of index.docs) add(d.file, d.heading ?? "", d.text, d.features ?? [], d.loc.line, "repo-doc");
-  add("summary.md", "", summary, [], 1, "summary");
 }
 
 /** Cleanup on a failure path: must not hide the error being rethrown. */
-function removeQuietly(dir: string): void {
+export function removeQuietly(dir: string): void {
   try {
     rmSync(dir, { recursive: true, force: true });
   } catch {
@@ -174,5 +185,84 @@ function prunePayloads(db: Database, dataDir: string, t: Target): void {
   for (const s of old) {
     rmSync(join(dataDir, s.payload_path), { recursive: true, force: true });
     mark.run(s.id);
+  }
+}
+
+export type DocumentSubmission = { user: AuthUser; project: string; filename: string; bytes: Uint8Array; note?: string };
+export type SessionNoteSubmission = { user: AuthUser; project: string; repo: string; branch: string; commit: string; text: string };
+
+/** Chunking needs only the feature regex, so the defaults (no ctxhub.json) are enough. */
+const DOC_CONFIG = loadConfig("/nonexistent");
+
+/**
+ * Stores a spec file dropped into chat. Text is extracted and checked for secrets before
+ * anything is written; a file with no text layer is stored with 0 chunks and `reason: "no_text"`.
+ */
+export async function ingestDocument(
+  db: Database, dataDir: string, sub: DocumentSubmission,
+): Promise<{ id: number; chunks: number; reason?: "no_text" }> {
+  const projectId = projectIdOf(db, sub.project);
+  const filename = sub.filename.split(/[\\/]/).pop() || "document";
+  const { text, reason } = await extractText(filename, sub.bytes);
+  if (reason === "unsupported") throw new HttpError(422, "unsupported");
+  if (scanSecrets(text).length || (sub.note && scanSecrets(sub.note).length)) throw new HttpError(422, "secret_found");
+
+  const chunks = reason ? [] : chunkMarkdown(filename, text, DOC_CONFIG);
+  const meta = { filename, bytes: sub.bytes.length, ...(sub.note ? { note: sub.note } : {}) };
+  const id = storeSubmission(db, dataDir, {
+    projectId, kind: "document", userId: sub.user.id, repo: "", branch: "", commit: "", meta,
+    files: { [filename]: sub.bytes },
+    chunks: chunks.map((c) => ({ file: filename, heading: c.heading, text: c.text, features: c.features, line: c.loc.line })),
+    origin: "document",
+  });
+  return reason ? { id, chunks: 0, reason } : { id, chunks: chunks.length };
+}
+
+/** Stores a dev's end-of-session note as a single searchable chunk. */
+export function ingestSessionNote(db: Database, dataDir: string, sub: SessionNoteSubmission): { id: number } {
+  const projectId = projectIdOf(db, sub.project);
+  if (scanSecrets(sub.text).length) throw new HttpError(422, "secret_found");
+  const id = storeSubmission(db, dataDir, {
+    projectId, kind: "session-note", userId: sub.user.id, repo: sub.repo, branch: sub.branch, commit: sub.commit, meta: null,
+    files: { "note.md": sub.text },
+    chunks: [{ file: "note.md", heading: "", text: sub.text, features: extractFeatureCodes(sub.text, DOC_CONFIG), line: 1 }],
+    origin: "note",
+  });
+  return { id };
+}
+
+function projectIdOf(db: Database, slug: string): number {
+  const project = db.query("SELECT id FROM projects WHERE slug = ?").get(slug) as { id: number } | null;
+  if (!project) throw new HttpError(404, "project_not_found");
+  return project.id;
+}
+
+type NewSubmission = {
+  projectId: number; kind: string; userId: number; repo: string; branch: string; commit: string;
+  meta: object | null; files: Record<string, Uint8Array | string>; chunks: NewChunk[]; origin: string;
+};
+
+/** Submission row, payload files and chunks in one transaction; files are removed if it fails. */
+function storeSubmission(db: Database, dataDir: string, n: NewSubmission): number {
+  let payloadDir: string | undefined;
+  try {
+    return db.transaction(() => {
+      const id = Number(
+        db.query(
+          `INSERT INTO submissions(project_id, kind, submitter_id, repo, branch, "commit", meta_json) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(n.projectId, n.kind, n.userId, n.repo, n.branch, n.commit, n.meta && JSON.stringify(n.meta)).lastInsertRowid,
+      );
+      const payloadPath = join("submissions", String(id));
+      payloadDir = join(dataDir, payloadPath);
+      mkdirSync(payloadDir, { recursive: true });
+      for (const [name, data] of Object.entries(n.files)) writeFileSync(join(payloadDir, name), data);
+      db.query("UPDATE submissions SET payload_path = ? WHERE id = ?").run(payloadPath, id);
+      const add = chunkInserter(db, n.projectId, id);
+      for (const c of n.chunks) add(c, n.origin);
+      return id;
+    })();
+  } catch (e) {
+    if (payloadDir) removeQuietly(payloadDir);
+    throw e;
   }
 }

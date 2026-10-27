@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "description": "Shared project context for every agent, model, user and machine. Git-backed markdown, exposed via CLI, MCP and REST.",
   "type": "module",
-  "bin": { "ctxhub": "./src/cli.ts", "ctxhub-index": "./engine/cli.ts" },
+  "bin": {
+    "ctxhub": "./src/cli.ts",
+    "ctxhub-index": "./engine/cli.ts"
+  },
   "scripts": {
     "cli": "bun src/cli.ts",
     "mcp": "bun src/mcp.ts",
@@ -15,7 +18,9 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.17.0",
     "hono": "^4.6.0",
+    "mammoth": "1.13.0",
     "tree-sitter-c-sharp": "0.23.5",
+    "unpdf": "1.9.1",
     "web-tree-sitter": "0.27.1",
     "yaml": "^2.6.0",
     "zod": "^3.23.8"
