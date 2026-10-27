@@ -6,12 +6,12 @@ Reviewer đã chạy `bun test` (216 pass, 0 fail) và `bunx tsc --noEmit` (sạ
 ## Findings
 | # | Pass | Mức | File:line | Vấn đề và vì sao quan trọng | Status |
 |---|---|---|---|---|---|
-| 1 | Compliance | Important | src/admin.ts | Admin không có cách xoá một gói nộp. R2, R3 và câu trả lời "Admin xoá gói sai bằng CLI" trong spec đều dựa vào lệnh này. Đây cũng là cách duy nhất gỡ một tài liệu nộp nhầm hoặc lỡ chứa dữ liệu bệnh nhân. Hiện chỉ gỡ được bằng tay trong SQLite và thư mục payload. Lỗi gốc ở plan: phần Proof của R3 nói đã có trong Task 8, nhưng danh sách lệnh của Task 8 không có. | open |
-| 2 | Bugs | Nit | engine/extract/endpoints.ts:26 | Controller không mang mã chức năng trong tên file thì không sinh endpoint nào. Ví dụ `AuthController.cs`, `UseController.cs`. Hệ quả: câu hỏi về đăng nhập hay người dùng không tới được endpoint. | open |
-| 3 | Bugs | Nit | desktop/build.sh:5 | `npm install --prefix desktop` ghi lại `desktop/package.json` thành `^0.15.2` mỗi lần chạy. Script không idempotent như tài liệu nói, và làm bẩn repo. | open |
-| 4 | Compliance | Nit | plugin/hooks/stop.ts:46-50 | Lần Stop đầu tiên sau `setup` chỉ ghi mốc HEAD mà không chặn. Vì vậy các commit của phiên đầu tiên không bao giờ có session note. | open |
-| 5 | Compliance | Nit | (plan gap) | Hai dòng trong spec không vào plan và code: xoá dữ liệu index của nhánh không có gói mới trong 30 ngày; cảnh báo lệch minor version của engine trong phản hồi submit. Thiếu dòng đầu thì mỗi nhánh feature để lại dữ liệu trong SQLite mãi mãi. | open |
-| 6 | Compliance | Nit | AGENTS.md:21, src/mcp.ts:85 | AGENTS.md vẫn ghi `plugin/` và `desktop/` "chưa có". Server báo version `0.2.0` trong khi package, plugin và manifest đều là `0.1.0`. | open |
+| 1 | Compliance | Important | src/admin.ts | Admin không có cách xoá một gói nộp. R2, R3 và câu trả lời "Admin xoá gói sai bằng CLI" trong spec đều dựa vào lệnh này. Đây cũng là cách duy nhất gỡ một tài liệu nộp nhầm hoặc lỡ chứa dữ liệu bệnh nhân. Hiện chỉ gỡ được bằng tay trong SQLite và thư mục payload. Lỗi gốc ở plan: phần Proof của R3 nói đã có trong Task 8, nhưng danh sách lệnh của Task 8 không có. | fixed 279210b |
+| 2 | Bugs | Nit | engine/extract/endpoints.ts:26 | Controller không mang mã chức năng trong tên file thì không sinh endpoint nào. Ví dụ `AuthController.cs`, `UseController.cs`. Hệ quả: câu hỏi về đăng nhập hay người dùng không tới được endpoint. | needs decision |
+| 3 | Bugs | Nit | desktop/build.sh:5 | `npm install --prefix desktop` ghi lại `desktop/package.json` thành `^0.15.2` mỗi lần chạy. Script không idempotent như tài liệu nói, và làm bẩn repo. | needs decision |
+| 4 | Compliance | Nit | plugin/hooks/stop.ts:46-50 | Lần Stop đầu tiên sau `setup` chỉ ghi mốc HEAD mà không chặn. Vì vậy các commit của phiên đầu tiên không bao giờ có session note. | needs decision |
+| 5 | Compliance | Nit | (plan gap) | Hai dòng trong spec không vào plan và code: xoá dữ liệu index của nhánh không có gói mới trong 30 ngày; cảnh báo lệch minor version của engine trong phản hồi submit. Thiếu dòng đầu thì mỗi nhánh feature để lại dữ liệu trong SQLite mãi mãi. | needs decision |
+| 6 | Compliance | Nit | AGENTS.md:21, src/mcp.ts:85 | AGENTS.md vẫn ghi `plugin/` và `desktop/` "chưa có". Server báo version `0.2.0` trong khi package, plugin và manifest đều là `0.1.0`. | needs decision |
 
 Nit vượt cap (REVIEW.md cho tối đa 5): còn 6 nit khác.
 - `search.ts:91`: kết quả tính năng không có file thì trích `file: ""`.
