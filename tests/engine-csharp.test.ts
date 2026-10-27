@@ -72,6 +72,21 @@ test("interface is emitted with kind interface", () => {
   ]);
 });
 
+test("entity properties are emitted with kind property", () => {
+  const file = "HIS.Core/EntityFramework/Entity/M02/M02_Prescription.cs";
+  const { symbols } = parseCSharp(file, read(file));
+  const prop = symbols.find((s) => s.kind === "property" && s.name === "Frequency")!;
+  expect(prop.container).toBe("M02_Prescription");
+  expect(prop.id).toBe(`${file}#M02_Prescription.Frequency`);
+  expect(prop.signature).toBe("public string? Frequency { get; set; }");
+  expect(prop.body).toBeUndefined();
+  expect(prop.attributes).toEqual([]);
+  expect(prop.loc).toEqual({ file, line: 8, end_line: 8 });
+  expect(symbols.filter((s) => s.kind === "property").map((s) => s.name)).toEqual([
+    "PrescriptionID", "PatientID", "CreatedAt", "Frequency",
+  ]);
+});
+
 test("broken source yields parse_error and no symbols", () => {
   const r = parseCSharp("Broken.cs", "class {");
   expect(r.symbols).toEqual([]);

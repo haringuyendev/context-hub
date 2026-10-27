@@ -65,15 +65,19 @@ function visit(cursor: TreeCursor, ctx: Ctx): void {
   const typeKind = TYPE_KINDS[node.type];
   const memberKind = MEMBER_KINDS[node.type];
   if (typeKind) {
-    const sym = declare(node, typeKind, ctx);
+    const sym = addSymbol(node, typeKind, ctx);
     visitChildren(cursor, { ...ctx, containers: [...ctx.containers, sym.name], from: undefined });
     return;
   }
   if (memberKind) {
-    const sym = declare(node, memberKind, ctx);
+    const sym = addSymbol(node, memberKind, ctx);
     const body = node.childForFieldName("body");
     if (body) sym.body = body.text;
     visitChildren(cursor, { ...ctx, from: sym.id });
+    return;
+  }
+  if (node.type === "property_declaration") {
+    addSymbol(node, "property", ctx); // accessor calls are not recorded
     return;
   }
   if (ctx.from) {
@@ -83,7 +87,7 @@ function visit(cursor: TreeCursor, ctx: Ctx): void {
   visitChildren(cursor, ctx);
 }
 
-function declare(node: Node, kind: Symbol["kind"], ctx: Ctx): Symbol {
+function addSymbol(node: Node, kind: Symbol["kind"], ctx: Ctx): Symbol {
   const name = node.childForFieldName("name")?.text ?? "";
   const container = ctx.containers.length ? ctx.containers.join(".") : undefined;
   const { attributes, attr_args } = attributesOf(node);
