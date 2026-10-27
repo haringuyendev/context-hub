@@ -1,0 +1,8 @@
+{
+  "description": "Cuối phiên có commit mới thì nhắc agent viết ghi chú cho BA và nộp lên hub. Im lặng ở repo không có ctxhub.json.",
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/stop.ts\"", "timeout": 30 }] }
+    ]
+  }
+}

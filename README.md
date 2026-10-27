@@ -45,6 +45,43 @@ Lệnh khác của `bun run admin`: `user revoke <tên>`, `user list`. Tùy ch�
 
 Docker: `docker compose up --build` chạy server với `./data` gắn vào `/data`.
 
+## Cài plugin cho dev
+
+Plugin Claude Code `medviet-context-hub` (thư mục `plugin/`) làm ba việc: sau mỗi commit tự index và nộp lên hub, cuối phiên có commit mới thì nhắc agent viết ghi chú cho BA, và cung cấp MCP server `context-hub` cùng hai skill `index`, `ask`.
+
+```bash
+# 1. trong checkout context_hub: cài lệnh ctxhub-index toàn cục
+bun install && bun link
+
+# 2. trong repo cần index (chạy lại nhiều lần cũng được)
+ctxhub-index setup --project his --server http://<hub>:7777 --token <token>
+
+# 3. cài plugin vào Claude Code
+claude plugin marketplace add <đường-dẫn-checkout-context_hub>
+claude plugin install medviet-context-hub@context-hub
+```
+
+`setup` làm:
+- tạo `ctxhub.json` nếu chưa có (`project`, `repo`, `conventions`, `default_branch` lấy từ `origin/HEAD`, `server_url` nếu có `--server`). File này để ngoài git; team có thể commit để dùng chung.
+- cài `post-commit` tại `git rev-parse --git-path hooks/post-commit` với đường dẫn tuyệt đối tới `bun` và `engine/cli.ts`. Đã có hook thì không ghi đè, chỉ in dòng cần thêm vào.
+- thêm `.ctxhub/` vào `.git/info/exclude`.
+- `--token`: lưu token vào `~/.config/ctxhub/token` (quyền 0600), không bao giờ ghi vào repo.
+
+Lệnh nộp `ctxhub-index submit [--summary <file>] [--repo <path>]`: index lại nếu `.ctxhub/index.json.gz` chưa có hoặc cũ hơn HEAD, rồi gửi lên `/api/submit`. Token lấy từ `CTXHUB_TOKEN`, không có thì từ `~/.config/ctxhub/token`; địa chỉ server lấy từ `CTXHUB_URL`, không có thì từ `server_url` trong `ctxhub.json`. Tóm tắt mặc định là tiêu đề commit HEAD kèm mã chức năng. Thoát 0 khi nộp xong hoặc `stale, bỏ qua` (409), 1 khi thiếu token/địa chỉ, lỗi mạng hoặc server từ chối, 2 khi còn secret.
+
+MCP server của plugin đọc hai biến môi trường, cần đặt trước khi mở Claude Code:
+
+```bash
+export CTXHUB_URL=http://<hub>:7777
+export CTXHUB_TOKEN=<token>
+```
+
+Hook của plugin:
+- `post-commit` (git): chạy nền `ctxhub-index run` rồi `submit`, không làm chậm commit; log ở `.git/ctxhub.log`.
+- `Stop` (Claude Code, `plugin/hooks/stop.ts`): chỉ chạy ở repo có `ctxhub.json`. Lần đầu ghi HEAD vào `.ctxhub/last-note`; các lần sau, nếu có commit mới hơn `last-note` thì yêu cầu agent viết ghi chú theo `plugin/templates/summary.md`, nộp bằng `hub_submit` (`kind: "session-note"`) rồi ghi HEAD vào `last-note`.
+
+Biến môi trường khác: `CTXHUB_WORKDIR` (thư mục thay cho `<repo>/.ctxhub`), `CTXHUB_CONFIG_DIR` (thay cho `~/.config/ctxhub`, dùng cho test).
+
 ## Tool MCP
 
 Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <token>`.

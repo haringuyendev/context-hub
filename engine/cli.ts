@@ -1,56 +1,52 @@
 #!/usr/bin/env bun
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { gzipSync } from "node:zlib";
-import { buildIndex } from "./build.ts";
-import { workdirOf } from "./cache.ts";
-import { SecretFoundError } from "./secrets.ts";
+import { runIndex } from "./run.ts";
+import { setup } from "./setup.ts";
+import { submit } from "./submit.ts";
 
-const USAGE = "usage: ctxhub-index run [--full] [--out <path>] [--repo <path>]";
+const USAGE = [
+  "usage: ctxhub-index run [--full] [--out <path>] [--repo <path>]",
+  "       ctxhub-index submit [--summary <file>] [--repo <path>]",
+  "       ctxhub-index setup [--project <slug>] [--server <url>] [--token <token>] [--repo <path>]",
+].join("\n");
 
-function parseArgs(argv: string[]): { full: boolean; out?: string; repo: string } | undefined {
-  if (argv[0] !== "run") return undefined;
-  const opts: { full: boolean; out?: string; repo: string } = { full: false, repo: process.cwd() };
-  for (let i = 1; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "--full") opts.full = true;
-    else if ((arg === "--out" || arg === "--repo") && argv[i + 1] && !argv[i + 1]!.startsWith("--")) opts[arg === "--out" ? "out" : "repo"] = argv[++i]!;
+type Flags = Record<string, string | true>;
+
+/** `--flag` (when listed in `bools`) or `--name <value>` pairs; undefined on anything else. */
+function parseFlags(argv: string[], bools: string[], values: string[]): Flags | undefined {
+  const flags: Flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const name = argv[i]!.replace(/^--/, "");
+    if (!argv[i]!.startsWith("--")) return undefined;
+    if (bools.includes(name)) flags[name] = true;
+    else if (values.includes(name) && argv[i + 1] && !argv[i + 1]!.startsWith("--")) flags[name] = argv[++i]!;
     else return undefined;
   }
-  return opts;
+  return flags;
 }
 
-async function run(opts: { full: boolean; out?: string; repo: string }): Promise<number> {
-  const started = performance.now();
-  const repo = resolve(opts.repo);
-  let built;
-  try {
-    built = await buildIndex(repo, { full: opts.full });
-  } catch (e) {
-    if (!(e instanceof SecretFoundError)) throw e;
-    console.error(`secrets found, index not written (${e.hits.length}):`);
-    for (const h of e.hits) console.error(`${h.file}:${h.line} ${h.rule}`);
-    return 2;
+const str = (v: string | true | undefined): string | undefined => (typeof v === "string" ? v : undefined);
+
+async function main(argv: string[]): Promise<number> {
+  const [cmd, ...rest] = argv;
+  const spec: Record<string, [string[], string[]]> = {
+    run: [["full"], ["out", "repo"]],
+    submit: [[], ["summary", "repo"]],
+    setup: [[], ["project", "server", "token", "repo"]],
+  };
+  const flags = cmd && spec[cmd] ? parseFlags(rest, ...spec[cmd]) : undefined;
+  if (!flags) {
+    console.error(USAGE);
+    return 1;
   }
-  const { index, stats } = built;
-  const workdir = workdirOf(repo);
-  const out = opts.out ? resolve(opts.out) : join(workdir, "index.json.gz");
-  const gz = gzipSync(JSON.stringify(index));
-  mkdirSync(dirname(out), { recursive: true });
-  mkdirSync(workdir, { recursive: true });
-  writeFileSync(out, gz);
-  const ms = Math.round(performance.now() - started);
-  const meta = { commit: index.commit, branch: index.branch, size_bytes: gz.length, ms, warnings: index.warnings.length };
-  writeFileSync(join(workdir, "index.meta.json"), JSON.stringify(meta, null, 2) + "\n");
-  console.log(`indexed ${stats.files} files in ${ms}ms, ${Math.round(gz.length / 1024)}KB, ${meta.warnings} warnings`);
-  const redacted = index.warnings.filter((w) => w.reason.startsWith("redacted:")).length;
-  if (redacted) console.log(`redacted ${redacted} secret line(s)`);
-  return 0;
+  const repo = str(flags.repo) ?? process.cwd();
+  if (cmd === "run") return runIndex({ full: flags.full === true, out: str(flags.out), repo });
+  if (cmd === "submit") return submit({ repo, summary: str(flags.summary) });
+  return setup({ repo, project: str(flags.project), server: str(flags.server), token: str(flags.token) });
 }
 
-const opts = parseArgs(process.argv.slice(2));
-if (!opts) {
-  console.error(USAGE);
+try {
+  process.exit(await main(process.argv.slice(2)));
+} catch (e) {
+  console.error(`ctxhub-index: ${(e as Error).message}`);
   process.exit(1);
 }
-process.exit(await run(opts));

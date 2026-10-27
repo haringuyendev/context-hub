@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "context-hub": {
+      "type": "http",
+      "url": "${CTXHUB_URL}/mcp",
+      "headers": { "Authorization": "Bearer ${CTXHUB_TOKEN}" }
+    }
+  }
+}

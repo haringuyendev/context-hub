@@ -9,7 +9,8 @@ const US = "\x1f";
 
 export type GitInfo = { repo: string; branch: string; commit: string; ancestors: string[]; commits: Commit[] };
 
-async function git(repoRoot: string, args: string[]): Promise<string> {
+/** Runs git in repoRoot; throws with stderr on a non-zero exit. */
+export async function git(repoRoot: string, args: string[]): Promise<string> {
   const proc = Bun.spawn(["git", ...args], { cwd: repoRoot, stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([
     new Response(proc.stdout).text(),
