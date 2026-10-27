@@ -112,7 +112,7 @@ function attributesOf(node: Node): { attributes: string[]; attr_args?: Record<st
       const name = attr.childForFieldName("name")?.text ?? "";
       attributes.push(name);
       const first = firstStringArg(attr);
-      if (first !== undefined && !(name in args)) args[name] = first;
+      if (first !== undefined && !Object.hasOwn(args, name)) args[name] = first;
     }
   }
   return Object.keys(args).length ? { attributes, attr_args: args } : { attributes };
