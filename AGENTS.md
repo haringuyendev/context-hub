@@ -17,9 +17,9 @@ Kho ngữ cảnh dự án dùng chung: `engine/` index repo C# trên máy dev, s
 ## Architecture
 - `engine/` → `ctxhub-index`: parse C# (tree-sitter), gom endpoint/handler/entity/tính năng, lịch sử commit, tài liệu, che secret, ghi `index.json.gz`.
 - `src/server.ts` → Hono: `/health`, `POST /api/submit`, `/mcp` (Streamable HTTP, bearer token theo user). `src/mcp.ts` → 10 tool + `instructions` theo vai.
-- `src/db.ts`, `auth.ts`, `admin.ts` (`hub-admin`), `ingest*.ts`, `queries*`, `documents.ts`, `secrets.ts` → SQLite, user/role/token hash, nạp index, truy vấn, trích văn bản tài liệu.
+- `src/db.ts`, `auth.ts`, `admin.ts` (`bun run admin`), `ingest*.ts`, `queries*`, `documents.ts`, `secrets.ts` → SQLite, user/role/token hash, nạp index, truy vấn, trích văn bản tài liệu.
 - `tests/` → `engine-*.test.ts`, `server-*.test.ts`; `tests/fixtures/` có repo C# giả `mini-his` và tài liệu mẫu.
-- `plugin/` (Claude Code) và `desktop/` (Claude Desktop): sẽ thêm ở Task 14-15, chưa có.
+- `plugin/` (Claude Code) và `desktop/` (Claude Desktop): chưa có, sẽ thêm sau.
 
 ## Verifying your work
 - Chạy build, test ở trên trước khi báo xong và dán output.

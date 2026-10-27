@@ -29,9 +29,19 @@ bun run serve
 bun run index -- run --repo <path-to-repo>
 ```
 
-Nộp index lên server (`submit`): Task 14 adds `submit`. Hiện server đã nhận qua `POST /api/submit` và tool MCP `hub_submit`.
+Nộp index lên server: gửi `index.json.gz` qua `POST /api/submit` (multipart: `kind=code-index`, `project`, `summary`, file `index`; header `Authorization: Bearer <token>`; cần vai dev hoặc admin) hoặc qua tool MCP `hub_submit`:
 
-Lệnh khác của `hub-admin`: `user revoke <tên>`, `user list`. Tùy chọn của `ctxhub-index run`: `--full` (bỏ cache), `--out <path>`, `--repo <path>`.
+```bash
+curl -X POST http://localhost:7777/api/submit \
+  -H "Authorization: Bearer <token>" \
+  -F kind=code-index -F project=his \
+  -F "summary=index lần đầu" \
+  -F index=@<repo>/.ctxhub/index.json.gz
+```
+
+Server trả `{"id":…,"status":…}`; status `stale` (HTTP 409) nghĩa là index cũ hơn bản đã có.
+
+Lệnh khác của `bun run admin`: `user revoke <tên>`, `user list`. Tùy chọn của `ctxhub-index run`: `--full` (bỏ cache), `--out <path>`, `--repo <path>`.
 
 Docker: `docker compose up --build` chạy server với `./data` gắn vào `/data`.
 
@@ -50,7 +60,7 @@ Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <to
 | `hub_timeline` | Lịch sử các lần nộp và commit, lọc theo người, tính năng, ngày |
 | `hub_get` | Đọc nội dung gốc phía sau một nguồn lấy từ kết quả tool khác |
 | `hub_submit_document` | Nộp tài liệu đặc tả (.md, .txt, .docx, .pdf, tối đa 10MB) |
-| `hub_submit` | Nộp index code (`code-index`); chỉ dev/admin |
+| `hub_submit` | Nộp index code (`kind: "code-index"`) hoặc ghi chú cuối phiên (`kind: "session-note"`); chỉ dev/admin |
 
 ## Vai trò
 
@@ -58,7 +68,7 @@ Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <to
 |-----|----------|
 | `ba` | Hỏi (mọi tool đọc), nộp tài liệu đặc tả. Câu trả lời dùng ngôn ngữ nghiệp vụ, tên file/hàm chỉ ở phần nguồn |
 | `dev` | Như `ba`, thêm nộp index code (`hub_submit`, `POST /api/submit`) |
-| `admin` | Như `dev`; quản lý user và project bằng `hub-admin` trên máy server |
+| `admin` | Như `dev`; quản lý user và project bằng `bun run admin` trên máy server |
 
 ## Dữ liệu và sao lưu
 
@@ -68,5 +78,5 @@ Mọi dữ liệu nằm dưới `$CTXHUB_DATA` (mặc định `./data`): `hub.sq
 
 - Engine che secret (khóa, token, mật khẩu) khỏi nội dung trước khi ghi `index.json.gz`.
 - Server quét lại mọi thứ được nộp (index, tóm tắt, tài liệu) và từ chối bằng 422 `secret_found` nếu còn secret.
-- Token của user chỉ lưu dạng hash; thu hồi bằng `hub-admin user revoke`.
+- Token của user chỉ lưu dạng hash; thu hồi bằng `bun run admin user revoke`.
 - Hub không gọi hệ thống ngoài (GitLab, Lark, Drive, Jira): chỉ nhận dữ liệu được nộp.
