@@ -1,151 +1,227 @@
-#!/usr/bin/env bun
 /**
- * MCP server exposing the hub. Two transports:
- *   bun src/mcp.ts                → stdio (for Claude Code / Codex / Cursor / Gemini CLI on this machine)
- *   embedded in server.ts         → Streamable HTTP at /mcp (for remote agents)
- *
- * Tools are deliberately few: brief, search, get, put, log, decide, projects.
+ * The hub's MCP server: one per authenticated request (see server.ts). Read tools map 1:1 onto
+ * the queries in queries.ts; write tools onto ingest.ts. Every call writes one `tool_log` row.
  */
+import type { Database } from "bun:sqlite";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { addDecision, brief, listProjects, logEntry, readDoc, search, writeDoc } from "./store.ts";
-import { sync } from "./sync.ts";
-import { scaffoldProject } from "./templates.ts";
+import { HttpError, requireRole, type AuthUser } from "./auth.ts";
+import { ingestCodeIndex, ingestDocument, ingestSessionNote } from "./ingest.ts";
+import {
+  getFeature, getSource, getSymbol, impact, isEmpty, listFeatures, listProjects, logTool, search, timeline,
+} from "./queries.ts";
 
-const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
-const AUTO_SYNC = process.env.CTXHUB_AUTO_SYNC === "1";
-async function maybeSync(msg: string, author: string) {
-  if (AUTO_SYNC) await sync(msg, author).catch(() => {});
+export const INSTRUCTIONS = [
+  "Mọi khẳng định phải dẫn nguồn (source: repo, file, dòng, commit) lấy từ kết quả tool của hub.",
+  "Nếu hub không trả về dữ liệu (items rỗng kèm reason), nói rõ \"hub chưa có thông tin này\", không tự đoán.",
+  "Khi dùng dữ liệu code, nêu rõ index được lấy từ commit nào, ngày nào (xem hub_projects).",
+  "Gọi hub_features trước khi đoán mã tính năng; không tự bịa mã tính năng.",
+  "Khi trả lời BA, kết thúc câu trả lời bằng mục \"Gợi ý task cho dev\".",
+  "Kết quả có resolution: by-name nghĩa là \"có thể\" liên quan hoặc bị ảnh hưởng, không phải \"chắc chắn\".",
+  "Trả lời bằng tiếng Việt, dùng ngôn ngữ nghiệp vụ dễ hiểu cho người không đọc code.",
+  "Tên file và tên hàm chỉ ghi trong phần nguồn, không đưa vào thân câu trả lời.",
+].join("\n");
+
+const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
+/** Payload arguments logged as their size only. */
+const PAYLOAD_ARGS = ["content", "index_gz_base64", "text"];
+
+type ToolOutput = { content: { type: "text"; text: string }[]; isError?: boolean };
+
+const json = (value: unknown, isError = false): ToolOutput => ({
+  content: [{ type: "text", text: JSON.stringify(value) }],
+  ...(isError ? { isError: true } : {}),
+});
+
+/** An error as the `{ error, reason }` body the HTTP routes also answer with. */
+export function errorBody(e: unknown): { error: number; reason: string } {
+  if (e instanceof HttpError) return { error: e.status, reason: e.message };
+  console.error(e);
+  return { error: 500, reason: "internal" };
 }
 
-export function createMcpServer(): McpServer {
-  const server = new McpServer({ name: "context-hub", version: "0.1.0" });
+function resultCount(result: unknown): number {
+  if (Array.isArray(result)) return result.length;
+  if (isEmpty(result)) return 0;
+  return 1;
+}
 
-  server.registerTool(
+function loggedArgs(args: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...args };
+  for (const key of PAYLOAD_ARGS) {
+    if (typeof out[key] === "string") out[key] = { bytes: Buffer.byteLength(out[key] as string) };
+  }
+  return out;
+}
+
+function requireField<T>(args: Record<string, unknown>, name: string): T {
+  const v = args[name];
+  if (v === undefined || v === "") throw new HttpError(422, `missing_field:${name}`);
+  return v as T;
+}
+
+const branch = z.string().optional().describe("nhánh git; bỏ trống = nhánh mặc định của project");
+const project = z.string().describe("slug của project (xem hub_projects)");
+const sourceSchema = z.object({
+  submission_id: z.number().int(),
+  repo: z.string().optional(),
+  branch: z.string().optional(),
+  file: z.string(),
+  line: z.number().int().optional(),
+  end_line: z.number().int().optional(),
+  commit: z.string().optional(),
+  kind: z.enum(["code", "doc", "note", "commit"]),
+});
+
+export function createMcpServer(db: Database, dataDir: string, user: AuthUser): McpServer {
+  const server = new McpServer({ name: "context-hub", version: "0.2.0" }, { instructions: INSTRUCTIONS });
+
+  /** Registers a tool whose handler result is returned as JSON; errors become `isError` results. */
+  function tool<S extends z.ZodRawShape>(
+    name: string, description: string, inputSchema: S,
+    run: (args: z.objectOutputType<S, z.ZodTypeAny>) => unknown,
+  ): void {
+    const handler = async (args: z.objectOutputType<S, z.ZodTypeAny>): Promise<ToolOutput> => {
+      const logged = loggedArgs(args as Record<string, unknown>);
+      try {
+        const result = await run(args);
+        logTool(db, user.id, name, logged, resultCount(result));
+        return json(result);
+      } catch (e) {
+        const body = errorBody(e);
+        try {
+          logTool(db, user.id, name, logged, 0);
+        } catch (logError) {
+          console.error(logError);
+        }
+        return json(body, true);
+      }
+    };
+    server.registerTool(name, { description, inputSchema }, handler as never);
+  }
+
+  tool(
     "hub_projects",
-    { description: "List all projects in the context hub with status and one-line summary. Call this first if you do not know the project slug.", inputSchema: {} },
-    async () => text(JSON.stringify(await listProjects(), null, 2)),
+    "Liệt kê các project trong hub, kèm các repo/nhánh đã có index, commit và thời điểm nộp. Gọi đầu tiên nếu chưa biết slug project.",
+    {},
+    () => listProjects(db),
   );
 
-  server.registerTool(
-    "hub_brief",
+  tool(
+    "hub_features",
+    "Danh sách tính năng (mã tính năng, module, tên) của project kèm số endpoint, handler, entity, tài liệu. Gọi trước khi đoán mã tính năng.",
     {
-      description:
-        "START HERE. Returns a compiled, token-budgeted context pack for a project: overview, current state, decisions, conventions, recent log. One call gets any agent up to speed.",
-      inputSchema: {
-        project: z.string().describe("project slug (see hub_projects)"),
-        max_chars: z.number().optional().describe("approx budget in characters, default 24000 (~6k tokens)"),
-        log_days: z.number().optional().describe("how many recent log days to include, default 3"),
-      },
+      project,
+      module: z.string().optional().describe("lọc theo module, ví dụ M02"),
+      query: z.string().optional().describe("lọc theo mã hoặc tên tính năng (không dấu cũng được)"),
+      branch,
     },
-    async ({ project, max_chars, log_days }) => text(await brief(project, { maxChars: max_chars, logDays: log_days })),
+    ({ project: p, module, query, branch: b }) => listFeatures(db, p, { module, query, branch: b }),
   );
 
-  server.registerTool(
+  tool(
     "hub_search",
+    "Tìm toàn văn trong hub: tài liệu, tính năng, symbol, commit, ghi chú. Mỗi kết quả có source để đọc tiếp bằng hub_get.",
     {
-      description: "Full-text search across the hub (or one project). Returns ranked paths + snippets; follow up with hub_get.",
-      inputSchema: {
-        query: z.string(),
-        project: z.string().optional(),
-        limit: z.number().optional().default(10),
-      },
+      query: z.string().describe("từ khóa, tiếng Việt có dấu hoặc không dấu"),
+      project: z.string().optional().describe("slug project; bỏ trống = mọi project"),
+      kinds: z.array(z.enum(["doc", "feature", "symbol", "commit", "note"])).optional().describe("chỉ lấy các loại này"),
+      limit: z.number().int().positive().optional().describe("số kết quả tối đa"),
+      branch,
     },
-    async ({ query, project, limit }) => text(JSON.stringify(await search(query, { project, limit }), null, 2)),
+    ({ query, project: p, kinds, limit, branch: b }) => search(db, query, { project: p, kinds, limit, branch: b }),
   );
 
-  server.registerTool(
+  tool(
+    "hub_feature",
+    "Mọi thứ hub biết về một mã tính năng: endpoint, handler, service, entity, migration, test, report, tài liệu, commit, mỗi mục có source.",
+    { project, code: z.string().describe("mã tính năng, ví dụ M02F00720 (lấy từ hub_features)"), branch },
+    ({ project: p, code, branch: b }) => getFeature(db, p, code, b),
+  );
+
+  tool(
+    "hub_symbol",
+    "Thông tin một class/hàm: vị trí, nơi gọi nó (callers), nó gọi gì (callees), tính năng liên quan. "
+      + "Nếu kết quả có reason: \"ambiguous\" thì tên bị trùng: phải gọi lại hub_symbol với tên đầy đủ (qualified) lấy từ candidates, ví dụ Container.Name.",
+    { project, name: z.string().describe("tên symbol, nên dùng tên đầy đủ Container.Name"), branch },
+    ({ project: p, name, branch: b }) => getSymbol(db, p, name, b),
+  );
+
+  tool(
+    "hub_impact",
+    "Phân tích ảnh hưởng khi sửa một class/hàm: các tầng nơi gọi, endpoint và tính năng bị ảnh hưởng. Ghép theo tên (resolution: by-name) nên chỉ là \"có thể\".",
+    {
+      project,
+      target: z.string().describe("tên symbol, nên dùng tên đầy đủ Container.Name"),
+      branch,
+      depth: z.number().int().min(0).max(10).optional().describe("số tầng nơi gọi, mặc định 3"),
+    },
+    ({ project: p, target, branch: b, depth }) => impact(db, p, target, b, depth),
+  );
+
+  tool(
+    "hub_timeline",
+    "Lịch sử của project: các lần nộp (index code, tài liệu, ghi chú) và commit git, mới nhất trước, lọc theo người, mã tính năng, ngày.",
+    {
+      project,
+      author: z.string().optional().describe("tên user hub hoặc một phần tên tác giả commit"),
+      feature: z.string().optional().describe("mã tính năng"),
+      since: z.string().optional().describe("từ ngày, ví dụ 2026-10-01"),
+    },
+    ({ project: p, author, feature, since }) => timeline(db, p, { author, feature, since }),
+  );
+
+  tool(
     "hub_get",
-    { description: "Read one hub document by path, e.g. projects/foo/state.md or projects/foo/decisions/0003-x.md", inputSchema: { path: z.string() } },
-    async ({ path }) => {
-      const d = await readDoc(path);
-      return d ? text(`---\n${JSON.stringify(d.meta)}\n---\n${d.body}`) : text(`NOT FOUND: ${path}`);
-    },
+    "Đọc nội dung gốc phía sau một source (đoạn code, đoạn tài liệu, ghi chú, commit) lấy từ kết quả của tool khác.",
+    { source: sourceSchema.describe("nguyên object source trong kết quả của tool khác") },
+    ({ source }) => getSource(db, dataDir, source),
   );
 
-  server.registerTool(
-    "hub_put",
+  tool(
+    "hub_submit_document",
+    "Nộp một tài liệu đặc tả (.md, .txt, .docx, .pdf) vào project, tối đa 10MB. File nhị phân gửi bằng encoding \"base64\". Mọi vai đều được dùng.",
     {
-      description:
-        "Create or replace a hub document (markdown). Use for state.md updates, conventions, glossary, notes. For journal entries use hub_log; for decisions use hub_decide. Read the doc first with hub_get before replacing it.",
-      inputSchema: {
-        path: z.string().describe("relative path ending in .md under projects/<slug>/ or org/"),
-        body: z.string().describe("full markdown body (frontmatter is managed for you)"),
-        title: z.string().optional(),
-        tags: z.array(z.string()).optional(),
-        author: z.string().optional().describe("who is writing: user name or agent name/model"),
-      },
+      project,
+      filename: z.string().describe("tên file, phần mở rộng quyết định cách đọc"),
+      content: z.string().describe("nội dung file: văn bản, hoặc base64 nếu encoding = base64"),
+      encoding: z.enum(["text", "base64"]).default("text"),
+      note: z.string().optional().describe("ghi chú ngắn về tài liệu"),
     },
-    async ({ path, body, title, tags, author }) => {
-      const meta: Record<string, unknown> = {};
-      if (title) meta.title = title;
-      if (tags) meta.tags = tags;
-      if (author) meta.last_author = author;
-      const d = await writeDoc(path, body, meta);
-      await maybeSync(`ctxhub: put ${path}`, author ?? "agent");
-      return text(`wrote ${d.path}`);
+    async ({ project: p, filename, content, encoding, note }) => {
+      const bytes = encoding === "base64" ? new Uint8Array(Buffer.from(content, "base64")) : new TextEncoder().encode(content);
+      if (bytes.length > DOCUMENT_MAX_BYTES) throw new HttpError(413, "too_large");
+      return ingestDocument(db, dataDir, { user, project: p, filename, bytes, note });
     },
   );
 
-  server.registerTool(
-    "hub_log",
+  tool(
+    "hub_submit",
+    "Chỉ dev/admin. kind \"code-index\": nộp index code (index_gz_base64 = index.json.gz dạng base64, kèm summary). "
+      + "kind \"session-note\": nộp ghi chú cuối phiên làm việc (repo, branch, commit, text).",
     {
-      description:
-        "Append a journal entry to the project's daily log. Do this at the end of a work session: what you did, what you learned, what is left. This is how other agents/people learn what happened.",
-      inputSchema: {
-        project: z.string(),
-        text: z.string().describe("markdown; keep to the facts: done / learned / next / blockers"),
-        author: z.string().describe("your identity, e.g. 'claude-fable-5-1 (gina)' or 'hai'"),
-      },
+      kind: z.enum(["code-index", "session-note"]),
+      project,
+      index_gz_base64: z.string().optional().describe("code-index: index.json.gz mã hóa base64"),
+      summary: z.string().optional().describe("code-index: tóm tắt thay đổi"),
+      repo: z.string().optional().describe("session-note: repo"),
+      branch: z.string().optional().describe("session-note: nhánh"),
+      commit: z.string().optional().describe("session-note: commit"),
+      text: z.string().optional().describe("session-note: nội dung ghi chú"),
     },
-    async ({ project, text: t, author }) => {
-      const d = await logEntry(project, t, author);
-      await maybeSync(`ctxhub: log ${project}`, author);
-      return text(`logged to ${d.path}`);
+    (args) => {
+      requireRole(user, "dev", "admin");
+      const a = args as Record<string, unknown>;
+      if (args.kind === "code-index") {
+        const indexB64 = requireField<string>(a, "index_gz_base64");
+        const summary = requireField<string>(a, "summary");
+        const indexGz = new Uint8Array(Buffer.from(indexB64, "base64"));
+        return ingestCodeIndex(db, dataDir, { user, project: args.project, indexGz, summary });
+      }
+      const [repo, b, commit, text] = ["repo", "branch", "commit", "text"].map((f) => requireField<string>(a, f));
+      return ingestSessionNote(db, dataDir, { user, project: args.project, repo, branch: b, commit, text });
     },
-  );
-
-  server.registerTool(
-    "hub_decide",
-    {
-      description: "Record an architectural/product decision (ADR). Use whenever a choice was made that future agents must respect.",
-      inputSchema: {
-        project: z.string(),
-        title: z.string(),
-        context: z.string().describe("why a decision was needed"),
-        decision: z.string().describe("what was decided, first line is the summary"),
-        alternatives: z.string().optional(),
-        consequences: z.string().optional(),
-        author: z.string().optional(),
-      },
-    },
-    async ({ project, title, author, ...fields }) => {
-      const d = await addDecision(project, title, { ...fields, author });
-      await maybeSync(`ctxhub: decide ${project}: ${title}`, author ?? "agent");
-      return text(`created ${d.path}`);
-    },
-  );
-
-  server.registerTool(
-    "hub_new_project",
-    {
-      description: "Scaffold a new project in the hub (index, state, conventions, glossary).",
-      inputSchema: { slug: z.string(), title: z.string(), summary: z.string().optional() },
-    },
-    async ({ slug, title, summary }) => text((await scaffoldProject(slug, title, summary)).join("\n")),
-  );
-
-  server.registerTool(
-    "hub_sync",
-    { description: "Commit, pull --rebase and push the hub git repo so other machines see the changes.", inputSchema: { message: z.string().optional(), author: z.string().optional() } },
-    async ({ message, author }) => text(await sync(message ?? "ctxhub: update", author)),
   );
 
   return server;
-}
-
-if (import.meta.main) {
-  const server = createMcpServer();
-  await server.connect(new StdioServerTransport());
 }
