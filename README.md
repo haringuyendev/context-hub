@@ -82,6 +82,10 @@ Hook của plugin:
 
 Biến môi trường khác: `CTXHUB_WORKDIR` (thư mục thay cho `<repo>/.ctxhub`), `CTXHUB_CONFIG_DIR` (thay cho `~/.config/ctxhub`, dùng cho test).
 
+## Cài cho BA (Claude Desktop)
+
+BA/PO dùng Claude Desktop cài extension `.mcpb` (cầu nối `mcp-remote`, nhập địa chỉ server và token lúc cài). Build bằng `sh desktop/build.sh`; hướng dẫn cài và kiểm tra: [desktop/README.md](desktop/README.md).
+
 ## Tool MCP
 
 Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <token>`.

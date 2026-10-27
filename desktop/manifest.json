@@ -1,0 +1,37 @@
+{
+  "manifest_version": "0.2",
+  "name": "medviet-context-hub",
+  "display_name": "MedViet Context Hub",
+  "version": "0.1.0",
+  "description": "Hỏi Context Hub của MedViet (dự án, đặc tả, luồng nghiệp vụ) ngay trong Claude Desktop.",
+  "author": { "name": "MedViet" },
+  "server": {
+    "type": "node",
+    "entry_point": "node_modules/mcp-remote/dist/proxy.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/node_modules/mcp-remote/dist/proxy.js",
+        "${user_config.server_url}/mcp",
+        "--header",
+        "Authorization: Bearer ${user_config.token}"
+      ]
+    }
+  },
+  "user_config": {
+    "server_url": {
+      "type": "string",
+      "title": "Địa chỉ server",
+      "description": "Địa chỉ Context Hub, ví dụ http://localhost:7777 (không có /mcp ở cuối).",
+      "default": "http://localhost:7777",
+      "required": true
+    },
+    "token": {
+      "type": "string",
+      "title": "Token cá nhân",
+      "description": "Token do admin cấp cho bạn (bắt đầu bằng ch_).",
+      "sensitive": true,
+      "required": true
+    }
+  }
+}

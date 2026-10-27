@@ -6,3 +6,6 @@ node_modules/
 data/
 .ctxhub/
 .ai-sdlc/
+desktop/node_modules/
+desktop/package-lock.json
+*.mcpb
