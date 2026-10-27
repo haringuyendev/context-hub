@@ -3,7 +3,7 @@ change: 2026-10-27-shared-context-hub
 title: Context hub dùng chung cho mọi agent, model, user, máy
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 1 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
+next: ai-native-sdlc:build — Task 3 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
 blocked_by:
 test_lock: false
 approvals:
@@ -29,7 +29,8 @@ Worktree: `.claude/worktrees/shared-context-hub`, nhánh `change/shared-context-
 ### 2026-10-27 — Hai + Claude (gina, claude-opus-5-5)
 Build đang chạy (subagent-driven), ledger ở `.ai-sdlc/sdd/2026-10-27-shared-context-hub/ledger.md`.
 - Đã làm: pre-flight scan với 8 ruling. Quan trọng nhất: thay `tree-sitter-wasms` bằng `tree-sitter-c-sharp@0.23.5` vì grammar cũ không nạp được vào web-tree-sitter 0.27 (đã kiểm chứng); bỏ `git reset --hard` trên his-server thật ở Task 16, dùng worktree tạm.
-- Task 1 đang làm: implementer dừng hỏi vì regex mã chức năng trong plan không khớp `M02F00720`; đã ra ruling regex mới bằng lookaround. Chưa commit code.
-- Commit trong phiên: `chore: ignore .ai-sdlc build workspace`.
-- Còn dở: Task 1 đến 16.
+- Task 1 xong (d28c169, review sạch, 5 minor hoãn): implementer dừng hỏi vì regex mã chức năng trong plan không khớp `M02F00720`; ruling regex mới bằng lookaround.
+- Task 2 xong (021a860..33a51c4, 1 vòng sửa: chữ ký thuộc tính). Ruling thêm `kind: "property"` cho entity props.
+- Commit trong phiên: `chore: ignore .ai-sdlc build workspace`, d28c169, `sdlc(shared-context-hub): task 1 complete`.
+- Task 3 đang làm. Còn dở: Task 3 đến 16.
 - Rủi ro: regex mã chức năng là nền của mọi task sau; nếu còn sai sẽ lan xuống extractor và truy vấn.

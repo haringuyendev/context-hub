@@ -107,11 +107,11 @@
 - Produces: `initParser() -> Promise<void>` (nạp `node_modules/tree-sitter-wasms/out/tree-sitter-c_sharp.wasm` một lần); `parseCSharp(file: string, source: string) -> { symbols: Symbol[]; rawCalls: { from: string; callee: string; loc: Loc }[]; warning?: Warning }`. `Symbol.id` = `<file>#<Container>.<Name>` (class không container: `<file>#<Name>`). `signature` = một dòng khai báo (modifiers, kiểu trả về, tên, tham số). `body` = văn bản thân phương thức, chỉ với `kind: "method"|"ctor"`. `attributes` = tên attribute không có `[]` và đối số, ví dụ `HttpGet("X")` → `HttpGet`; đối số chuỗi đầu tiên của mỗi attribute giữ ở `attr_args` (khai báo ở Task 1), ví dụ `attr_args.HttpGet === "X"`. `rawCalls.callee` = tên phương thức sau dấu chấm cuối (`_mediator.Send(` → `Send`; `new M02F00720Commands.CUPrescription(` → `M02F00720Commands.CUPrescription`).
 - Produces: file quá 512KB hoặc parser báo `hasError` ở root → trả `symbols: []` và `warning: { file, reason: "parse_error" | "too_large" }`.
 
-- [ ] **Step 1: Viết test thất bại** trên `M02F00720Controller.cs` của fixture: có symbol `class M02F00720Controller` với attributes chứa `Route` và `attr_args.Route === "api/[controller]"`; có method `CUPrescription` với `attributes` chứa `HttpPost`, `body` chứa `_mediator.Send`; `rawCalls` có phần tử `callee: "M02F00720Commands.CUPrescription"`. Test thứ hai: chuỗi `"class {"` → `warning.reason === "parse_error"`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-csharp.test.ts` Expected: FAIL.
-- [ ] **Step 3: Cài hai gói, viết `engine/csharp.ts`.** Duyệt cây bằng `TreeCursor`, không dùng query S-expression, để giữ tốc độ.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-csharp.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine/csharp.ts package.json bun.lock tests && git commit -m "feat(engine): C# parser via tree-sitter"`.
+- [x] **Step 1: Viết test thất bại** trên `M02F00720Controller.cs` của fixture: có symbol `class M02F00720Controller` với attributes chứa `Route` và `attr_args.Route === "api/[controller]"`; có method `CUPrescription` với `attributes` chứa `HttpPost`, `body` chứa `_mediator.Send`; `rawCalls` có phần tử `callee: "M02F00720Commands.CUPrescription"`. Test thứ hai: chuỗi `"class {"` → `warning.reason === "parse_error"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-csharp.test.ts` Expected: FAIL.
+- [x] **Step 3: Cài hai gói, viết `engine/csharp.ts`.** Duyệt cây bằng `TreeCursor`, không dùng query S-expression, để giữ tốc độ.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-csharp.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine/csharp.ts package.json bun.lock tests && git commit -m "feat(engine): C# parser via tree-sitter"`.
 
 ### Task 3: Extractor theo quy ước his-server
 
