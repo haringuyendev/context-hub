@@ -330,11 +330,11 @@
 - Produces: `summary.md` mẫu với 6 mục cố định: `Mã chức năng`, `Làm gì`, `Làm tới đâu`, `Còn gì`, `Theo đặc tả`, `Ticket`.
 - Produces: `skills/index/SKILL.md`: 4 bước của spec (chạy engine, viết summary theo mẫu, quét secret là việc của engine, nộp); với tài liệu: gọi `hub_submit_document`. `skills/ask/SKILL.md`: thứ tự gọi tool (`hub_features` → `hub_search` → `hub_feature`/`hub_symbol`/`hub_impact` → `hub_get`), định dạng trả lời: Kết luận / Nguồn (mỗi ý một nguồn) / Gợi ý task cho dev.
 
-- [ ] **Step 1: Viết test thất bại** `plugin-hooks`: `stop.ts` với cwd là repo tạm không có `ctxhub.json` → stdout rỗng, exit 0; có `ctxhub.json` và commit mới → stdout JSON `decision: "block"`; `.ctxhub/last-note` = HEAD → stdout rỗng. `setup` trên repo tạm → `.git/hooks/post-commit` tồn tại và thực thi được, chạy lần 2 không ghi đè. `submit` với server giả (`Bun.serve` trả 200 `{id:1,status:"replaced"}`) → in `submitted #1 (replaced)`; server trả 409 → exit 0 in `stale`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-hooks.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết plugin và mở rộng CLI.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/plugin-hooks.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin engine/cli.ts tests && git commit -m "feat(plugin): index/ask skills, setup, post-commit and Stop hooks"`.
+- [x] **Step 1: Viết test thất bại** `plugin-hooks`: `stop.ts` với cwd là repo tạm không có `ctxhub.json` → stdout rỗng, exit 0; có `ctxhub.json` và commit mới → stdout JSON `decision: "block"`; `.ctxhub/last-note` = HEAD → stdout rỗng. `setup` trên repo tạm → `.git/hooks/post-commit` tồn tại và thực thi được, chạy lần 2 không ghi đè. `submit` với server giả (`Bun.serve` trả 200 `{id:1,status:"replaced"}`) → in `submitted #1 (replaced)`; server trả 409 → exit 0 in `stale`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-hooks.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết plugin và mở rộng CLI.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/plugin-hooks.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin engine/cli.ts tests && git commit -m "feat(plugin): index/ask skills, setup, post-commit and Stop hooks"`.
 
 ### Task 15: Desktop Extension cho Claude Desktop
 

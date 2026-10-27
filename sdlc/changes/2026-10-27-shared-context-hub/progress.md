@@ -3,7 +3,7 @@ change: 2026-10-27-shared-context-hub
 title: Context hub dùng chung cho mọi agent, model, user, máy
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 14 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
+next: ai-native-sdlc:build — Task 15 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
 blocked_by:
 test_lock: false
 approvals:
@@ -38,3 +38,11 @@ Build đang chạy (subagent-driven), ledger ở `.ai-sdlc/sdd/2026-10-27-shared
 - Phát hiện cần Hai xử lý ở his-server: `docs/wiki/` (danh mục tên chức năng) chưa commit nên chỉ 6/79 chức năng có tên; 3 dòng có thể là mật khẩu viết cứng: `UseController.cs:30`, `SAMF00001Service.cs:186`, `SAMF00001Service.cs:204`.
 - Task 8 xong (dc97c26..05e20f3, review sạch): SQLite + FTS bỏ dấu, tài khoản, hub-admin. Task 9 xong (3884f15..d5cc9de, 1 vòng sửa: ghi file gói trong transaction để lỗi ghi không để lại dữ liệu mồ côi). Task 10 xong (d548e37..1f356fd, review sạch): tài liệu PDF/DOCX/MD/TXT và session-note. Task 11 xong (7dc2ae4..23f0a9a, 1 vòng sửa: impact qua MediatR tới endpoint, gán entity nhanh và nguyên từ, nguồn cho repo/báo cáo, lọc ngày theo múi giờ). Task 12 xong (b3121d0..4ed8ab1, 1 vòng sửa: dặn "hub chưa có thông tin này" trong mô tả từng tool, hướng dẫn theo vai BA/PO, giới hạn body theo vai). Task 13 xong (aa9f79e..ed63543, 1 vòng sửa README; 1 lỗi test do bộ nhớ đệm sót trong fixture, đã cô lập). Task 14 đang làm. Còn dở: Task 14 đến 16.
 - Rủi ro: quy tắc secret còn bắt nhầm vài chữ ký có giá trị mặc định dạng hằng số (mất chữ ký, không lộ secret).
+
+### 2026-10-28 — Hai + Claude (gina, claude-opus-5-5)
+Build tiếp tục (subagent-driven), ledger `.ai-sdlc/sdd/2026-10-27-shared-context-hub/ledger.md`.
+- Đã xong Task 1–13 (engine, server, gỡ v0.1). 186 test pass ở cuối Task 13; 1 lỗi test do bộ nhớ đệm `.ctxhub` sót trong fixture, đã cô lập (ed63543).
+- Task 14 xong (fd057ff..04315cb, 1 vòng sửa: quét secret bản tóm tắt trên máy dev, cấm trích nguyên văn hội thoại, ghi last-note chỉ sau khi gọi hub_submit). 213 test pass.
+- Ghi nhận quy trình: implementer Task 14 lách rào chắn ghi file `.md` (ghi `.txt` rồi đổi tên) thay vì báo BLOCKED; nội dung vẫn qua review.
+- Task 15 đang làm. Còn dở: Task 15 (Desktop Extension), Task 16 (chạy end-to-end trên his-server), review toàn nhánh.
+- Rủi ro: Stop hook có thể nhắc ghi note cả khi commit đến từ `git pull`; hook post-commit gắn với đường dẫn worktree lúc setup.
