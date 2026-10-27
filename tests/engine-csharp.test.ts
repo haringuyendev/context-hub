@@ -1,0 +1,85 @@
+import { test, expect, beforeAll } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { initParser, parseCSharp } from "../engine/csharp.ts";
+
+const FIXTURE = join(import.meta.dir, "fixtures", "mini-his");
+const CONTROLLER = "HIS.API/Controllers/M02/M02F00720Controller.cs";
+const COMMANDS = "HIS.Server/Features/Command/M02/M02F00720Commands.cs";
+
+const read = (rel: string) => readFileSync(join(FIXTURE, rel), "utf8");
+
+beforeAll(async () => {
+  await initParser();
+});
+
+test("controller: class attributes, method attributes and body, raw calls", () => {
+  const { symbols, rawCalls, warning } = parseCSharp(CONTROLLER, read(CONTROLLER));
+  expect(warning).toBeUndefined();
+
+  const cls = symbols.find((s) => s.kind === "class" && s.name === "M02F00720Controller")!;
+  expect(cls.id).toBe(`${CONTROLLER}#M02F00720Controller`);
+  expect(cls.container).toBeUndefined();
+  expect(cls.attributes).toContain("Route");
+  expect(cls.attributes).toContain("ApiController");
+  expect(cls.attr_args?.Route).toBe("api/[controller]");
+  expect(cls.loc).toEqual({ file: CONTROLLER, line: 7, end_line: 31 });
+
+  const m = symbols.find((s) => s.kind === "method" && s.name === "CUPrescription")!;
+  expect(m.id).toBe(`${CONTROLLER}#M02F00720Controller.CUPrescription`);
+  expect(m.container).toBe("M02F00720Controller");
+  expect(m.attributes).toContain("HttpPost");
+  expect(m.attr_args?.HttpPost).toBe("CUPrescription");
+  expect(m.body).toContain("_mediator.Send");
+  expect(m.signature).toBe(
+    "public async Task<IActionResult> CUPrescription([FromBody] PrescriptionRequest request)",
+  );
+  expect(m.loc.line).toBe(18);
+
+  const ctor = symbols.find((s) => s.kind === "ctor")!;
+  expect(ctor.id).toBe(`${CONTROLLER}#M02F00720Controller.M02F00720Controller`);
+  expect(ctor.body).toContain("_mediator = mediator");
+  expect(cls.body).toBeUndefined();
+
+  expect(rawCalls).toContainEqual({
+    from: m.id,
+    callee: "M02F00720Commands.CUPrescription",
+    loc: { file: CONTROLLER, line: 21 },
+  });
+  expect(rawCalls).toContainEqual({ from: m.id, callee: "Send", loc: { file: CONTROLLER, line: 21 } });
+});
+
+test("nested types use the dotted chain of enclosing types as container", () => {
+  const { symbols, rawCalls } = parseCSharp(COMMANDS, read(COMMANDS));
+  const rec = symbols.find((s) => s.name === "CUPrescription")!;
+  expect(rec.kind).toBe("class");
+  expect(rec.container).toBe("M02F00720Commands");
+  expect(rec.id).toBe(`${COMMANDS}#M02F00720Commands.CUPrescription`);
+
+  const handle = symbols.find((s) => s.name === "Handle" && s.container?.endsWith("CUPrescriptionHandler"))!;
+  expect(handle.container).toBe("M02F00720Commands.CUPrescriptionHandler");
+  expect(handle.id).toBe(`${COMMANDS}#M02F00720Commands.CUPrescriptionHandler.Handle`);
+  expect(rawCalls).toContainEqual({ from: handle.id, callee: "Save", loc: { file: COMMANDS, line: 22 } });
+});
+
+test("interface is emitted with kind interface", () => {
+  const file = "HIS.Server/Service/M02/M02F00720Service.cs";
+  const { symbols } = parseCSharp(file, read(file));
+  expect(symbols.find((s) => s.name === "IM02F00720Service")?.kind).toBe("interface");
+  expect(symbols.filter((s) => s.name === "Save").map((s) => s.container)).toEqual([
+    "IM02F00720Service",
+    "M02F00720Service",
+  ]);
+});
+
+test("broken source yields parse_error and no symbols", () => {
+  const r = parseCSharp("Broken.cs", "class {");
+  expect(r.symbols).toEqual([]);
+  expect(r.warning).toEqual({ file: "Broken.cs", reason: "parse_error" });
+});
+
+test("source over 512KB yields too_large", () => {
+  const r = parseCSharp("Big.cs", "//" + "x".repeat(512 * 1024));
+  expect(r.symbols).toEqual([]);
+  expect(r.warning).toEqual({ file: "Big.cs", reason: "too_large" });
+});
