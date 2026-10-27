@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { throwIfSecrets } from "../engine/assemble.ts";
 import { buildIndex } from "../engine/build.ts";
 import { SecretFoundError } from "../engine/secrets.ts";
@@ -9,6 +9,9 @@ import { SecretFoundError } from "../engine/secrets.ts";
 const FIXTURE = join(import.meta.dir, "fixtures", "mini-his");
 const CONTROLLER = "HIS.API/Controllers/M02/M02F00720Controller.cs";
 const dirs: string[] = [];
+/** Copy the fixture without local engine state (a `.ctxhub` left by a manual index run). */
+const copyFixture = (dest: string) =>
+  cpSync(FIXTURE, dest, { recursive: true, filter: (src) => basename(src) !== ".ctxhub" });
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
   const p = Bun.spawn(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
@@ -31,7 +34,7 @@ async function commitAll(dir: string, message: string): Promise<void> {
 /** Fixture copy in a fresh git repo with two commits. */
 async function fixtureRepo(): Promise<string> {
   const dir = tempDir();
-  cpSync(FIXTURE, dir, { recursive: true });
+  copyFixture(dir);
   await git(dir, "init", "-q", "-b", "main");
   await git(dir, "config", "user.name", "Tester");
   await git(dir, "config", "user.email", "t@example.com");
@@ -215,7 +218,7 @@ describe("buildIndex", () => {
 
   test("non-git directory: walk output as is, empty git metadata", async () => {
     const dir = tempDir();
-    cpSync(FIXTURE, dir, { recursive: true });
+    copyFixture(dir);
     const { index, stats } = await buildIndex(dir, {});
     expect(stats.files).toBe(10);
     expect(index).toMatchObject({ branch: "", commit: "", ancestors: [], commits: [] });
