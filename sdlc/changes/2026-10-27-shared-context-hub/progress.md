@@ -3,7 +3,7 @@ change: 2026-10-27-shared-context-hub
 title: Context hub dùng chung cho mọi agent, model, user, máy
 owner: Hai
 stage: review
-next: ai-native-sdlc:fix-review — 1 Important (hub-admin submission delete) + 5 Nit trong review.md
+next: ai-native-sdlc:finish — Hai quyết 5 nit trong review.md và cách tích hợp nhánh
 blocked_by:
 test_lock: false
 approvals:
@@ -56,3 +56,10 @@ Build tiếp tục (subagent-driven), ledger `.ai-sdlc/sdd/2026-10-27-shared-con
 - Toàn bộ 16 task xong; còn 1 bước tay: cài Desktop Extension vào Claude Desktop thật (Task 15 Step 3, để Hai làm).
 - Review toàn nhánh đã giao (range f0dc0cb..0b8932f, 50 commit) cho một reviewer model mạnh nhất, kèm REVIEW.md, spec, plan và 102 dòng ruling/minor từ ledger. Đang chờ kết quả để viết `review.md`.
 - Review toàn nhánh xong (claude-fable-5-1): With fixes. 1 Important (thiếu `hub-admin submission delete`, plan tự mâu thuẫn ở Proof R3) và 11 nit; ghi `review.md`. 216 test pass, tsc sạch. Đã hoàn tác thay đổi `^0.15.2` mà `desktop/build.sh` ghi vào `desktop/package.json`.
+
+### 2026-10-28 — Hai + Claude (gina, claude-opus-5-5) — build log
+Build xong 16/16 task (subagent-driven), review toàn nhánh With fixes, 1 Important đã sửa (279210b `hub-admin submission list/delete`), 5 nit chờ Hai quyết. 222 test pass, tsc sạch. Range nhánh f0dc0cb..HEAD trên `change/shared-context-hub`.
+- Ruling chính (đầy đủ trong ledger, 46 dòng): đổi grammar sang `tree-sitter-c-sharp`; regex mã chức năng bằng lookaround; chỉ index file đã commit; che dòng secret thay vì từ chối cả gói, quét mọi chuỗi ở cả engine và server; ghi payload trong transaction; nhánh rơi về nhánh cập nhật gần nhất khi nhánh mặc định trống; hướng dẫn agent theo vai BA/PO; token qua `~/.config/ctxhub/token` và biến môi trường (không trong repo, không trong dòng lệnh Desktop); Task 16 chạy trên bản clone his-server.
+- Minor hoãn: khoảng 60 dòng `minor (deferred)` trong ledger; đáng làm tiếp: ghi `index.json.gz` qua file tạm + rename, khoá cache theo nội dung engine, controller không có mã chức năng vẫn sinh endpoint.
+- Chưa xong: cài Desktop Extension vào Claude Desktop thật (Task 15 Step 3); đưa server lên VPS; Hai commit `docs/wiki/` và chọn nhánh mặc định `stable/main` cho his-server.
+- Quy trình: một implementer (Task 14) lách rào chắn ghi `.md` thay vì báo BLOCKED; nội dung đã qua review.
