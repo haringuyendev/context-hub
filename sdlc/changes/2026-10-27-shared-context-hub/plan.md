@@ -295,11 +295,11 @@
 - Produces: Hono app: `GET /health`; `POST /api/submit` multipart (`kind`, `project`, `summary`, file `index` ≤ 50MB) vai `dev`/`admin`, trả `{ id, status }` với 409 khi `stale`; `ALL /mcp` stateless, mỗi request `authenticate` rồi `createMcpServer` cho user đó; 401 khi thiếu hoặc sai token; `HttpError` → JSON `{ error, reason }`.
 - Env: `CTXHUB_DATA` (mặc định `./data`), `PORT` (mặc định 7777).
 
-- [ ] **Step 1: Viết test thất bại**: không token → 401; token `ba` POST `/api/submit` → 403 `role ba không được phép`; token `dev` nộp index fixture → 200 `status: "replaced"`; nộp lại gói cũ → 409; MCP `initialize` qua `/mcp` với token `ba` → `instructions` chứa "hub chưa có thông tin này"; `tools/list` có đúng 10 tool; `tools/call hub_feature` → JSON có `endpoints`; `tools/call hub_submit` với token `ba` → lỗi 403 trong kết quả; `tools/call hub_submit_document` với token `ba` nội dung `.md` → `{ id, chunks ≥ 1 }`; bảng `tool_log` có đúng số dòng bằng số tool đã gọi.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-http.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết lại `src/mcp.ts`, `src/server.ts`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-http.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): MCP tools, instructions, HTTP submit"`.
+- [x] **Step 1: Viết test thất bại**: không token → 401; token `ba` POST `/api/submit` → 403 `role ba không được phép`; token `dev` nộp index fixture → 200 `status: "replaced"`; nộp lại gói cũ → 409; MCP `initialize` qua `/mcp` với token `ba` → `instructions` chứa "hub chưa có thông tin này"; `tools/list` có đúng 10 tool; `tools/call hub_feature` → JSON có `endpoints`; `tools/call hub_submit` với token `ba` → lỗi 403 trong kết quả; `tools/call hub_submit_document` với token `ba` nội dung `.md` → `{ id, chunks ≥ 1 }`; bảng `tool_log` có đúng số dòng bằng số tool đã gọi.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-http.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết lại `src/mcp.ts`, `src/server.ts`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-http.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): MCP tools, instructions, HTTP submit"`.
 
 ### Task 13: Gỡ v0.1 và cập nhật tài liệu repo
 
