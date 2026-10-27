@@ -3,11 +3,12 @@
   "version": "0.1.0",
   "description": "Shared project context for every agent, model, user and machine. Git-backed markdown, exposed via CLI, MCP and REST.",
   "type": "module",
-  "bin": { "ctxhub": "./src/cli.ts" },
+  "bin": { "ctxhub": "./src/cli.ts", "ctxhub-index": "./engine/cli.ts" },
   "scripts": {
     "cli": "bun src/cli.ts",
     "mcp": "bun src/mcp.ts",
     "serve": "bun src/server.ts",
+    "index": "bun engine/cli.ts",
     "test": "bun test"
   },
   "dependencies": {

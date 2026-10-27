@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildIndex } from "../engine/build.ts";
+import { SecretFoundError } from "../engine/secrets.ts";
+
+const FIXTURE = join(import.meta.dir, "fixtures", "mini-his");
+const CONTROLLER = "HIS.API/Controllers/M02/M02F00720Controller.cs";
+const dirs: string[] = [];
+
+async function git(cwd: string, ...args: string[]): Promise<string> {
+  const p = Bun.spawn(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  if (code !== 0) throw new Error(`git ${args.join(" ")}: ${err}`);
+  return out.trim();
+}
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "ctxhub-build-"));
+  dirs.push(dir);
+  return dir;
+}
+
+async function commitAll(dir: string, message: string): Promise<void> {
+  await git(dir, "add", "-A");
+  await git(dir, "commit", "-q", "-m", message);
+}
+
+/** Fixture copy in a fresh git repo with two commits. */
+async function fixtureRepo(): Promise<string> {
+  const dir = tempDir();
+  cpSync(FIXTURE, dir, { recursive: true });
+  await git(dir, "init", "-q", "-b", "main");
+  await git(dir, "config", "user.name", "Tester");
+  await git(dir, "config", "user.email", "t@example.com");
+  await git(dir, "config", "commit.gpgsign", "false");
+  await commitAll(dir, "chore: import");
+  writeFileSync(join(dir, "docs", "notes.md"), "# Notes\n\nM02F00720 ghi chú.\n");
+  await commitAll(dir, "docs(M02F00720): notes");
+  return dir;
+}
+
+const SECRET_CONTROLLER = `namespace HIS.API.Controllers.M02
+{
+    public class M02F00999Controller : ControllerBase
+    {
+        public void Connect()
+        {
+            var password = "supersecret123";
+        }
+    }
+}
+`;
+
+beforeEach(() => {
+  delete process.env.CTXHUB_WORKDIR;
+});
+
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+describe("buildIndex", () => {
+  test("fixture repo: features, endpoints, commits, ancestors, no warnings", async () => {
+    const dir = await fixtureRepo();
+    const { index, stats } = await buildIndex(dir, {});
+    const pkg = JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8"));
+
+    expect(index.engine_version).toBe(pkg.version);
+    expect(index.branch).toBe("main");
+    expect(index.commit).toBe(await git(dir, "rev-parse", "HEAD"));
+    expect(index.ancestors).toEqual([await git(dir, "rev-parse", "HEAD~1")]);
+    expect(index.commits.length).toBe(2);
+    expect(index.warnings).toEqual([]);
+
+    const m02 = index.features.find((f) => f.code === "M02F00720")!;
+    expect(m02).toMatchObject({ module: "M02", name: "Chỉ định thuốc, dịch truyền, y lệnh" });
+    expect(m02.files).toContain(CONTROLLER);
+    expect(m02.files).toContain("docs/specs/M02F00720-spec.md");
+    expect(index.features.find((f) => f.code === "IAMF40030")?.name).toBe("Quản lý người dùng");
+
+    expect(index.endpoints.length).toBeGreaterThanOrEqual(1);
+    expect(index.handlers.length).toBeGreaterThanOrEqual(1);
+    expect(index.services.length).toBeGreaterThanOrEqual(1);
+    expect(index.entities.length).toBeGreaterThanOrEqual(1);
+    expect(index.migrations.length).toBe(1);
+    expect(index.reports.map((r) => r.code)).toEqual(["R04R90001"]);
+    expect(index.tests.length).toBe(1);
+    expect(index.calls.length).toBeGreaterThanOrEqual(1);
+    expect(index.docs.every((d) => d.file.startsWith("docs/"))).toBe(true);
+
+    // body kept only under Controllers/, Features/Command|Query/, Service/
+    const withBody = index.symbols.filter((s) => s.body !== undefined).map((s) => s.loc.file);
+    expect(withBody).toContain(CONTROLLER);
+    expect(withBody.some((f) => f.startsWith("HIS.Tests/"))).toBe(false);
+    expect(index.symbols.find((s) => s.id === `${CONTROLLER}#M02F00720Controller.CUPrescription`)?.feature).toBe("M02F00720");
+
+    expect(stats.files).toBe(11);
+    expect(stats.parsed).toBe(6);
+    expect(stats.cached).toBe(0);
+    expect(existsSync(join(dir, ".ctxhub", "cache"))).toBe(true);
+  });
+
+  test("second run hits the cache; an edited file and --full are parsed again", async () => {
+    const dir = await fixtureRepo();
+    process.env.CTXHUB_WORKDIR = join(tempDir(), "work");
+    const first = await buildIndex(dir, {});
+    const second = await buildIndex(dir, {});
+    expect(second.stats.cached).toBe(first.stats.parsed);
+    expect(second.stats.parsed).toBe(0);
+    expect({ ...second.index, indexed_at: "" }).toEqual({ ...first.index, indexed_at: "" });
+    expect(existsSync(join(dir, ".ctxhub"))).toBe(false);
+
+    writeFileSync(join(dir, CONTROLLER), readFileSync(join(dir, CONTROLLER), "utf8") + "\n// edited\n");
+    const third = await buildIndex(dir, {});
+    expect(third.stats).toMatchObject({ parsed: 1, cached: first.stats.parsed - 1 });
+
+    const full = await buildIndex(dir, { full: true });
+    expect(full.stats).toMatchObject({ parsed: first.stats.parsed, cached: 0 });
+  });
+
+  test("untracked files are not indexed", async () => {
+    const dir = await fixtureRepo();
+    mkdirSync(join(dir, ".worktrees", "x"), { recursive: true });
+    writeFileSync(join(dir, ".worktrees", "x", "Skill.md"), "# M02F00720\n");
+    const { index, stats } = await buildIndex(dir, {});
+    expect(stats.files).toBe(11);
+    expect(index.docs.some((d) => d.file.includes(".worktrees"))).toBe(false);
+  });
+
+  test("a secret in a method body throws SecretFoundError with file, line and rule", async () => {
+    const dir = await fixtureRepo();
+    const file = "HIS.API/Controllers/M02/M02F00999Controller.cs";
+    writeFileSync(join(dir, file), SECRET_CONTROLLER);
+    await commitAll(dir, "feat: connect");
+    const err = await buildIndex(dir, {}).catch((e) => e);
+    expect(err).toBeInstanceOf(SecretFoundError);
+    expect((err as SecretFoundError).hits).toEqual([{ file, line: 7, rule: "password_assign" }]);
+    expect((err as Error).message).not.toContain("supersecret123");
+  });
+
+  test("a parse error becomes a warning, not a failure", async () => {
+    const dir = tempDir();
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src", "Broken.cs"), "public class Broken { void X( { }");
+    const { index } = await buildIndex(dir, {});
+    expect(index.warnings).toEqual([{ file: "src/Broken.cs", reason: "parse_error" }]);
+  });
+
+  test("non-git directory: walk output as is, empty git metadata", async () => {
+    const dir = tempDir();
+    cpSync(FIXTURE, dir, { recursive: true });
+    const { index, stats } = await buildIndex(dir, {});
+    expect(stats.files).toBe(10);
+    expect(index).toMatchObject({ branch: "", commit: "", ancestors: [], commits: [] });
+    expect(index.features.some((f) => f.code === "M02F00720")).toBe(true);
+  });
+
+  test("empty repo gives an empty index", async () => {
+    const dir = tempDir();
+    await git(dir, "init", "-q", "-b", "main");
+    const { index, stats } = await buildIndex(dir, {});
+    expect(stats).toMatchObject({ files: 0, parsed: 0, cached: 0 });
+    expect(index).toMatchObject({ commit: "", features: [], symbols: [], docs: [], warnings: [] });
+  });
+});
