@@ -215,11 +215,11 @@
 - Produces: `createUser(db, name, role) -> { token: string }` (token `ch_` + 32 ký tự `[A-Za-z0-9]`, lưu SHA-256 hex), `revokeUser(db, name)`, `authenticate(db, bearer: string) -> { id; name; role } | null` (null khi revoked), `requireRole(user, ...roles)` ném `HttpError(403, "role <r> không được phép")`.
 - Produces: CLI `hub-admin user add <name> --role ba|dev|admin` (in token một lần), `user revoke <name>`, `user list`, `project add <slug> <name> --default-branch <b>`; đường dẫn DB từ `CTXHUB_DATA` (mặc định `./data`), file `hub.sqlite`.
 
-- [ ] **Step 1: Viết test thất bại**: tạo user `linh` vai `ba` → token bắt đầu `ch_`, dài 35; `authenticate` với token đúng → vai `ba`; sai → null; sau `revokeUser` → null; `requireRole(ba, "dev")` ném 403.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-auth.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết 3 file.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-auth.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src/db.ts src/auth.ts src/admin.ts tests && git commit -m "feat(server): sqlite schema, users, hub-admin"`.
+- [x] **Step 1: Viết test thất bại**: tạo user `linh` vai `ba` → token bắt đầu `ch_`, dài 35; `authenticate` với token đúng → vai `ba`; sai → null; sau `revokeUser` → null; `requireRole(ba, "dev")` ném 403.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-auth.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết 3 file.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-auth.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src/db.ts src/auth.ts src/admin.ts tests && git commit -m "feat(server): sqlite schema, users, hub-admin"`.
 
 ### Task 9: Nhận gói `code-index` và thứ tự tổ tiên
 
