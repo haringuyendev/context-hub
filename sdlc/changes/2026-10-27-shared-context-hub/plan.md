@@ -128,11 +128,11 @@
 - Produces: `extractMigration(file, sql, cfg) -> Migration` (`date` = 8 số đầu tên file, `name` = phần còn lại, `statements` = các dòng bắt đầu bằng `CREATE|ALTER|DROP|INSERT|UPDATE` không phân biệt hoa thường, cắt 200 ký tự).
 - Produces: `extractReport(file) -> Report` (`code` = tên file bỏ đuôi), `extractTest(file, cfg) -> TestFile`.
 
-- [ ] **Step 1: Viết test thất bại** trên fixture: endpoint `POST api/M02F00720/CUPrescription` có `sends: "M02F00720Commands.CUPrescription"`, `feature: "M02F00720"`; handler `request: "CUPrescription"`, `kind: "command"`, `body` không rỗng; service `class: "M02F00720Service"` có `deps` chứa `HIS_DBContext`; entity `table: "M02_Prescription"` có prop `Frequency`; migration `date: "20260617"`, `module: "M02"`, `statements[0]` bắt đầu `ALTER TABLE`; report `code: "R04R90001"`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-extract.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết 6 extractor.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-extract.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine/extract tests && git commit -m "feat(engine): his-server convention extractors"`.
+- [x] **Step 1: Viết test thất bại** trên fixture: endpoint `POST api/M02F00720/CUPrescription` có `sends: "M02F00720Commands.CUPrescription"`, `feature: "M02F00720"`; handler `request: "CUPrescription"`, `kind: "command"`, `body` không rỗng; service `class: "M02F00720Service"` có `deps` chứa `HIS_DBContext`; entity `table: "M02_Prescription"` có prop `Frequency`; migration `date: "20260617"`, `module: "M02"`, `statements[0]` bắt đầu `ALTER TABLE`; report `code: "R04R90001"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-extract.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết 6 extractor.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-extract.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine/extract tests && git commit -m "feat(engine): his-server convention extractors"`.
 
 ### Task 4: Phân giải lời gọi theo tên
 
