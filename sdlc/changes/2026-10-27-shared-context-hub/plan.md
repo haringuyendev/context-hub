@@ -359,13 +359,13 @@
 
 **Interfaces:** không có.
 
-- [ ] **Step 1: Khởi động server local.** Run: `CTXHUB_DATA=./data PORT=7777 bun src/server.ts` Expected: `listening on :7777`.
-- [ ] **Step 2: Tạo dự án và tài khoản.** Run: `bun src/admin.ts project add his-server "HIS Server" --default-branch main && bun src/admin.ts user add hai --role admin && bun src/admin.ts user add dev1 --role dev && bun src/admin.ts user add linh --role ba` Expected: 3 token in ra.
-- [ ] **Step 3: Setup và nộp index thật.** Run: `cd /Users/nguyenhoanghai1502/MedViet/Backend/his-server && CTXHUB_TOKEN=<dev1> bun .../engine/cli.ts setup --project his-server --server http://localhost:7777 && bun .../engine/cli.ts run --full && bun .../engine/cli.ts submit` Expected: `submitted #1 (replaced)`; thời gian và kích thước thoả R11.
-- [ ] **Step 4: Nộp một đặc tả thật** (`docs/specs/M02F40010-LaborChart-Integration.md` của his-server) qua `hub_submit_document` bằng Claude Code với token `linh`. Expected: `chunks ≥ 1`.
-- [ ] **Step 5: Năm câu hỏi chuẩn R15** qua Claude Code (plugin cài từ thư mục `plugin/`, token `linh`): "Tính năng chỉ định thuốc có cảnh báo tương tác chưa?", "Bug ký tablet ở M02F30000 có thể do đâu?", "Sửa M02F00720Service ảnh hưởng gì?", "dev1 đang làm tới đâu?", "Dự án có những gì?". Expected: mỗi câu trả lời có mục Nguồn với file, dòng, commit và kết thúc bằng Gợi ý task; không câu nào bịa mã chức năng không có trong `hub_features`. Chép 5 câu trả lời vào `docs/local-run.md`.
-- [ ] **Step 6: Hook thật.** Trong his-server tạo một commit rỗng (`git commit --allow-empty -m "chore(M02F00720): test ctxhub hook"`), chờ `.git/ctxhub.log` → Expected: dòng `submitted #2 (replaced)` dưới 10 giây; `hub_timeline(author: dev1)` thấy 2 gói. Xoá commit thử bằng `git reset --hard HEAD~1`.
-- [ ] **Step 7: Ghi kết quả đo vào progress.md và commit.** Run: `git add docs/local-run.md sdlc && git commit -m "docs: local end-to-end run on his-server"`.
+- [x] **Step 1: Khởi động server local.** Run: `CTXHUB_DATA=./data PORT=7777 bun src/server.ts` Expected: `listening on :7777`.
+- [x] **Step 2: Tạo dự án và tài khoản.** Run: `bun src/admin.ts project add his-server "HIS Server" --default-branch main && bun src/admin.ts user add hai --role admin && bun src/admin.ts user add dev1 --role dev && bun src/admin.ts user add linh --role ba` Expected: 3 token in ra.
+- [x] **Step 3: Setup và nộp index thật.** Run: `cd /Users/nguyenhoanghai1502/MedViet/Backend/his-server && CTXHUB_TOKEN=<dev1> bun .../engine/cli.ts setup --project his-server --server http://localhost:7777 && bun .../engine/cli.ts run --full && bun .../engine/cli.ts submit` Expected: `submitted #1 (replaced)`; thời gian và kích thước thoả R11.
+- [x] **Step 4: Nộp một đặc tả thật** (`docs/specs/M02F40010-LaborChart-Integration.md` của his-server) qua `hub_submit_document` bằng Claude Code với token `linh`. Expected: `chunks ≥ 1`.
+- [x] **Step 5: Năm câu hỏi chuẩn R15** qua Claude Code (plugin cài từ thư mục `plugin/`, token `linh`): "Tính năng chỉ định thuốc có cảnh báo tương tác chưa?", "Bug ký tablet ở M02F30000 có thể do đâu?", "Sửa M02F00720Service ảnh hưởng gì?", "dev1 đang làm tới đâu?", "Dự án có những gì?". Expected: mỗi câu trả lời có mục Nguồn với file, dòng, commit và kết thúc bằng Gợi ý task; không câu nào bịa mã chức năng không có trong `hub_features`. Chép 5 câu trả lời vào `docs/local-run.md`.
+- [x] **Step 6: Hook thật.** Trong his-server tạo một commit rỗng (`git commit --allow-empty -m "chore(M02F00720): test ctxhub hook"`), chờ `.git/ctxhub.log` → Expected: dòng `submitted #2 (replaced)` dưới 10 giây; `hub_timeline(author: dev1)` thấy 2 gói. Xoá commit thử bằng `git reset --hard HEAD~1`.
+- [x] **Step 7: Ghi kết quả đo vào progress.md và commit.** Run: `git add docs/local-run.md sdlc && git commit -m "docs: local end-to-end run on his-server"`.
 
 ## Risks
 

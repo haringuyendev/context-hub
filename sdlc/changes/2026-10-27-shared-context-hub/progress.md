@@ -3,7 +3,7 @@ change: 2026-10-27-shared-context-hub
 title: Context hub dùng chung cho mọi agent, model, user, máy
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 16 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
+next: ai-native-sdlc:review — review toàn nhánh (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
 blocked_by:
 test_lock: false
 approvals:
@@ -50,3 +50,7 @@ Build tiếp tục (subagent-driven), ledger `.ai-sdlc/sdd/2026-10-27-shared-con
 - Ruling Task 16: chạy setup/hook/submit trên bản `git clone --local` của his-server trong scratchpad, không cài hook hay ghi file vào checkout his-server thật và không ghi `~/.config` thật; lệnh cài thật ghi trong hướng dẫn cho Hai.
 - Task 15 xong (ffe824d..32676aa, 1 vòng sửa: ghi chú https cho VPS, token qua biến môi trường thay vì dòng lệnh, hướng dẫn cài tay macOS). Bước 3 (cài vào Claude Desktop thật) chưa làm, để Hai làm; rủi ro: Claude Desktop có thể thay `${AUTH_HEADER}` trong args, nếu lỗi thì quay về token trong args. 216 test pass.
 - Task 16 đang làm (trên bản clone his-server trong scratchpad).
+- Task 16 đã giao (sau commit e1653e6): chạy server local, index + submit his-server từ bản clone, nộp đặc tả M02F40010 và danh mục chức năng, 5 câu hỏi chuẩn qua cầu nối Claude Desktop với token BA, đo hook commit→submit. Kết quả ghi vào `docs/local-run.md`. Rủi ro: phát hiện sai ở bước này sẽ được ghi lại, không sửa code trong Task 16.
+- Task 16 xong (e1653e6..b289df8, 1 vòng sửa: bỏ con số không có nguồn trong câu trả lời). Số đo trên bản clone his-server: index 937 file 4593 ms, gói 1222 KB, 22 dòng secret bị che, 1 file lỗi parse; tài liệu 23 + 6 đoạn; hook commit→submitted 3.9 s; 5 câu hỏi chuẩn trả lời qua cầu nối Claude Desktop với token BA, đều có nguồn. Kết quả trong `docs/local-run.md`.
+- Phát hiện từ Task 16 (chưa sửa, chuyển review toàn nhánh): chỉ 6/79 chức năng có tên (danh mục his-server chưa commit); `hub_get` trên class chỉ trả dòng đầu; tài liệu nộp 2 lần bị lặp trong tìm kiếm; gán migration/entity cho chức năng còn rộng; tìm không dấu còn nhiễu; nhánh mặc định `main` khác `stable/main` của his-server.
+- Toàn bộ 16 task xong; còn 1 bước tay: cài Desktop Extension vào Claude Desktop thật (Task 15 Step 3, để Hai làm).
