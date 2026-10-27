@@ -1,0 +1,49 @@
+import { Glob } from "bun";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+import type { CtxhubConfig } from "./config.ts";
+
+const EXTENSIONS = [".cs", ".sql", ".md", ".repx"];
+
+/**
+ * Exclude patterns are gitignore-like: a pattern with no "/" matches the file
+ * name at any depth; a pattern with "/" matches the repo-relative path, and
+ * also under any parent directory.
+ */
+function compileExclude(patterns: string[]): (rel: string) => boolean {
+  const matchers = patterns.map((p) => {
+    if (!p.includes("/")) {
+      const g = new Glob(p);
+      return (rel: string) => g.match(rel.slice(rel.lastIndexOf("/") + 1));
+    }
+    const a = new Glob(p);
+    const b = new Glob(`**/${p}`);
+    return (rel: string) => a.match(rel) || b.match(rel);
+  });
+  return (rel) => matchers.some((m) => m(rel));
+}
+
+/** Repo-relative posix paths of indexable files, sorted ascending. */
+export async function walk(repoRoot: string, cfg: CtxhubConfig): Promise<string[]> {
+  const excluded = compileExclude(cfg.exclude);
+  const out: string[] = [];
+
+  async function visit(rel: string): Promise<void> {
+    const entries = await readdir(join(repoRoot, rel), { withFileTypes: true });
+    for (const e of entries) {
+      const childRel = rel === "" ? e.name : `${rel}/${e.name}`;
+      if (e.isDirectory()) {
+        // a directory is pruned when a file directly inside it would be excluded (e.g. "bin/**")
+        if (excluded(childRel) || excluded(`${childRel}/x`)) continue;
+        await visit(childRel);
+      } else if (e.isFile()) {
+        if (!EXTENSIONS.some((x) => e.name.endsWith(x))) continue;
+        if (excluded(childRel)) continue;
+        out.push(childRel);
+      }
+    }
+  }
+
+  await visit("");
+  return out.sort();
+}
