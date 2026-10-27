@@ -9,6 +9,7 @@
     "mcp": "bun src/mcp.ts",
     "serve": "bun src/server.ts",
     "index": "bun engine/cli.ts",
+    "admin": "bun src/admin.ts",
     "test": "bun test"
   },
   "dependencies": {
