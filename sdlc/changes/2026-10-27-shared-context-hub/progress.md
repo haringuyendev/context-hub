@@ -2,8 +2,8 @@
 change: 2026-10-27-shared-context-hub
 title: Context hub dùng chung cho mọi agent, model, user, máy
 owner: Hai
-stage: build
-next: ai-native-sdlc:review — review toàn nhánh (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
+stage: review
+next: ai-native-sdlc:fix-review — 1 Important (hub-admin submission delete) + 5 Nit trong review.md
 blocked_by:
 test_lock: false
 approvals:
@@ -55,3 +55,4 @@ Build tiếp tục (subagent-driven), ledger `.ai-sdlc/sdd/2026-10-27-shared-con
 - Phát hiện từ Task 16 (chưa sửa, chuyển review toàn nhánh): chỉ 6/79 chức năng có tên (danh mục his-server chưa commit); `hub_get` trên class chỉ trả dòng đầu; tài liệu nộp 2 lần bị lặp trong tìm kiếm; gán migration/entity cho chức năng còn rộng; tìm không dấu còn nhiễu; nhánh mặc định `main` khác `stable/main` của his-server.
 - Toàn bộ 16 task xong; còn 1 bước tay: cài Desktop Extension vào Claude Desktop thật (Task 15 Step 3, để Hai làm).
 - Review toàn nhánh đã giao (range f0dc0cb..0b8932f, 50 commit) cho một reviewer model mạnh nhất, kèm REVIEW.md, spec, plan và 102 dòng ruling/minor từ ledger. Đang chờ kết quả để viết `review.md`.
+- Review toàn nhánh xong (claude-fable-5-1): With fixes. 1 Important (thiếu `hub-admin submission delete`, plan tự mâu thuẫn ở Proof R3) và 11 nit; ghi `review.md`. 216 test pass, tsc sạch. Đã hoàn tác thay đổi `^0.15.2` mà `desktop/build.sh` ghi vào `desktop/package.json`.
