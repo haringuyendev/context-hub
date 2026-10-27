@@ -1,23 +1,44 @@
 export type SecretHit = { line: number; rule: string };
 export type SecretLocation = { file: string; line: number; rule: string };
 
-const RULES: [string, RegExp][] = [
-  ["aws_key", /AKIA[0-9A-Z]{16}/],
-  ["private_key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
-  ["password_assign", /(password|passwd|pwd|secret|token|api[_-]?key)\s*[=:]\s*["']?[^\s"']{8,}/i],
-  ["connection_string", /(Server|Data Source|Host)=.*;.*(Password|Pwd)=/],
-  ["bearer", /Bearer [A-Za-z0-9\-_\.]{20,}/],
+/** A rule with an optional post-match check; a match counts only when `accept` returns true. */
+type Rule = { name: string; re: RegExp; accept?: (match: string) => boolean };
+
+/** Value part of a `password_assign` match: what follows `=`/`:`, spaces and an optional quote. */
+const ASSIGNED_VALUE = /[=:]\s*["']?(.*)$/;
+/** C# literal keywords assigned as defaults (`CancellationToken cancellationToken = default`), not secrets. */
+const LITERAL_KEYWORD = /^(default|null|true|false|string\.Empty|String\.Empty)(?![A-Za-z0-9_])/;
+
+const RULES: Rule[] = [
+  { name: "aws_key", re: /AKIA[0-9A-Z]{16}/ },
+  { name: "private_key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
+  {
+    name: "password_assign",
+    re: /(password|passwd|pwd|secret|token|api[_-]?key)\s*[=:]\s*["']?[^\s"']{8,}/i,
+    // documented exception: the assigned value is a C# literal keyword
+    accept: (m) => !LITERAL_KEYWORD.test(ASSIGNED_VALUE.exec(m)?.[1] ?? ""),
+  },
+  { name: "connection_string", re: /(Server|Data Source|Host)=.*;.*(Password|Pwd)=/ },
+  { name: "bearer", re: /Bearer [A-Za-z0-9\-_\.]{20,}/ },
 ];
 
 /** Lines mentioning these are documentation samples, not secrets (matched case-insensitively). */
 const IGNORE = /example|placeholder|xxx/i;
+
+/** Cheap `test` first; only a rule with a post-check walks every match on the line. */
+function hasHit(line: string, { re, accept }: Rule): boolean {
+  if (!re.test(line)) return false;
+  if (!accept) return true;
+  for (const m of line.matchAll(new RegExp(re.source, `${re.flags}g`))) if (accept(m[0])) return true;
+  return false;
+}
 
 /** One hit per (line, rule); `line` is 1-based within `text`. Never returns the matched text. */
 export function scanSecrets(text: string): SecretHit[] {
   const hits: SecretHit[] = [];
   text.split(/\r?\n/).forEach((s, i) => {
     if (IGNORE.test(s)) return;
-    for (const [rule, re] of RULES) if (re.test(s)) hits.push({ line: i + 1, rule });
+    for (const rule of RULES) if (hasHit(s, rule)) hits.push({ line: i + 1, rule: rule.name });
   });
   return hits;
 }

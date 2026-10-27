@@ -27,6 +27,18 @@ describe("scanSecrets", () => {
     expect(scanSecrets(`Pwd=short`)).toEqual([]);
   });
 
+  test("password_assign ignores C# literal keywords as the value", () => {
+    expect(scanSecrets("Task Handle(Q q, CancellationToken cancellationToken = default)")).toEqual([]);
+    expect(scanSecrets("string token = null;")).toEqual([]);
+    expect(scanSecrets("var apiKey = String.Empty;")).toEqual([]);
+    expect(scanSecrets('password = "defaultpass123"')).toEqual([{ line: 1, rule: "password_assign" }]);
+    expect(scanSecrets("token = defaultTokenValue123")).toEqual([{ line: 1, rule: "password_assign" }]);
+    // a keyword match does not hide a real one later on the same line
+    expect(scanSecrets('f(CancellationToken cancellationToken = default, string pwd = "hunter2222")')).toEqual([
+      { line: 1, rule: "password_assign" },
+    ]);
+  });
+
   test("redactLines replaces each hit line with the marker and keeps the line count", () => {
     const text = `{\r\n  ok();\r\n  var pwd = "supersecret123";\r\n}`;
     const out = redactLines(text, (rule) => `/* [ctxhub: redacted ${rule}] */`);
