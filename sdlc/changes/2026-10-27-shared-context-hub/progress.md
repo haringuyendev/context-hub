@@ -3,7 +3,7 @@ change: 2026-10-27-shared-context-hub
 title: Context hub dùng chung cho mọi agent, model, user, máy
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 7 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
+next: ai-native-sdlc:build — Task 8 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
 blocked_by:
 test_lock: false
 approvals:
@@ -32,5 +32,9 @@ Build đang chạy (subagent-driven), ledger ở `.ai-sdlc/sdd/2026-10-27-shared
 - Task 1 xong (d28c169, review sạch, 5 minor hoãn): implementer dừng hỏi vì regex mã chức năng trong plan không khớp `M02F00720`; ruling regex mới bằng lookaround.
 - Task 2 xong (021a860..33a51c4, 1 vòng sửa: chữ ký thuộc tính). Ruling thêm `kind: "property"` cho entity props.
 - Commit trong phiên: `chore: ignore .ai-sdlc build workspace`, d28c169, `sdlc(shared-context-hub): task 1 complete`.
-- Task 3 xong (ef7da2b..256ba5d, review sạch). Task 4 xong (621df36..cda3578, review sạch). Task 5 xong (833f005..f55a494, review sạch). Task 6 xong (7a398a2..badefcd, review sạch). Task 7 đang làm. Còn dở: Task 7 đến 16.
-- Rủi ro: regex mã chức năng là nền của mọi task sau; nếu còn sai sẽ lan xuống extractor và truy vấn.
+- Task 3 xong (ef7da2b..256ba5d, review sạch). Task 4 xong (621df36..cda3578, review sạch). Task 5 xong (833f005..f55a494, review sạch). Task 6 xong (7a398a2..badefcd, review sạch).
+- Task 7 xong (a6c9efc..a55266f, 1 vòng sửa: secret lọt qua trường chưa quét). Ruling: che dòng secret thay vì từ chối cả gói; quét mọi chuỗi trong index; `password_assign` bỏ qua giá trị là từ khoá C# (`default`, `null`…).
+- Số đo Task 7 Step 5 trên his-server thật (CTXHUB_WORKDIR ở scratchpad, không ghi vào his-server): full 4145 ms, lần hai 1131 ms, gói 1222 KB; 937 file; 22 dòng secret bị che; 1 file lỗi parse (`M06F00220Service.cs`).
+- Phát hiện cần Hai xử lý ở his-server: `docs/wiki/` (danh mục tên chức năng) chưa commit nên chỉ 6/79 chức năng có tên; 3 dòng có thể là mật khẩu viết cứng: `UseController.cs:30`, `SAMF00001Service.cs:186`, `SAMF00001Service.cs:204`.
+- Task 8 đang làm. Còn dở: Task 8 đến 16.
+- Rủi ro: quy tắc secret còn bắt nhầm vài chữ ký có giá trị mặc định dạng hằng số (mất chữ ký, không lộ secret).

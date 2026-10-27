@@ -197,12 +197,12 @@
 - Produces: `buildIndex(repoRoot: string, opts: { full?: boolean }) -> Promise<{ index: IndexJson; stats: { files: number; parsed: number; cached: number; ms: number } }>`. Cache: `.ctxhub/cache/<sha1-of-content>.json` giữ kết quả `parseCSharp`; `full: true` bỏ cache. `features[]` = hợp của mã thấy ở mọi bảng; `name` từ catalog, dự phòng `firstSummaryComment`. `engine_version` = `version` trong `package.json`. Trước khi trả: chạy `scanSecrets` trên mọi `body`, `statements`, `docs[].text`; có hit → ném `SecretFoundError` với danh sách `{ file, line, rule }`.
 - Produces: CLI `ctxhub-index run [--full] [--out <path>]`: ghi `.ctxhub/index.json.gz` (gzip của JSON) và `.ctxhub/index.meta.json` (`{ commit, branch, size_bytes, ms, warnings: number }`); in một dòng `indexed <files> files in <ms>ms, <size>KB, <warnings> warnings`; thoát 2 khi `SecretFoundError`, in từng hit.
 
-- [ ] **Step 1: Viết test thất bại** `engine-secrets`: 5 rule mỗi rule một mẫu khớp và một mẫu `example` không khớp. `engine-build`: trên repo git tạm từ fixture (bỏ `.env` khỏi walk nên không có secret) → `index.features` có `M02F00720` với `name` đúng, `endpoints.length ≥ 1`, `commits.length ≥ 1`, `ancestors` đúng, `warnings` rỗng; chạy lần 2 `stats.cached === stats.files parsed lần 1`; thêm file có `password = "supersecret123"` vào thân method → `buildIndex` ném `SecretFoundError`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-secrets.test.ts tests/engine-build.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết 4 file.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-*.test.ts` Expected: PASS, tất cả test engine.
-- [ ] **Step 5: Đo trên his-server thật (chỉ đo, không nộp).** Run: `cd /Users/nguyenhoanghai1502/MedViet/Backend/his-server && bun /Users/nguyenhoanghai1502/Workspace/context_hub/engine/cli.ts run --full && bun .../engine/cli.ts run` Expected: dòng tổng kết lần 1 `< 60000ms`, lần 2 `< 10000ms`, size `< 20480KB`. Ghi 3 số vào progress.md. Nếu vượt, tối ưu trước khi commit (không nâng ngưỡng).
-- [ ] **Step 6: Commit.** Run: `git add engine package.json tests && git commit -m "feat(engine): build, cache, secret scan, CLI"`.
+- [x] **Step 1: Viết test thất bại** `engine-secrets`: 5 rule mỗi rule một mẫu khớp và một mẫu `example` không khớp. `engine-build`: trên repo git tạm từ fixture (bỏ `.env` khỏi walk nên không có secret) → `index.features` có `M02F00720` với `name` đúng, `endpoints.length ≥ 1`, `commits.length ≥ 1`, `ancestors` đúng, `warnings` rỗng; chạy lần 2 `stats.cached === stats.files parsed lần 1`; thêm file có `password = "supersecret123"` vào thân method → `buildIndex` ném `SecretFoundError`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-secrets.test.ts tests/engine-build.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết 4 file.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-*.test.ts` Expected: PASS, tất cả test engine.
+- [x] **Step 5: Đo trên his-server thật (chỉ đo, không nộp).** Run: `cd /Users/nguyenhoanghai1502/MedViet/Backend/his-server && bun /Users/nguyenhoanghai1502/Workspace/context_hub/engine/cli.ts run --full && bun .../engine/cli.ts run` Expected: dòng tổng kết lần 1 `< 60000ms`, lần 2 `< 10000ms`, size `< 20480KB`. Ghi 3 số vào progress.md. Nếu vượt, tối ưu trước khi commit (không nâng ngưỡng).
+- [x] **Step 6: Commit.** Run: `git add engine package.json tests && git commit -m "feat(engine): build, cache, secret scan, CLI"`.
 
 ### Task 8: SQLite, tài khoản và `hub-admin`
 
