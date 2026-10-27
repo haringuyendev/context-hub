@@ -250,11 +250,11 @@
 - Produces: `ingestDocument(db, dataDir, { user, project, filename, bytes, note? }) -> { id; chunks: number; reason? }` (chunk bằng `chunkMarkdown` từ Task 6 với `file = filename`; secret → 422; `unsupported` → 422; `no_text` → lưu gói, 0 chunk, trả `reason`).
 - Produces: `ingestSessionNote(db, dataDir, { user, project, repo, branch, commit, text }) -> { id }` (kind `session-note`, text thành 1 chunk, secret → 422).
 
-- [ ] **Step 1: Viết test thất bại**: `.md` → ≥ 1 chunk; `.docx` → text chứa câu đã biết; `.pdf` có chữ → ≥ 1 chunk; `scan.pdf` → `chunks: 0`, `reason: "no_text"`; `.xlsx` → 422 `unsupported`; note chứa `AKIAABCDEFGHIJKLMNOP` → 422.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-documents.test.ts` Expected: FAIL.
-- [ ] **Step 3: Cài 2 gói, viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-documents.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src package.json bun.lock tests && git commit -m "feat(server): ingest documents and session notes"`.
+- [x] **Step 1: Viết test thất bại**: `.md` → ≥ 1 chunk; `.docx` → text chứa câu đã biết; `.pdf` có chữ → ≥ 1 chunk; `scan.pdf` → `chunks: 0`, `reason: "no_text"`; `.xlsx` → 422 `unsupported`; note chứa `AKIAABCDEFGHIJKLMNOP` → 422.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-documents.test.ts` Expected: FAIL.
+- [x] **Step 3: Cài 2 gói, viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-documents.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src package.json bun.lock tests && git commit -m "feat(server): ingest documents and session notes"`.
 
 ### Task 11: Truy vấn đọc có `source`
 

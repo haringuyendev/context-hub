@@ -3,7 +3,7 @@ change: 2026-10-27-shared-context-hub
 title: Context hub dùng chung cho mọi agent, model, user, máy
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 10 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
+next: ai-native-sdlc:build — Task 11 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
 blocked_by:
 test_lock: false
 approvals:
@@ -36,5 +36,5 @@ Build đang chạy (subagent-driven), ledger ở `.ai-sdlc/sdd/2026-10-27-shared
 - Task 7 xong (a6c9efc..a55266f, 1 vòng sửa: secret lọt qua trường chưa quét). Ruling: che dòng secret thay vì từ chối cả gói; quét mọi chuỗi trong index; `password_assign` bỏ qua giá trị là từ khoá C# (`default`, `null`…).
 - Số đo Task 7 Step 5 trên his-server thật (CTXHUB_WORKDIR ở scratchpad, không ghi vào his-server): full 4145 ms, lần hai 1131 ms, gói 1222 KB; 937 file; 22 dòng secret bị che; 1 file lỗi parse (`M06F00220Service.cs`).
 - Phát hiện cần Hai xử lý ở his-server: `docs/wiki/` (danh mục tên chức năng) chưa commit nên chỉ 6/79 chức năng có tên; 3 dòng có thể là mật khẩu viết cứng: `UseController.cs:30`, `SAMF00001Service.cs:186`, `SAMF00001Service.cs:204`.
-- Task 8 xong (dc97c26..05e20f3, review sạch): SQLite + FTS bỏ dấu, tài khoản, hub-admin. Task 9 xong (3884f15..d5cc9de, 1 vòng sửa: ghi file gói trong transaction để lỗi ghi không để lại dữ liệu mồ côi). Task 10 đang làm. Còn dở: Task 10 đến 16.
+- Task 8 xong (dc97c26..05e20f3, review sạch): SQLite + FTS bỏ dấu, tài khoản, hub-admin. Task 9 xong (3884f15..d5cc9de, 1 vòng sửa: ghi file gói trong transaction để lỗi ghi không để lại dữ liệu mồ côi). Task 10 xong (d548e37..1f356fd, review sạch): tài liệu PDF/DOCX/MD/TXT và session-note. Task 11 đang làm. Còn dở: Task 11 đến 16.
 - Rủi ro: quy tắc secret còn bắt nhầm vài chữ ký có giá trị mặc định dạng hằng số (mất chữ ký, không lộ secret).
