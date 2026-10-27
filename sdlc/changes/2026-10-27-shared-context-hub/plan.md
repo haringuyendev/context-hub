@@ -144,11 +144,11 @@
 - Consumes: `Symbol`, `Call`, `rawCalls` (Task 2).
 - Produces: `resolveCalls(symbols: Symbol[], rawCalls: {from: string; callee: string}[]) -> Call[]`. Quy tắc: `callee` dạng `A.B` khớp symbol method tên `B` có container `A` hoặc container là class hiện thực interface `IA` (bỏ chữ `I` đầu); `callee` dạng `B` khớp mọi method tên `B` trong cùng file trước, nếu không có thì mọi method tên `B` trong repo (tối đa 5 ứng viên, hơn thì bỏ và không tạo cạnh). Loại trùng. Luôn `resolution: "by-name"`.
 
-- [ ] **Step 1: Viết test thất bại**: từ fixture, có cạnh `from` = id của method `M02F00720Controller.CUPrescription`, `to` = id của symbol `M02F00720Commands.CUPrescription` (request record, không phải handler); callee `Send` không tạo cạnh vì không có symbol tên `Send` trong repo; callee `Validate` xuất hiện ở 6 file khác nhau → không tạo cạnh; callee `IM02F00720Service.Save` khớp method `Save` của class `M02F00720Service`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-calls.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết `engine/calls.ts`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-calls.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine/calls.ts tests && git commit -m "feat(engine): by-name call resolution"`.
+- [x] **Step 1: Viết test thất bại**: từ fixture, có cạnh `from` = id của method `M02F00720Controller.CUPrescription`, `to` = id của symbol `M02F00720Commands.CUPrescription` (request record, không phải handler); callee `Send` không tạo cạnh vì không có symbol tên `Send` trong repo; callee `Validate` xuất hiện ở 6 file khác nhau → không tạo cạnh; callee `IM02F00720Service.Save` khớp method `Save` của class `M02F00720Service`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-calls.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết `engine/calls.ts`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-calls.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine/calls.ts tests && git commit -m "feat(engine): by-name call resolution"`.
 
 ### Task 5: Git: commit, tổ tiên, nhánh
 

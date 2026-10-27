@@ -3,7 +3,7 @@ change: 2026-10-27-shared-context-hub
 title: Context hub dùng chung cho mọi agent, model, user, máy
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 4 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
+next: ai-native-sdlc:build — Task 5 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
 blocked_by:
 test_lock: false
 approvals:
@@ -32,5 +32,5 @@ Build đang chạy (subagent-driven), ledger ở `.ai-sdlc/sdd/2026-10-27-shared
 - Task 1 xong (d28c169, review sạch, 5 minor hoãn): implementer dừng hỏi vì regex mã chức năng trong plan không khớp `M02F00720`; ruling regex mới bằng lookaround.
 - Task 2 xong (021a860..33a51c4, 1 vòng sửa: chữ ký thuộc tính). Ruling thêm `kind: "property"` cho entity props.
 - Commit trong phiên: `chore: ignore .ai-sdlc build workspace`, d28c169, `sdlc(shared-context-hub): task 1 complete`.
-- Task 3 xong (ef7da2b..256ba5d, review sạch). Task 4 đang làm. Còn dở: Task 4 đến 16.
+- Task 3 xong (ef7da2b..256ba5d, review sạch). Task 4 xong (621df36..cda3578, review sạch). Task 5 đang làm. Còn dở: Task 5 đến 16.
 - Rủi ro: regex mã chức năng là nền của mọi task sau; nếu còn sai sẽ lan xuống extractor và truy vấn.
