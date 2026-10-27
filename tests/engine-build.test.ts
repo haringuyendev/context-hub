@@ -149,6 +149,41 @@ describe("buildIndex", () => {
     ]);
   });
 
+  test("secrets in a signature default, an attribute, a doc heading and a commit message are redacted", async () => {
+    const dir = await fixtureRepo();
+    const file = "HIS.API/Controllers/M02/M02F00998Controller.cs";
+    writeFileSync(
+      join(dir, file),
+      [
+        "namespace HIS.API.Controllers.M02",
+        "{",
+        '    [Route("api/x?token=abcdefgh12345")]',
+        "    public class M02F00998Controller : ControllerBase",
+        "    {",
+        '        public void Connect(string password = "supersecret123") { }',
+        "    }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(join(dir, "docs", "probe.md"), "# Probe\n\n## token: headingsecret99\n\nbody text\n");
+    await commitAll(dir, "feat: password=commitsecret77");
+    const { index } = await buildIndex(dir, {});
+    const head = await git(dir, "rev-parse", "HEAD");
+
+    const json = JSON.stringify(index);
+    for (const s of ["abcdefgh12345", "supersecret123", "headingsecret99", "commitsecret77"]) expect(json).not.toContain(s);
+    expect(index.warnings.filter((w) => w.reason.startsWith("redacted:"))).toEqual([
+      { file, reason: "redacted:password_assign:3" },
+      { file, reason: "redacted:password_assign:6" },
+      { file: "docs/probe.md", reason: "redacted:password_assign:5" },
+      { file: `git:${head}`, reason: "redacted:password_assign:1" },
+    ]);
+    const cls = index.symbols.find((s) => s.id === `${file}#M02F00998Controller`)!;
+    expect(cls.attr_args).toEqual({ Route: "[ctxhub: redacted password_assign]" });
+    expect(index.commits[0]!.message).toBe("[ctxhub: redacted password_assign]");
+  });
+
   test("throwIfSecrets throws SecretFoundError when a hit survives redaction", async () => {
     const { index } = await buildIndex(await fixtureRepo(), {});
     expect(() => throwIfSecrets(index, new Map())).not.toThrow();
@@ -163,6 +198,11 @@ describe("buildIndex", () => {
     expect(err).toBeInstanceOf(SecretFoundError);
     expect((err as SecretFoundError).hits).toEqual([{ file: doc.file, line: doc.loc.line + 1, rule: "password_assign" }]);
     expect((err as Error).message).not.toContain("supersecret123");
+
+    // any string leaf is checked, not only bodies and texts
+    doc.text = "clean";
+    index.endpoints[0]!.route = "api/x?token=abcdefgh12345";
+    expect(() => throwIfSecrets(index, new Map())).toThrow(SecretFoundError);
   });
 
   test("a parse error becomes a warning, not a failure", async () => {

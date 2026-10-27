@@ -93,8 +93,56 @@ function features(c: Collected, commits: IndexJson["commits"], cfg: CtxhubConfig
 /** Receives one emitted text with the file line it starts on; returns the text to keep. */
 type TextVisitor = (file: string, firstLine: number, text: string, lang: "cs" | "text") => string;
 
-/** Visits every emitted body, migration statement and doc chunk text, storing what `visit` returns. */
-function eachText(index: IndexJson, sqlSources: Map<string, string>, visit: TextVisitor): void {
+/** Multi-line fields whose file lines are known; `eachString` visits them first and skips them later. */
+const LINE_MAPPED: Record<string, string> = { symbols: "body", handlers: "body", migrations: "statements", docs: "text" };
+
+/** Where a row lives: its file, `git:<hash>` for a commit, `feature:<code>` for a feature, else the table. */
+function rowPlace(table: string, row: unknown): { file: string; line: number } {
+  const r = (row ?? {}) as { loc?: { file: string; line: number }; file?: unknown; hash?: unknown; code?: unknown };
+  if (r.loc) return { file: r.loc.file, line: r.loc.line };
+  if (typeof r.file === "string") return { file: r.file, line: 1 };
+  if (table === "commits" && typeof r.hash === "string") return { file: `git:${r.hash}`, line: 1 };
+  if (table === "features" && typeof r.code === "string") return { file: `feature:${r.code}`, line: 1 };
+  return { file: table, line: 1 };
+}
+
+/** Rebuilds `value` with every nested string passed through `f`. */
+function mapStrings(value: unknown, f: (s: string) => string): unknown {
+  if (typeof value === "string") return f(value);
+  if (Array.isArray(value)) return value.map((v) => mapStrings(v, f));
+  if (value && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    for (const k of Object.keys(obj)) obj[k] = mapStrings(obj[k], f);
+  }
+  return value;
+}
+
+/**
+ * Visits every string leaf of the index except `warnings`, storing what `visit` returns.
+ * Bodies, statements and doc texts get their real file line; any other string starts at its row's line.
+ */
+function eachString(index: IndexJson, sqlSources: Map<string, string>, visit: TextVisitor): void {
+  eachLineMapped(index, sqlSources, visit);
+  const out = index as unknown as Record<string, unknown>;
+  for (const [table, value] of Object.entries(out)) {
+    if (table === "warnings") continue;
+    if (!Array.isArray(value)) {
+      out[table] = mapStrings(value, (s) => visit("index", 1, s, "text"));
+      continue;
+    }
+    out[table] = value.map((row) => {
+      const { file, line } = rowPlace(table, row);
+      const skip = LINE_MAPPED[table];
+      if (!skip || !row || typeof row !== "object") return mapStrings(row, (s) => visit(file, line, s, "text"));
+      const r = row as Record<string, unknown>;
+      for (const k of Object.keys(r)) if (k !== skip) r[k] = mapStrings(r[k], (s) => visit(file, line, s, "text"));
+      return r;
+    });
+  }
+}
+
+/** Bodies, migration statements and doc chunk texts, each with the file line it starts on. */
+function eachLineMapped(index: IndexJson, sqlSources: Map<string, string>, visit: TextVisitor): void {
   // a block body ends on the declaration's last line
   const bodyStart = (s: Symbol, body: string) => (s.loc.end_line ?? s.loc.line) - body.split("\n").length + 1;
 
@@ -119,10 +167,10 @@ function eachText(index: IndexJson, sqlSources: Map<string, string>, visit: Text
   for (const d of index.docs) d.text = visit(d.file, d.loc.line, d.text, "text");
 }
 
-/** Replaces each secret line in place; one `redacted:<rule>:<line>` warning per file line. */
+/** Replaces each secret line of every string in place; one `redacted:<rule>:<line>` warning per file line. */
 function redactSecrets(index: IndexJson, sqlSources: Map<string, string>): Warning[] {
   const warnings = new Map<string, Warning>();
-  eachText(index, sqlSources, (file, firstLine, text, lang) => {
+  eachString(index, sqlSources, (file, firstLine, text, lang) => {
     const marker = (rule: string) => (lang === "cs" ? `/* [ctxhub: redacted ${rule}] */` : `[ctxhub: redacted ${rule}]`);
     const out = redactLines(text, marker);
     for (const h of out.hits) {
@@ -137,7 +185,7 @@ function redactSecrets(index: IndexJson, sqlSources: Map<string, string>): Warni
 /** Defensive check after redaction: throws `SecretFoundError` listing every hit still present. */
 export function throwIfSecrets(index: IndexJson, sqlSources: Map<string, string>): void {
   const found = new Map<string, SecretLocation>();
-  eachText(index, sqlSources, (file, firstLine, text) => {
+  eachString(index, sqlSources, (file, firstLine, text) => {
     for (const h of scanSecrets(text)) {
       const line = firstLine + h.line - 1;
       found.set(`${file}\0${line}\0${h.rule}`, { file, line, rule: h.rule });

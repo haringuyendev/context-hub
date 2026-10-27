@@ -14,7 +14,7 @@ function parseArgs(argv: string[]): { full: boolean; out?: string; repo: string 
   for (let i = 1; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--full") opts.full = true;
-    else if ((arg === "--out" || arg === "--repo") && argv[i + 1]) opts[arg === "--out" ? "out" : "repo"] = argv[++i]!;
+    else if ((arg === "--out" || arg === "--repo") && argv[i + 1] && !argv[i + 1]!.startsWith("--")) opts[arg === "--out" ? "out" : "repo"] = argv[++i]!;
     else return undefined;
   }
   return opts;
