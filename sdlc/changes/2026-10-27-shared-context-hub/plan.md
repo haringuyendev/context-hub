@@ -160,11 +160,11 @@
 - Produces: `gitInfo(repoRoot: string, cfg: CtxhubConfig) -> Promise<{ repo: string; branch: string; commit: string; ancestors: string[]; commits: Commit[] }>`. `repo` = tên thư mục cuối của `remote.origin.url` bỏ `.git`, không có remote thì tên thư mục. `ancestors` = `git rev-list --max-count=50 HEAD~1` (rỗng nếu chỉ 1 commit). `commits` = `git log -200 --name-only --format=...`; `features` từ `extractFeatureCodes(message + branch)`; `jira` = khớp `\b[A-Z]{2,10}-[0-9]+\b` trong message và tên nhánh.
 - Produces: `changedFilesSince(repoRoot, fromCommit: string) -> Promise<string[]>` (`git diff --name-only fromCommit HEAD`).
 
-- [ ] **Step 1: Viết test thất bại**: `branch === "fix/PROJ-2498-x"`, `ancestors.length === 2`, `commits[1].jira` = `["PROJ-2498"]`, `commits[2].features` = `["M02F00720"]`, `changedFilesSince(first)` chứa file đổi ở commit 2 và 3.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-git.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết `engine/git.ts`** dùng `Bun.spawn(["git", ...], { cwd })`.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-git.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine/git.ts tests && git commit -m "feat(engine): git metadata and ancestry"`.
+- [x] **Step 1: Viết test thất bại**: `branch === "fix/PROJ-2498-x"`, `ancestors.length === 2`, `commits[1].jira` = `["PROJ-2498"]`, `commits[2].features` = `["M02F00720"]`, `changedFilesSince(first)` chứa file đổi ở commit 2 và 3.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-git.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết `engine/git.ts`** dùng `Bun.spawn(["git", ...], { cwd })`.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-git.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine/git.ts tests && git commit -m "feat(engine): git metadata and ancestry"`.
 
 ### Task 6: Tài liệu trong repo và danh mục tên chức năng
 
