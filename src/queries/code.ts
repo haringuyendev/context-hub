@@ -190,7 +190,12 @@ export function impact(db: Database, project: string, target: string, branch?: s
 
   const seen = new Set<string>();
   const key = (row: Row) => `${row.repo_state_key}|${row.sym_id}`;
-  let frontier = start.filter(({ row }) => !seen.has(key(row)) && seen.add(key(row)));
+  let frontier: typeof start = [];
+  for (const item of start) {
+    if (seen.has(key(item.row))) continue;
+    seen.add(key(item.row));
+    frontier.push(item);
+  }
   const levels: ImpactLevel[] = [];
   for (let d = 0; d <= depth && frontier.length; d++) {
     levels.push(level(db, d, frontier));
