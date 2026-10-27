@@ -22,6 +22,18 @@ export function scanSecrets(text: string): SecretHit[] {
   return hits;
 }
 
+/**
+ * Replaces every line with a hit by `marker(rule)` (first rule on the line), keeping the
+ * line count and any `\r` so line numbers stay valid. `hits` has one entry per redacted line.
+ */
+export function redactLines(text: string, marker: (rule: string) => string): { text: string; hits: SecretHit[] } {
+  const hits = scanSecrets(text).filter((h, i, all) => i === 0 || all[i - 1]!.line !== h.line);
+  if (!hits.length) return { text, hits };
+  const lines = text.split("\n");
+  for (const h of hits) lines[h.line - 1] = marker(h.rule) + (lines[h.line - 1]!.endsWith("\r") ? "\r" : "");
+  return { text: lines.join("\n"), hits };
+}
+
 export class SecretFoundError extends Error {
   constructor(readonly hits: SecretLocation[]) {
     super(`secrets found in ${hits.length} place(s)`);

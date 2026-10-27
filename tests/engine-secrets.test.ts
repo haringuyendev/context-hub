@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { scanSecrets } from "../engine/secrets.ts";
+import { redactLines, scanSecrets } from "../engine/secrets.ts";
 
 // Samples are assembled at runtime so this file itself never looks like a secret.
 const AWS = "AKIA" + "ABCDEFGHIJKLMNOP";
@@ -25,6 +25,15 @@ describe("scanSecrets", () => {
   test("password_assign is case-insensitive and needs 8+ characters", () => {
     expect(scanSecrets(`API_KEY: 'abcdefgh12'`)).toEqual([{ line: 1, rule: "password_assign" }]);
     expect(scanSecrets(`Pwd=short`)).toEqual([]);
+  });
+
+  test("redactLines replaces each hit line with the marker and keeps the line count", () => {
+    const text = `{\r\n  ok();\r\n  var pwd = "supersecret123";\r\n}`;
+    const out = redactLines(text, (rule) => `/* [ctxhub: redacted ${rule}] */`);
+    expect(out.hits).toEqual([{ line: 3, rule: "password_assign" }]);
+    expect(out.text).toBe(`{\r\n  ok();\r\n/* [ctxhub: redacted password_assign] */\r\n}`);
+    expect(scanSecrets(out.text)).toEqual([]);
+    expect(redactLines("clean", () => "x")).toEqual({ text: "clean", hits: [] });
   });
 
   test("clean text has no hits", () => {

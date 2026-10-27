@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { throwIfSecrets } from "../engine/assemble.ts";
 import { buildIndex } from "../engine/build.ts";
 import { SecretFoundError } from "../engine/secrets.ts";
 
@@ -129,14 +130,38 @@ describe("buildIndex", () => {
     expect(index.docs.some((d) => d.file.includes(".worktrees"))).toBe(false);
   });
 
-  test("a secret in a method body throws SecretFoundError with file, line and rule", async () => {
+  test("a secret in a method body or a doc is redacted line by line and reported as a warning", async () => {
     const dir = await fixtureRepo();
     const file = "HIS.API/Controllers/M02/M02F00999Controller.cs";
     writeFileSync(join(dir, file), SECRET_CONTROLLER);
+    writeFileSync(join(dir, "docs", "creds.md"), "# Creds\n\nintro\ntoken: abcdefgh12345\nend\n");
     await commitAll(dir, "feat: connect");
-    const err = await buildIndex(dir, {}).catch((e) => e);
+    const { index } = await buildIndex(dir, {});
+
+    expect(JSON.stringify(index)).not.toContain("supersecret123");
+    expect(JSON.stringify(index)).not.toContain("abcdefgh12345");
+    const body = index.symbols.find((s) => s.id === `${file}#M02F00999Controller.Connect`)!.body!;
+    expect(body.split("\n")).toEqual(["{", "/* [ctxhub: redacted password_assign] */", "        }"]);
+    expect(index.docs.find((d) => d.file === "docs/creds.md")!.text).toBe("intro\n[ctxhub: redacted password_assign]\nend");
+    expect(index.warnings).toEqual([
+      { file, reason: "redacted:password_assign:7" },
+      { file: "docs/creds.md", reason: "redacted:password_assign:4" },
+    ]);
+  });
+
+  test("throwIfSecrets throws SecretFoundError when a hit survives redaction", async () => {
+    const { index } = await buildIndex(await fixtureRepo(), {});
+    expect(() => throwIfSecrets(index, new Map())).not.toThrow();
+    const doc = index.docs[0]!;
+    doc.text = `a\npassword = "supersecret123"`;
+    let err: unknown;
+    try {
+      throwIfSecrets(index, new Map());
+    } catch (e) {
+      err = e;
+    }
     expect(err).toBeInstanceOf(SecretFoundError);
-    expect((err as SecretFoundError).hits).toEqual([{ file, line: 7, rule: "password_assign" }]);
+    expect((err as SecretFoundError).hits).toEqual([{ file: doc.file, line: doc.loc.line + 1, rule: "password_assign" }]);
     expect((err as Error).message).not.toContain("supersecret123");
   });
 

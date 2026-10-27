@@ -43,6 +43,8 @@ async function run(opts: { full: boolean; out?: string; repo: string }): Promise
   const meta = { commit: index.commit, branch: index.branch, size_bytes: gz.length, ms, warnings: index.warnings.length };
   writeFileSync(join(workdir, "index.meta.json"), JSON.stringify(meta, null, 2) + "\n");
   console.log(`indexed ${stats.files} files in ${ms}ms, ${Math.round(gz.length / 1024)}KB, ${meta.warnings} warnings`);
+  const redacted = index.warnings.filter((w) => w.reason.startsWith("redacted:")).length;
+  if (redacted) console.log(`redacted ${redacted} secret line(s)`);
   return 0;
 }
 
