@@ -309,10 +309,10 @@
 
 **Interfaces:** không có.
 
-- [ ] **Step 1: Xoá file v0.1, cập nhật package.json.**
-- [ ] **Step 2: Chạy toàn bộ test và typecheck.** Run: `bun test && bunx tsc --noEmit` Expected: mọi test pass, không lỗi type, không còn import tới file đã xoá.
-- [ ] **Step 3: Viết lại README.md** (kiến trúc mới, cài plugin, chạy server local, `hub-admin`, bảng tool), **AGENTS.md** (Commands, Architecture theo thư mục `engine/`, `src/`, `plugin/`; mục "Things agents get wrong" giữ 2 dòng cũ).
-- [ ] **Step 4: Commit.** Run: `git add -A && git commit -m "chore: remove v0.1 markdown store, update docs"`.
+- [x] **Step 1: Xoá file v0.1, cập nhật package.json.**
+- [x] **Step 2: Chạy toàn bộ test và typecheck.** Run: `bun test && bunx tsc --noEmit` Expected: mọi test pass, không lỗi type, không còn import tới file đã xoá.
+- [x] **Step 3: Viết lại README.md** (kiến trúc mới, cài plugin, chạy server local, `hub-admin`, bảng tool), **AGENTS.md** (Commands, Architecture theo thư mục `engine/`, `src/`, `plugin/`; mục "Things agents get wrong" giữ 2 dòng cũ).
+- [x] **Step 4: Commit.** Run: `git add -A && git commit -m "chore: remove v0.1 markdown store, update docs"`.
 
 ### Task 14: Plugin Claude Code: skill `index`, skill `ask`, `setup`, hook Stop
 
