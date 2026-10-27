@@ -277,11 +277,11 @@
   - `logTool(user_id, tool, args, count)`.
   - `branch?` không truyền → `projects.default_branch`.
 
-- [ ] **Step 1: Viết test thất bại**: `search("chỉ định thuốc")` ra chunk doc trước; `search("m02f00720")` ra feature `M02F00720`; `search("zzzz")` → `Empty` với `reason: "no_match"`; `getFeature("M02F00720")` có `endpoints.length ≥ 1`, `docs.length ≥ 1`, mọi phần tử có `source.submission_id`; `getSymbol("CUPrescription")` có `callers` chứa controller method; `impact("M02F00720Service")` có `levels[0].symbols.length ≥ 1` và `resolution === "by-name"`; `timeline({ author: "dev1" })` có 2 gói; `getFeature("X99F00000")` → `Empty` `reason: "feature_not_found"`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-queries.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết `src/queries.ts`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-queries.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src/queries.ts tests && git commit -m "feat(server): read queries with sources"`.
+- [x] **Step 1: Viết test thất bại**: `search("chỉ định thuốc")` ra chunk doc trước; `search("m02f00720")` ra feature `M02F00720`; `search("zzzz")` → `Empty` với `reason: "no_match"`; `getFeature("M02F00720")` có `endpoints.length ≥ 1`, `docs.length ≥ 1`, mọi phần tử có `source.submission_id`; `getSymbol("CUPrescription")` có `callers` chứa controller method; `impact("M02F00720Service")` có `levels[0].symbols.length ≥ 1` và `resolution === "by-name"`; `timeline({ author: "dev1" })` có 2 gói; `getFeature("X99F00000")` → `Empty` `reason: "feature_not_found"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-queries.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết `src/queries.ts`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-queries.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src/queries.ts tests && git commit -m "feat(server): read queries with sources"`.
 
 ### Task 12: MCP tools, `instructions`, HTTP server
 
