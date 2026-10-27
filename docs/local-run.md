@@ -14,19 +14,22 @@ git clone --local <đường dẫn his-server> <tmp>/his-server
 cd <tmp>/his-server
 git config user.name dev1 && git config user.email dev1@example.invalid
 git remote set-head origin stable/main     # cho giống origin/HEAD của checkout thật
-export CTXHUB_CONFIG_DIR=<tmp>/config      # không ghi vào ~/.config/ctxhub
 
-# 1. Server (trong <ctxhub>)
+# 1. Server: chạy ở một terminal riêng (hoặc chạy nền), để nguyên cho tới cuối
+cd <ctxhub>
 CTXHUB_DATA=<tmp>/data PORT=<port> bun src/server.ts
 #    -> context-hub listening on http://0.0.0.0:<port>  data=<tmp>/data
 
-# 2. Project và tài khoản (trong <ctxhub>, cùng CTXHUB_DATA). Mỗi lệnh user in token một lần.
+# 2. Project và tài khoản (terminal khác, cùng CTXHUB_DATA). Mỗi lệnh user in token một lần.
+cd <ctxhub>
 CTXHUB_DATA=<tmp>/data bun src/admin.ts project add his-server "HIS Server" --default-branch main
 CTXHUB_DATA=<tmp>/data bun src/admin.ts user add hai --role admin
 CTXHUB_DATA=<tmp>/data bun src/admin.ts user add dev1 --role dev
 CTXHUB_DATA=<tmp>/data bun src/admin.ts user add linh --role ba
 
-# 3. Setup, index toàn bộ, nộp (trong <his>, token của dev1)
+# 3. Setup, index toàn bộ, nộp (token của dev1)
+cd <his>                                   # trong lần chạy này: <tmp>/his-server
+export CTXHUB_CONFIG_DIR=<tmp>/config      # token lưu ở đây, không ghi vào ~/.config/ctxhub
 bun <ctxhub>/engine/cli.ts setup --project his-server --server http://localhost:<port> --token <token>
 bun <ctxhub>/engine/cli.ts run --full
 bun <ctxhub>/engine/cli.ts submit           # -> submitted #1 (replaced)
@@ -38,7 +41,10 @@ AUTH_HEADER="Bearer <token>" node <ctxhub>/desktop/node_modules/mcp-remote/dist/
 #   Nói MCP qua stdio: initialize -> tools/list -> tools/call ...
 #   Nộp tài liệu: hub_submit_document {project, filename, content, note}
 
-# 6. Hook: commit rỗng rồi xem log
+# 6. Hook: commit rỗng rồi xem log. Phải commit trong shell vẫn còn export CTXHUB_CONFIG_DIR
+#    (hook kế thừa biến này; thiếu nó hook đọc ~/.config/ctxhub/token và báo thiếu token)
+cd <his>
+export CTXHUB_CONFIG_DIR=<tmp>/config
 git commit --allow-empty -m "chore(M02F00720): test ctxhub hook"
 tail -f "$(git rev-parse --absolute-git-dir)/ctxhub.log"   # -> submitted #<n> (replaced)
 ```
@@ -101,9 +107,9 @@ Câu trả lời:
 > Hiện hub **không thấy** chức năng tự động cảnh báo tương tác giữa các thuốc khi bác sĩ chỉ định thuốc.
 > - Màn chỉ định thuốc, dịch truyền, y lệnh là M02F00720 (theo danh mục chức năng). Màn này có bước **kiểm tra trùng thuốc** trong đơn, nhưng hub không có bước nào kiểm tra tương tác thuốc.
 > - Danh mục chức năng ghi M02F01000 là "Phân tích sử dụng thuốc / Cảnh báo tương tác", kèm bảng dữ liệu `M02_DrugInteractionAlert`. Code thực tế không khớp với mô tả đó: M02F01000 chỉ cho **ghi nhận một lần phân tích sử dụng thuốc cho mỗi tờ điều trị** (trạng thái duyệt và lý do). Code không tính tương tác, và hub không thấy bảng `M02_DrugInteractionAlert` ở đâu ngoài tài liệu danh mục.
-> - Không có commit nào gắn với M02F01000 trong 200 commit gần nhất.
+> - `hub_timeline` không có commit nào cho M02F01000.
 >
-> Index lấy từ commit `3fff6710` (2026-10-24), nhánh `fix/PROJ-2498-swroleid-null`.
+> Index lấy từ commit `3fff6710`, nhánh `fix/PROJ-2498-swroleid-null`, nộp lúc 2026-10-27 17:40 (UTC).
 >
 > **Nguồn**
 > - Danh mục chức năng: submission #3 `02-function-and-code-reference-catalog.md` dòng 9 (M02F00720 và M02F01000)
@@ -143,9 +149,9 @@ hub_search TabletSigner -> M02F30000Commands.SignFileHandler.Handle  M02F30000Co
 Câu trả lời:
 
 > **Kết luận** (hub không có mô tả bug cụ thể, nên đây là những chỗ **có thể** gây lỗi, xếp theo mức gần đây)
-> 1. **Huỷ ký ở bước người bệnh**: ngày 24/10 vừa sửa lỗi huỷ ký tablet đụng nhầm bước ký của bác sĩ. Nếu bug liên quan tới huỷ ký, cần kiểm tra bản đang chạy đã có bản sửa này chưa.
-> 2. **Chứng từ của người bệnh bị lỗi 400 "Column SWRoleID is null"**: cũng sửa ngày 24/10, bằng cách cho phép bước ký người bệnh không có vai trò.
-> 3. **Thông báo lỗi từ máy chủ ký**: các bản sửa ngày 16/10 gồm truyền thiếu số giấy tờ (cardID) từ máy tính bảng sang máy chủ ký, hiển thị lỗi ảnh chữ ký bằng tiếng Việt, và bỏ dấu nháy thừa trong thông báo.
+> 1. **Huỷ ký ở bước người bệnh**: ngày 24/10 có bản sửa để huỷ ký tablet chỉ ghi nhận ở bước người bệnh, không đụng bước bác sĩ. Nếu bug liên quan tới huỷ ký, cần kiểm tra bản đang chạy đã có bản sửa này chưa.
+> 2. **Chứng từ của người bệnh bị lỗi 400 "Column SWRoleID is null"**: cũng sửa ngày 24/10 (theo tiêu đề commit: cho cột SWRoleID được để trống).
+> 3. **Lỗi giữa HIS và sign-server**: các bản sửa ngày 16/10 gồm luồng ký tablet không chuyển `cardID` từ phía client sang sign-server, hiển thị lỗi ảnh chữ ký từ sign-server bằng tiếng Việt, và bỏ dấu nháy bao ngoài lỗi sign-server.
 > 4. **Các lỗi nghiệp vụ đã thiết kế sẵn**, khi người ký chưa đủ điều kiện: hồ sơ thiếu giấy tờ tuỳ thân hoặc thông tin người thân, người ký chưa đăng ký hoặc đã hết hạn chứng thư số, chữ ký số đang bị khoá, giấy tờ không hợp lệ, không xác định được chứng thư (trùng số giấy tờ giữa hai loại), ảnh chữ ký không hợp lệ.
 > 5. Rủi ro đã được chấp nhận: mỗi lượt khám chỉ có một người đại diện, nên người thân khác người đại diện không ký được qua tablet.
 >
@@ -163,17 +169,24 @@ Câu trả lời:
 
 ### Câu 3. "Sửa M02F00720Service ảnh hưởng gì?"
 
-Lệnh gọi: `hub_features {query:"M02F00720"}` → `hub_search {query:"M02F00720Service"}` → `hub_symbol {name:"M02F00720Service"}` → `hub_impact {target:"M02F00720Service"}` → `hub_symbol {name:"M02F00720Commands"}` → `hub_impact {target:"M02F00720Commands"}` → `hub_search {query:"M02F00720Commands", kinds:[symbol], limit:40}`
+Lệnh gọi: `hub_features {query:"M02F00720"}` → `hub_search {query:"M02F00720Service"}` → `hub_symbol {name:"M02F00720Service"}` → `hub_impact {target:"M02F00720Service"}` → `hub_symbol {name:"M02F00720Commands"}` → `hub_impact {target:"M02F00720Commands"}` → `hub_search {query:"M02F00720Commands", kinds:[symbol], limit:40}` → `hub_get {source:{submission_id:3, file:"02-function-and-code-reference-catalog.md", line:9, kind:"doc"}}` (chạy bổ sung ở vòng sửa 1, cùng dữ liệu, cùng cầu nối)
 
 Kết quả thô (rút gọn):
 ```
 hub_features M02F00720 -> counts {endpoints:17, handlers:27, entities:13, docs:7}
+hub_get #3 dòng 9 -> M02F00700 "Quá trình điều trị tổng thể"; M02F00710 "Chỉ định Cận Lâm Sàng (CLS, XN, CĐHA)";
+   M02F00720 "Chỉ định thuốc, dịch truyền, y lệnh" (service ghi là `IM02F00720Service`);
+   M02F30000 "Hệ thống ký số điện tử (Bác sĩ, Y tá, Trưởng khoa)"
 hub_symbol  M02F00720Service -> {"items":[],"reason":"symbol_not_found"}
 hub_impact  M02F00720Service -> {"items":[],"reason":"symbol_not_found"}
 hub_search  M02F00720Service -> chỉ thấy chuỗi ví dụ trong HIS.MCP/Tools/*.cs (không phải class)
 hub_symbol  M02F00720Commands -> class, HIS.Server/Features/Command/M02/M02F00720Commands.cs:26-2530
 hub_impact  M02F00720Commands -> resolution: "by-name"
-  depth 1: features [M02F00720, M02F00700, M02F30000, M02F00710]; 17 endpoint api/M02F00720/*
+  depth 1: features [M02F00720, M02F00700, M02F30000, M02F00710]; 17 endpoint api/M02F00720/*:
+     GetListUnitofMeasure, GetListMedUsage, GetListInventory, GetListPrescription, GetPrescriptionInfo,
+     GetInheritancePrescription, GetHistoryPrescriptionDetail, AddPrescription, DeletePrescription,
+     CheckDuplicateMedication, SignPrescription, SignDischargePrescription, SignSurgeryPrescription,
+     SignMedicalSupplies, PreviewSignMedicalSupplies, SignCancelDischargePrescription, SignCancelSurgeryPrescription
      callers ngoài M02F00720: DataTypeController.GetListMedUsage (IAM/DataTypeController.cs:130),
      M02F00700Service.CUCommandTreatmentProcess (:93), .RTreatmentProcessByID (:1382),
      .PreviewTreatmentProcess (:2366), .SignTreatmentProcess (:2620),
@@ -188,19 +201,20 @@ Câu trả lời:
 
 > **Kết luận**
 > Hub **không có** class tên `M02F00720Service`. Phần xử lý của màn chỉ định thuốc (M02F00720) nằm ở nhóm lệnh xử lý `M02F00720Commands`. Tài liệu danh mục có nhắc `IM02F00720Service`, nhưng code hiện tại không có. Nếu ý là "sửa phần xử lý chỉ định thuốc", phân tích ảnh hưởng (ghép theo tên, nên chỉ là **có thể**) như sau:
-> - **Có thể ảnh hưởng trực tiếp**: cả 17 chức năng của màn chỉ định thuốc, gồm tra cứu thuốc/đơn vị/cách dùng, thêm/xoá đơn, kiểm tra trùng thuốc, kế thừa đơn, lịch sử, ký và huỷ ký đơn (thường, ra viện, phẫu thuật, vật tư). Ngoài ra là danh sách cách dùng thuốc ở màn danh mục dùng chung.
-> - **Có thể ảnh hưởng gián tiếp**: tờ điều trị M02F00700 (lưu y lệnh, xem, in và ký tờ điều trị), chỉ định cận lâm sàng M02F00710 (cập nhật y lệnh trên tờ điều trị), luồng ký số M02F30000 (cập nhật trạng thái sau ký và xuất biểu mẫu sau ký), đồng bộ HL7 tờ điều trị.
+> - **Có thể ảnh hưởng trực tiếp**: cả 17 endpoint (API) của màn chỉ định thuốc, gồm: tra cứu thuốc, đơn vị, cách dùng; xem danh sách, thông tin, lịch sử và kế thừa đơn; thêm và xoá đơn; kiểm tra trùng thuốc; ký đơn thường, đơn ra viện, đơn phẫu thuật và vật tư (kèm xem trước vật tư); huỷ ký đơn ra viện và đơn phẫu thuật. Ngoài ra còn một API lấy danh sách cách dùng thuốc nằm ở thư mục IAM của code.
+> - **Có thể ảnh hưởng gián tiếp**: M02F00700 "Quá trình điều trị tổng thể" (các xử lý thêm/sửa, đọc, xem trước và ký, theo tên hàm trong nguồn), M02F00710 "Chỉ định Cận Lâm Sàng", M02F30000 "Hệ thống ký số điện tử" (cập nhật trạng thái và biểu mẫu sau ký, theo tên hàm), và đồng bộ HL7.
 >
-> Index từ commit `3fff6710` (2026-10-24).
+> Index từ commit `3fff6710`.
 >
 > **Nguồn**
 > - `hub_symbol` / `hub_impact` "M02F00720Service": `symbol_not_found`
+> - Tên chức năng và `IM02F00720Service`: submission #3 `02-function-and-code-reference-catalog.md` dòng 9
 > - `HIS.Server/Features/Command/M02/M02F00720Commands.cs:26-2530`; `HIS.API/Controllers/M02/M02F00720Controller.cs` (17 endpoint, dòng 35-378); `HIS.API/Controllers/IAM/DataTypeController.cs:130`
 > - `HIS.Server/Service/M02/M02F00700Service.cs:93, 1382, 2366, 2620`; `HIS.Server/Features/Command/M02/M02F30000Commands.cs:2025, 2241, 2480`; `HIS.Server/Features/Command/M02/M02F00710Commands.cs:27`; `HIS.Server/Service/Util/HL7Service.cs:380`; `HIS.API/Controllers/M02/M02F00700Controller.cs:304` (#1, commit `3fff6710`, resolution by-name)
 >
 > **Gợi ý task cho dev**
 > 1. Xác nhận thay đổi nằm ở handler nào trong `M02F00720Commands`, rồi chạy `hub_impact` cho đúng handler đó để thu hẹp phạm vi.
-> 2. Kiểm thử hồi quy: lưu, xem và ký tờ điều trị (M02F00700), ký số (M02F30000), đồng bộ HL7.
+> 2. Kiểm thử hồi quy: quá trình điều trị (M02F00700: lưu, xem trước, ký), ký số (M02F30000), chỉ định CLS (M02F00710), đồng bộ HL7.
 > 3. Cập nhật danh mục chức năng: bỏ `IM02F00720Service`, ghi đúng là `M02F00720Commands`.
 
 ### Câu 4. "dev1 đang làm tới đâu?"
@@ -220,18 +234,18 @@ hub_search "dev1" (note, commit) -> {"items":[],"reason":"no_match"}
 Câu trả lời:
 
 > **Kết luận**
-> - dev1 đã nộp **một** lần index code, lúc 2026-10-27 17:40 (UTC), trên nhánh `fix/PROJ-2498-swroleid-null`. Commit mới nhất của nhánh là bản sửa "huỷ ký tablet ở bước người bệnh, không đụng bước bác sĩ", thuộc tính năng ký số M02F30000.
+> - dev1 đã nộp **một** lần index code, lúc 2026-10-27 17:40 (UTC), trên nhánh `fix/PROJ-2498-swroleid-null`, commit `3fff6710`. Tóm tắt của lần nộp: "huỷ ký tablet ghi nhận ở bước người bệnh, không đụng bước bác sĩ", mã chức năng M02F30000.
 > - Hub **chưa có ghi chú cuối phiên** nào của dev1, cũng không có commit nào mang tên tác giả dev1, nên hub chưa có thông tin về việc dev1 đã làm xong hay còn dở phần nào.
 >
 > **Nguồn**: `hub_timeline` submission #1 (`summary.md` dòng 1, commit `3fff6710`); `hub_search "dev1"`: không có kết quả.
 >
-> **Gợi ý task cho dev**: nhờ dev1 bật plugin để hook Stop nhắc viết ghi chú cuối phiên (`session-note`), để BA thấy được tiến độ bằng lời.
+> **Gợi ý task cho dev**: nhờ dev1 nộp ghi chú cuối phiên (`session-note`) để BA thấy được tiến độ bằng lời.
 
 Sau bước 6, cùng câu hỏi trả thêm submission #4 (commit `2cff01a7`, "chore(M02F00720): test ctxhub hook", Mã chức năng M02F00720) và commit `2cff01a7` tác giả `dev1` (do bản clone đặt `user.name dev1`).
 
 ### Câu 5. "Dự án có những gì?"
 
-Lệnh gọi: `hub_projects {}` → `hub_features {project:"his-server"}` → `hub_search {query:"Phân Hệ", kinds:[doc], limit:15}` → `hub_timeline {project:"his-server", since:"2026-10-20"}`
+Lệnh gọi: `hub_projects {}` → `hub_features {project:"his-server"}` → `hub_search {query:"Phân Hệ", kinds:[doc], limit:15}` → `hub_timeline {project:"his-server", since:"2026-10-20"}` → `hub_get {source:{submission_id:3, file:"02-function-and-code-reference-catalog.md", line:9, kind:"doc"}}` (chạy bổ sung ở vòng sửa 1, cùng dữ liệu, cùng cầu nối)
 
 Kết quả thô (rút gọn):
 ```
@@ -243,25 +257,30 @@ hub_features -> 79 mã, theo module (số tính năng / endpoint / handler / ent
 hub_search "Phân Hệ" (doc #3) -> 1. M02 Khám Bệnh & Điều Trị Lâm Sàng (dòng 9);
    2. M03 Bệnh Án Điện Tử (EMR) & Biểu Mẫu Động (dòng 37); 3. IAM Danh Mục Dùng Chung, Thuốc, Vật Tư & Thư Viện Cá Nhân (dòng 52);
    4. SAM Quản Trị Hệ Thống, Tài Khoản & Phân Quyền (dòng 81); 5. Dược M06, Cận Lâm Sàng M07, Điều Phối WFM & Tích Hợp DW (dòng 98)
-hub_timeline since 2026-10-20 -> submissions #3 document (linh), #2 document (linh), #1 code-index (dev1);
-   commits 3fff6710, 18214837 (24/10, ký tablet), 1635b111 merge PROJ-2590, fc99a4c6 (23/10), 2f15b91d (21/10)
+hub_timeline since 2026-10-20 -> submissions #3 document (linh, catalog), #2 document (linh,
+   M02F40010-LaborChart-Integration.md, "Nguồn: FRD [FRD] Biểu đồ chuyển dạ"), #1 code-index (dev1);
+   commits 3fff6710 + 18214837 (24/10, fix M02F30000 ký tablet / SWRoleID), 1635b111 (24/10, merge PROJ-2590),
+   fc99a4c6 (23/10, fix M02 SignFileModal), 2f15b91d (21/10, fix M02 chặn ký khi huỷ, chứng thư tablet)
+hub_get #3 dòng 9 -> M02F00000 Tiếp nhận Nội trú / Vào khoa; M02F00700 Quá trình điều trị tổng thể;
+   M02F00710 Chỉ định Cận Lâm Sàng; M02F00720 Chỉ định thuốc, dịch truyền, y lệnh;
+   M02F30000 Hệ thống ký số điện tử; M02F40010 Biểu đồ chuyển dạ (Sản khoa); ... (19 dòng M02)
 ```
 
 Câu trả lời:
 
 > **Kết luận**
 > Hub có một dự án là **HIS Server** (`his-server`). Mã nguồn đã được index tới commit `3fff6710` (24/10/2026), gồm 79 mã chức năng thuộc 10 phân hệ:
-> - **M02 Khám bệnh & điều trị lâm sàng**: lớn nhất, 23 chức năng, 228 điểm API (tiếp nhận nội trú, tờ điều trị, chỉ định CLS, chỉ định thuốc, ký số, biểu đồ chuyển dạ…).
+> - **M02 Khám bệnh & điều trị lâm sàng**: lớn nhất, 23 chức năng, 228 endpoint (API). Theo danh mục chức năng, gồm: tiếp nhận nội trú, quá trình điều trị tổng thể, chỉ định cận lâm sàng, chỉ định thuốc, hệ thống ký số điện tử, biểu đồ chuyển dạ…
 > - **IAM Danh mục dùng chung, thuốc, vật tư, thư viện cá nhân**: 23 chức năng.
 > - **SAM Quản trị hệ thống, tài khoản, phân quyền**: 11 chức năng.
 > - **M03 Bệnh án điện tử & biểu mẫu động**: 8 chức năng.
-> - **M06 Dược, M07 Cận lâm sàng, WFM Điều phối, DWH Tích hợp kho dữ liệu**: lần lượt 5, 1, 2, 3 chức năng. C01 và T01 có mã nhưng chưa có điểm API nào.
+> - **M06 Dược, M07 Cận lâm sàng, WFM Điều phối** (tài liệu gộp chung với "Tích hợp DW"): lần lượt 5, 1, 2 chức năng; mã **DWH** có 3 chức năng. C01 và T01 có mã nhưng chưa có endpoint nào.
 >
-> Tài liệu: ngoài 131 đoạn tài liệu trong repo, BA đã nộp đặc tả tích hợp biểu đồ chuyển dạ M02F40010 (#2) và danh mục chức năng (#3). Hoạt động gần đây (21-24/10) tập trung vào ký tablet và ký số ở M02F30000.
+> Tài liệu: linh đã nộp đặc tả biểu đồ chuyển dạ M02F40010 (#2) và danh mục chức năng (#3). Trong các commit từ 21/10 tới 24/10, ba trên năm commit nói rõ về ký (`3fff6710` huỷ ký tablet, `fc99a4c6` SignFileModal, `2f15b91d` chặn ký khi huỷ và chứng thư tablet); hai commit ngày 24/10 gắn mã M02F30000.
 >
-> **Nguồn**: `hub_projects` (submission #1, commit `3fff6710`); `hub_features` (79 mục, mỗi mục có file controller/command); tài liệu #3 `02-function-and-code-reference-catalog.md` dòng 9, 37, 52, 81, 98; `hub_timeline since 2026-10-20`.
+> **Nguồn**: `hub_projects` (submission #1, commit `3fff6710`); `hub_features` (79 mục, mỗi mục có file controller/command); tài liệu #3 `02-function-and-code-reference-catalog.md` dòng 9, 37, 52, 81, 98; `hub_timeline since 2026-10-20` (submissions #2, #3; commit `3fff6710`, `18214837`, `fc99a4c6`, `2f15b91d`).
 >
-> **Gợi ý task cho dev**: bổ sung tên nghiệp vụ cho mã chức năng (hiện chỉ 6/79 mã có tên), và commit danh mục chức năng vào repo để index tự cập nhật.
+> **Gợi ý task cho dev**: bổ sung tên nghiệp vụ cho mã chức năng (hiện chỉ 6/79 mã có tên trong `hub_features`).
 
 ## d. Cài thật vào his-server
 
