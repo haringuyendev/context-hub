@@ -7,7 +7,7 @@ Extension `.mcpb` giúp BA/PO hỏi Context Hub ngay trong Claude Desktop (gói 
 1. Nhờ người build chạy `sh desktop/build.sh` (cần Node.js và mạng) để tạo file `medviet-context-hub.mcpb`.
 2. Mở file `.mcpb` bằng cách nhấp đúp, hoặc kéo thả vào Claude Desktop → Settings → Extensions.
 3. Khi được hỏi, nhập:
-   - **Địa chỉ server**: địa chỉ Context Hub, ví dụ `http://localhost:7777` (không thêm `/mcp`).
+   - **Địa chỉ server**: nếu server chạy trên VPS, dùng `https://<tên miền>`. Địa chỉ `http://` chỉ dùng được với localhost (ví dụ `http://localhost:7777`); `mcp-remote` từ chối `http://` tới máy khác và sẽ báo lỗi kết nối. Không thêm `/mcp` ở cuối.
    - **Token cá nhân**: token bắt đầu bằng `ch_` do admin cấp cho bạn. Token được lưu an toàn trong máy, không chia sẻ cho người khác.
 4. Bật extension.
 
@@ -15,29 +15,43 @@ Extension `.mcpb` giúp BA/PO hỏi Context Hub ngay trong Claude Desktop (gói 
 
 Mở một cuộc trò chuyện mới và hỏi: "dự án có những gì?". Claude sẽ gọi tool `hub_projects` và trả danh sách dự án. Nếu không thấy, xem phần "Gặp lỗi".
 
-## Cách thủ công (nếu không cài được extension)
+## Cách thủ công (macOS, nếu không cài được extension)
 
-Cần đã chạy `npm install mcp-remote@0.15.2`, rồi thêm vào `claude_desktop_config.json` (Settings → Developer → Edit Config), thay đường dẫn, địa chỉ và token cho đúng:
+1. Cài `mcp-remote` vào một thư mục cố định (cần Node.js):
 
-```json
-{
-  "mcpServers": {
-    "medviet-context-hub": {
-      "command": "node",
-      "args": [
-        "/duong/dan/toi/node_modules/mcp-remote/dist/proxy.js",
-        "http://localhost:7777/mcp",
-        "--header",
-        "Authorization: Bearer ch_token_cua_ban"
-      ]
-    }
-  }
-}
-```
+   ```sh
+   mkdir -p ~/ctxhub-desktop && cd ~/ctxhub-desktop
+   npm install mcp-remote@0.15.2
+   ```
 
-Khởi động lại Claude Desktop sau khi sửa.
+   Khi đó file cầu nối nằm ở `~/ctxhub-desktop/node_modules/mcp-remote/dist/proxy.js`. Trong JSON phải ghi đường dẫn tuyệt đối (thay `tenban` bằng tên người dùng macOS của bạn).
+
+2. Mở `~/Library/Application Support/Claude/claude_desktop_config.json` (hoặc Claude Desktop → Settings → Developer → Edit Config) và thêm, thay địa chỉ và token cho đúng:
+
+   ```json
+   {
+     "mcpServers": {
+       "medviet-context-hub": {
+         "command": "node",
+         "args": [
+           "/Users/tenban/ctxhub-desktop/node_modules/mcp-remote/dist/proxy.js",
+           "https://ten-mien-cua-ban/mcp",
+           "--header",
+           "Authorization:${AUTH_HEADER}"
+         ],
+         "env": {
+           "AUTH_HEADER": "Bearer ch_token_cua_ban"
+         }
+       }
+     }
+   }
+   ```
+
+   Token nằm trong `env` để không hiện ra trong danh sách tiến trình (`ps`). Không có dấu cách sau `Authorization:`.
+
+3. Khởi động lại Claude Desktop.
 
 ## Gặp lỗi
 
-- Extension báo lỗi kết nối: kiểm tra server đang chạy và địa chỉ đúng.
+- Extension báo lỗi kết nối: kiểm tra server đang chạy, địa chỉ đúng, và dùng `https://` nếu không phải localhost.
 - Lỗi 401 / unauthorized: token sai hoặc đã bị thu hồi; hỏi admin cấp token mới.

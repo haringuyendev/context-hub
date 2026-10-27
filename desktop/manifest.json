@@ -14,15 +14,18 @@
         "${__dirname}/node_modules/mcp-remote/dist/proxy.js",
         "${user_config.server_url}/mcp",
         "--header",
-        "Authorization: Bearer ${user_config.token}"
-      ]
+        "Authorization:${AUTH_HEADER}"
+      ],
+      "env": {
+        "AUTH_HEADER": "Bearer ${user_config.token}"
+      }
     }
   },
   "user_config": {
     "server_url": {
       "type": "string",
       "title": "Địa chỉ server",
-      "description": "Địa chỉ Context Hub, ví dụ http://localhost:7777 (không có /mcp ở cuối).",
+      "description": "Địa chỉ Context Hub, VPS: dùng https://<tên miền>; http:// chỉ dùng được với localhost (ví dụ http://localhost:7777). Không có /mcp ở cuối.",
       "default": "http://localhost:7777",
       "required": true
     },

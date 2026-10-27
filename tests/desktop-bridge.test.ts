@@ -13,23 +13,28 @@ const present = existsSync(PROXY);
 if (!present) console.log(`SKIP desktop-bridge: ${PROXY} not found; run "sh desktop/build.sh" first`);
 
 /** The command the manifest declares, with the Claude Desktop placeholders substituted. */
-function manifestCommand(vars: { server_url: string; token: string }): string[] {
-  const { command, args } = JSON.parse(readFileSync(join(DESKTOP, "manifest.json"), "utf8")).server.mcp_config as {
+function manifestCommand(vars: { server_url: string; token: string }): { cmd: string[]; env: Record<string, string> } {
+  const { command, args, env } = JSON.parse(readFileSync(join(DESKTOP, "manifest.json"), "utf8")).server.mcp_config as {
     command: string;
     args: string[];
+    env?: Record<string, string>;
   };
   const sub = (s: string) =>
     s
       .replaceAll("${__dirname}", DESKTOP)
       .replaceAll("${user_config.server_url}", vars.server_url)
       .replaceAll("${user_config.token}", vars.token);
-  return [command, ...args.map(sub)];
+  return {
+    cmd: [command, ...args.map(sub)],
+    env: Object.fromEntries(Object.entries(env ?? {}).map(([k, v]) => [k, sub(v)])),
+  };
 }
 
 /** Minimal newline-delimited JSON-RPC client over a child's stdio. */
 class StdioClient {
   private buf = "";
   private waiters = new Map<number, (msg: any) => void>();
+  private timers = new Set<ReturnType<typeof setTimeout>>();
   private nextId = 1;
   constructor(readonly proc: Subprocess<"pipe", "pipe", "pipe">) {
     void this.pump();
@@ -54,6 +59,10 @@ class StdioClient {
     this.proc.stdin.write(JSON.stringify(msg) + "\n");
     this.proc.stdin.flush();
   }
+  cancelPending() {
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+  }
   notify(method: string, params?: object) {
     this.write({ jsonrpc: "2.0", method, params });
   }
@@ -61,8 +70,10 @@ class StdioClient {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => reject(new Error(`timeout waiting for ${method}`)), ms);
+      this.timers.add(t);
       this.waiters.set(id, (m) => {
         clearTimeout(t);
+        this.timers.delete(t);
         resolve(m);
       });
       this.write({ jsonrpc: "2.0", id, method, params });
@@ -76,8 +87,8 @@ const INIT = {
   clientInfo: { name: "desktop-bridge-test", version: "0.0.0" },
 };
 
-function spawn(cmd: string[]) {
-  return Bun.spawn(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...process.env, HOME: homeDir } });
+function spawn({ cmd, env }: { cmd: string[]; env: Record<string, string> }) {
+  return Bun.spawn(cmd, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { ...process.env, ...env, HOME: homeDir } });
 }
 
 let server: ReturnType<typeof Bun.serve>;
@@ -103,7 +114,10 @@ describe.skipIf(!present)("desktop bridge (mcp-remote via manifest command)", ()
   });
 
   test("initialize, tools/list and hub_projects work through the bridge", async () => {
-    const proc = spawn(manifestCommand({ server_url: `http://localhost:${server.port}`, token }));
+    const spec = manifestCommand({ server_url: `http://localhost:${server.port}`, token });
+    expect(spec.cmd.join(" ")).not.toContain(token); // the token travels in env, not in argv (visible to ps)
+    expect(spec.env.AUTH_HEADER).toBe(`Bearer ${token}`);
+    const proc = spawn(spec);
     children.push(proc);
     const client = new StdioClient(proc);
 
@@ -128,6 +142,7 @@ describe.skipIf(!present)("desktop bridge (mcp-remote via manifest command)", ()
       client.request("initialize", INIT, 20000).then((m) => (m.error ? "error" : "session")),
       proc.exited.then((code) => (code === 0 ? "clean-exit" : "nonzero-exit")),
     ]).catch(() => "timeout");
+    client.cancelPending();
     expect(["error", "nonzero-exit"]).toContain(outcome);
   }, 30000);
 
@@ -137,7 +152,9 @@ describe.skipIf(!present)("desktop bridge (mcp-remote via manifest command)", ()
     dead.stop(true);
     const proc = spawn(manifestCommand({ server_url: `http://localhost:${port}`, token }));
     children.push(proc);
-    const code = await Promise.race([proc.exited, Bun.sleep(25000).then(() => "hung" as const)]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const hung = new Promise<"hung">((r) => (timer = setTimeout(() => r("hung"), 25000)));
+    const code = await Promise.race([proc.exited, hung]).finally(() => clearTimeout(timer));
     expect(code).not.toBe("hung");
     expect(code).not.toBe(0);
   }, 30000);
