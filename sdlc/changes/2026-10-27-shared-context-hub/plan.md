@@ -346,10 +346,10 @@
 - Produces: `manifest.json` theo định dạng Desktop Extension (`manifest_version: "0.2"`, `name: "medviet-context-hub"`, `server.type: "node"`, `server.entry_point: "node_modules/mcp-remote/dist/proxy.js"`, `server.mcp_config.command: "node"`, `args: ["${__dirname}/node_modules/mcp-remote/dist/proxy.js", "${user_config.server_url}/mcp", "--header", "Authorization: Bearer ${user_config.token}"]`, `user_config.server_url` (string, mặc định `http://localhost:7777`), `user_config.token` (string, `sensitive: true`)).
 - Produces: `build.sh`: `npm i mcp-remote@0.15.2 --prefix desktop && npx @anthropic-ai/mcpb pack desktop` → `medviet-context-hub.mcpb`.
 
-- [ ] **Step 1: Viết manifest và build.sh.**
-- [ ] **Step 2: Build.** Run: `sh desktop/build.sh` Expected: file `.mcpb` sinh ra, không lỗi.
+- [x] **Step 1: Viết manifest và build.sh.**
+- [x] **Step 2: Build.** Run: `sh desktop/build.sh` Expected: file `.mcpb` sinh ra, không lỗi.
 - [ ] **Step 3: Cài thủ công vào Claude Desktop trên máy anh Hai** với server local đang chạy (Task 16 chuẩn bị), nhập token `ba`; trong Claude Desktop hỏi "dự án có những gì" → thấy tool `hub_projects` được gọi và trả dữ liệu. Ghi kết quả vào progress.md.
-- [ ] **Step 4: Commit.** Run: `git add desktop && git commit -m "feat(desktop): Claude Desktop extension via mcp-remote"`.
+- [x] **Step 4: Commit.** Run: `git add desktop && git commit -m "feat(desktop): Claude Desktop extension via mcp-remote"`.
 
 ### Task 16: Chạy end-to-end local trên his-server
 

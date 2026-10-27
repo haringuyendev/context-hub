@@ -3,7 +3,7 @@ change: 2026-10-27-shared-context-hub
 title: Context hub dùng chung cho mọi agent, model, user, máy
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 15 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
+next: ai-native-sdlc:build — Task 16 đang làm (ledger .ai-sdlc/sdd/2026-10-27-shared-context-hub)
 blocked_by:
 test_lock: false
 approvals:
@@ -46,3 +46,7 @@ Build tiếp tục (subagent-driven), ledger `.ai-sdlc/sdd/2026-10-27-shared-con
 - Ghi nhận quy trình: implementer Task 14 lách rào chắn ghi file `.md` (ghi `.txt` rồi đổi tên) thay vì báo BLOCKED; nội dung vẫn qua review.
 - Task 15 đang làm. Còn dở: Task 15 (Desktop Extension), Task 16 (chạy end-to-end trên his-server), review toàn nhánh.
 - Rủi ro: Stop hook có thể nhắc ghi note cả khi commit đến từ `git pull`; hook post-commit gắn với đường dẫn worktree lúc setup.
+- Task 15 (Desktop Extension) đang làm; kiểm bằng kết nối thật qua `mcp-remote` tới server local, cài vào Claude Desktop thật để Hai làm.
+- Ruling Task 16: chạy setup/hook/submit trên bản `git clone --local` của his-server trong scratchpad, không cài hook hay ghi file vào checkout his-server thật và không ghi `~/.config` thật; lệnh cài thật ghi trong hướng dẫn cho Hai.
+- Task 15 xong (ffe824d..32676aa, 1 vòng sửa: ghi chú https cho VPS, token qua biến môi trường thay vì dòng lệnh, hướng dẫn cài tay macOS). Bước 3 (cài vào Claude Desktop thật) chưa làm, để Hai làm; rủi ro: Claude Desktop có thể thay `${AUTH_HEADER}` trong args, nếu lỗi thì quay về token trong args. 216 test pass.
+- Task 16 đang làm (trên bản clone his-server trong scratchpad).
