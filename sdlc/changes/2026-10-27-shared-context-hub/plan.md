@@ -231,11 +231,11 @@
 - Consumes: `openDb` (Task 8), `IndexJson`, `scanSecrets` (Task 7).
 - Produces: `ingestCodeIndex(db, dataDir, { user, project, indexGz: Uint8Array, summary: string }) -> { id: number; status: "replaced" | "stale" | "divergent"; warnings: string[] }`. Quy tắc: engine major phải bằng server major (`SERVER_VERSION` từ `package.json`), lệch → `HttpError(422, "engine_version_mismatch")`; `scanSecrets` trên summary và mọi `body`/`statements`/`docs.text` → hit → `HttpError(422, "secret_found")`; so với `repo_state`: không có → `replaced`; `state.commit ∈ index.ancestors` → `replaced`; `index.commit ∈ state.ancestors` → `stale` (lưu `submissions`, không đổi dữ liệu, trả 409 ở tầng HTTP); còn lại → `replaced` + `divergent = 1`. `replaced` chạy trong một transaction: xoá mọi dòng `repo_state_key` cũ, chèn dữ liệu mới, cập nhật FTS, ghi `summary` và `docs` vào `chunks`. Lưu `index.json.gz` và `summary.md` vào `dataDir/submissions/<id>/`. Sau khi chèn, xoá `payload_path` của gói `code-index` thứ 21 trở đi cùng repo-nhánh, đặt `payload_pruned = 1`.
 
-- [ ] **Step 1: Viết test thất bại**: index A (commit a1, ancestors []) → `replaced`; index B (commit b1, ancestors [a1]) → `replaced`, bảng `endpoints` chỉ còn dữ liệu B; nộp lại A → `stale`, bảng không đổi; index C (commit c1, ancestors [a1]) → `replaced` và `divergent`; index có `body` chứa `password = "supersecret123"` → ném 422 `secret_found`; `engine_version: "9.0.0"` → 422 `engine_version_mismatch`; nộp 21 gói → gói đầu `payload_pruned = 1` và file không còn.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-ingest.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết `src/ingest.ts`**, `src/secrets.ts` re-export.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-ingest.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src/ingest.ts src/secrets.ts tests && git commit -m "feat(server): ingest code-index with ancestry rules"`.
+- [x] **Step 1: Viết test thất bại**: index A (commit a1, ancestors []) → `replaced`; index B (commit b1, ancestors [a1]) → `replaced`, bảng `endpoints` chỉ còn dữ liệu B; nộp lại A → `stale`, bảng không đổi; index C (commit c1, ancestors [a1]) → `replaced` và `divergent`; index có `body` chứa `password = "supersecret123"` → ném 422 `secret_found`; `engine_version: "9.0.0"` → 422 `engine_version_mismatch`; nộp 21 gói → gói đầu `payload_pruned = 1` và file không còn.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-ingest.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết `src/ingest.ts`**, `src/secrets.ts` re-export.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-ingest.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src/ingest.ts src/secrets.ts tests && git commit -m "feat(server): ingest code-index with ancestry rules"`.
 
 ### Task 10: Nhận tài liệu và session-note
 
