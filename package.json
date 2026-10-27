@@ -1,0 +1,23 @@
+{
+  "name": "context-hub",
+  "version": "0.1.0",
+  "description": "Shared project context for every agent, model, user and machine. Git-backed markdown, exposed via CLI, MCP and REST.",
+  "type": "module",
+  "bin": { "ctxhub": "./src/cli.ts" },
+  "scripts": {
+    "cli": "bun src/cli.ts",
+    "mcp": "bun src/mcp.ts",
+    "serve": "bun src/server.ts",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.17.0",
+    "hono": "^4.6.0",
+    "yaml": "^2.6.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.1.0",
+    "typescript": "^5.6.0"
+  }
+}

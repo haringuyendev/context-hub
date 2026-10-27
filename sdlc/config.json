@@ -1,0 +1,10 @@
+{
+  "verify": { "build": "bunx tsc --noEmit", "test": "bun test", "lint": "" },
+  "protected_paths": [],
+  "test_globs": ["**/*.test.*", "**/*.spec.*", "**/test_*.py", "**/tests/**"],
+  "gates": [],
+  "secret_allow": [],
+  "secret_scan": false,
+  "handoff_log": true,
+  "format_check": true
+}

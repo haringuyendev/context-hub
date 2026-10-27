@@ -1,0 +1,12 @@
+services:
+  context-hub:
+    build: .
+    ports: ["7777:7777"]
+    environment:
+      CTXHUB_TOKEN: ${CTXHUB_TOKEN:-change-me}
+      CTXHUB_AUTO_SYNC: "1"
+      CTXHUB_PULL_INTERVAL_SEC: "60"
+    volumes:
+      # mount a clone of this repo (with git remote configured) at /data
+      - ./:/data
+    restart: unless-stopped
