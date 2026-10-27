@@ -5,9 +5,9 @@ import { join } from "node:path";
 import type { Database } from "bun:sqlite";
 import { buildIndex } from "../engine/build";
 import type { IndexJson } from "../engine/types";
-import { createUser, type AuthUser } from "../src/auth";
+import { createUser, HttpError, type AuthUser } from "../src/auth";
 import { openDb } from "../src/db";
-import { ingestCodeIndex, ingestDocument, ingestSessionNote } from "../src/ingest";
+import { ingestCodeIndex, ingestDocument, ingestSessionNote, SERVER_VERSION } from "../src/ingest";
 import {
   getFeature, getSource, getSymbol, impact, listFeatures, listProjects, logTool, search, timeline,
   type Empty, type Source,
@@ -242,6 +242,16 @@ describe("read queries on a hub with code index, document and note", () => {
       expect(r.levels[0].endpoints.every(hasSource)).toBe(true);
     });
 
+    test("crosses MediatR: service and its interface reach the controller endpoint", () => {
+      for (const target of ["M02F00720Service", "IM02F00720Service"]) {
+        const r = impact(db, "his", target);
+        if (isEmpty(r)) throw new Error("expected impact");
+        const endpoints = r.levels.flatMap((l) => l.endpoints.map((e) => `${e.verb} ${e.route}`));
+        expect(endpoints).toContain("POST api/M02F00720/CUPrescription");
+        expect(r.levels.flatMap((l) => l.symbols.map(qualified))).toContain("M02F00720Controller.CUPrescription");
+      }
+    });
+
     test("a call cycle terminates", () => {
       const r = impact(db, "his", "Ping", undefined, 10);
       if (isEmpty(r)) throw new Error("expected impact");
@@ -280,6 +290,19 @@ describe("read queries on a hub with code index, document and note", () => {
       expectEmpty(timeline(db, "his", { since: "2999-01-01" }), "no_match");
       expectEmpty(timeline(db, "nope", {}), "project_not_found");
     });
+
+    test("since = today midnight UTC keeps today's submissions and commits; garbage is invalid_since", () => {
+      const today = new Date().toISOString().slice(0, 10);
+      const r = timeline(db, "his", { since: `${today}T00:00:00Z` });
+      if (isEmpty(r)) throw new Error("expected timeline");
+      expect(r.submissions.length).toBe(4);
+      expect(r.commits.length).toBeGreaterThanOrEqual(1);
+      let err: unknown;
+      try { timeline(db, "his", { since: "hôm qua" }); } catch (e) { err = e; }
+      expect(err).toBeInstanceOf(HttpError);
+      expect((err as HttpError).status).toBe(422);
+      expect((err as HttpError).message).toBe("invalid_since");
+    });
   });
 
   test("listProjects: repos with commit, submitter, divergent, warnings", () => {
@@ -288,7 +311,9 @@ describe("read queries on a hub with code index, document and note", () => {
     expect(his.repos.map((r) => `${r.repo}@${r.branch}`).sort()).toEqual([`${v1.repo}@main`, `${web.repo}@develop`]);
     expect(his.repos.find((r) => r.repo === v1.repo)).toMatchObject({
       commit: v1.commit, submitter: "dev1", divergent: false, warnings: 0, submission_id: codeSub,
+      source: { submission_id: codeSub, repo: v1.repo, branch: "main", commit: v1.commit, file: "summary.md", line: 1, kind: "note" },
     });
+    expect(his.repos.every(hasSource)).toBe(true);
     expect(projects.find((p) => p.slug === "empty")!.repos).toEqual([]);
   });
 
@@ -335,6 +360,17 @@ describe("read queries on a hub with code index, document and note", () => {
       expect(src.text).toContain(SERVICE);
     });
 
+    test("report and test files resolve to their path and row", () => {
+      const at = { submission_id: codeSub, repo: v1.repo, branch: "main", commit: v1.commit, kind: "code" as const };
+      const report = getSource(db, dataDir, { ...at, file: "REPORT/R04R90001.repx" });
+      if (isEmpty(report)) throw new Error("expected report");
+      expect(report.text).toBe("REPORT/R04R90001.repx");
+      expect(report.meta.row).toMatchObject({ code: "R04R90001", file: "REPORT/R04R90001.repx" });
+      const testFile = getSource(db, dataDir, { ...at, file: "HIS.Tests/M02/PrescriptionTests.cs" });
+      if (isEmpty(testFile)) throw new Error("expected test file");
+      expect(testFile.meta.row).toMatchObject({ file: "HIS.Tests/M02/PrescriptionTests.cs", module: "M02" });
+    });
+
     test("unknown submission", () => {
       expectEmpty(getSource(db, dataDir, { submission_id: 9999, file: "x", kind: "code" }), "no_match");
     });
@@ -378,6 +414,89 @@ describe("superseded and pruned sources", () => {
     for (let i = 0; i < 20; i++) submit(v2);
     expectEmpty(getSource(db, dataDir, before.source), "source_pruned");
   });
+});
+
+/** A hand-made index for scale and precision cases; it still goes through `ingestCodeIndex`. */
+function syntheticIndex(over: Partial<IndexJson>): IndexJson {
+  return {
+    engine_version: SERVER_VERSION, repo: "synthetic", branch: "main", commit: "c1", ancestors: [],
+    indexed_at: "2026-10-27T00:00:00Z", conventions: "his-server",
+    features: [], endpoints: [], handlers: [], services: [], entities: [], migrations: [], reports: [], tests: [],
+    symbols: [], calls: [], commits: [], docs: [], warnings: [],
+    ...over,
+  };
+}
+
+function ingestSynthetic(index: IndexJson): { db: Database; dataDir: string } {
+  const db = openDb(":memory:");
+  const dataDir = tempDir("ctxhub-qsyn-");
+  db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('syn', 'Synthetic', 'main')");
+  ingestCodeIndex(db, dataDir, { user: seedUser(db, "dev1", "dev"), project: "syn", indexGz: gz(index), summary: "s" });
+  return { db, dataDir };
+}
+
+describe("entity linkage", () => {
+  test("whole-word match: Order is not linked from a body that only says OrderBy", () => {
+    const loc = (file: string) => ({ file, line: 1 });
+    const { db } = ingestSynthetic(syntheticIndex({
+      features: [{ code: "A01F00001", module: "A01", files: ["a.cs"] }],
+      entities: [
+        { table: "Order", module: "A01", props: [], loc: loc("Order.cs") },
+        { table: "Prescription", module: "A01", props: [], loc: loc("Prescription.cs") },
+      ],
+      migrations: [
+        { date: "20260101", name: "orderby", statements: ["ALTER TABLE OrderBy ADD X INT"], loc: loc("1.sql") },
+        { date: "20260102", name: "rx", statements: ["ALTER TABLE Prescription ADD X INT"], loc: loc("2.sql") },
+      ],
+      symbols: [{
+        id: "a.cs#A.Run", kind: "method", name: "Run", container: "A", signature: "void Run()", attributes: [],
+        body: "{ rows.OrderBy(x => x.Id); db.Add(new Prescription()); }", feature: "A01F00001", loc: loc("a.cs"),
+      }],
+    }));
+    const r = getFeature(db, "syn", "A01F00001");
+    if (isEmpty(r)) throw new Error("expected feature");
+    expect(r.entities.map((e) => e.table)).toEqual(["Prescription"]);
+    expect(r.migrations.map((m) => m.name)).toEqual(["rx"]);
+    const list = listFeatures(db, "syn");
+    expect(isEmpty(list) ? -1 : list[0].counts.entities).toBe(1);
+  });
+
+  test("scale: 300 features, 300 entities, 20 000 symbols", () => {
+    const code = (i: number) => `M01F${String(i).padStart(5, "0")}`;
+    const loc = (file: string, line = 1) => ({ file, line });
+    const F = 300, E = 300, S = 20_000;
+    const features = Array.from({ length: F }, (_, i) => ({ code: code(i), module: "M01", name: `Chức năng ${i}`, files: [`f${i}.cs`] }));
+    const entities = Array.from({ length: E }, (_, i) => ({ table: `Tbl${i}`, module: "M01", props: [], loc: loc(`e${i}.cs`) }));
+    const symbols = Array.from({ length: S }, (_, i) => {
+      const tables = Array.from({ length: 1 + (i % 3) }, (_, k) => `Tbl${(i * 7 + k * 31) % E}`);
+      return {
+        id: `s${i}.cs#C${i}.Run`, kind: "method" as const, name: "Run", container: `C${i}`, signature: "void Run()", attributes: [],
+        body: `{ ${tables.map((t) => `db.Set<${t}>().Add(x);`).join(" ")} }`, feature: code(i % F), loc: loc(`s${i}.cs`, 3),
+      };
+    });
+    const endpoints = features.map((f, i) => ({
+      verb: "GET", route: `api/${f.code}/Get`, controller: `${f.code}Controller`, method: "Get", feature: f.code, loc: loc(`f${i}.cs`),
+    }));
+    const docs = features.map((f, i) => ({ file: `docs/${f.code}.md`, heading: f.code, text: `Tài liệu ${f.code}`, features: [f.code], loc: loc(`docs/${f.code}.md`, i + 1) }));
+    const { db } = ingestSynthetic(syntheticIndex({ features, entities, symbols, endpoints, docs }));
+
+    let started = performance.now();
+    const list = listFeatures(db, "syn");
+    const listMs = performance.now() - started;
+    if (isEmpty(list)) throw new Error("expected features");
+    expect(list.length).toBe(F);
+    expect(list[0].counts).toMatchObject({ endpoints: 1, docs: 1 });
+    expect(list[0].counts.entities).toBeGreaterThan(0);
+
+    started = performance.now();
+    const one = getFeature(db, "syn", code(7));
+    const oneMs = performance.now() - started;
+    if (isEmpty(one)) throw new Error("expected feature");
+    expect(one.entities.length).toBeGreaterThan(0);
+    console.log(`perf: listFeatures ${Math.round(listMs)} ms, getFeature ${Math.round(oneMs)} ms`);
+    expect(listMs).toBeLessThan(2000);
+    expect(oneMs).toBeLessThan(500);
+  }, 60_000);
 });
 
 describe("empty hub", () => {

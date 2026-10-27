@@ -4,7 +4,9 @@ import { join } from "node:path";
 import type { IndexJson } from "../../engine/types.ts";
 import { empty, type Empty, type Row, type Source } from "./common.ts";
 
-export type SourceText = { text: string; meta: Source & { current: boolean } };
+/** `meta.row` is set when the source is a report or test file: that index row. */
+export type SourceText = { text: string; meta: Source & { current: boolean; row?: Record<string, unknown> } };
+type Found = { text: string; row?: Record<string, unknown> } | undefined;
 
 /**
  * Text behind a source. The current submission of a repo-branch is read from the tables; an
@@ -18,14 +20,14 @@ export function getSource(db: Database, dataDir: string, src: Source): SourceTex
   if (!sub) return empty("no_match");
   const current = sub.kind !== "code-index"
     || !!db.query("SELECT 1 FROM repo_state WHERE submission_id = ?").get(sub.id);
-  const answer = (text: string | undefined): SourceText | Empty =>
-    text === undefined ? empty("no_match") : { text, meta: { ...src, current } };
+  const answer = (found: Found): SourceText | Empty =>
+    found ? { text: found.text, meta: { ...src, current, ...(found.row ? { row: found.row } : {}) } } : empty("no_match");
 
   if (src.kind === "doc" || src.kind === "note") {
     const chunk = db.query(
       "SELECT text FROM chunks WHERE submission_id = ?1 AND file = ?2 AND (?3 IS NULL OR line = ?3) ORDER BY id LIMIT 1",
     ).get(sub.id, src.file, src.line ?? null) as Row | null;
-    if (chunk) return answer(chunk.text);
+    if (chunk) return answer({ text: chunk.text });
     if (sub.kind !== "code-index") return empty("no_match");
   }
   if (current) return answer(fromTables(db, `${sub.project_id}|${sub.repo}|${sub.branch}`, src));
@@ -33,35 +35,48 @@ export function getSource(db: Database, dataDir: string, src: Source): SourceTex
   return index ? answer(fromPayload(index, src)) : empty("source_pruned");
 }
 
-function fromTables(db: Database, rsk: string, src: Source): string | undefined {
+/** A report or test file row for `file`: its path is the text. */
+const fileRow = (row: Record<string, unknown> | undefined): Found => (row ? { text: String(row.file), row } : undefined);
+
+function fromTables(db: Database, rsk: string, src: Source): Found {
   if (src.kind === "commit") {
     const c = db.query("SELECT message, files_json FROM commits WHERE repo_state_key = ? AND hash = ?").get(rsk, src.file) as Row | null;
-    return c ? commitText(c.message, JSON.parse(c.files_json)) : undefined;
+    return c ? { text: commitText(c.message, JSON.parse(c.files_json)) } : undefined;
   }
+  const file = fileRow(
+    (db.query("SELECT code, file FROM reports WHERE repo_state_key = ? AND file = ?").get(rsk, src.file)
+      ?? db.query("SELECT file, module, feature FROM tests WHERE repo_state_key = ? AND file = ?").get(rsk, src.file)) as Row | undefined,
+  );
+  if (file && src.line === undefined) return file;
   const sym = db.query(
     `SELECT body, signature FROM symbols WHERE repo_state_key = ?1 AND loc_file = ?2 AND (?3 IS NULL OR loc_line = ?3)
      ORDER BY body IS NULL, loc_line, id LIMIT 1`,
   ).get(rsk, src.file, src.line ?? null) as Row | null;
-  if (sym) return sym.body ?? sym.signature;
+  if (sym) return { text: sym.body ?? sym.signature };
   const mig = db.query("SELECT statements_json FROM migrations WHERE repo_state_key = ? AND loc_file = ?").get(rsk, src.file) as Row | null;
-  return mig ? (JSON.parse(mig.statements_json) as string[]).join("\n") : undefined;
+  return mig ? { text: (JSON.parse(mig.statements_json) as string[]).join("\n") } : file;
 }
 
-function fromPayload(index: IndexJson, src: Source): string | undefined {
+function fromPayload(index: IndexJson, src: Source): Found {
   const atLine = (loc: { file: string; line: number }) => loc.file === src.file && (src.line === undefined || loc.line === src.line);
   switch (src.kind) {
     case "commit": {
       const c = index.commits.find((x) => x.hash === src.file);
-      return c && commitText(c.message, c.files);
+      return c && { text: commitText(c.message, c.files) };
     }
     case "doc":
-    case "note":
-      return index.docs.find((d) => atLine(d.loc))?.text;
+    case "note": {
+      const d = index.docs.find((x) => atLine(x.loc));
+      return d && { text: d.text };
+    }
     default: {
+      const file = fileRow(index.reports.find((r) => r.file === src.file) ?? index.tests.find((t) => t.file === src.file));
+      if (file && src.line === undefined) return file;
       const symbols = index.symbols.filter((s) => atLine(s.loc));
       const sym = symbols.find((s) => s.body !== undefined) ?? symbols[0];
-      if (sym) return sym.body ?? sym.signature;
-      return index.migrations.find((m) => m.loc.file === src.file)?.statements.join("\n");
+      if (sym) return { text: sym.body ?? sym.signature };
+      const mig = index.migrations.find((m) => m.loc.file === src.file);
+      return mig ? { text: mig.statements.join("\n") } : file;
     }
   }
 }

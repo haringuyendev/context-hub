@@ -66,6 +66,21 @@ export function codeScope(db: Database, slug: string, branch?: string): Scope | 
   return { project, states, byRsk: new Map(states.map((s) => [s.rsk, s])), rsks: JSON.stringify(states.map((s) => s.rsk)) };
 }
 
+export const parseJson = (json: string | null): any[] => (json ? JSON.parse(json) : []);
+
+export type Item = { row: Row; state: RepoState };
+
+/** Rows of `table` in scope matching `where` (which may use `?` for `params`), each with its repo_state. */
+export function rowsOf(db: Database, scope: Scope, table: string, where: string, ...params: (string | number)[]): Item[] {
+  const rows = db.query(`SELECT * FROM ${table} WHERE repo_state_key ${IN_JSON} AND (${where}) ORDER BY repo_state_key, id`)
+    .all(scope.rsks, ...params) as Row[];
+  return rows.map((row) => ({ row, state: scope.byRsk.get(row.repo_state_key)! }));
+}
+
+/** `repo`, `branch` and `source` of an index row read through `state`. */
+export const at = (state: RepoState, row: Row, kind: SourceKind = "code") =>
+  ({ repo: state.repo, branch: state.branch, source: codeSource(state, row, kind) });
+
 /** Source of an index row read through `state`; `row` has `loc_*` columns or `file`. */
 export function codeSource(state: RepoState, row: Row, kind: SourceKind = "code"): Source {
   return {
