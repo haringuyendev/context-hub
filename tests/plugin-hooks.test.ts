@@ -118,7 +118,17 @@ describe("Stop hook", () => {
       }),
     );
     expect(reason).toContain(`echo ${head} > '${join(dir, ".ctxhub", "last-note")}'`);
+    expect(reason).toContain(`sau khi đã gọi hub_submit (kể cả khi lỗi), ghi last-note: echo ${head} > '${join(dir, ".ctxhub", "last-note")}'`);
+    expect(reason).toContain("không trích nguyên văn hội thoại");
     expect(reason).toContain("thất bại");
+  });
+
+  test("last-note that is not a commit hash: blocks once so the agent rewrites it", async () => {
+    const dir = await repo({ project: "his" });
+    mkdirSync(join(dir, ".ctxhub"));
+    writeFileSync(join(dir, ".ctxhub", "last-note"), "HEAD\n"); // `HEAD..HEAD` would look like "nothing new"
+    const r = await stop({ cwd: dir, stop_hook_active: false });
+    expect(JSON.parse(r.stdout).decision).toBe("block");
   });
 
   test("last-note == HEAD: silent", async () => {
@@ -152,6 +162,7 @@ describe("ctxhub-index setup", () => {
     expect(r.stderr).toBe("");
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("commit");
+    expect(r.stdout).not.toContain("tok-123");
 
     const cfg = JSON.parse(readFileSync(join(dir, "ctxhub.json"), "utf8"));
     expect(cfg).toEqual({
@@ -287,6 +298,52 @@ describe("ctxhub-index submit", () => {
       expect(r.stdout).toContain("stale, bỏ qua");
     } finally {
       hub.stop();
+    }
+  });
+
+  test("summary with a secret: exit 2, rule:line only, nothing sent", async () => {
+    const hub = fakeHub(200, { id: 1, status: "replaced" });
+    try {
+      const dir = await repo({ project: "his" });
+      const work = tempDir();
+      const summary = join(work, "summary.md");
+      writeFileSync(summary, "## Làm gì\npassword = \"supersecret123\"\n");
+      const r = await cli(["submit", "--repo", dir, "--summary", summary], submitEnv(hub.url, { CTXHUB_WORKDIR: work }));
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("password_assign:2");
+      expect(r.stdout + r.stderr).not.toContain("supersecret123");
+      expect(hub.seen).toHaveLength(0);
+    } finally {
+      hub.stop();
+    }
+  });
+
+  test("default summary is checked too: secret in the commit subject → exit 2", async () => {
+    const hub = fakeHub(200, { id: 1, status: "replaced" });
+    try {
+      const dir = await repo({ project: "his" });
+      const p = Bun.spawn(["git", "commit", "-q", "--allow-empty", "-m", "token=abcdefgh12345678"], { cwd: dir });
+      expect(await p.exited).toBe(0);
+      const r = await cli(["submit", "--repo", dir], submitEnv(hub.url, { CTXHUB_WORKDIR: tempDir() }));
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("password_assign:1");
+      expect(r.stdout + r.stderr).not.toContain("abcdefgh12345678");
+      expect(hub.seen).toHaveLength(0);
+    } finally {
+      hub.stop();
+    }
+  });
+
+  test("200 with a body that is not JSON: submitted, exit 0", async () => {
+    const server = Bun.serve({ port: 0, fetch: () => new Response("ok", { status: 200 }) });
+    try {
+      const dir = await repo({ project: "his" });
+      const r = await cli(["submit", "--repo", dir], submitEnv(`http://127.0.0.1:${server.port}`, { CTXHUB_WORKDIR: tempDir() }));
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("submitted (phản hồi không đọc được)");
+      expect(r.stdout).not.toContain("undefined");
+    } finally {
+      server.stop(true);
     }
   });
 

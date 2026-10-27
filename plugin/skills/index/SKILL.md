@@ -17,7 +17,7 @@ Lệnh `ctxhub-index` có sẵn sau khi chạy `bun link` trong checkout context
    ```
    Kết quả: `.ctxhub/index.json.gz` và `.ctxhub/index.meta.json`. Thêm `--full` nếu nghi cache sai.
 
-2. **Viết tóm tắt** theo mẫu `templates/summary.md` của plugin (6 mục: Mã chức năng, Làm gì, Làm tới đâu, Còn gì, Theo đặc tả, Ticket), bằng ngôn ngữ nghiệp vụ, dựa trên `git log` của nhánh. Lưu vào `.ctxhub/summary.md`. Không chép token, mật khẩu, chuỗi kết nối vào tóm tắt.
+2. **Viết tóm tắt** theo mẫu `templates/summary.md` của plugin (6 mục: Mã chức năng, Làm gì, Làm tới đâu, Còn gì, Theo đặc tả, Ticket), bằng ngôn ngữ nghiệp vụ, dựa trên `git log` của nhánh. Lưu vào `.ctxhub/summary.md`. Chỉ dựa trên commit/diff và việc đã làm; không trích nguyên văn hội thoại; không chép token, mật khẩu hay dữ liệu bệnh nhân. `submit` từ chối (thoát 2, in `quy-tắc:dòng`) nếu tóm tắt còn secret.
 
 3. **Quét secret là việc của engine**: `run` tự che secret trong index; nếu còn secret thì thoát mã 2 và in `file:dòng quy-tắc`. Khi đó sửa code (bỏ secret khỏi repo hoặc thêm vào `exclude` trong `ctxhub.json`), không tự sửa file index.
 

@@ -6,6 +6,7 @@ import { loadConfig, type CtxhubConfig } from "./config.ts";
 import { extractFeatureCodes } from "./features.ts";
 import { git } from "./git.ts";
 import { runIndex } from "./run.ts";
+import { scanSecrets } from "./secrets.ts";
 
 const TIMEOUT_MS = 120_000;
 
@@ -58,13 +59,20 @@ export async function submit(opts: { repo: string; summary?: string }): Promise<
     return 1;
   }
 
+  const summary = opts.summary ? readFileSync(resolve(opts.summary), "utf8") : await defaultSummary(repo, cfg);
+  const hits = scanSecrets(summary);
+  if (hits.length) {
+    console.error(`secrets found in summary, not submitted (${hits.length}):`);
+    for (const h of hits) console.error(`${h.rule}:${h.line}`);
+    return 2;
+  }
+
   const head = (await git(repo, ["rev-parse", "HEAD"])).trim();
   const workdir = workdirOf(repo);
   if (!isFresh(workdir, head)) {
     const code = await runIndex({ full: false, repo });
     if (code !== 0) return code;
   }
-  const summary = opts.summary ? readFileSync(resolve(opts.summary), "utf8") : await defaultSummary(repo, cfg);
 
   const form = new FormData();
   form.set("kind", "code-index");
@@ -83,15 +91,15 @@ export async function submit(opts: { repo: string; summary?: string }): Promise<
     console.error(`không kết nối được server ${url}: ${(e as Error).message}`);
     return 1;
   }
-  const body = (await res.json().catch(() => ({}))) as { id?: number; status?: string; reason?: string };
+  const body = (await res.json().catch(() => undefined)) as { id?: number; status?: string; reason?: string } | undefined;
   if (res.status === 200) {
-    console.log(`submitted #${body.id} (${body.status})`);
+    console.log(body?.id !== undefined ? `submitted #${body.id} (${body.status})` : "submitted (phản hồi không đọc được)");
     return 0;
   }
   if (res.status === 409) {
     console.log("stale, bỏ qua");
     return 0;
   }
-  console.error(`submit thất bại: ${res.status} ${body.reason ?? res.statusText}`);
+  console.error(`submit thất bại: ${res.status} ${body?.reason ?? res.statusText}`);
   return 1;
 }

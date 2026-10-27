@@ -10,6 +10,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
 const TEMPLATE = resolve(import.meta.dir, "..", "templates", "summary.md");
+const COMMIT = /^[0-9a-f]{40}$/;
+const NOTE_RULE =
+  "Chỉ dựa trên commit/diff và việc đã làm; không trích nguyên văn hội thoại; không chép token, mật khẩu hay dữ liệu bệnh nhân.";
 
 /** Trimmed stdout, or undefined when git fails. */
 async function git(cwd: string, args: string[]): Promise<string | undefined> {
@@ -46,7 +49,8 @@ async function main(): Promise<string | undefined> {
   }
   const last = readFileSync(lastNote, "utf8").trim();
   if (last === head) return;
-  const newer = await git(root, ["rev-list", `${last}..HEAD`]);
+  // anything but a full hash counts as unknown: block once and let the agent overwrite it
+  const newer = COMMIT.test(last) ? await git(root, ["rev-list", `${last}..HEAD`]) : undefined;
   if (newer === "") return; // HEAD is behind the last note: nothing new
   const logCmd = newer === undefined ? "git log --oneline -20" : `git log --oneline ${last}..HEAD`;
 
@@ -61,8 +65,9 @@ async function main(): Promise<string | undefined> {
   const reason = [
     "Phiên này có commit mới chưa có ghi chú cuối phiên cho BA. Trước khi dừng, hãy:",
     `1. Xem các commit mới (${logCmd}) và viết ghi chú theo mẫu ${TEMPLATE}: đủ 6 mục, ngôn ngữ nghiệp vụ.`,
+    `   ${NOTE_RULE}`,
     `2. Gọi tool MCP hub_submit với: ${JSON.stringify(call)} (text là toàn bộ ghi chú).`,
-    `3. Dù nộp thành công hay thất bại, chạy: echo ${head} > ${shq(lastNote)}`,
+    `3. Chỉ sau khi đã gọi hub_submit (kể cả khi lỗi), ghi last-note: echo ${head} > ${shq(lastNote)}`,
     "4. Nếu nộp thất bại, báo cho người dùng lý do thất bại.",
   ].join("\n");
   return JSON.stringify({ decision: "block", reason });
