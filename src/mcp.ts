@@ -5,7 +5,7 @@
 import type { Database } from "bun:sqlite";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { HttpError, requireRole, type AuthUser } from "./auth.ts";
+import { HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
 import { ingestCodeIndex, ingestDocument, ingestSessionNote } from "./ingest.ts";
 import {
   getFeature, getSource, getSymbol, impact, isEmpty, listFeatures, listProjects, logTool, search, timeline,
@@ -16,13 +16,21 @@ export const INSTRUCTIONS = [
   "Nếu hub không trả về dữ liệu (items rỗng kèm reason), nói rõ \"hub chưa có thông tin này\", không tự đoán.",
   "Khi dùng dữ liệu code, nêu rõ index được lấy từ commit nào, ngày nào (xem hub_projects).",
   "Gọi hub_features trước khi đoán mã tính năng; không tự bịa mã tính năng.",
-  "Khi trả lời BA, kết thúc câu trả lời bằng mục \"Gợi ý task cho dev\".",
+  "Khi người hỏi là BA hoặc PO, kết thúc câu trả lời bằng mục \"Gợi ý task cho dev\".",
   "Kết quả có resolution: by-name nghĩa là \"có thể\" liên quan hoặc bị ảnh hưởng, không phải \"chắc chắn\".",
-  "Trả lời bằng tiếng Việt, dùng ngôn ngữ nghiệp vụ dễ hiểu cho người không đọc code.",
-  "Tên file và tên hàm chỉ ghi trong phần nguồn, không đưa vào thân câu trả lời.",
+  "Trả lời bằng tiếng Việt; khi người hỏi là BA hoặc PO, dùng ngôn ngữ nghiệp vụ dễ hiểu cho người không đọc code.",
+  "Khi người hỏi là BA hoặc PO, tên file và tên hàm chỉ ghi trong phần nguồn; với dev có thể nêu trực tiếp.",
 ].join("\n");
 
-const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
+/** The shared instructions plus the caller's role, so the BA/PO-only rules can be applied. */
+export function instructionsFor(role: Role): string {
+  return INSTRUCTIONS + "\nNgười đang hỏi có vai: " + role + ".";
+}
+
+/** Appended to every read tool's description. */
+const EMPTY_HINT = " Nếu kết quả rỗng (items: [] kèm reason) thì trả lời \"hub chưa có thông tin này\", không đoán.";
+
+export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 /** Payload arguments logged as their size only. */
 const PAYLOAD_ARGS = ["content", "index_gz_base64", "text"];
 
@@ -74,7 +82,7 @@ const sourceSchema = z.object({
 });
 
 export function createMcpServer(db: Database, dataDir: string, user: AuthUser): McpServer {
-  const server = new McpServer({ name: "context-hub", version: "0.2.0" }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "context-hub", version: "0.2.0" }, { instructions: instructionsFor(user.role) });
 
   /** Registers a tool whose handler result is returned as JSON; errors become `isError` results. */
   function tool<S extends z.ZodRawShape>(
@@ -100,14 +108,17 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     server.registerTool(name, { description, inputSchema }, handler as never);
   }
 
-  tool(
+  /** A read tool: its description also says how to answer an empty result. */
+  const readTool: typeof tool = (name, description, inputSchema, run) => tool(name, description + EMPTY_HINT, inputSchema, run);
+
+  readTool(
     "hub_projects",
     "Liệt kê các project trong hub, kèm các repo/nhánh đã có index, commit và thời điểm nộp. Gọi đầu tiên nếu chưa biết slug project.",
     {},
     () => listProjects(db),
   );
 
-  tool(
+  readTool(
     "hub_features",
     "Danh sách tính năng (mã tính năng, module, tên) của project kèm số endpoint, handler, entity, tài liệu. Gọi trước khi đoán mã tính năng.",
     {
@@ -119,7 +130,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     ({ project: p, module, query, branch: b }) => listFeatures(db, p, { module, query, branch: b }),
   );
 
-  tool(
+  readTool(
     "hub_search",
     "Tìm toàn văn trong hub: tài liệu, tính năng, symbol, commit, ghi chú. Mỗi kết quả có source để đọc tiếp bằng hub_get.",
     {
@@ -132,14 +143,14 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     ({ query, project: p, kinds, limit, branch: b }) => search(db, query, { project: p, kinds, limit, branch: b }),
   );
 
-  tool(
+  readTool(
     "hub_feature",
     "Mọi thứ hub biết về một mã tính năng: endpoint, handler, service, entity, migration, test, report, tài liệu, commit, mỗi mục có source.",
     { project, code: z.string().describe("mã tính năng, ví dụ M02F00720 (lấy từ hub_features)"), branch },
     ({ project: p, code, branch: b }) => getFeature(db, p, code, b),
   );
 
-  tool(
+  readTool(
     "hub_symbol",
     "Thông tin một class/hàm: vị trí, nơi gọi nó (callers), nó gọi gì (callees), tính năng liên quan. "
       + "Nếu kết quả có reason: \"ambiguous\" thì tên bị trùng: phải gọi lại hub_symbol với tên đầy đủ (qualified) lấy từ candidates, ví dụ Container.Name.",
@@ -147,7 +158,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     ({ project: p, name, branch: b }) => getSymbol(db, p, name, b),
   );
 
-  tool(
+  readTool(
     "hub_impact",
     "Phân tích ảnh hưởng khi sửa một class/hàm: các tầng nơi gọi, endpoint và tính năng bị ảnh hưởng. Ghép theo tên (resolution: by-name) nên chỉ là \"có thể\".",
     {
@@ -159,7 +170,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     ({ project: p, target, branch: b, depth }) => impact(db, p, target, b, depth),
   );
 
-  tool(
+  readTool(
     "hub_timeline",
     "Lịch sử của project: các lần nộp (index code, tài liệu, ghi chú) và commit git, mới nhất trước, lọc theo người, mã tính năng, ngày.",
     {
@@ -171,7 +182,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     ({ project: p, author, feature, since }) => timeline(db, p, { author, feature, since }),
   );
 
-  tool(
+  readTool(
     "hub_get",
     "Đọc nội dung gốc phía sau một source (đoạn code, đoạn tài liệu, ghi chú, commit) lấy từ kết quả của tool khác.",
     { source: sourceSchema.describe("nguyên object source trong kết quả của tool khác") },

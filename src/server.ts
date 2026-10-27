@@ -14,14 +14,16 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { authenticate, HttpError, requireRole, type AuthUser } from "./auth.ts";
+import { authenticate, HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
 import { openDb } from "./db.ts";
 import { ingestCodeIndex } from "./ingest.ts";
-import { createMcpServer, errorBody } from "./mcp.ts";
+import { createMcpServer, DOCUMENT_MAX_BYTES, errorBody } from "./mcp.ts";
 
 const SUBMIT_MAX_BYTES = 50 * 1024 * 1024;
-/** A JSON-RPC body big enough for a 50MB payload in base64 (hub_submit, hub_submit_document). */
-const MCP_MAX_BODY_BYTES = Math.ceil((SUBMIT_MAX_BYTES * 4) / 3) + 1024 * 1024;
+/** A JSON-RPC body that fits `payload` bytes in base64, plus 1MB for the rest of the message. */
+const base64Body = (payload: number) => Math.ceil((payload * 4) / 3) + 1024 * 1024;
+/** `/mcp` body limit per role: a ba only submits documents (10MB), dev/admin also code indexes (50MB). */
+const mcpMaxBody = (role: Role) => base64Body(role === "ba" ? DOCUMENT_MAX_BYTES : SUBMIT_MAX_BYTES);
 
 type Env = { Variables: { user: AuthUser } };
 
@@ -55,7 +57,9 @@ export function createApp({ db, dataDir }: { db: Database; dataDir: string }): H
     },
     bodyLimit({ maxSize: SUBMIT_MAX_BYTES, onError: (c) => fail(c, 413, "too_large") }),
     async (c) => {
-      const form = await c.req.formData();
+      const form = await c.req.formData().catch(() => {
+        throw new HttpError(422, "invalid_multipart");
+      });
       const field = (name: string): FormDataEntryValue => {
         const v = form.get(name);
         if (v === null || v === "") throw new HttpError(422, `missing_field:${name}`);
@@ -73,14 +77,18 @@ export function createApp({ db, dataDir }: { db: Database; dataDir: string }): H
     },
   );
 
-  app.all("/mcp", async (c) => {
-    const server = createMcpServer(db, dataDir, c.get("user"));
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined, enableJsonResponse: true, maxRequestBodySize: MCP_MAX_BODY_BYTES,
-    });
-    await server.connect(transport);
-    return transport.handleRequest(c.req.raw);
-  });
+  app.all(
+    "/mcp",
+    (c, next) => bodyLimit({ maxSize: mcpMaxBody(c.get("user").role), onError: (c) => fail(c, 413, "too_large") })(c, next),
+    async (c) => {
+      const server = createMcpServer(db, dataDir, c.get("user"));
+      const transport = new WebStandardStreamableHTTPServerTransport({
+        sessionIdGenerator: undefined, enableJsonResponse: true, maxRequestBodySize: mcpMaxBody(c.get("user").role),
+      });
+      await server.connect(transport);
+      return transport.handleRequest(c.req.raw);
+    },
+  );
 
   return app;
 }

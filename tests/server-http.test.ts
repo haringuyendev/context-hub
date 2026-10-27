@@ -179,6 +179,41 @@ describe("POST /api/submit", () => {
   });
 });
 
+describe("request size limits", () => {
+  const { app, tokens } = hub();
+  const BA_MCP_LIMIT = Math.ceil((10 * 1024 * 1024 * 4) / 3) + 1024 * 1024;
+  const sized = (path: string, token: string, length: number, body: string, type: string) =>
+    app.fetch(new Request(`http://hub${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`, "content-type": type, "content-length": String(length),
+        accept: "application/json, text/event-stream",
+      },
+      body,
+    }));
+  const list = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+
+  test("/mcp: a body over the ba limit → 413 for ba, accepted for dev", async () => {
+    const ba = await sized("/mcp", tokens.ba, BA_MCP_LIMIT + 1, list, "application/json");
+    expect(ba.status).toBe(413);
+    expect(await ba.json()).toEqual({ error: 413, reason: "too_large" });
+    const dev = await sized("/mcp", tokens.dev, BA_MCP_LIMIT + 1, list, "application/json");
+    expect(dev.status).toBe(200);
+  });
+
+  test("/api/submit: a body over 50MB → 413 too_large", async () => {
+    const res = await sized("/api/submit", tokens.dev, 50 * 1024 * 1024 + 1, "x", "multipart/form-data; boundary=b");
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: 413, reason: "too_large" });
+  });
+
+  test("/api/submit: a malformed multipart body → 422 invalid_multipart", async () => {
+    const res = await sized("/api/submit", tokens.dev, 7, "garbage", "multipart/form-data; boundary=b");
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ error: 422, reason: "invalid_multipart" });
+  });
+});
+
 describe("MCP over /mcp", () => {
   const { db, app, tokens } = hub();
   let calls = 0;
@@ -192,17 +227,19 @@ describe("MCP over /mcp", () => {
     expect(res.status).toBe(200);
   });
 
-  test("initialize with a ba token: instructions carry the product rules", async () => {
-    const res = await mcp(app, tokens.ba, "initialize", {
-      protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" },
-    });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { result: { instructions: string } };
-    expect(body.result.instructions).toBe(INSTRUCTIONS);
-    for (const phrase of ["hub chưa có thông tin này", "Gợi ý task cho dev", "resolution: by-name", "có thể", "hub_features"]) {
-      expect(INSTRUCTIONS).toContain(phrase);
-    }
+  test("initialize: instructions carry the product rules and the caller's role", async () => {
     expect(INSTRUCTIONS.split("\n")).toHaveLength(8);
+    for (const role of ["ba", "dev"] as const) {
+      const res = await mcp(app, tokens[role], "initialize", {
+        protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" },
+      });
+      expect(res.status).toBe(200);
+      const { instructions } = ((await res.json()) as { result: { instructions: string } }).result;
+      expect(instructions).toBe(`${INSTRUCTIONS}\nNgười đang hỏi có vai: ${role}.`);
+      for (const phrase of ["hub chưa có thông tin này", "Gợi ý task cho dev", "resolution: by-name", "có thể", "hub_features"]) {
+        expect(instructions).toContain(phrase);
+      }
+    }
   });
 
   test("tools/list has exactly the 10 hub tools", async () => {
@@ -212,6 +249,9 @@ describe("MCP over /mcp", () => {
     const symbol = body.result.tools.find((t) => t.name === "hub_symbol")!;
     expect(symbol.description).toContain("ambiguous");
     expect(symbol.description).toContain("candidates");
+    const reads = body.result.tools.filter((t) => !t.name.startsWith("hub_submit"));
+    expect(reads).toHaveLength(8);
+    for (const t of reads) expect(t.description).toContain("hub chưa có thông tin này");
   });
 
   test("hub_feature → JSON with endpoints; hub_get reads one of their sources", async () => {
