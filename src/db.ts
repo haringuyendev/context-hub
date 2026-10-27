@@ -119,7 +119,8 @@ CREATE TABLE IF NOT EXISTS chunks (
   id INTEGER PRIMARY KEY,
   submission_id INTEGER REFERENCES submissions(id),
   project_id INTEGER NOT NULL REFERENCES projects(id),
-  file TEXT, heading TEXT, text TEXT, features_json TEXT NOT NULL DEFAULT '[]', line INTEGER
+  file TEXT, heading TEXT, text TEXT, features_json TEXT NOT NULL DEFAULT '[]', line INTEGER,
+  origin TEXT NOT NULL DEFAULT 'document' -- 'summary' | 'repo-doc' | 'document' | 'note'
 );
 CREATE TABLE IF NOT EXISTS tool_log (
   id INTEGER PRIMARY KEY,
@@ -140,5 +141,10 @@ export function openDb(path: string): Database {
   db.run("PRAGMA journal_mode=WAL");
   db.run("PRAGMA foreign_keys=ON");
   db.exec(SCHEMA);
+  // DBs created before chunks.origin existed: CREATE TABLE IF NOT EXISTS left the old shape.
+  const chunkCols = db.query("PRAGMA table_info(chunks)").all() as { name: string }[];
+  if (!chunkCols.some((c) => c.name === "origin")) {
+    db.run("ALTER TABLE chunks ADD COLUMN origin TEXT NOT NULL DEFAULT 'document'");
+  }
   return db;
 }

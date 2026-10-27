@@ -1,0 +1,99 @@
+import type { SQLQueryBindings } from "bun:sqlite";
+import type { IndexJson, Loc } from "../engine/types.ts";
+
+type Value = SQLQueryBindings;
+type Row = Record<string, any>;
+
+/** How one IndexJson list maps onto its table (after `repo_state_key`) and optional FTS table. */
+export type TableSpec = {
+  key: keyof IndexJson;
+  table: string;
+  cols: string[];
+  values: (r: Row) => Value[];
+  /** String fields a row must carry to be valid. */
+  required: string[];
+  hasLoc: boolean;
+  fts?: { table: string; cols: string[]; values: (r: Row) => Value[] };
+};
+
+const v = (x: unknown): Value => (x === undefined ? null : (x as Value));
+const json = (x: unknown, fallback: unknown = []) => JSON.stringify(x ?? fallback);
+const LOC_COLS = ["loc_file", "loc_line", "loc_end_line"];
+const loc = (l: Loc) => [l.file, l.line, v(l.end_line)];
+
+export const TABLES: TableSpec[] = [
+  {
+    key: "features", table: "features", cols: ["code", "module", "name", "files_json"], required: ["code"], hasLoc: false,
+    values: (r) => [r.code, v(r.module), v(r.name), json(r.files)],
+    fts: { table: "features_fts", cols: ["code", "name"], values: (r) => [r.code, v(r.name)] },
+  },
+  {
+    key: "endpoints", table: "endpoints", cols: ["verb", "route", "controller", "method", "sends", "feature", ...LOC_COLS],
+    required: [], hasLoc: true,
+    values: (r) => [v(r.verb), v(r.route), v(r.controller), v(r.method), v(r.sends), v(r.feature), ...loc(r.loc)],
+  },
+  {
+    key: "handlers", table: "handlers", cols: ["request", "handler", "kind", "feature", "body", ...LOC_COLS],
+    required: [], hasLoc: true,
+    values: (r) => [v(r.request), v(r.handler), v(r.kind), v(r.feature), v(r.body), ...loc(r.loc)],
+  },
+  {
+    key: "services", table: "services", cols: ["interface", "class", "deps_json", "methods_json", "module", "feature", ...LOC_COLS],
+    required: [], hasLoc: true,
+    values: (r) => [v(r.interface), v(r.class), json(r.deps), json(r.methods), v(r.module), v(r.feature), ...loc(r.loc)],
+  },
+  {
+    key: "entities", table: "entities", cols: ["table_name", "module", "props_json", ...LOC_COLS], required: [], hasLoc: true,
+    values: (r) => [v(r.table), v(r.module), json(r.props), ...loc(r.loc)],
+  },
+  {
+    key: "migrations", table: "migrations", cols: ["date", "feature", "module", "name", "statements_json", ...LOC_COLS],
+    required: [], hasLoc: true,
+    values: (r) => [v(r.date), v(r.feature), v(r.module), v(r.name), json(r.statements), ...loc(r.loc)],
+  },
+  { key: "reports", table: "reports", cols: ["code", "file"], required: [], hasLoc: false, values: (r) => [v(r.code), v(r.file)] },
+  {
+    key: "tests", table: "tests", cols: ["file", "module", "feature"], required: [], hasLoc: false,
+    values: (r) => [v(r.file), v(r.module), v(r.feature)],
+  },
+  {
+    key: "symbols", table: "symbols",
+    cols: ["sym_id", "kind", "name", "container", "signature", "body", "attributes_json", "attr_args_json", "feature", "module", ...LOC_COLS],
+    required: ["id", "kind", "name"], hasLoc: true,
+    values: (r) => [r.id, r.kind, r.name, v(r.container), v(r.signature), v(r.body), json(r.attributes),
+      r.attr_args === undefined ? null : json(r.attr_args), v(r.feature), v(r.module), ...loc(r.loc)],
+    fts: { table: "symbols_fts", cols: ["name", "signature", "body"], values: (r) => [r.name, v(r.signature), v(r.body)] },
+  },
+  {
+    key: "calls", table: "calls", cols: ["from_sym", "to_sym", "resolution"], required: ["from", "to"], hasLoc: false,
+    values: (r) => [r.from, r.to, v(r.resolution)],
+  },
+  {
+    key: "commits", table: "commits",
+    cols: ["hash", "date", "author", "message", "features_json", "jira_json", "files_json"], required: ["hash"], hasLoc: false,
+    values: (r) => [r.hash, v(r.date), v(r.author), v(r.message), json(r.features), json(r.jira), json(r.files)],
+    fts: { table: "commits_fts", cols: ["message"], values: (r) => [v(r.message)] },
+  },
+];
+
+const isObj = (x: unknown): x is Row => !!x && typeof x === "object" && !Array.isArray(x);
+const isLoc = (l: unknown) => isObj(l) && typeof l.file === "string" && typeof l.line === "number";
+
+/**
+ * Checks the shape the server relies on: header strings, `ancestors` as strings, every list an
+ * array of objects with its required fields and `loc`. Missing lists become `[]`.
+ */
+export function isValidIndex(x: unknown): x is IndexJson {
+  if (!isObj(x)) return false;
+  for (const k of ["engine_version", "repo", "branch", "commit"]) if (typeof x[k] !== "string" || !x[k]) return false;
+  if (!Array.isArray(x.ancestors) || !x.ancestors.every((a: unknown) => typeof a === "string")) return false;
+  for (const spec of TABLES) if (!validList(x, spec.key, spec.required, spec.hasLoc)) return false;
+  return validList(x, "docs", ["text"], true) && validList(x, "warnings", [], false);
+}
+
+function validList(x: Row, key: string, required: string[], hasLoc: boolean): boolean {
+  x[key] ??= [];
+  const list = x[key];
+  if (!Array.isArray(list)) return false;
+  return list.every((r) => isObj(r) && required.every((f) => typeof r[f] === "string") && (!hasLoc || isLoc(r.loc)));
+}

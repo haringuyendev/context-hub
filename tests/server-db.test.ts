@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Database } from "bun:sqlite";
 import { openDb } from "../src/db";
 
 const names = (db: ReturnType<typeof openDb>) =>
@@ -50,6 +51,31 @@ describe("db schema", () => {
       const b = openDb(p);
       expect((b.query("SELECT slug FROM projects").all() as any[]).length).toBe(1);
       b.close();
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("chunks.origin", () => {
+  test("new db has chunks.origin defaulting to 'document'", () => {
+    const db = openDb(":memory:");
+    db.run("INSERT INTO projects(slug,name,default_branch) VALUES ('s','S','main')");
+    db.run("INSERT INTO chunks(project_id, text) VALUES (1, 't')");
+    expect((db.query("SELECT origin FROM chunks").get() as any).origin).toBe("document");
+  });
+
+  test("db created before origin existed gains the column on open, keeping rows", () => {
+    const dir = mkdtempSync(join(tmpdir(), "hubdb-"));
+    try {
+      const p = join(dir, "hub.sqlite");
+      const old = new Database(p, { create: true });
+      old.exec(`CREATE TABLE chunks (id INTEGER PRIMARY KEY, submission_id INTEGER, project_id INTEGER NOT NULL,
+        file TEXT, heading TEXT, text TEXT, features_json TEXT NOT NULL DEFAULT '[]', line INTEGER);
+        INSERT INTO chunks(project_id, text) VALUES (1, 'old');`);
+      old.close();
+      const db = openDb(p);
+      expect(db.query("SELECT text, origin FROM chunks").all()).toEqual([{ text: "old", origin: "document" }]);
+      db.close();
+      openDb(p).close(); // second open: the guard skips the ALTER
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
