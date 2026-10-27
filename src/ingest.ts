@@ -23,7 +23,8 @@ type Target = { projectId: number; repo: string; branch: string };
 /**
  * The server's single entry point for code submissions. Validates everything first (shape,
  * project, engine major, secrets), then in one transaction records the submission and, unless
- * it is stale, replaces the repo-branch data. Payload files are written after the commit.
+ * it is stale, replaces the repo-branch data. Payload files are written inside that transaction,
+ * so a failed write rolls back every row; if the transaction fails, the files are removed.
  */
 export function ingestCodeIndex(db: Database, dataDir: string, sub: CodeIndexSubmission): IngestResult {
   const index = parseIndex(sub.indexGz);
@@ -33,18 +34,23 @@ export function ingestCodeIndex(db: Database, dataDir: string, sub: CodeIndexSub
   assertNoSecrets(index, sub.summary);
 
   const target: Target = { projectId: project.id, repo: index.repo, branch: index.branch };
-  const { id, status } = db.transaction(() => record(db, target, index, sub))();
-  try {
+  let payloadDir: string | undefined;
+  const writePayload = (id: number): string => {
     const payloadPath = join("submissions", String(id));
-    const dir = join(dataDir, payloadPath);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "index.json.gz"), sub.indexGz);
-    writeFileSync(join(dir, "summary.md"), sub.summary);
-    db.query("UPDATE submissions SET payload_path = ? WHERE id = ?").run(payloadPath, id);
+    payloadDir = join(dataDir, payloadPath);
+    mkdirSync(payloadDir, { recursive: true });
+    writeFileSync(join(payloadDir, "index.json.gz"), sub.indexGz);
+    writeFileSync(join(payloadDir, "summary.md"), sub.summary);
+    return payloadPath;
+  };
+  let result: { id: number; status: IngestStatus };
+  try {
+    result = db.transaction(() => record(db, target, index, sub, writePayload))();
   } catch (e) {
-    db.transaction(() => forgetSubmission(db, id))();
+    if (payloadDir) removeQuietly(payloadDir);
     throw e;
   }
+  const { id, status } = result;
   prunePayloads(db, dataDir, target);
   return { id, status, warnings: index.warnings.map((w) => `${w.file}: ${w.reason}`) };
 }
@@ -81,8 +87,13 @@ function ancestry(index: IndexJson, state: State | null): IngestStatus {
   return "divergent";
 }
 
-/** Runs inside the transaction: submission row, then (unless stale) data, repo_state and chunks. */
-function record(db: Database, t: Target, index: IndexJson, sub: CodeIndexSubmission): { id: number; status: IngestStatus } {
+/**
+ * Runs inside the transaction: submission row, payload files, then (unless stale) data,
+ * repo_state and chunks. `writePayload` returns the dataDir-relative path it wrote to.
+ */
+function record(
+  db: Database, t: Target, index: IndexJson, sub: CodeIndexSubmission, writePayload: (id: number) => string,
+): { id: number; status: IngestStatus } {
   const state = db
     .query(`SELECT "commit" AS "commit", ancestors_json FROM repo_state WHERE project_id = ? AND repo = ? AND branch = ?`)
     .get(t.projectId, t.repo, t.branch) as State | null;
@@ -95,6 +106,7 @@ function record(db: Database, t: Target, index: IndexJson, sub: CodeIndexSubmiss
     ).run(t.projectId, sub.user.id, t.repo, t.branch, index.commit, JSON.stringify(index.ancestors), index.engine_version,
       sub.summary, status === "divergent" ? 1 : 0, JSON.stringify(meta)).lastInsertRowid,
   );
+  db.query("UPDATE submissions SET payload_path = ? WHERE id = ?").run(writePayload(id), id);
   if (status === "stale") return { id, status };
 
   replaceIndexRows(db, `${t.projectId}|${t.repo}|${t.branch}`, index);
@@ -141,12 +153,13 @@ function replaceChunks(db: Database, t: Target, id: number, index: IndexJson, su
   add("summary.md", "", summary, [], 1, "summary");
 }
 
-/** Compensation when payload files cannot be written: removes everything that points at `id`. */
-function forgetSubmission(db: Database, id: number): void {
-  db.query("DELETE FROM chunks_fts WHERE rowid IN (SELECT id FROM chunks WHERE submission_id = ?)").run(id);
-  db.query("DELETE FROM chunks WHERE submission_id = ?").run(id);
-  db.query("DELETE FROM repo_state WHERE submission_id = ?").run(id);
-  db.query("DELETE FROM submissions WHERE id = ?").run(id);
+/** Cleanup on a failure path: must not hide the error being rethrown. */
+function removeQuietly(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // e.g. dataDir is not a directory; nothing was written there
+  }
 }
 
 /** Older payloads beyond the newest KEEP_PAYLOADS lose their files; their rows stay. */

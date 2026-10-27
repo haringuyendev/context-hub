@@ -217,17 +217,39 @@ describe("ingestCodeIndex rejections", () => {
     expectNothingStored();
   });
 
-  test("payload write failure removes the submission row", async () => {
+  test("payload write failure rolls back everything; earlier data and ancestry stay intact", async () => {
+    await ingest(makeIndex());
+    const b = await ingest(makeIndex({ commit: "b1", ancestors: ["a1"] }));
     const blocker = join(dataDir, "blocker");
     writeFileSync(blocker, "a file, not a directory");
     let err: unknown;
     try {
-      await ingestCodeIndex(db, blocker, { user, project: "his", indexGz: gz(makeIndex()), summary: "s" });
+      await ingestCodeIndex(db, blocker, { user, project: "his", indexGz: gz(makeIndex({ commit: "c1", ancestors: ["a1", "b1"] })), summary: "s" });
     } catch (e) { err = e; }
     expect(err).toBeDefined();
+
+    expect(count("SELECT COUNT(*) n FROM submissions")).toBe(2);
+    expect(routes()).toEqual(["/api/b1"]);
+    expect((db.query("SELECT name FROM symbols").all() as any[]).map((r) => r.name)).toEqual(["Get_b1"]);
+    expect(count("SELECT COUNT(*) n FROM symbols_fts WHERE symbols_fts MATCH 'Get_b1'")).toBe(1);
+    expect(count("SELECT COUNT(*) n FROM symbols_fts WHERE symbols_fts MATCH 'Get_c1'")).toBe(0);
+    expect(count("SELECT COUNT(*) n FROM commits_fts WHERE commits_fts MATCH 'b1'")).toBe(1);
+    expect(db.query(`SELECT submission_id s, "commit" c, ancestors_json a FROM repo_state`).get())
+      .toEqual({ s: b.id, c: "b1", a: '["a1"]' });
+    expect(db.query("SELECT submission_id s, text FROM chunks WHERE origin = 'repo-doc'").all()).toEqual([{ s: b.id, text: "tài liệu b1" }]);
+    expect(count("SELECT COUNT(*) n FROM chunks_fts WHERE chunks_fts MATCH 'b1'")).toBe(1);
+
+    expect((await ingest(makeIndex())).status).toBe("stale");
+  });
+
+  test("a transaction failing after the payload was written removes the files", async () => {
+    db.run("CREATE TRIGGER boom BEFORE INSERT ON repo_state BEGIN SELECT RAISE(ABORT, 'boom'); END");
+    let err: unknown;
+    try { await ingest(makeIndex()); } catch (e) { err = e; }
+    expect(String(err)).toContain("boom");
     expect(count("SELECT COUNT(*) n FROM submissions")).toBe(0);
-    expect(count("SELECT COUNT(*) n FROM repo_state")).toBe(0);
-    expect(count("SELECT COUNT(*) n FROM chunks")).toBe(0);
+    expect(count("SELECT COUNT(*) n FROM endpoints")).toBe(0);
+    expect(existsSync(join(dataDir, "submissions", "1"))).toBe(false);
   });
 });
 
