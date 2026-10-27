@@ -89,11 +89,11 @@
 - Produces: `walk(repoRoot: string, cfg: CtxhubConfig) -> Promise<string[]>` (đường dẫn tương đối, posix, chỉ `.cs`, `.sql`, `.md`, `.repx`, đã loại trừ).
 - Produces: `extractFeatureCodes(text: string, cfg: CtxhubConfig) -> string[]` (duy nhất, giữ thứ tự xuất hiện, viết hoa), `moduleOf(code: string) -> string` (`M02F00720` → `M02`), `featureOfPath(path: string, cfg) -> { feature?: string; module?: string }` (ưu tiên mã trong tên file, rồi thư mục phân hệ `Controllers/M02/` → `M02`).
 
-- [ ] **Step 1: Viết test thất bại** `tests/engine-config.test.ts`: `loadConfig` không có file trả mặc định đúng; `walk` trên fixture không trả `.env`, có trả 2 controller; `extractFeatureCodes("fix(M02F30000): ... m02f00720")` → `["M02F30000"]` (viết thường không khớp vì regex phân biệt hoa thường; `hub_search` phía server mới chuẩn hoá); `featureOfPath("HIS.API/Controllers/M02/M02F00720Controller.cs")` → `{feature:"M02F00720", module:"M02"}`; `featureOfPath("HIS.Server/Service/M02/AdmissionWarningService.cs")` → `{module:"M02"}`.
-- [ ] **Step 2: Chạy test, thấy thất bại.** Run: `bun test tests/engine-config.test.ts` Expected: FAIL, module not found.
-- [ ] **Step 3: Tạo fixture và viết 4 file engine theo Interfaces.**
-- [ ] **Step 4: Chạy test, thấy pass.** Run: `bun test tests/engine-config.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine tests && git commit -m "feat(engine): types, config, walk, feature codes"`.
+- [x] **Step 1: Viết test thất bại** `tests/engine-config.test.ts`: `loadConfig` không có file trả mặc định đúng; `walk` trên fixture không trả `.env`, có trả 2 controller; `extractFeatureCodes("fix(M02F30000): ... m02f00720")` → `["M02F30000"]` (viết thường không khớp vì regex phân biệt hoa thường; `hub_search` phía server mới chuẩn hoá); `featureOfPath("HIS.API/Controllers/M02/M02F00720Controller.cs")` → `{feature:"M02F00720", module:"M02"}`; `featureOfPath("HIS.Server/Service/M02/AdmissionWarningService.cs")` → `{module:"M02"}`.
+- [x] **Step 2: Chạy test, thấy thất bại.** Run: `bun test tests/engine-config.test.ts` Expected: FAIL, module not found.
+- [x] **Step 3: Tạo fixture và viết 4 file engine theo Interfaces.**
+- [x] **Step 4: Chạy test, thấy pass.** Run: `bun test tests/engine-config.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine tests && git commit -m "feat(engine): types, config, walk, feature codes"`.
 
 ### Task 2: Parse C# bằng tree-sitter
 
