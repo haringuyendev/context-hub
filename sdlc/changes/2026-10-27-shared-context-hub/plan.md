@@ -178,11 +178,11 @@
 - Produces: `featureNamesFromCatalog(text: string, cfg) -> Record<string, string>` (bảng markdown: cột 1 chứa mã dạng `**M02F00720**`, cột 2 là tên; bỏ qua dòng không khớp).
 - Produces: `firstSummaryComment(symbols: Symbol[]) -> string | undefined` (nội dung `/// <summary>` ngay trước class controller, dùng làm tên dự phòng).
 
-- [ ] **Step 1: Viết test thất bại**: catalog fixture → `{ M02F00720: "Chỉ định thuốc, dịch truyền, y lệnh" }`; `chunkMarkdown` trên `docs/specs/M02F00720-spec.md` cho ít nhất 2 chunk, chunk đầu có `features` chứa `M02F00720`; một văn bản 2000 từ không tiêu đề → ≥ 3 chunk.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-docs.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết `engine/docs.ts`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-docs.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine/docs.ts tests && git commit -m "feat(engine): docs chunks and feature catalog"`.
+- [x] **Step 1: Viết test thất bại**: catalog fixture → `{ M02F00720: "Chỉ định thuốc, dịch truyền, y lệnh" }`; `chunkMarkdown` trên `docs/specs/M02F00720-spec.md` cho ít nhất 2 chunk, chunk đầu có `features` chứa `M02F00720`; một văn bản 2000 từ không tiêu đề → ≥ 3 chunk.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-docs.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết `engine/docs.ts`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-docs.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine/docs.ts tests && git commit -m "feat(engine): docs chunks and feature catalog"`.
 
 ### Task 7: Ghép index, cache tăng dần, quét secret, CLI `ctxhub-index run`
 
