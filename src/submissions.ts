@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { HttpError } from "./auth.ts";
-import { TABLES } from "./ingest-rows.ts";
+import { clearIndexRows } from "./ingest-rows.ts";
 
 /**
  * Admin removal of one submission: its chunks (and FTS rows), the row itself and, when it is the
@@ -27,10 +27,7 @@ export function deleteSubmission(
     const current = db.query("SELECT 1 FROM repo_state WHERE submission_id = ?").get(id);
     if (current) {
       const rsk = `${sub.project_id}|${sub.repo}|${sub.branch}`;
-      for (const spec of TABLES) {
-        if (spec.fts) db.query(`DELETE FROM ${spec.fts.table} WHERE rowid IN (SELECT id FROM ${spec.table} WHERE repo_state_key = ?)`).run(rsk);
-        db.query(`DELETE FROM ${spec.table} WHERE repo_state_key = ?`).run(rsk);
-      }
+      clearIndexRows(db, rsk);
       db.query("DELETE FROM repo_state WHERE submission_id = ?").run(id);
     }
     db.query("DELETE FROM submissions WHERE id = ?").run(id);

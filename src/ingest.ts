@@ -7,7 +7,7 @@ import { extractFeatureCodes } from "../engine/features.ts";
 import type { IndexJson } from "../engine/types.ts";
 import { HttpError, type AuthUser } from "./auth.ts";
 import { extractText } from "./documents.ts";
-import { isValidIndex, TABLES } from "./ingest-rows.ts";
+import { clearIndexRows, insertPaths, isValidIndex, TABLES } from "./ingest-rows.ts";
 import { scanSecrets, SecretFoundError, throwIfSecrets } from "./secrets.ts";
 
 /** `version` of this repo's package.json, located from this module so any cwd works. */
@@ -124,10 +124,8 @@ function record(
 }
 
 function replaceIndexRows(db: Database, rsk: string, index: IndexJson): void {
+  clearIndexRows(db, rsk);
   for (const spec of TABLES) {
-    if (spec.fts) db.query(`DELETE FROM ${spec.fts.table} WHERE rowid IN (SELECT id FROM ${spec.table} WHERE repo_state_key = ?)`).run(rsk);
-    db.query(`DELETE FROM ${spec.table} WHERE repo_state_key = ?`).run(rsk);
-
     const marks = (n: number) => Array(n).fill("?").join(", ");
     const insert = db.prepare(`INSERT INTO ${spec.table}(repo_state_key, ${spec.cols.join(", ")}) VALUES (?, ${marks(spec.cols.length)})`);
     const fts = spec.fts && db.prepare(`INSERT INTO ${spec.fts.table}(rowid, ${spec.fts.cols.join(", ")}) VALUES (?, ${marks(spec.fts.cols.length)})`);
@@ -136,6 +134,7 @@ function replaceIndexRows(db: Database, rsk: string, index: IndexJson): void {
       if (fts) fts.run(rowid, ...spec.fts!.values(row));
     }
   }
+  insertPaths(db, rsk, index.files);
 }
 
 /** Drops earlier `repo-doc` chunks of this repo-branch; adds this submission's docs and summary. */

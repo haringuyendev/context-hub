@@ -103,6 +103,10 @@ CREATE TABLE IF NOT EXISTS commits (
   hash TEXT NOT NULL, date TEXT, author TEXT, message TEXT,
   features_json TEXT NOT NULL DEFAULT '[]', jira_json TEXT NOT NULL DEFAULT '[]', files_json TEXT NOT NULL DEFAULT '[]'
 );
+CREATE TABLE IF NOT EXISTS files (
+  id INTEGER PRIMARY KEY, repo_state_key TEXT NOT NULL, path TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_files_rsk ON files(repo_state_key);
 CREATE INDEX IF NOT EXISTS idx_features_rsk ON features(repo_state_key);
 CREATE INDEX IF NOT EXISTS idx_endpoints_rsk ON endpoints(repo_state_key);
 CREATE INDEX IF NOT EXISTS idx_handlers_rsk ON handlers(repo_state_key);
@@ -132,6 +136,8 @@ CREATE TABLE IF NOT EXISTS tool_log (
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, heading, ${FTS_TOKENIZE});
 CREATE VIRTUAL TABLE IF NOT EXISTS features_fts USING fts5(code, name, ${FTS_TOKENIZE});
 CREATE VIRTUAL TABLE IF NOT EXISTS symbols_fts USING fts5(name, signature, body, ${FTS_TOKENIZE});
+-- File paths and symbol names for partial-name search: ref is files.id or symbols.id by kind.
+CREATE VIRTUAL TABLE IF NOT EXISTS paths_fts USING fts5(text, kind UNINDEXED, ref UNINDEXED, repo_state_key UNINDEXED, tokenize="trigram");
 CREATE VIRTUAL TABLE IF NOT EXISTS commits_fts USING fts5(message, ${FTS_TOKENIZE});
 `;
 

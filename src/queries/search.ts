@@ -2,24 +2,26 @@ import type { Database } from "bun:sqlite";
 import { extractFeatureCodes } from "../../engine/features.ts";
 import {
   CONFIG, empty, findProject, IN_JSON, opt, selectStates, codeSource,
-  type Empty, type Project, type Row, type Source,
+  type Empty, type Project, type RepoState, type Row, type Source,
 } from "./common.ts";
 
-export type SearchKind = "doc" | "feature" | "symbol" | "commit" | "note";
+export type SearchKind = "doc" | "feature" | "symbol" | "commit" | "note" | "file";
 export type SearchHit = { kind: SearchKind; title: string; snippet: string; score: number; source: Source };
 export type SearchOptions = { project?: string; kinds?: SearchKind[]; limit?: number; branch?: string };
 
-const ALL_KINDS: SearchKind[] = ["doc", "feature", "symbol", "commit", "note"];
+const ALL_KINDS: SearchKind[] = ["doc", "feature", "symbol", "commit", "note", "file"];
 /** Bonus for a hit whose feature codes include one named in the query. */
 const CODE_BOOST = 10;
 
 type Hit = SearchHit & { key: string; features: string[] };
-type Query = { match: string; codes: string[] };
+type Query = { match: string; codes: string[]; trigram: string | null };
+/** FTS5 trigram matches only terms of at least this many characters. */
+const TRIGRAM_MIN = 3;
 
 /**
  * Full-text search over docs, notes, features, symbols and commits. Each whitespace-separated
  * word becomes a quoted FTS token, OR-ed; score is `-bm25`, +10 when the hit carries a feature
- * code from the query.
+ * code from the query. Terms of 3+ characters also match file paths and symbol names by any part.
  */
 export function search(db: Database, query: string, opts: SearchOptions = {}): SearchHit[] | Empty {
   const projects = opts.project === undefined
@@ -43,7 +45,8 @@ function ftsQuery(query: string): Query | null {
   const tokens = query.split(/\s+/).filter((t) => /[\p{L}\p{N}]/u.test(t));
   if (!tokens.length) return null;
   const quoted = tokens.map((t) => (codes.includes(t.toUpperCase()) ? t.toUpperCase() : t)).map((t) => `"${t.replaceAll('"', '""')}"`);
-  return { match: quoted.join(" OR "), codes };
+  const long = quoted.filter((t) => [...t].length - 2 >= TRIGRAM_MIN);
+  return { match: quoted.join(" OR "), codes, trigram: long.length ? long.join(" OR ") : null };
 }
 
 const parse = (json: string | null): string[] => (json ? JSON.parse(json) : []);
@@ -109,5 +112,33 @@ function searchProject(db: Database, project: Project, q: Query, kinds: Set<Sear
       });
     }
   }
+  if (q.trigram && (kinds.has("file") || kinds.has("symbol"))) {
+    const seen = new Set(hits.map((h) => h.key));
+    for (const h of pathHits(db, q.trigram, rsks, byRsk)) if (kinds.has(h.kind) && !seen.has(h.key)) hits.push(h);
+  }
   return hits;
+}
+
+/** File and symbol hits from the trigram table: any part of a path or a name matches. */
+function pathHits(db: Database, match: string, rsks: string, byRsk: Map<string, RepoState>): Hit[] {
+  const rows = db.query(
+    `SELECT paths_fts.kind AS kind, paths_fts.ref AS ref, paths_fts.text AS text, -bm25(paths_fts) AS score,
+       f.path AS path, s.container AS container, s.name AS name, s.feature AS feature, s.loc_file, s.loc_line, s.loc_end_line,
+       paths_fts.repo_state_key AS repo_state_key
+     FROM paths_fts
+       LEFT JOIN files f ON paths_fts.kind = 'file' AND f.id = paths_fts.ref
+       LEFT JOIN symbols s ON paths_fts.kind = 'symbol' AND s.id = paths_fts.ref
+     WHERE paths_fts MATCH ? AND paths_fts.repo_state_key ${IN_JSON}`,
+  ).all(match, rsks) as Row[];
+  return rows.map((r): Hit => {
+    const state = byRsk.get(r.repo_state_key)!;
+    const key = `${r.kind}:${String(r.ref).padStart(12, "0")}`;
+    if (r.kind === "file") {
+      return { key, kind: "file", title: r.path, snippet: r.path, score: r.score, features: [], source: codeSource(state, { file: r.path }) };
+    }
+    return {
+      key, kind: "symbol", title: r.container ? `${r.container}.${r.name}` : r.name, snippet: r.text, score: r.score,
+      features: r.feature ? [r.feature] : [], source: codeSource(state, r),
+    };
+  });
 }

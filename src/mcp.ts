@@ -136,7 +136,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     {
       query: z.string().describe("từ khóa, tiếng Việt có dấu hoặc không dấu"),
       project: z.string().optional().describe("slug project; bỏ trống = mọi project"),
-      kinds: z.array(z.enum(["doc", "feature", "symbol", "commit", "note"])).optional().describe("chỉ lấy các loại này"),
+      kinds: z.array(z.enum(["doc", "feature", "symbol", "commit", "note", "file"])).optional().describe("chỉ lấy các loại này"),
       limit: z.number().int().positive().optional().describe("số kết quả tối đa"),
       branch,
     },
