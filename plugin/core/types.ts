@@ -1,0 +1,51 @@
+/**
+ * JSON shapes of the hub, declared again here because plugin/ imports nothing from outside plugin/.
+ * tests/plugin-repo.test.ts fails when a field drifts from src/.
+ */
+export type RepoConfig = {
+  project: string;
+  repo: string;
+  origin: string;
+  conventions: "his-server" | "generic";
+  default_branch: string;
+  exclude: string[];
+  feature_regex: string;
+};
+
+export type NoteRefs = { files: string[]; symbols: string[]; features: string[]; tickets: string[] };
+export type NoteSections = { doing: string; done: string; decisions: string; abandoned: string; pointers: string; next: string };
+export type WorkNoteInput = {
+  project: string; repo: string; branch: string; commit: string; session_id: string;
+  auto: boolean; dirty: boolean; refs: NoteRefs; sections?: NoteSections;
+};
+
+export type SourceKind = "code" | "doc" | "note" | "commit";
+export type Source = {
+  submission_id: number;
+  repo?: string;
+  branch?: string;
+  file: string;
+  line?: number;
+  end_line?: number;
+  commit?: string;
+  kind: SourceKind;
+};
+
+export type SearchKind = "doc" | "feature" | "symbol" | "commit" | "note" | "file";
+export type Stale = { commits: number; index_commit: string } | { unknown: true };
+export type NoteView = {
+  id: number; session_id: string; created_at: string; branch: string; commit: string; auto: boolean; dirty: boolean;
+  refs: NoteRefs; sections?: NoteSections; later_files: string[]; stale: Stale; source: Source;
+};
+export type RepoStateView = {
+  project: string; repo: string; branch: string;
+  index: { commit: string; submitted_at: string } | null;
+  notes: NoteView[];
+  unwritten: { session_id: string; created_at: string; files: string[]; source: Source }[];
+};
+export type FileView = {
+  path: string; notes: NoteView[];
+  commits: { hash: string; date: string; author: string; message: string; source: Source }[];
+  features: string[]; symbols: { name: string; kind: string; line: number }[];
+};
+export type RecallItem = { key: string; kind: SearchKind; title: string; snippet: string; source: Source; note?: NoteView };

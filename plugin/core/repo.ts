@@ -1,0 +1,125 @@
+import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { readConfig } from "./config.ts";
+import { hub } from "./hub.ts";
+import type { RepoConfig } from "./types.ts";
+
+export type RepoContext = { root: string; workdir: string; branch: string; head: string; cfg: RepoConfig };
+
+const FRESH_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_EXCLUDE = [
+  ".env*", "*.pem", "*.key", "appsettings.*.json", "Deploy/Data/**",
+  "bin/**", "obj/**", ".gitnexus/**", ".git/**", "node_modules/**",
+];
+const GENERIC_EXCLUDE = [...DEFAULT_EXCLUDE, "dist/**", "build/**", ".next/**", "coverage/**"];
+const DEFAULT_FEATURE_REGEX = "(?<![A-Za-z0-9])([A-Z][A-Z0-9]{1,2})F([0-9]{5})(?![0-9])";
+
+/** Runs git in `root`; stdout without trailing whitespace, or null on failure, timeout or non-zero exit. */
+export async function gitQuick(root: string, args: string[], timeoutMs = 1500): Promise<string | null> {
+  try {
+    const proc = Bun.spawn(["git", ...args], { cwd: root, stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+    const timer = setTimeout(() => proc.kill(), timeoutMs);
+    try {
+      const out = await new Response(proc.stdout).text();
+      // Only the trailing newline goes: `status --porcelain` lines begin with a meaningful space.
+      return (await proc.exited) === 0 ? out.replace(/\s+$/, "") : null;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
+const str = (v: unknown): v is string => typeof v === "string" && v !== "";
+
+function readJson(file: string): Record<string, unknown> | null {
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8"));
+    return raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A config from `ctxhub.json`-style fields; defaults as in engine/config.ts. */
+function toConfig(o: Record<string, unknown>, root: string, origin: string): RepoConfig {
+  const name = basename(root);
+  const conventions = o.conventions === "generic" ? "generic" : "his-server";
+  const exclude = Array.isArray(o.exclude) && o.exclude.every((x) => typeof x === "string")
+    ? (o.exclude as string[]) : [...(conventions === "generic" ? GENERIC_EXCLUDE : DEFAULT_EXCLUDE)];
+  return {
+    project: str(o.project) ? o.project : name,
+    repo: str(o.repo) ? o.repo : name,
+    origin,
+    conventions,
+    default_branch: str(o.default_branch) ? o.default_branch : "main",
+    exclude,
+    feature_regex: str(o.feature_regex) ? o.feature_regex : DEFAULT_FEATURE_REGEX,
+  };
+}
+
+function writeAtomic(file: string, content: string): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  writeFileSync(tmp, content);
+  renameSync(tmp, file);
+}
+
+/** Puts `.ctxhub/` into the repo's private exclude file (worktree-safe); skipped for a workdir outside the repo. */
+async function ensureExcluded(root: string, workdir: string): Promise<void> {
+  const rel = relative(root, workdir);
+  if (rel.startsWith("..") || isAbsolute(rel)) return;
+  const path = await gitQuick(root, ["rev-parse", "--git-path", "info/exclude"]);
+  if (!path) return;
+  const file = resolve(root, path);
+  const line = ".ctxhub/";
+  let current = "";
+  try { current = readFileSync(file, "utf8"); } catch { /* no file yet */ }
+  if (current.split(/\r?\n/).some((l) => l === line)) return;
+  mkdirSync(dirname(file), { recursive: true });
+  appendFileSync(file, (current === "" || current.endsWith("\n") ? "" : "\n") + line + "\n");
+}
+
+/** Which hub repo does `cwd` belong to? Null when unknown; then nothing is written. */
+export async function resolveRepo(cwd: string): Promise<RepoContext | null> {
+  try {
+    const root = await gitQuick(cwd, ["rev-parse", "--show-toplevel"]);
+    if (!root) return null;
+    const workdir = process.env.CTXHUB_WORKDIR || join(root, ".ctxhub");
+    const [branch, head, originOut] = await Promise.all([
+      gitQuick(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
+      gitQuick(root, ["rev-parse", "HEAD"]),
+      gitQuick(root, ["config", "--get", "remote.origin.url"]),
+    ]);
+    const origin = originOut ?? "";
+    const make = (cfg: RepoConfig): RepoContext => ({ root, workdir, branch: branch ?? "", head: head ?? "", cfg });
+
+    const own = readJson(join(root, "ctxhub.json"));
+    if (own) {
+      await ensureExcluded(root, workdir);
+      return make(toConfig(own, root, origin));
+    }
+
+    const cacheFile = join(workdir, "repo.json");
+    const cached = readJson(cacheFile);
+    const usable = cached !== null && str(cached.project) && str(cached.repo);
+    const cachedAt = cached && typeof cached.fetched_at === "string" ? Date.parse(cached.fetched_at) : NaN;
+    if (usable && Date.now() - cachedAt < FRESH_MS) return make(toConfig(cached, root, origin));
+
+    const found = origin ? await hub<RepoConfig>("GET", `/api/repo?origin=${encodeURIComponent(origin)}`) : null;
+    if (found && str(found.project) && str(found.repo)) {
+      const cfg = toConfig(found as unknown as Record<string, unknown>, root, origin);
+      writeAtomic(cacheFile, JSON.stringify({
+        project: cfg.project, repo: cfg.repo, conventions: cfg.conventions, default_branch: cfg.default_branch,
+        exclude: cfg.exclude, feature_regex: cfg.feature_regex, server_url: readConfig()?.server_url,
+        fetched_at: new Date().toISOString(),
+      }, null, 2));
+      await ensureExcluded(root, workdir);
+      return make(cfg);
+    }
+    return usable ? make(toConfig(cached, root, origin)) : null;
+  } catch {
+    return null;
+  }
+}
