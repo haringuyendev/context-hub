@@ -3,6 +3,7 @@
  * HTTP server of the hub, one port:
  *   GET  /health        no auth
  *   POST /api/submit    multipart code-index upload (dev/admin), for the dev-side hook
+ *   GET  /api/repo, /api/state, /api/file; POST /api/repos, /api/recall, /api/note   see api.ts
  *   ALL  /mcp           MCP Streamable HTTP, stateless: a fresh server per request for its user
  *
  * Every route but /health needs `Authorization: Bearer <token>`. Errors are `{ error, reason }`.
@@ -15,6 +16,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { authenticate, HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
+import { registerApiRoutes } from "./api.ts";
 import { openDb } from "./db.ts";
 import { ingestCodeIndex } from "./ingest.ts";
 import { createMcpServer, DOCUMENT_MAX_BYTES, errorBody } from "./mcp.ts";
@@ -77,6 +79,8 @@ export function createApp({ db, dataDir }: { db: Database; dataDir: string }): H
     },
   );
 
+  registerApiRoutes(app, db, dataDir);
+
   app.all(
     "/mcp",
     (c, next) => bodyLimit({ maxSize: mcpMaxBody(c.get("user").role), onError: (c) => fail(c, 413, "too_large") })(c, next),
@@ -97,6 +101,6 @@ if (import.meta.main) {
   const dataDir = process.env.CTXHUB_DATA ?? "./data";
   const port = Number(process.env.PORT ?? 7777);
   const app = createApp({ db: openDb(join(dataDir, "hub.sqlite")), dataDir });
-  console.log(`context-hub listening on http://0.0.0.0:${port}  data=${dataDir}`);
-  Bun.serve({ port, hostname: "0.0.0.0", fetch: app.fetch, idleTimeout: 120 });
+  console.log(`context-hub listening on http://${process.env.HOST ?? "0.0.0.0"}:${port}  data=${dataDir}`);
+  Bun.serve({ port, hostname: process.env.HOST ?? "0.0.0.0", fetch: app.fetch, idleTimeout: 120 });
 }

@@ -7,9 +7,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
 import { ingestCodeIndex, ingestDocument, ingestSessionNote } from "./ingest.ts";
+import { ingestWorkNote } from "./notes.ts";
 import {
-  getFeature, getSource, getSymbol, impact, isEmpty, listFeatures, listProjects, logTool, search, timeline,
+  fileHistory, getFeature, getSource, getSymbol, impact, isEmpty, listFeatures, listProjects, logTool, repoState, search, timeline,
 } from "./queries.ts";
+import { findProject } from "./queries/common.ts";
 
 export const INSTRUCTIONS = [
   "Mọi khẳng định phải dẫn nguồn (source: repo, file, dòng, commit) lấy từ kết quả tool của hub.",
@@ -20,6 +22,9 @@ export const INSTRUCTIONS = [
   "Kết quả có resolution: by-name nghĩa là \"có thể\" liên quan hoặc bị ảnh hưởng, không phải \"chắc chắn\".",
   "Trả lời bằng tiếng Việt; khi người hỏi là BA hoặc PO, dùng ngôn ngữ nghiệp vụ dễ hiểu cho người không đọc code.",
   "Khi người hỏi là BA hoặc PO, tên file và tên hàm chỉ ghi trong phần nguồn; với dev có thể nêu trực tiếp.",
+  "Khi bắt đầu làm việc ở một repo, gọi hub_state để biết hub đang có gì và các ghi chú làm dở của phiên trước.",
+  "Trước khi sửa một file, gọi hub_file để xem lịch sử, ghi chú và tính năng liên quan đến file đó.",
+  "Trước khi kết thúc một phiên có thay đổi, gọi hub_note để ghi lại việc đang làm, quyết định và bước tiếp theo.",
 ].join("\n");
 
 /** The shared instructions plus the caller's role, so the BA/PO-only rules can be applied. */
@@ -152,7 +157,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_symbol",
-    "Thông tin một class/hàm: vị trí, nơi gọi nó (callers), nó gọi gì (callees), tính năng liên quan. "
+    "Thông tin một class/hàm: vị trí, nơi gọi nó (callers), nó gọi gì (callees), tính năng liên quan, và các ghi chú làm việc (notes) nhắc tới nó. "
       + "Nếu kết quả có reason: \"ambiguous\" thì tên bị trùng: phải gọi lại hub_symbol với tên đầy đủ (qualified) lấy từ candidates, ví dụ Container.Name.",
     { project, name: z.string().describe("tên symbol, nên dùng tên đầy đủ Container.Name"), branch },
     ({ project: p, name, branch: b }) => getSymbol(db, p, name, b),
@@ -187,6 +192,45 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     "Đọc nội dung gốc phía sau một source (đoạn code, đoạn tài liệu, ghi chú, commit) lấy từ kết quả của tool khác.",
     { source: sourceSchema.describe("nguyên object source trong kết quả của tool khác") },
     ({ source }) => getSource(db, dataDir, source),
+  );
+
+  readTool(
+    "hub_state",
+    "Tình trạng một repo trong hub: index đang có (commit, độ cũ), tối đa ba ghi chú làm dở gần nhất và các phiên chỉ có ghi chú tự động. Gọi khi bắt đầu làm việc ở một repo.",
+    { project, repo: z.string().describe("tên repo trong project"), branch },
+    ({ project: p, repo, branch: b }) => repoState(db, p, repo, b ?? findProject(db, p)?.default_branch ?? ""),
+  );
+
+  readTool(
+    "hub_file",
+    "Hub biết gì về một file của repo: ghi chú nhắc tới file, commit đã sửa file, tính năng và symbol trong file. Gọi trước khi sửa file.",
+    { project, repo: z.string().describe("tên repo trong project"), path: z.string().describe("đường dẫn file tính từ gốc repo") },
+    ({ project: p, repo, path }) => fileHistory(db, p, repo, path),
+  );
+
+  tool(
+    "hub_note",
+    "Chỉ dev/admin. Ghi chú làm việc cuối phiên: đang làm dở gì, đã xong gì, quyết định và lý do, đã thử rồi bỏ, chỗ cần biết, bước tiếp theo. "
+      + "Không dán nguyên văn hội thoại; dòng chứa mật khẩu hoặc khóa API sẽ bị che.",
+    {
+      project,
+      repo: z.string().describe("tên repo trong project"),
+      branch: z.string().describe("nhánh git đang làm"),
+      commit: z.string().describe("commit hiện tại"),
+      dirty: z.boolean().optional().describe("còn thay đổi chưa commit"),
+      session_id: z.string().optional().describe("mã phiên; bỏ trống thì hub tự đặt"),
+      refs: z.object({
+        files: z.array(z.string()).default([]), symbols: z.array(z.string()).default([]),
+        features: z.array(z.string()).default([]), tickets: z.array(z.string()).default([]),
+      }).describe("file, symbol, mã tính năng, ticket liên quan"),
+      sections: z.object({
+        doing: z.string(), done: z.string(), decisions: z.string(), abandoned: z.string(), pointers: z.string(), next: z.string(),
+      }).describe("sáu mục: đang làm dở, đã xong, quyết định và lý do, đã thử rồi bỏ, chỗ cần biết, bước tiếp theo"),
+    },
+    (a) => ingestWorkNote(db, dataDir, user, {
+      project: a.project, repo: a.repo, branch: a.branch, commit: a.commit, dirty: a.dirty ?? false,
+      session_id: a.session_id ?? `mcp-${new Date().toISOString()}`, auto: false, refs: a.refs, sections: a.sections,
+    }),
   );
 
   tool(

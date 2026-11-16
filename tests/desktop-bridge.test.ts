@@ -126,7 +126,7 @@ describe.skipIf(!present)("desktop bridge (mcp-remote via manifest command)", ()
     client.notify("notifications/initialized");
 
     const list = await client.request("tools/list", {});
-    expect(list.result.tools).toHaveLength(10);
+    expect(list.result.tools).toHaveLength(13);
 
     const call = await client.request("tools/call", { name: "hub_projects", arguments: {} });
     const content = call.result.content;

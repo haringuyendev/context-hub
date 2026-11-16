@@ -15,7 +15,7 @@ const FIXTURE = join(import.meta.dir, "fixtures", "mini-his");
 const SERVICE = "HIS.Server/Service/M02/M02F00720Service.cs";
 const TOOLS = [
   "hub_projects", "hub_features", "hub_search", "hub_feature", "hub_symbol",
-  "hub_impact", "hub_timeline", "hub_get", "hub_submit_document", "hub_submit",
+  "hub_impact", "hub_timeline", "hub_get", "hub_submit_document", "hub_submit", "hub_state", "hub_file", "hub_note",
 ];
 const dirs: string[] = [];
 
@@ -228,7 +228,7 @@ describe("MCP over /mcp", () => {
   });
 
   test("initialize: instructions carry the product rules and the caller's role", async () => {
-    expect(INSTRUCTIONS.split("\n")).toHaveLength(8);
+    expect(INSTRUCTIONS.split("\n")).toHaveLength(11);
     for (const role of ["ba", "dev"] as const) {
       const res = await mcp(app, tokens[role], "initialize", {
         protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" },
@@ -249,8 +249,8 @@ describe("MCP over /mcp", () => {
     const symbol = body.result.tools.find((t) => t.name === "hub_symbol")!;
     expect(symbol.description).toContain("ambiguous");
     expect(symbol.description).toContain("candidates");
-    const reads = body.result.tools.filter((t) => !t.name.startsWith("hub_submit"));
-    expect(reads).toHaveLength(8);
+    const reads = body.result.tools.filter((t) => !t.name.startsWith("hub_submit") && t.name !== "hub_note");
+    expect(reads).toHaveLength(10);
     for (const t of reads) expect(t.description).toContain("hub chưa có thông tin này");
   });
 
