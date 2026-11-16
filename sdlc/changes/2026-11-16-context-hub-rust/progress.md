@@ -2,13 +2,14 @@
 change: 2026-11-16-context-hub-rust
 title: Context Hub bản Rust — phần core và plugin cho agent
 owner: Hai
-stage: plan
-next: ai-native-sdlc:plan → plan.md
+stage: build
+next: ai-native-sdlc:worktree → run
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
   spec: { by: Hai, at: 2026-11-16 }
+  plan: { by: Hai, at: 2026-11-16, method: native }
 links: {}
 ---
 ## Log
@@ -27,3 +28,9 @@ Builder check một vòng: 3 câu hỏi. Hai câu Claude tự quyết và ghi v�
 
 ### 2026-11-16 — Hai + Claude (spec amended)
 Hai gửi điều chỉnh thiết kế: retrieval FTS-first, embedding tuỳ chọn (Ollama `bge-m3` 1024 chiều khi bật). Sửa spec.md: R31–R35, R38, R45 và thêm R34a–R34d; schema lõi bỏ pgvector, thêm `migrations-embedding/` với `embedding_profiles` + `context_chunk_embeddings`; năm thành phần retrieval; cấu hình `EMBEDDING_ENABLED`; lệnh admin `embedding install|profile add|reindex`. Flagged concern 1 đóng. Claude quyết: index HNSW theo từng profile bằng index biểu thức + điều kiện (cần kiểm trên tài liệu pgvector). Tiếp theo: viết plan.md.
+
+### 2026-11-16 — Hai + Claude (plan)
+Viết plan.md bản nháp: 19 task theo 5 mốc (M0: 1–5, M1: 6–7, M2: 8–10, M3: 11–16, M4: 17–19), có bảng Proof cho R1–R48 và R34a–d. Tự rà 5 mục; sửa: hàm ghi trong transaction chuyển thành hàm của infra-postgres (application không phụ thuộc SQLx), thêm test application với port giả. Chưa commit plan, chưa viết code. Chờ Hai: duyệt plan + chọn Subagent-driven hay Native; bật Docker trước Task 2. Rủi ro: rmcp HTTP + bearer (kiểm ở Task 17 Step 1); index HNSW theo profile (kiểm ở Task 13 Step 1).
+
+### 2026-11-16 — Hai + Claude (plan accepted)
+Hai trả lời "native em nhé" cho câu hỏi duyệt plan + chọn cách thực thi; Claude hiểu đó là duyệt plan và chọn Native. Tiếp theo: worktree rồi run từ Task 1.
