@@ -26,7 +26,7 @@ export type Collected = {
   summaryNames: Record<string, string>;
 };
 
-type GitPart = Pick<IndexJson, "engine_version" | "repo" | "branch" | "commit" | "ancestors" | "commits">;
+type GitPart = Pick<IndexJson, "engine_version" | "repo" | "branch" | "commit" | "ancestors" | "commits" | "files">;
 
 /** Source text (`body`) is kept only for these layers. */
 const KEEP_BODY = /(^|\/)(Controllers|Features\/Command|Features\/Query|Service)\//;
@@ -49,6 +49,7 @@ export function assemble(c: Collected, cfg: CtxhubConfig, meta: GitPart): IndexJ
     ancestors: meta.ancestors,
     indexed_at: new Date().toISOString(),
     conventions: cfg.conventions,
+    files: meta.files,
     features: features(c, meta.commits, cfg),
     endpoints: c.endpoints.sort(byLoc),
     handlers: c.handlers.sort(byLoc),

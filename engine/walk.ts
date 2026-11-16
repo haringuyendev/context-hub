@@ -10,7 +10,7 @@ const EXTENSIONS = [".cs", ".sql", ".md", ".repx"];
  * name at any depth; a pattern with "/" matches the repo-relative path, and
  * also under any parent directory.
  */
-function compileExclude(patterns: string[]): (rel: string) => boolean {
+export function compileExclude(patterns: string[]): (rel: string) => boolean {
   const matchers = patterns.map((p) => {
     if (!p.includes("/")) {
       const g = new Glob(p);
@@ -23,8 +23,12 @@ function compileExclude(patterns: string[]): (rel: string) => boolean {
   return (rel) => matchers.some((m) => m(rel));
 }
 
-/** Repo-relative posix paths of indexable files, sorted ascending. */
-export async function walk(repoRoot: string, cfg: CtxhubConfig): Promise<string[]> {
+/** Repo-relative posix paths of indexable files (every file with `allExtensions`), sorted ascending. */
+export async function walk(
+  repoRoot: string,
+  cfg: CtxhubConfig,
+  opts: { allExtensions?: boolean } = {},
+): Promise<string[]> {
   const excluded = compileExclude(cfg.exclude);
   const out: string[] = [];
 
@@ -37,7 +41,7 @@ export async function walk(repoRoot: string, cfg: CtxhubConfig): Promise<string[
         if (excluded(childRel) || excluded(`${childRel}/x`)) continue;
         await visit(childRel);
       } else if (e.isFile()) {
-        if (!EXTENSIONS.some((x) => e.name.endsWith(x))) continue;
+        if (!opts.allExtensions && !EXTENSIONS.some((x) => e.name.endsWith(x))) continue;
         if (excluded(childRel)) continue;
         out.push(childRel);
       }

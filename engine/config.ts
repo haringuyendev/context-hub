@@ -1,10 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { workdirOf } from "./cache.ts";
+
+export type Conventions = "his-server" | "generic";
 
 export type CtxhubConfig = {
   project: string;
   repo: string;
-  conventions: "his-server";
+  conventions: Conventions;
   default_branch: string;
   feature_regex: string;
   exclude: string[];
@@ -18,51 +21,72 @@ export const DEFAULT_EXCLUDE = [
   "bin/**", "obj/**", ".gitnexus/**", ".git/**", "node_modules/**",
 ];
 
-/** Reads `ctxhub.json` in repoRoot and layers it over the his-server defaults. */
-export function loadConfig(repoRoot: string): CtxhubConfig {
-  const name = basename(resolve(repoRoot));
-  const defaults: CtxhubConfig = {
-    project: name,
-    repo: name,
-    conventions: "his-server",
-    default_branch: "main",
-    feature_regex: DEFAULT_FEATURE_REGEX,
-    exclude: [...DEFAULT_EXCLUDE],
+export const GENERIC_EXCLUDE = [...DEFAULT_EXCLUDE, "dist/**", "build/**", ".next/**", "coverage/**"];
+
+const STRING_FIELDS = ["project", "repo", "default_branch", "feature_regex", "server_url"] as const;
+
+/**
+ * Fields of one config file. `ctxhub.json` (strict) throws on any problem; `<workdir>/repo.json`
+ * is a cache, so it is lenient: unreadable or malformed content is ignored.
+ */
+function readFields(file: string, label: string, strict: boolean): Partial<CtxhubConfig> {
+  if (!existsSync(file)) return {};
+  const bad = (msg: string): Partial<CtxhubConfig> => {
+    if (strict) throw new Error(`${label}: ${msg}`);
+    return {};
   };
-  const file = join(repoRoot, "ctxhub.json");
-  if (!existsSync(file)) return defaults;
 
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
-    throw new Error(`ctxhub.json: invalid JSON (${(e as Error).message})`);
+    return bad(`invalid JSON (${(e as Error).message})`);
   }
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    throw new Error("ctxhub.json: expected a JSON object");
-  }
-  const user = raw as Record<string, unknown>;
-  const str = (k: string): string | undefined => {
-    const v = user[k];
-    if (v === undefined) return undefined;
-    if (typeof v !== "string" || v === "") throw new Error(`ctxhub.json: "${k}" must be a non-empty string`);
-    return v;
-  };
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return bad("expected a JSON object");
 
-  const cfg: CtxhubConfig = { ...defaults };
-  cfg.project = str("project") ?? cfg.project;
-  cfg.repo = str("repo") ?? cfg.repo;
-  cfg.default_branch = str("default_branch") ?? cfg.default_branch;
-  cfg.feature_regex = str("feature_regex") ?? cfg.feature_regex;
-  cfg.server_url = str("server_url");
-  if (user.conventions !== undefined && user.conventions !== "his-server") {
-    throw new Error(`ctxhub.json: unsupported conventions "${String(user.conventions)}"`);
+  const user = raw as Record<string, unknown>;
+  const out: Partial<CtxhubConfig> = {};
+  for (const k of STRING_FIELDS) {
+    const v = user[k];
+    if (v === undefined) continue;
+    if (typeof v !== "string" || v === "") {
+      if (strict) throw new Error(`${label}: "${k}" must be a non-empty string`);
+      continue;
+    }
+    out[k] = v;
+  }
+  if (user.conventions !== undefined) {
+    if (user.conventions === "his-server" || user.conventions === "generic") out.conventions = user.conventions;
+    else if (strict) throw new Error(`${label}: unsupported conventions "${String(user.conventions)}"`);
   }
   if (user.exclude !== undefined) {
-    if (!Array.isArray(user.exclude) || !user.exclude.every((x) => typeof x === "string")) {
-      throw new Error(`ctxhub.json: "exclude" must be an array of strings`);
+    if (Array.isArray(user.exclude) && user.exclude.every((x) => typeof x === "string")) {
+      out.exclude = user.exclude as string[];
+    } else if (strict) {
+      throw new Error(`${label}: "exclude" must be an array of strings`);
     }
-    cfg.exclude = user.exclude as string[];
   }
-  return cfg;
+  return out;
+}
+
+/**
+ * Layers `ctxhub.json` in repoRoot over `<workdir>/repo.json` over the defaults.
+ * Without either file the conventions are `his-server`.
+ */
+export function loadConfig(repoRoot: string): CtxhubConfig {
+  const name = basename(resolve(repoRoot));
+  const user = readFields(join(repoRoot, "ctxhub.json"), "ctxhub.json", true);
+  const cached = readFields(join(workdirOf(repoRoot), "repo.json"), "repo.json", false);
+  const pick = <K extends keyof CtxhubConfig>(k: K): CtxhubConfig[K] | undefined => user[k] ?? cached[k];
+
+  const conventions = pick("conventions") ?? "his-server";
+  return {
+    project: pick("project") ?? name,
+    repo: pick("repo") ?? name,
+    conventions,
+    default_branch: pick("default_branch") ?? "main",
+    feature_regex: pick("feature_regex") ?? DEFAULT_FEATURE_REGEX,
+    exclude: [...(pick("exclude") ?? (conventions === "generic" ? GENERIC_EXCLUDE : DEFAULT_EXCLUDE))],
+    ...(pick("server_url") ? { server_url: pick("server_url") } : {}),
+  };
 }

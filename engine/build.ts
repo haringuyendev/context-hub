@@ -12,6 +12,7 @@ import { extractReport, extractTest } from "./extract/misc.ts";
 import { extractServices } from "./extract/services.ts";
 import { extractMigration } from "./extract/sql.ts";
 import { featureOfPath } from "./features.ts";
+import { collectGeneric, listTracked } from "./generic.ts";
 import { gitInfo, type GitInfo } from "./git.ts";
 import type { IndexJson } from "./types.ts";
 import { walk } from "./walk.ts";
@@ -43,24 +44,14 @@ async function repoGit(root: string, cfg: CtxhubConfig): Promise<RepoGit> {
   return { tracked, info: hasHead ? await gitInfo(root, cfg) : undefined };
 }
 
-/** Index one repository. Throws `SecretFoundError` when the output would carry a secret. */
-export async function buildIndex(
-  repoRoot: string,
-  opts: { full?: boolean },
-): Promise<{ index: IndexJson; stats: BuildStats }> {
-  const started = performance.now();
-  const root = resolve(repoRoot);
-  const cfg = loadConfig(root);
-  await initParser();
-  const { tracked, info } = await repoGit(root, cfg);
-  const files = (await walk(root, cfg)).filter((f) => !tracked || tracked.has(f));
-  const cache = new ParseCache(workdirOf(root), ENGINE_VERSION, !!opts.full);
-
-  const c: Collected = {
-    files: [], symbols: [], rawCalls: [], endpoints: [], handlers: [], services: [], entities: [],
-    migrations: [], sqlSources: new Map(), reports: [], tests: [], docs: [], warnings: [],
-    catalogNames: {}, summaryNames: {},
-  };
+/** C# / SQL / report / docs extraction following the his-server convention. */
+async function collectHisServer(
+  root: string,
+  cfg: CtxhubConfig,
+  files: string[],
+  cache: ParseCache,
+  c: Collected,
+): Promise<void> {
   for (const file of files) {
     const read = () => readFileSync(join(root, file), "utf8");
     if (file.endsWith(".cs")) {
@@ -95,6 +86,37 @@ export async function buildIndex(
     }
     c.files.push(file);
   }
+}
+
+/** Index one repository. Throws `SecretFoundError` when the output would carry a secret. */
+export async function buildIndex(
+  repoRoot: string,
+  opts: { full?: boolean },
+): Promise<{ index: IndexJson; stats: BuildStats }> {
+  const started = performance.now();
+  const root = resolve(repoRoot);
+  const cfg = loadConfig(root);
+  const { tracked, info } = await repoGit(root, cfg);
+  const cache = new ParseCache(workdirOf(root), ENGINE_VERSION, !!opts.full);
+
+  const c: Collected = {
+    files: [], symbols: [], rawCalls: [], endpoints: [], handlers: [], services: [], entities: [],
+    migrations: [], sqlSources: new Map(), reports: [], tests: [], docs: [], warnings: [],
+    catalogNames: {}, summaryNames: {},
+  };
+  let listed: string[];
+  if (cfg.conventions === "generic") {
+    const set = tracked ?? new Set(await walk(root, cfg, { allExtensions: true }));
+    const { files, docs } = await collectGeneric(root, cfg, set);
+    c.files = files;
+    c.docs = docs;
+    listed = files;
+  } else {
+    await initParser();
+    const walked = (await walk(root, cfg)).filter((f) => !tracked || tracked.has(f));
+    await collectHisServer(root, cfg, walked, cache, c);
+    listed = tracked ? listTracked(root, cfg, tracked) : await walk(root, cfg, { allExtensions: true });
+  }
 
   const index = assemble(c, cfg, {
     engine_version: ENGINE_VERSION,
@@ -103,6 +125,7 @@ export async function buildIndex(
     commit: info?.commit ?? "",
     ancestors: info?.ancestors ?? [],
     commits: info?.commits ?? [],
+    files: listed,
   });
   const ms = Math.round(performance.now() - started);
   return { index, stats: { files: c.files.length, parsed: cache.parsed, cached: cache.cached, ms } };

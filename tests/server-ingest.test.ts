@@ -18,6 +18,7 @@ function makeIndex(over: Partial<IndexJson> = {}): IndexJson {
     ancestors: [],
     indexed_at: "2026-10-27T00:00:00Z",
     conventions: "Dùng MediatR",
+    files: [],
     features: [{ code: "KB01", module: "KB", name: "Khám bệnh", files: ["a.cs"] }],
     endpoints: [{ verb: "GET", route: `/api/${commit}`, controller: "KhamController", method: "Get", feature: "KB01", loc: { file: "a.cs", line: 3 } }],
     handlers: [{ request: "GetKham", handler: "GetKhamHandler", kind: "query", feature: "KB01", loc: { file: "h.cs", line: 1, end_line: 9 }, body: "return 1;" }],

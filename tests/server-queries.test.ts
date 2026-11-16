@@ -420,7 +420,7 @@ describe("superseded and pruned sources", () => {
 function syntheticIndex(over: Partial<IndexJson>): IndexJson {
   return {
     engine_version: SERVER_VERSION, repo: "synthetic", branch: "main", commit: "c1", ancestors: [],
-    indexed_at: "2026-10-27T00:00:00Z", conventions: "his-server",
+    indexed_at: "2026-10-27T00:00:00Z", conventions: "his-server", files: [],
     features: [], endpoints: [], handlers: [], services: [], entities: [], migrations: [], reports: [], tests: [],
     symbols: [], calls: [], commits: [], docs: [], warnings: [],
     ...over,

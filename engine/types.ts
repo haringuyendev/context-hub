@@ -89,6 +89,7 @@ export type IndexJson = {
   ancestors: string[]; // at most 50
   indexed_at: string;
   conventions: string;
+  files: string[]; // committed, non-excluded files, ascending
   features: Feature[];
   endpoints: Endpoint[];
   handlers: Handler[];
