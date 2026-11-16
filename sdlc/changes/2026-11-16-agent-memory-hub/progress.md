@@ -42,3 +42,9 @@ Build Subagent-driven, ledger tại `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/le
 - Đang dở: Task 8 (9eac68b) ở fix round 1: `outboxFlush` vượt ngưỡng 2 giây, `startJournal` ghi đè nhật ký cũ, `dirtyFiles` đọc sai file đổi tên. Sửa xong cần một lượt review lại. Task 9–15 chưa bắt đầu.
 - Số test: 336 pass, tsc sạch (tại 9eac68b).
 - Dừng để hỏi Hai: Hai đưa bộ tài liệu `context-hub-spec-rust-v1.1/` (Rust + Axum + PostgreSQL + pgvector, đa tổ chức, agent đề xuất và người duyệt). Bộ này trái với spec đã duyệt của change này (SQLite, không Rust, không vector, một người dùng, ghi và đưa context tự động). Chưa dispatch task mới cho tới khi Hai chọn hướng.
+
+### 2026-11-16 — Hai + Claude
+- Đã làm: gửi Hai bảng đối chiếu giữa spec đang build và bộ tài liệu Rust v1.1, kèm 3 hướng đi; đang chờ Hai chọn.
+- Commit: 2ee7eb7 (log tạm dừng). Không có commit code mới sau 9eac68b.
+- Còn dở: subagent sửa Task 8 (fix round 1) đang chạy và có thay đổi chưa commit ở `plugin/core/journal.ts`, `tests/plugin-repo.test.ts`; không ai khác được đụng hai file này. Khi nó báo xong: chạy review lại rồi mới đánh dấu Task 8. Task 8 chưa tick trong plan.md vì chưa qua review.
+- Rủi ro: nếu Hai chọn làm lại theo bộ Rust thì Task 9–15 không làm tiếp; nhánh `change/agent-memory-hub` giữ nguyên làm tham khảo.
