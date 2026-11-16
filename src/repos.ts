@@ -1,0 +1,75 @@
+import type { Database } from "bun:sqlite";
+import { HttpError, requireRole, type AuthUser } from "./auth";
+import { findProject } from "./queries/common";
+import { DEFAULT_FEATURE_REGEX } from "../engine/config.ts";
+
+export type RepoConfig = {
+  project: string;
+  repo: string;
+  origin: string;
+  conventions: "his-server" | "generic";
+  default_branch: string;
+  exclude: string[];
+  feature_regex: string;
+};
+
+const stripTail = (path: string) => path.replace(/\/+$/, "").replace(/\.git$/, "").replace(/\/+$/, "");
+
+/** `host[:port]/path` for any common git remote form; host lower-cased, path case kept. */
+export function normalizeOrigin(url: string): string {
+  const s = url.trim();
+  const scheme = s.match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/]+)(\/.*)?$/i);
+  if (scheme) return scheme[1].toLowerCase() + stripTail(scheme[2] ?? "");
+  const scp = s.match(/^(?:[^@/:]+@)?([^:/]+):(?!\/)(.+)$/);
+  if (scp) return scp[1].toLowerCase() + "/" + stripTail(scp[2]);
+  const slash = s.indexOf("/");
+  return slash < 0 ? s.toLowerCase() : s.slice(0, slash).toLowerCase() + s.slice(slash);
+}
+
+type RepoRow = {
+  id: number; project_id: number; slug: string; name: string; origin: string; conventions: string;
+  default_branch: string; exclude_json: string; feature_regex: string;
+};
+
+const toConfig = (r: RepoRow): RepoConfig => ({
+  project: r.slug, repo: r.name, origin: r.origin, conventions: r.conventions as RepoConfig["conventions"],
+  default_branch: r.default_branch, exclude: JSON.parse(r.exclude_json), feature_regex: r.feature_regex,
+});
+
+const SELECT = `SELECT r.*, p.slug AS slug FROM repos r JOIN projects p ON p.id = r.project_id`;
+
+/** Records a repo under its normalised origin; re-enrolling in the same project updates the config. */
+export function enrollRepo(db: Database, user: AuthUser, cfg: RepoConfig): { id: number; created: boolean } {
+  requireRole(user, "dev", "admin");
+  const origin = normalizeOrigin(cfg.origin);
+  let project = findProject(db, cfg.project);
+  if (!project) {
+    if (user.role !== "admin") throw new HttpError(404, "project_not_found");
+    db.query("INSERT INTO projects(slug, name, default_branch) VALUES (?, ?, ?)").run(cfg.project, cfg.project, cfg.default_branch);
+    project = findProject(db, cfg.project)!;
+  }
+  const existing = db.query("SELECT id, project_id FROM repos WHERE origin = ?").get(origin) as { id: number; project_id: number } | null;
+  if (existing && existing.project_id !== project.id) throw new HttpError(409, "origin_in_other_project");
+  const values = [cfg.conventions, cfg.default_branch, JSON.stringify(cfg.exclude), cfg.feature_regex || DEFAULT_FEATURE_REGEX] as const;
+  if (existing) {
+    db.query("UPDATE repos SET conventions = ?, default_branch = ?, exclude_json = ?, feature_regex = ? WHERE id = ?")
+      .run(...values, existing.id);
+    return { id: existing.id, created: false };
+  }
+  const r = db.query(
+    "INSERT INTO repos(project_id, name, origin, conventions, default_branch, exclude_json, feature_regex) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run(project.id, cfg.repo, origin, ...values);
+  return { id: Number(r.lastInsertRowid), created: true };
+}
+
+export function findRepoByOrigin(db: Database, origin: string): RepoConfig | null {
+  const row = db.query(`${SELECT} WHERE r.origin = ?`).get(normalizeOrigin(origin)) as RepoRow | null;
+  return row ? toConfig(row) : null;
+}
+
+export function listRepos(db: Database, project?: string): RepoConfig[] {
+  const rows = (project === undefined
+    ? db.query(`${SELECT} ORDER BY r.id`).all()
+    : db.query(`${SELECT} WHERE p.slug = ? ORDER BY r.id`).all(project)) as RepoRow[];
+  return rows.map(toConfig);
+}

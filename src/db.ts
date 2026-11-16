@@ -133,6 +133,19 @@ CREATE TABLE IF NOT EXISTS tool_log (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
+-- Enrolment: one row per repo, keyed by its normalised git origin (see repos.ts).
+CREATE TABLE IF NOT EXISTS repos (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id),
+  name TEXT NOT NULL,
+  origin TEXT NOT NULL UNIQUE,
+  conventions TEXT NOT NULL,
+  default_branch TEXT NOT NULL,
+  exclude_json TEXT NOT NULL DEFAULT '[]',
+  feature_regex TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, heading, ${FTS_TOKENIZE});
 CREATE VIRTUAL TABLE IF NOT EXISTS features_fts USING fts5(code, name, ${FTS_TOKENIZE});
 CREATE VIRTUAL TABLE IF NOT EXISTS symbols_fts USING fts5(name, signature, body, ${FTS_TOKENIZE});
