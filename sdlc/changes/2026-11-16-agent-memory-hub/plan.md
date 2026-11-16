@@ -238,7 +238,7 @@
   - `recall(db: Database, q: { project: string; repo: string; prompt: string; exclude: string[] }): RecallItem[]` (tối đa 3); `key` có dạng `<kind>:<submission_id>:<file>:<line>`.
   - `SymbolAnswer` thêm `notes: NoteView[]`.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "state keeps the newest prose note per session, three at most, same branch first": nộp 5 ghi chú có phần lời ở 5 phiên (2 ở nhánh khác) → `notes.length === 3`, phần tử đầu thuộc nhánh đang hỏi.
   - "later auto note becomes later_files": phiên có ghi chú lời rồi ghi chú tự động với file `b.ts` → một phần tử trong `notes`, `later_files` là `["b.ts"]`.
   - "session with only an auto note is listed as unwritten".
@@ -248,10 +248,10 @@
   - "fileHistory returns notes, commits, feature and symbols of a file"; file không ai nhắc tới → `Empty` với `reason: "no_match"`.
   - Nhóm "recall": prompt `sửa M02F00720 giúp anh` → có mục; prompt `chào em` → `[]`; prompt nhắc `total.ts` → mục của file đó; prompt có 2 từ có nghĩa cùng nằm trong một ghi chú → mục đó; chỉ 1 từ trùng → `[]`; `exclude` chứa `key` của mục → không trả lại; không bao giờ quá 3 mục; mục cùng repo đứng trước repo khác cùng project; prompt `"a*b:(c"` và prompt dài 20.000 ký tự không ném lỗi.
   - "getSymbol returns notes that reference the symbol".
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-memory-queries.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.** Luật khớp rõ: (a) định danh trong prompt là mã chức năng (regex của project), mã ticket (`[A-Z][A-Z0-9]+-\d+`), từ có `/` hoặc đuôi file trùng đường dẫn hay tên file trong `files`, từ trùng đúng tên trong `symbols`; (b) nếu không có định danh: từ có nghĩa là từ dài từ 3 ký tự sau khi bỏ dấu, không nằm trong danh sách từ dừng cố định đặt trong file; một mục khớp khi chứa ít nhất 2 từ có nghĩa khác nhau của prompt. Prompt bị cắt còn 2.000 ký tự đầu trước khi tra.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): repo state, file history and prompt recall queries"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-memory-queries.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.** Luật khớp rõ: (a) định danh trong prompt là mã chức năng (regex của project), mã ticket (`[A-Z][A-Z0-9]+-\d+`), từ có `/` hoặc đuôi file trùng đường dẫn hay tên file trong `files`, từ trùng đúng tên trong `symbols`; (b) nếu không có định danh: từ có nghĩa là từ dài từ 3 ký tự sau khi bỏ dấu, không nằm trong danh sách từ dừng cố định đặt trong file; một mục khớp khi chứa ít nhất 2 từ có nghĩa khác nhau của prompt. Prompt bị cắt còn 2.000 ký tự đầu trước khi tra.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): repo state, file history and prompt recall queries"`.
 
 ### Task 7: REST cho hook, 3 tool MCP, hướng dẫn
 
@@ -272,7 +272,7 @@
   - `INSTRUCTIONS` thêm 3 dòng: gọi `hub_state` khi bắt đầu làm ở một repo; gọi `hub_file` trước khi sửa một file; gọi `hub_note` trước khi kết thúc phiên có thay đổi.
   - `Bun.serve` dùng `hostname: process.env.HOST ?? "0.0.0.0"`.
 
-- [ ] **Step 1: Viết test thất bại** (qua `app.fetch`):
+- [x] **Step 1: Viết test thất bại** (qua `app.fetch`):
   - "every new route returns 401 without a token".
   - "enrol, then look up by origin"; origin lạ → 404 `repo_not_found`.
   - "state, file and recall return the query results as JSON".
@@ -281,10 +281,10 @@
   - "hub_note without session_id stores a non-auto note"; "hub_state equals GET /api/state".
   - "instructions mention hub_state, hub_file and hub_note".
   - "hub_search finds M02F00720Service from F00720Serv" (R18).
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-memory-http.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.** Thêm `hub_state`, `hub_file`, `hub_note` vào hằng `TOOLS` của `tests/server-http.test.ts` và đổi `toHaveLength(10)` thành `toHaveLength(13)` trong `tests/desktop-bridge.test.ts`; không đổi gì khác trong hai file đó. Thân commit ghi rõ hai chỗ đổi này theo R18.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): REST read routes and hub_state, hub_file, hub_note"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-memory-http.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.** Thêm `hub_state`, `hub_file`, `hub_note` vào hằng `TOOLS` của `tests/server-http.test.ts` và đổi `toHaveLength(10)` thành `toHaveLength(13)` trong `tests/desktop-bridge.test.ts`; không đổi gì khác trong hai file đó. Thân commit ghi rõ hai chỗ đổi này theo R18.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): REST read routes and hub_state, hub_file, hub_note"`.
 
 ### Task 8: Lõi plugin: cấu hình, gọi hub, nhận diện repo, nhật ký
 

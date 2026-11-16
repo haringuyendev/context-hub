@@ -3,8 +3,8 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 6 fix round 1 (re-review), rồi Task 7
-blocked_by:
+next: ai-native-sdlc:build — Task 8 fix round 1 (re-review), rồi Task 9
+blocked_by: Hai chọn hướng giữa spec đã duyệt và bộ tài liệu context-hub-spec-rust-v1.1
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -36,3 +36,9 @@ Build Subagent-driven, ledger tại `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/le
 - Số test hiện tại: 296 pass, tsc sạch (tại 4a60833).
 - Còn lại: Task 7–15, rồi review toàn nhánh.
 - Rủi ro: cách chạy "tắt hub" để đo token (Task 15) chưa được kiểm chứng riêng; hook cuối phiên chỉ có khoảng 1 giây nên Task 12 phải nộp ở tiến trình tách rời.
+
+### 2026-11-16 — Hai + Claude (build tạm dừng ở Task 8)
+- Xong và review sạch thêm: Task 6 (4a60833 + sửa 729f0be), Task 7 (5610c80 + sửa 06357b3; 5 khẳng định test cũ đổi theo R18/R19, plan chỉ nêu 3). Task 1–7 đã tick trong plan.md.
+- Đang dở: Task 8 (9eac68b) ở fix round 1: `outboxFlush` vượt ngưỡng 2 giây, `startJournal` ghi đè nhật ký cũ, `dirtyFiles` đọc sai file đổi tên. Sửa xong cần một lượt review lại. Task 9–15 chưa bắt đầu.
+- Số test: 336 pass, tsc sạch (tại 9eac68b).
+- Dừng để hỏi Hai: Hai đưa bộ tài liệu `context-hub-spec-rust-v1.1/` (Rust + Axum + PostgreSQL + pgvector, đa tổ chức, agent đề xuất và người duyệt). Bộ này trái với spec đã duyệt của change này (SQLite, không Rust, không vector, một người dùng, ghi và đưa context tự động). Chưa dispatch task mới cho tới khi Hai chọn hướng.
