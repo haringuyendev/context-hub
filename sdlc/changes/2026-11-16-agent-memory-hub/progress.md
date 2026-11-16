@@ -3,7 +3,7 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:build (Task 1)
+next: ai-native-sdlc:build — Task 6 fix round 1 (re-review), rồi Task 7
 blocked_by:
 test_lock: false
 approvals:
@@ -28,3 +28,11 @@ Chưa tạo worktree: plan yêu cầu tách nhánh từ đầu `change/shared-co
 
 ### 2026-11-16 — Hai + Claude (worktree sẵn sàng)
 Hai quyết merge nhánh nền vào master (d32b619); change cũ đã done (0769120). Worktree `.claude/worktrees/agent-memory-hub`, nhánh `change/agent-memory-hub`, tách từ master 0769120. Baseline: 222 test pass, tsc sạch (đã `bun install` và `npm install --prefix desktop`). Chưa bắt đầu Task 1. Tiếp theo: ai-native-sdlc:build, Subagent-driven.
+
+### 2026-11-16 — Hai + Claude (build, Task 1–6)
+Build Subagent-driven, ledger tại `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/ledger.md`.
+- Xong và review sạch: Task 1 (9bc0e41, cả 9 mục hook đạt trên Claude Code 2.1.325), Task 2 (76770a7), Task 3 (7330fe1), Task 4 (3df5113 + sửa 203087e: tên repo duy nhất trong project), Task 5 (3e66a8d). Checkbox của 5 task này đã tick trong plan.md.
+- Đang dở: Task 6 (4a60833) ở fix round 1, sửa 2 lỗi của `recall`: mã ticket/mã chức năng hub chưa biết làm tắt luật hai từ; gõ không dấu không khớp chữ `đ`. Sau khi sửa cần một lượt review lại.
+- Số test hiện tại: 296 pass, tsc sạch (tại 4a60833).
+- Còn lại: Task 7–15, rồi review toàn nhánh.
+- Rủi ro: cách chạy "tắt hub" để đo token (Task 15) chưa được kiểm chứng riêng; hook cuối phiên chỉ có khoảng 1 giây nên Task 12 phải nộp ở tiến trình tách rời.

@@ -116,11 +116,11 @@
 **Interfaces:**
 - Produces: `docs/hook-contract.md` với 9 dòng, mỗi dòng `mục | kết quả (đạt / không đạt) | bằng chứng | luật áp dụng cho các task sau`.
 
-- [ ] **Step 1: Viết plugin thử.** `probe.ts` ghi nguyên stdin của mỗi lần gọi vào `$PROBE_OUT/<event>-<n>.json` và trả về context chứa chuỗi `PROBE-<EVENT>-7391` cho `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PreToolUse` (dạng `hookSpecificOutput.additionalContext`); với `Stop` trả `{"decision":"block","reason":"PROBE-STOP-7391"}` đúng một lần; với `SessionEnd` ngủ 3 giây rồi ghi file. `.mcp.json` khai báo server stdio `{"command":"bun","args":["${CLAUDE_PLUGIN_ROOT}/echo-mcp.ts"]}` có một tool `probe_echo`.
-- [ ] **Step 2: Chạy thử không giao diện.** Run: `claude -p "Đọc file README.md rồi in lại mọi chuỗi bắt đầu bằng PROBE- mà em thấy trong context" --plugin-dir scripts/hook-probe --output-format json` trong một repo tạm. Expected: lệnh kết thúc mã 0. Nếu cờ `--plugin-dir` không tồn tại, cài plugin qua một marketplace tạm và ghi cách đó vào tài liệu.
-- [ ] **Step 3: Ghi 9 mục vào `docs/hook-contract.md`** theo dữ liệu thu được: (1) context từ `SessionStart` tới được model; (2) từ `UserPromptSubmit`, và tên trường chứa prompt; (3) từ `PostToolUse`; (4) từ `PreToolUse`; (5) tên tool và trường đường dẫn file trong stdin của Read, Edit, Write; (6) `Stop` chặn được một lần và có `stop_hook_active` ở lần sau; (7) `SessionEnd` có chạy, và tiến trình bị dừng sau bao lâu; (8) server MCP stdio với `${CLAUDE_PLUGIN_ROOT}` nối được; (9) JSON đầu ra của `claude -p` có trường token nào, và cách chạy không có plugin lẫn MCP của hub.
-- [ ] **Step 4: Ghi luật thay thế.** Mục 3 không đạt nhưng mục 4 đạt → Task 11 dùng `PreToolUse`. Cả hai không đạt → dừng, ghi `blocked_by` trong progress.md, báo anh Hai. Mục 7 cho dưới 2 giây → Task 12 bắt buộc chạy phần nộp ở tiến trình tách rời. Mục 8 không đạt → dừng và báo anh Hai.
-- [ ] **Step 5: Commit.** Run: `git add scripts/hook-probe docs/hook-contract.md && git commit -m "docs: verify the Claude Code hook contract"`. Expected: một commit.
+- [x] **Step 1: Viết plugin thử.** `probe.ts` ghi nguyên stdin của mỗi lần gọi vào `$PROBE_OUT/<event>-<n>.json` và trả về context chứa chuỗi `PROBE-<EVENT>-7391` cho `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PreToolUse` (dạng `hookSpecificOutput.additionalContext`); với `Stop` trả `{"decision":"block","reason":"PROBE-STOP-7391"}` đúng một lần; với `SessionEnd` ngủ 3 giây rồi ghi file. `.mcp.json` khai báo server stdio `{"command":"bun","args":["${CLAUDE_PLUGIN_ROOT}/echo-mcp.ts"]}` có một tool `probe_echo`.
+- [x] **Step 2: Chạy thử không giao diện.** Run: `claude -p "Đọc file README.md rồi in lại mọi chuỗi bắt đầu bằng PROBE- mà em thấy trong context" --plugin-dir scripts/hook-probe --output-format json` trong một repo tạm. Expected: lệnh kết thúc mã 0. Nếu cờ `--plugin-dir` không tồn tại, cài plugin qua một marketplace tạm và ghi cách đó vào tài liệu.
+- [x] **Step 3: Ghi 9 mục vào `docs/hook-contract.md`** theo dữ liệu thu được: (1) context từ `SessionStart` tới được model; (2) từ `UserPromptSubmit`, và tên trường chứa prompt; (3) từ `PostToolUse`; (4) từ `PreToolUse`; (5) tên tool và trường đường dẫn file trong stdin của Read, Edit, Write; (6) `Stop` chặn được một lần và có `stop_hook_active` ở lần sau; (7) `SessionEnd` có chạy, và tiến trình bị dừng sau bao lâu; (8) server MCP stdio với `${CLAUDE_PLUGIN_ROOT}` nối được; (9) JSON đầu ra của `claude -p` có trường token nào, và cách chạy không có plugin lẫn MCP của hub.
+- [x] **Step 4: Ghi luật thay thế.** Mục 3 không đạt nhưng mục 4 đạt → Task 11 dùng `PreToolUse`. Cả hai không đạt → dừng, ghi `blocked_by` trong progress.md, báo anh Hai. Mục 7 cho dưới 2 giây → Task 12 bắt buộc chạy phần nộp ở tiến trình tách rời. Mục 8 không đạt → dừng và báo anh Hai.
+- [x] **Step 5: Commit.** Run: `git add scripts/hook-probe docs/hook-contract.md && git commit -m "docs: verify the Claude Code hook contract"`. Expected: một commit.
 
 ### Task 2: Engine quy ước `generic`
 
@@ -131,17 +131,17 @@
 **Interfaces:**
 - Produces: `CtxhubConfig.conventions: "his-server" | "generic"`; `loadConfig(repoRoot: string): CtxhubConfig` đọc theo thứ tự `ctxhub.json`, rồi `<workdir>/repo.json`, rồi mặc định cũ (mặc định vẫn là `his-server`); `IndexJson.files: string[]` (mọi file đã commit không bị loại trừ, sắp tăng dần) cho cả hai quy ước; `GENERIC_EXCLUDE = [...DEFAULT_EXCLUDE, "dist/**", "build/**", ".next/**", "coverage/**"]`; `collectGeneric(root: string, cfg: CtxhubConfig, tracked: Set<string>): Promise<{ files: string[]; docs: DocChunk[] }>`.
 
-- [ ] **Step 1: Viết test thất bại** trong `tests/engine-generic.test.ts`:
+- [x] **Step 1: Viết test thất bại** trong `tests/engine-generic.test.ts`:
   - "generic index lists files, commits and md chunks": build `mini-web` với `conventions: "generic"` → `index.conventions === "generic"`, `index.files` bằng đúng 5 đường dẫn của fixture, `index.symbols.length === 0`, `index.docs` có ít nhất 2 chunk và có chunk từ `docs/guide.md`, `index.commits.length >= 1`.
   - "generic skips excluded dirs": thêm `dist/out.js` đã commit → không có trong `index.files`.
   - "his-server index also lists files": build `mini-his` → `index.files` chứa `HIS.Server/Service/M02/M02F00720Service.cs`.
   - "repo.json supplies the config when ctxhub.json is absent": ghi `<workdir>/repo.json` `{ "project":"medviet","repo":"mini-web","conventions":"generic","default_branch":"main" }` → `loadConfig(root).conventions === "generic"` và `.project === "medviet"`.
   - "ctxhub.json wins over repo.json".
   - "unsupported conventions still throws": `conventions: "rails"` → lỗi chứa `unsupported conventions "rails"`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-generic.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.** `buildIndex` không khởi tạo parser C# khi quy ước là `generic`.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS, không lỗi kiểu.
-- [ ] **Step 5: Commit.** Run: `git add engine tests && git commit -m "feat(engine): generic conventions and file list"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-generic.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.** `buildIndex` không khởi tạo parser C# khi quy ước là `generic`.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS, không lỗi kiểu.
+- [x] **Step 5: Commit.** Run: `git add engine tests && git commit -m "feat(engine): generic conventions and file list"`.
 
 ### Task 3: Server nhận index `generic`, danh sách file, tìm theo một phần tên
 
@@ -153,17 +153,17 @@
 - Consumes: `IndexJson.files` từ Task 2.
 - Produces: bảng `files(id, repo_state_key, path)`; bảng ảo `paths_fts` dùng `fts5(text, kind UNINDEXED, ref UNINDEXED, repo_state_key UNINDEXED, tokenize="trigram")` chứa đường dẫn file (`kind = "file"`) và tên symbol (`kind = "symbol"`); `SearchKind` thêm `"file"`; `search()` cộng thêm kết quả từ `paths_fts` khi một từ của truy vấn dài từ 3 ký tự.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "ingests a generic index": nộp index của `mini-web` → `status === "replaced"`, bảng `files` có 5 dòng.
   - "old index without files still ingests": xoá trường `files` khỏi index `mini-his` → vẫn nhận, bảng `files` rỗng cho repo đó.
   - "search finds a symbol by part of its name": truy vấn `F00720Serv` → có kết quả `kind === "symbol"` với `title` chứa `M02F00720Service`.
   - "search finds a file by part of its path": truy vấn `cart/tot` trên `mini-web` → kết quả `kind === "file"`, `source.file === "src/cart/total.ts"`.
   - "replacing an index replaces its files and paths": nộp commit thứ hai đã xoá một file → file đó không còn trong `files` lẫn `paths_fts`.
   - "trigram query with FTS special characters does not throw": truy vấn `"a*b:(c"` → trả `Empty` hoặc mảng, không ném lỗi.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-memory-ingest.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.** Việc xoá dữ liệu cũ của một `repo_state_key` phải gồm cả `files` và `paths_fts`, kể cả đường xoá gói ở `src/submissions.ts`.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): generic index, file list, partial path and name search"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-memory-ingest.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.** Việc xoá dữ liệu cũ của một `repo_state_key` phải gồm cả `files` và `paths_fts`, kể cả đường xoá gói ở `src/submissions.ts`.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): generic index, file list, partial path and name search"`.
 
 ### Task 4: Ghi danh repo trong hub
 
@@ -179,16 +179,16 @@
   - `enrollRepo(db: Database, user: AuthUser, cfg: RepoConfig): { id: number; created: boolean }`; ném `HttpError(409, "origin_in_other_project")`, `HttpError(404, "project_not_found")`.
   - `findRepoByOrigin(db: Database, origin: string): RepoConfig | null`; `listRepos(db: Database, project?: string): RepoConfig[]`.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "normalizeOrigin": `git@gitlab.example.com:medviet/his-server.git`, `https://user@GitLab.example.com/medviet/his-server.git/`, `ssh://git@gitlab.example.com/medviet/his-server` đều cho `gitlab.example.com/medviet/his-server`.
   - "enroll creates then reuses": lần đầu `created === true`, lần hai cùng origin cùng project `created === false`, cùng `id`.
   - "same origin in another project is refused": lỗi 409 `origin_in_other_project`.
   - "admin enrolling into a missing project creates it; dev gets 404 project_not_found".
   - "findRepoByOrigin returns the stored config" và trả `null` cho origin lạ.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-repos.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): repo enrolment keyed by origin"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-repos.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): repo enrolment keyed by origin"`.
 
 ### Task 5: Gói nộp `work-note`
 
@@ -206,7 +206,7 @@
   - Bảng `work_notes(submission_id PRIMARY KEY, session_id, auto, dirty, refs_json, sections_json)` và `note_refs(submission_id, repo, kind, value)` với `kind` là `file | symbol | feature | ticket`, có index trên `(repo, kind, value)`.
   - Gói lưu với `kind = "work-note"`, file `note.md` (6 mục theo `SECTION_TITLES`), một chunk `origin = "note"`.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "stores refs and six sections": nộp ghi chú đủ → `getSource` trên `source` trả văn bản có đủ 6 tiêu đề; `note_refs` có đúng số dòng theo `refs`.
   - "auto note needs no sections": `auto: true`, không `sections` → nhận; `auto: false` mà thiếu `sections` → 422 `missing_field:sections`.
   - "rejects prose over 2000 characters": tổng 6 mục 2.001 ký tự → 422 `note_too_long`; đúng 2.000 → nhận.
@@ -214,10 +214,10 @@
   - "ba cannot submit a work-note": 403.
   - "is found by hub_search as kind note".
   - "deleting the submission removes work_notes and note_refs rows".
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-notes.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.** Che bằng `redactLines` của `engine/secrets.ts`; `session-note` cho BA giữ nguyên hành vi từ chối.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): work-note submissions with structured references"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-notes.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.** Che bằng `redactLines` của `engine/secrets.ts`; `session-note` cho BA giữ nguyên hành vi từ chối.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): work-note submissions with structured references"`.
 
 ### Task 6: Truy vấn trí nhớ
 
