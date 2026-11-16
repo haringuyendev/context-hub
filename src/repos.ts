@@ -38,9 +38,21 @@ const toConfig = (r: RepoRow): RepoConfig => ({
 
 const SELECT = `SELECT r.*, p.slug AS slug FROM repos r JOIN projects p ON p.id = r.project_id`;
 
+const CONVENTIONS = ["his-server", "generic"];
+
+/** Refuses a config the engine would later misread; nothing is written on failure. */
+function validate(cfg: RepoConfig): void {
+  for (const name of ["project", "repo", "origin", "default_branch"] as const) {
+    if (typeof cfg[name] !== "string" || cfg[name] === "") throw new HttpError(422, `missing_field:${name}`);
+  }
+  if (!CONVENTIONS.includes(cfg.conventions)) throw new HttpError(422, "invalid_field:conventions");
+  if (!Array.isArray(cfg.exclude) || cfg.exclude.some((x) => typeof x !== "string")) throw new HttpError(422, "invalid_field:exclude");
+}
+
 /** Records a repo under its normalised origin; re-enrolling in the same project updates the config. */
 export function enrollRepo(db: Database, user: AuthUser, cfg: RepoConfig): { id: number; created: boolean } {
   requireRole(user, "dev", "admin");
+  validate(cfg);
   const origin = normalizeOrigin(cfg.origin);
   const values = [cfg.conventions, cfg.default_branch, JSON.stringify(cfg.exclude), cfg.feature_regex || DEFAULT_FEATURE_REGEX] as const;
   // One transaction: a refused enrolment must not leave a freshly created project behind.

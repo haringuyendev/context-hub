@@ -61,7 +61,7 @@ export function registerApiRoutes(app: Hono<ApiEnv>, db: Database, dataDir: stri
     const cfg: RepoConfig = {
       project: text(body, "project"), repo: text(body, "repo"), origin: text(body, "origin"),
       conventions: text(body, "conventions") as RepoConfig["conventions"], default_branch: text(body, "default_branch"),
-      exclude: Array.isArray(body.exclude) ? body.exclude.filter((x): x is string => typeof x === "string") : [],
+      exclude: (body.exclude ?? []) as string[], // the data layer rejects anything but an array of strings
       feature_regex: typeof body.feature_regex === "string" ? body.feature_regex : "",
     };
     return c.json(enrollRepo(db, c.get("user"), cfg));

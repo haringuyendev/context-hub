@@ -112,6 +112,15 @@ describe("memory routes", () => {
     expect(await big.json()).toEqual({ error: 413, reason: "too_large" });
   });
 
+  test("POST /api/repos refuses unknown conventions and bad exclude, enrolling nothing", async () => {
+    const bad = await api("POST", "/api/repos", tokens.dev, { ...REPO, conventions: "rails" });
+    expect([bad.status, await bad.json()]).toEqual([422, { error: 422, reason: "invalid_field:conventions" }]);
+    const ex = await api("POST", "/api/repos", tokens.dev, { ...REPO, exclude: ["bin", 7] });
+    expect([ex.status, await ex.json()]).toEqual([422, { error: 422, reason: "invalid_field:exclude" }]);
+    const miss = await api("GET", "/api/repo?origin=" + encodeURIComponent(REPO.origin), tokens.dev);
+    expect(miss.status).toBe(404);
+  });
+
   test("state, file and recall return the query results as JSON", async () => {
     await api("POST", "/api/note", tokens.dev, noteBody({ refs: { ...NOTES, files: ["a.cs"], symbols: ["KhamBenhService.Save"] } }));
     const state = await api("GET", "/api/state?project=p&repo=r1", tokens.dev); // no branch: project default

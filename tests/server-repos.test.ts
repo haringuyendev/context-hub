@@ -128,3 +128,38 @@ describe("repo name uniqueness", () => {
     expect(count()).toBe(before);
   });
 });
+
+describe("enrollRepo input validation", () => {
+  const rows = (db: ReturnType<typeof hub>) => (db.query("SELECT COUNT(*) AS n FROM repos").get() as { n: number }).n;
+  const bad = (over: Record<string, unknown>) => cfg(over as Partial<RepoConfig>);
+
+  test("unknown conventions is refused and nothing is written", () => {
+    const db = hub();
+    const e = err(() => enrollRepo(db, dev, bad({ conventions: "rails" })));
+    expect([e.status, e.message]).toEqual([422, "invalid_field:conventions"]);
+    expect(rows(db)).toBe(0);
+  });
+  test("exclude must be an array of strings", () => {
+    const db = hub();
+    for (const exclude of ["bin", [1], ["bin", null], null]) {
+      const e = err(() => enrollRepo(db, dev, bad({ exclude })));
+      expect([e.status, e.message]).toEqual([422, "invalid_field:exclude"]);
+    }
+    expect(rows(db)).toBe(0);
+  });
+  test("empty project, repo, origin or default_branch is refused", () => {
+    const db = hub();
+    for (const name of ["project", "repo", "origin", "default_branch"]) {
+      const e = err(() => enrollRepo(db, dev, bad({ [name]: "" })));
+      expect([e.status, e.message]).toEqual([422, `missing_field:${name}`]);
+    }
+    expect(rows(db)).toBe(0);
+  });
+  test("a refused admin enrolment leaves no new project behind", () => {
+    const db = hub();
+    const count = () => (db.query("SELECT COUNT(*) AS n FROM projects").get() as { n: number }).n;
+    const before = count();
+    err(() => enrollRepo(db, admin, bad({ project: "brand-new", conventions: "rails" })));
+    expect(count()).toBe(before);
+  });
+});
