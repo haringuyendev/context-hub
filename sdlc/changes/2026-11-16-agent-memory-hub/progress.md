@@ -2,9 +2,9 @@
 change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
-stage: build
-next: ai-native-sdlc:worktree → build
-blocked_by: Hai quyết cách tích hợp nhánh nền change/shared-context-hub (5 nit trong review.md)
+stage: dropped
+next: không còn; thay bằng change 2026-11-16-context-hub-rust
+blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -25,3 +25,6 @@ Viết plan.md bản nháp: 15 task trên nền nhánh `change/shared-context-hu
 
 ### 2026-11-16 — Hai + Claude (worktree)
 Chưa tạo worktree: plan yêu cầu tách nhánh từ đầu `change/shared-context-hub` (f178350) sau khi change đó finish, mà nhánh đó chưa vào master (55 commit trước master, master trước nó 3 commit sdlc). Chờ Hai quyết: merge nhánh nền vào master rồi tách nhánh mới, hay tách chồng lên nhánh nền. Chưa viết dòng code nào cho change này.
+
+### 2026-11-16 — Hai + Claude (dropped)
+Hai quyết định bỏ change này: Context Hub được viết lại bằng Rust theo bộ đặc tả `context-hub-spec-rust-v1.1/` (change `2026-11-16-context-hub-rust`). Chưa có dòng code nào của change này; nhánh `change/agent-memory-hub` giữ nguyên, chưa xoá.
