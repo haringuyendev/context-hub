@@ -284,6 +284,38 @@ describe("recall", () => {
     expect(ask("voucher xyzabc")).toEqual([]);
   });
 
+  test("an unknown ticket does not suppress the word rule", () => {
+    const id = note({ sections: sections("Tính tổng hoá đơn bị lệch") });
+    expect(ask("PROJ-9999 lỗi tính tổng hoá đơn").map((i) => i.note?.id)).toEqual([id]);
+  });
+
+  test("an unknown ticket with fewer than two matching words finds nothing", () => {
+    note({ sections: sections("Tính tổng hoá đơn bị lệch") });
+    expect(ask("PROJ-9999 lỗi tổng quát")).toEqual([]);
+  });
+
+  test("an unknown feature code does not suppress the word rule", () => {
+    const id = note({ sections: sections("Tính tổng hoá đơn bị lệch") });
+    expect(ask("M99F99999 tính tổng hoá đơn").map((i) => i.note?.id)).toEqual([id]);
+  });
+
+  test("words typed without diacritics find text with đ", () => {
+    const id = note({ sections: sections("đăng nhập hoá đơn") });
+    expect(ask("dang nhap hoa don").map((i) => i.note?.id)).toEqual([id]);
+  });
+
+  test("words typed with đ find text without diacritics", () => {
+    const id = note({ sections: sections("dang nhap hoa don") });
+    expect(ask("đăng nhập hoá đơn").map((i) => i.note?.id)).toEqual([id]);
+  });
+
+  test("every word of the match may need the đ swap", () => {
+    const id = note({ sections: sections("đơn đăng đồng") });
+    expect(ask("don dang dong").map((i) => i.note?.id)).toEqual([id]);
+    const id2 = note({ session_id: "t", sections: sections("dieu duong") });
+    expect(ask("điều dưỡng").map((i) => i.note?.id)).toEqual([id2]);
+  });
+
   test("stop words do not make a match", () => {
     note({ sections: sections("giúp anh sửa the and with") });
     expect(ask("giúp anh sửa the and with")).toEqual([]);

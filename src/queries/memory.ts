@@ -320,8 +320,9 @@ function byIdentifier(
   const codes = extractFeatureCodes(prompt.toUpperCase(), CONFIG);
   const tickets = [...new Set(prompt.match(TICKET) ?? [])];
   for (const code of codes) {
-    named = true;
-    for (const id of notesReferencing(db, p, null, "feature", code, null)) noteIds.add(id);
+    const ids = notesReferencing(db, p, null, "feature", code, null); // a code the hub knows nothing about is no identifier
+    const hitsBefore = hits.length;
+    for (const id of ids) noteIds.add(id);
     for (const r of db.query(`SELECT * FROM features WHERE repo_state_key ${IN_JSON} AND code = ? ORDER BY id`).all(rsks, code) as Row[]) {
       const state = byRsk.get(r.repo_state_key)!;
       const files = parseJson(r.files_json) as string[];
@@ -334,10 +335,12 @@ function byIdentifier(
         repo: state.repo, sid: state.submission_id,
       });
     }
+    if (ids.length || hits.length > hitsBefore) named = true;
   }
   for (const t of tickets) {
-    named = true;
-    for (const id of notesReferencing(db, p, null, "ticket", t, null)) noteIds.add(id);
+    const ids = notesReferencing(db, p, null, "ticket", t, null);
+    for (const id of ids) noteIds.add(id);
+    if (ids.length) named = true;
   }
 
   const names = tokensOf(prompt);
@@ -390,16 +393,27 @@ function byIdentifier(
 }
 
 const quote = (w: string) => `"${w.replaceAll('"', '""')}"`;
-/** FTS keeps `đ` as a letter of its own, so a word typed with it is also searched as typed. */
-const keepD = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** Most extra spellings of one word searched in the full-text index (see `dVariants`). */
+const MAX_D_VARIANTS = 4;
+/**
+ * The FTS tokenizer folds diacritics but keeps `đ` apart from `d`, while people type Vietnamese
+ * with and without it. `word` is already folded (every `đ` is `d`): returns it plus the spelling with
+ * every `d` as `đ` and the ones with a single `d` as `đ`, at most `MAX_D_VARIANTS` extra.
+ */
+function dVariants(word: string): string[] {
+  const spots = [...word].flatMap((c, i) => (c === "d" ? [i] : []));
+  if (!spots.length) return [word];
+  const swap = (at: number[]) => [...word].map((c, i) => (at.includes(i) ? "đ" : c)).join("");
+  const variants = [swap(spots), ...spots.map((i) => swap([i]))];
+  return [word, ...new Set(variants)].slice(0, MAX_D_VARIANTS + 1);
+}
 const wordSet = (s: string) => new Set(fold(s).split(/[^a-z0-9]+/).filter(Boolean));
 
 /** Matches by meaningful words: an item must contain at least two different ones. */
 function byWords(db: Database, p: Project, prompt: string, states: RepoState[], view: (r: Row) => NoteView): Found[] {
   const words = [...wordSet(prompt)].filter((w) => w.length >= 3 && !STOP_WORDS.has(w)).slice(0, MAX_WORDS);
   if (words.length < 2) return [];
-  const terms = new Set(words);
-  for (const w of keepD(prompt).split(/[^\p{L}\p{N}]+/u)) if (w.includes("đ") && words.includes(fold(w))) terms.add(w);
+  const terms = new Set(words.flatMap(dVariants));
   const rows = db.query(
     `SELECT c.submission_id AS sid, c.file AS file, c.heading AS heading, c.line AS line, c.origin AS origin, c.text AS text,
        s.repo AS repo, s.branch AS branch, s."commit" AS "commit"
