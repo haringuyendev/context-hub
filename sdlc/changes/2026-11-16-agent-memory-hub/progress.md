@@ -3,8 +3,8 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 8 fix round 1 (re-review), rồi Task 9
-blocked_by: Hai chọn hướng giữa spec đã duyệt và bộ tài liệu context-hub-spec-rust-v1.1
+next: đã dừng theo yêu cầu của Hai; nếu làm tiếp: review lại Task 8 (9eac68b..b02773c) rồi Task 9
+blocked_by: Hai nói rõ bỏ change này (làm lại theo context-hub-spec-rust-v1.1) hay chỉ tạm dừng
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -48,3 +48,9 @@ Build Subagent-driven, ledger tại `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/le
 - Commit: 2ee7eb7 (log tạm dừng). Không có commit code mới sau 9eac68b.
 - Còn dở: subagent sửa Task 8 (fix round 1) đang chạy và có thay đổi chưa commit ở `plugin/core/journal.ts`, `tests/plugin-repo.test.ts`; không ai khác được đụng hai file này. Khi nó báo xong: chạy review lại rồi mới đánh dấu Task 8. Task 8 chưa tick trong plan.md vì chưa qua review.
 - Rủi ro: nếu Hai chọn làm lại theo bộ Rust thì Task 9–15 không làm tiếp; nhánh `change/agent-memory-hub` giữ nguyên làm tham khảo.
+
+### 2026-11-16 — Hai + Claude (dừng build)
+- Hai yêu cầu "Dừng hẳn". Đã dừng lượt review lại của Task 8 đang chạy; không còn subagent nào chạy, cây làm việc sạch.
+- Commit cuối: b02773c (sửa Task 8 fix round 1: ngưỡng 2 giây của `outboxFlush`, giữ nhật ký cũ, đọc đúng file đổi tên). 340 test pass, tsc sạch theo báo cáo của subagent; phần sửa này CHƯA qua review lại nên Task 8 chưa tick trong plan.md.
+- Trạng thái: Task 1–7 xong và review sạch; Task 8 code xong, chưa review lại; Task 9–15 chưa bắt đầu. Chưa có review toàn nhánh. Nhánh `change/agent-memory-hub` và worktree giữ nguyên, chưa merge.
+- Chưa rõ: "dừng hẳn" là bỏ change này để làm lại theo bộ tài liệu Rust v1.1, hay chỉ dừng làm việc. `stage` giữ `build` cho tới khi Hai nói rõ; nếu bỏ thì chuyển `dropped` qua ai-native-sdlc:finish.
