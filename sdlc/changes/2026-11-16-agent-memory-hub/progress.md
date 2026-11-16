@@ -2,13 +2,14 @@
 change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
-stage: plan
-next: ai-native-sdlc:plan → plan.md
+stage: build
+next: ai-native-sdlc:worktree → build
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
   spec: { by: Hai, at: 2026-11-16 }
+  plan: { by: Hai, at: 2026-11-16, method: subagent-driven }
 links: {}
 ---
 ## Log
@@ -18,3 +19,6 @@ Phỏng vấn 5 câu, viết intent.md bản draft. Hai duyệt. Chuyển sang s
 
 ### 2026-11-16 — Hai + Claude (spec)
 Hai chọn bỏ qua phỏng vấn spec. Viết spec.md bản draft (R1–R24) dựa trên code nhánh `change/shared-context-hub` tại f178350; đã thử hook git trên repo tạm (fetch + reset --hard không kích hoạt hook nào). Builder check một vòng: 5 câu hỏi, đều tự quyết và ghi nhãn "Claude quyết" trong spec. Hai duyệt spec, kèm mặc định: xử lý xong nhánh nền trước khi build. Chuyển sang plan. Rủi ro: nhánh nền chưa tích hợp; giả định về hook Claude Code chưa kiểm chứng.
+
+### 2026-11-16 — Hai + Claude (plan)
+Viết plan.md bản nháp: 15 task trên nền nhánh `change/shared-context-hub`. Task 1 kiểm chứng hook Claude Code trước khi viết code (tài liệu chính thức chỉ xác nhận được một phần). Hai duyệt plan, chọn Subagent-driven. Điểm cần Hai xác nhận: plugin cài từ bản checkout `context_hub` (cách hiểu R21); ba khẳng định test cũ phải đổi theo R18 và R21. Rủi ro: nhánh nền chưa tích hợp.
