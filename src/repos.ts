@@ -42,24 +42,32 @@ const SELECT = `SELECT r.*, p.slug AS slug FROM repos r JOIN projects p ON p.id 
 export function enrollRepo(db: Database, user: AuthUser, cfg: RepoConfig): { id: number; created: boolean } {
   requireRole(user, "dev", "admin");
   const origin = normalizeOrigin(cfg.origin);
-  let project = findProject(db, cfg.project);
-  if (!project) {
-    if (user.role !== "admin") throw new HttpError(404, "project_not_found");
-    db.query("INSERT INTO projects(slug, name, default_branch) VALUES (?, ?, ?)").run(cfg.project, cfg.project, cfg.default_branch);
-    project = findProject(db, cfg.project)!;
-  }
-  const existing = db.query("SELECT id, project_id FROM repos WHERE origin = ?").get(origin) as { id: number; project_id: number } | null;
-  if (existing && existing.project_id !== project.id) throw new HttpError(409, "origin_in_other_project");
   const values = [cfg.conventions, cfg.default_branch, JSON.stringify(cfg.exclude), cfg.feature_regex || DEFAULT_FEATURE_REGEX] as const;
-  if (existing) {
-    db.query("UPDATE repos SET conventions = ?, default_branch = ?, exclude_json = ?, feature_regex = ? WHERE id = ?")
-      .run(...values, existing.id);
-    return { id: existing.id, created: false };
-  }
-  const r = db.query(
-    "INSERT INTO repos(project_id, name, origin, conventions, default_branch, exclude_json, feature_regex) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).run(project.id, cfg.repo, origin, ...values);
-  return { id: Number(r.lastInsertRowid), created: true };
+  // One transaction: a refused enrolment must not leave a freshly created project behind.
+  return db.transaction(() => {
+    let project = findProject(db, cfg.project);
+    const existing = db.query("SELECT id, project_id, name FROM repos WHERE origin = ?").get(origin) as
+      { id: number; project_id: number; name: string } | null;
+    if (existing && existing.project_id !== project?.id) throw new HttpError(409, "origin_in_other_project");
+    if (existing && existing.name !== cfg.repo) throw new HttpError(409, "repo_name_mismatch");
+    if (!existing && project && db.query("SELECT 1 FROM repos WHERE project_id = ? AND name = ?").get(project.id, cfg.repo)) {
+      throw new HttpError(409, "repo_name_taken");
+    }
+    if (!project) {
+      if (user.role !== "admin") throw new HttpError(404, "project_not_found");
+      db.query("INSERT INTO projects(slug, name, default_branch) VALUES (?, ?, ?)").run(cfg.project, cfg.project, cfg.default_branch);
+      project = findProject(db, cfg.project)!;
+    }
+    if (existing) {
+      db.query("UPDATE repos SET conventions = ?, default_branch = ?, exclude_json = ?, feature_regex = ? WHERE id = ?")
+        .run(...values, existing.id);
+      return { id: existing.id, created: false };
+    }
+    const r = db.query(
+      "INSERT INTO repos(project_id, name, origin, conventions, default_branch, exclude_json, feature_regex) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(project.id, cfg.repo, origin, ...values);
+    return { id: Number(r.lastInsertRowid), created: true };
+  })();
 }
 
 export function findRepoByOrigin(db: Database, origin: string): RepoConfig | null {

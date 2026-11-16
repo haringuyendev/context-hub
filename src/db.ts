@@ -143,7 +143,8 @@ CREATE TABLE IF NOT EXISTS repos (
   default_branch TEXT NOT NULL,
   exclude_json TEXT NOT NULL DEFAULT '[]',
   feature_regex TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (project_id, name)
 );
 
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, heading, ${FTS_TOKENIZE});

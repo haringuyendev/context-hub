@@ -93,3 +93,38 @@ describe("lookup", () => {
     expect(listRepos(db, "other").map((r) => r.repo)).toEqual(["x"]);
   });
 });
+
+describe("repo name uniqueness", () => {
+  test("new origin with a name already used in the project is refused", () => {
+    const db = hub();
+    enrollRepo(db, dev, cfg());
+    const e = err(() => enrollRepo(db, dev, cfg({ origin: "git@gitlab.example.com:medviet/other.git" })));
+    expect(e.status).toBe(409);
+    expect(e.message).toBe("repo_name_taken");
+    expect(listRepos(db).length).toBe(1);
+  });
+  test("same name in a different project is allowed", () => {
+    const db = hub();
+    enrollRepo(db, dev, cfg());
+    enrollRepo(db, dev, cfg({ project: "other", origin: "git@h:o/x.git" }));
+    expect(listRepos(db).length).toBe(2);
+  });
+  test("re-enrolling an origin under a different name is refused and changes nothing", () => {
+    const db = hub();
+    enrollRepo(db, dev, cfg());
+    const e = err(() => enrollRepo(db, dev, cfg({ repo: "renamed", default_branch: "zzz" })));
+    expect(e.status).toBe(409);
+    expect(e.message).toBe("repo_name_mismatch");
+    const stored = findRepoByOrigin(db, cfg().origin)!;
+    expect(stored.repo).toBe("his-server");
+    expect(stored.default_branch).toBe("develop");
+  });
+  test("a refused enrolment by admin leaves no new project behind", () => {
+    const db = hub();
+    enrollRepo(db, dev, cfg());
+    const count = () => (db.query("SELECT COUNT(*) AS n FROM projects").get() as { n: number }).n;
+    const before = count();
+    expect(err(() => enrollRepo(db, admin, cfg({ project: "brand-new" }))).message).toBe("origin_in_other_project");
+    expect(count()).toBe(before);
+  });
+});
