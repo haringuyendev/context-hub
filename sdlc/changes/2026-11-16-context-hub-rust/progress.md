@@ -2,12 +2,13 @@
 change: 2026-11-16-context-hub-rust
 title: Context Hub bản Rust — phần core và plugin cho agent
 owner: Hai
-stage: spec
-next: ai-native-sdlc:spec → spec.md
+stage: plan
+next: ai-native-sdlc:plan → plan.md
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
+  spec: { by: Hai, at: 2026-11-16 }
 links: {}
 ---
 ## Log
@@ -17,3 +18,9 @@ links: {}
 
 ### 2026-11-16 — Hai + Claude (intent accepted)
 Hai duyệt intent với phạm vi phase 0–4 (foundation, core context, retrieval FTS + pgvector, MCP + skills + plugin Claude Code, proposal/approval); dashboard, ingestion file, hardening để sau. Chuyển change `2026-11-16-agent-memory-hub` sang `dropped`. Tiếp theo: spec. Rủi ro: phạm vi lớn, spec cần cân nhắc tách tiếp.
+
+### 2026-11-16 — Hai + Claude (spec)
+Hai chọn bỏ qua phỏng vấn spec. Đọc hết TL01–TL10; `context-hub-spec-v1.md` là bản v1.0 cũ (NestJS + Prisma), lấy v1.1 làm chuẩn. Viết spec.md bản draft: R1–R48, 5 mốc M0–M4, các chỗ bộ đặc tả để ngỏ ghi nhãn "Claude quyết" (gộp crate, user/membership + token bearer, lệnh admin, MCP qua HTTP, luồng proposal, chunk ghi trong transaction commit, RLS tắt). Đang chạy builder check. Chưa commit spec, chưa viết code. Chờ Hai: chốt embedding provider/model (chặn migration đầu), bật Docker cho integration test. Rủi ro: phạm vi lớn; giả định về rmcp HTTP + bearer chưa kiểm chứng.
+
+### 2026-11-16 — Hai + Claude (spec accepted)
+Builder check một vòng: 3 câu hỏi. Hai câu Claude tự quyết và ghi vào spec (trường proposal được sửa + version hoá title/attributes; phạm vi ghi và phạm vi duyệt). Một câu của Hai: embedding provider/model — Hai hỏi lại bge-m3 có nhẹ không, chưa chốt; plan tạm lấy 1024 chiều. Hai duyệt spec. Commit spec cùng thư mục `context-hub-spec-rust-v1.1/`. Tiếp theo: plan. Rủi ro: Docker đang tắt; rmcp HTTP + bearer chưa kiểm chứng.
