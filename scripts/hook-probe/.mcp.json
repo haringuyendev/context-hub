@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "probe-echo": { "command": "bun", "args": ["${CLAUDE_PLUGIN_ROOT}/echo-mcp.ts"] }
+  }
+}
