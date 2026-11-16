@@ -1,0 +1,2 @@
+ALTER TABLE M02_Prescription ADD Frequency NVARCHAR(50) NULL;
+GO

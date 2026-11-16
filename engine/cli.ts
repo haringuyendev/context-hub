@@ -1,0 +1,52 @@
+#!/usr/bin/env bun
+import { runIndex } from "./run.ts";
+import { setup } from "./setup.ts";
+import { submit } from "./submit.ts";
+
+const USAGE = [
+  "usage: ctxhub-index run [--full] [--out <path>] [--repo <path>]",
+  "       ctxhub-index submit [--summary <file>] [--repo <path>]",
+  "       ctxhub-index setup [--project <slug>] [--server <url>] [--token <token>] [--repo <path>]",
+].join("\n");
+
+type Flags = Record<string, string | true>;
+
+/** `--flag` (when listed in `bools`) or `--name <value>` pairs; undefined on anything else. */
+function parseFlags(argv: string[], bools: string[], values: string[]): Flags | undefined {
+  const flags: Flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const name = argv[i]!.replace(/^--/, "");
+    if (!argv[i]!.startsWith("--")) return undefined;
+    if (bools.includes(name)) flags[name] = true;
+    else if (values.includes(name) && argv[i + 1] && !argv[i + 1]!.startsWith("--")) flags[name] = argv[++i]!;
+    else return undefined;
+  }
+  return flags;
+}
+
+const str = (v: string | true | undefined): string | undefined => (typeof v === "string" ? v : undefined);
+
+async function main(argv: string[]): Promise<number> {
+  const [cmd, ...rest] = argv;
+  const spec: Record<string, [string[], string[]]> = {
+    run: [["full"], ["out", "repo"]],
+    submit: [[], ["summary", "repo"]],
+    setup: [[], ["project", "server", "token", "repo"]],
+  };
+  const flags = cmd && spec[cmd] ? parseFlags(rest, ...spec[cmd]) : undefined;
+  if (!flags) {
+    console.error(USAGE);
+    return 1;
+  }
+  const repo = str(flags.repo) ?? process.cwd();
+  if (cmd === "run") return runIndex({ full: flags.full === true, out: str(flags.out), repo });
+  if (cmd === "submit") return submit({ repo, summary: str(flags.summary) });
+  return setup({ repo, project: str(flags.project), server: str(flags.server), token: str(flags.token) });
+}
+
+try {
+  process.exit(await main(process.argv.slice(2)));
+} catch (e) {
+  console.error(`ctxhub-index: ${(e as Error).message}`);
+  process.exit(1);
+}

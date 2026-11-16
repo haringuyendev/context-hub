@@ -1,6 +1,11 @@
 node_modules/
 .env
+!tests/fixtures/**/.env
 *.log
 .claude/worktrees/
 data/
 .ctxhub/
+.ai-sdlc/
+desktop/node_modules/
+desktop/package-lock.json
+*.mcpb

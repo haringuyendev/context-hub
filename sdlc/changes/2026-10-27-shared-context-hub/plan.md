@@ -89,11 +89,11 @@
 - Produces: `walk(repoRoot: string, cfg: CtxhubConfig) -> Promise<string[]>` (đường dẫn tương đối, posix, chỉ `.cs`, `.sql`, `.md`, `.repx`, đã loại trừ).
 - Produces: `extractFeatureCodes(text: string, cfg: CtxhubConfig) -> string[]` (duy nhất, giữ thứ tự xuất hiện, viết hoa), `moduleOf(code: string) -> string` (`M02F00720` → `M02`), `featureOfPath(path: string, cfg) -> { feature?: string; module?: string }` (ưu tiên mã trong tên file, rồi thư mục phân hệ `Controllers/M02/` → `M02`).
 
-- [ ] **Step 1: Viết test thất bại** `tests/engine-config.test.ts`: `loadConfig` không có file trả mặc định đúng; `walk` trên fixture không trả `.env`, có trả 2 controller; `extractFeatureCodes("fix(M02F30000): ... m02f00720")` → `["M02F30000"]` (viết thường không khớp vì regex phân biệt hoa thường; `hub_search` phía server mới chuẩn hoá); `featureOfPath("HIS.API/Controllers/M02/M02F00720Controller.cs")` → `{feature:"M02F00720", module:"M02"}`; `featureOfPath("HIS.Server/Service/M02/AdmissionWarningService.cs")` → `{module:"M02"}`.
-- [ ] **Step 2: Chạy test, thấy thất bại.** Run: `bun test tests/engine-config.test.ts` Expected: FAIL, module not found.
-- [ ] **Step 3: Tạo fixture và viết 4 file engine theo Interfaces.**
-- [ ] **Step 4: Chạy test, thấy pass.** Run: `bun test tests/engine-config.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine tests && git commit -m "feat(engine): types, config, walk, feature codes"`.
+- [x] **Step 1: Viết test thất bại** `tests/engine-config.test.ts`: `loadConfig` không có file trả mặc định đúng; `walk` trên fixture không trả `.env`, có trả 2 controller; `extractFeatureCodes("fix(M02F30000): ... m02f00720")` → `["M02F30000"]` (viết thường không khớp vì regex phân biệt hoa thường; `hub_search` phía server mới chuẩn hoá); `featureOfPath("HIS.API/Controllers/M02/M02F00720Controller.cs")` → `{feature:"M02F00720", module:"M02"}`; `featureOfPath("HIS.Server/Service/M02/AdmissionWarningService.cs")` → `{module:"M02"}`.
+- [x] **Step 2: Chạy test, thấy thất bại.** Run: `bun test tests/engine-config.test.ts` Expected: FAIL, module not found.
+- [x] **Step 3: Tạo fixture và viết 4 file engine theo Interfaces.**
+- [x] **Step 4: Chạy test, thấy pass.** Run: `bun test tests/engine-config.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine tests && git commit -m "feat(engine): types, config, walk, feature codes"`.
 
 ### Task 2: Parse C# bằng tree-sitter
 
@@ -107,11 +107,11 @@
 - Produces: `initParser() -> Promise<void>` (nạp `node_modules/tree-sitter-wasms/out/tree-sitter-c_sharp.wasm` một lần); `parseCSharp(file: string, source: string) -> { symbols: Symbol[]; rawCalls: { from: string; callee: string; loc: Loc }[]; warning?: Warning }`. `Symbol.id` = `<file>#<Container>.<Name>` (class không container: `<file>#<Name>`). `signature` = một dòng khai báo (modifiers, kiểu trả về, tên, tham số). `body` = văn bản thân phương thức, chỉ với `kind: "method"|"ctor"`. `attributes` = tên attribute không có `[]` và đối số, ví dụ `HttpGet("X")` → `HttpGet`; đối số chuỗi đầu tiên của mỗi attribute giữ ở `attr_args` (khai báo ở Task 1), ví dụ `attr_args.HttpGet === "X"`. `rawCalls.callee` = tên phương thức sau dấu chấm cuối (`_mediator.Send(` → `Send`; `new M02F00720Commands.CUPrescription(` → `M02F00720Commands.CUPrescription`).
 - Produces: file quá 512KB hoặc parser báo `hasError` ở root → trả `symbols: []` và `warning: { file, reason: "parse_error" | "too_large" }`.
 
-- [ ] **Step 1: Viết test thất bại** trên `M02F00720Controller.cs` của fixture: có symbol `class M02F00720Controller` với attributes chứa `Route` và `attr_args.Route === "api/[controller]"`; có method `CUPrescription` với `attributes` chứa `HttpPost`, `body` chứa `_mediator.Send`; `rawCalls` có phần tử `callee: "M02F00720Commands.CUPrescription"`. Test thứ hai: chuỗi `"class {"` → `warning.reason === "parse_error"`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-csharp.test.ts` Expected: FAIL.
-- [ ] **Step 3: Cài hai gói, viết `engine/csharp.ts`.** Duyệt cây bằng `TreeCursor`, không dùng query S-expression, để giữ tốc độ.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-csharp.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine/csharp.ts package.json bun.lock tests && git commit -m "feat(engine): C# parser via tree-sitter"`.
+- [x] **Step 1: Viết test thất bại** trên `M02F00720Controller.cs` của fixture: có symbol `class M02F00720Controller` với attributes chứa `Route` và `attr_args.Route === "api/[controller]"`; có method `CUPrescription` với `attributes` chứa `HttpPost`, `body` chứa `_mediator.Send`; `rawCalls` có phần tử `callee: "M02F00720Commands.CUPrescription"`. Test thứ hai: chuỗi `"class {"` → `warning.reason === "parse_error"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-csharp.test.ts` Expected: FAIL.
+- [x] **Step 3: Cài hai gói, viết `engine/csharp.ts`.** Duyệt cây bằng `TreeCursor`, không dùng query S-expression, để giữ tốc độ.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-csharp.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine/csharp.ts package.json bun.lock tests && git commit -m "feat(engine): C# parser via tree-sitter"`.
 
 ### Task 3: Extractor theo quy ước his-server
 
@@ -128,11 +128,11 @@
 - Produces: `extractMigration(file, sql, cfg) -> Migration` (`date` = 8 số đầu tên file, `name` = phần còn lại, `statements` = các dòng bắt đầu bằng `CREATE|ALTER|DROP|INSERT|UPDATE` không phân biệt hoa thường, cắt 200 ký tự).
 - Produces: `extractReport(file) -> Report` (`code` = tên file bỏ đuôi), `extractTest(file, cfg) -> TestFile`.
 
-- [ ] **Step 1: Viết test thất bại** trên fixture: endpoint `POST api/M02F00720/CUPrescription` có `sends: "M02F00720Commands.CUPrescription"`, `feature: "M02F00720"`; handler `request: "CUPrescription"`, `kind: "command"`, `body` không rỗng; service `class: "M02F00720Service"` có `deps` chứa `HIS_DBContext`; entity `table: "M02_Prescription"` có prop `Frequency`; migration `date: "20260617"`, `module: "M02"`, `statements[0]` bắt đầu `ALTER TABLE`; report `code: "R04R90001"`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-extract.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết 6 extractor.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-extract.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine/extract tests && git commit -m "feat(engine): his-server convention extractors"`.
+- [x] **Step 1: Viết test thất bại** trên fixture: endpoint `POST api/M02F00720/CUPrescription` có `sends: "M02F00720Commands.CUPrescription"`, `feature: "M02F00720"`; handler `request: "CUPrescription"`, `kind: "command"`, `body` không rỗng; service `class: "M02F00720Service"` có `deps` chứa `HIS_DBContext`; entity `table: "M02_Prescription"` có prop `Frequency`; migration `date: "20260617"`, `module: "M02"`, `statements[0]` bắt đầu `ALTER TABLE`; report `code: "R04R90001"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-extract.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết 6 extractor.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-extract.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine/extract tests && git commit -m "feat(engine): his-server convention extractors"`.
 
 ### Task 4: Phân giải lời gọi theo tên
 
@@ -144,11 +144,11 @@
 - Consumes: `Symbol`, `Call`, `rawCalls` (Task 2).
 - Produces: `resolveCalls(symbols: Symbol[], rawCalls: {from: string; callee: string}[]) -> Call[]`. Quy tắc: `callee` dạng `A.B` khớp symbol method tên `B` có container `A` hoặc container là class hiện thực interface `IA` (bỏ chữ `I` đầu); `callee` dạng `B` khớp mọi method tên `B` trong cùng file trước, nếu không có thì mọi method tên `B` trong repo (tối đa 5 ứng viên, hơn thì bỏ và không tạo cạnh). Loại trùng. Luôn `resolution: "by-name"`.
 
-- [ ] **Step 1: Viết test thất bại**: từ fixture, có cạnh `from` = id của method `M02F00720Controller.CUPrescription`, `to` = id của symbol `M02F00720Commands.CUPrescription` (request record, không phải handler); callee `Send` không tạo cạnh vì không có symbol tên `Send` trong repo; callee `Validate` xuất hiện ở 6 file khác nhau → không tạo cạnh; callee `IM02F00720Service.Save` khớp method `Save` của class `M02F00720Service`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-calls.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết `engine/calls.ts`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-calls.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine/calls.ts tests && git commit -m "feat(engine): by-name call resolution"`.
+- [x] **Step 1: Viết test thất bại**: từ fixture, có cạnh `from` = id của method `M02F00720Controller.CUPrescription`, `to` = id của symbol `M02F00720Commands.CUPrescription` (request record, không phải handler); callee `Send` không tạo cạnh vì không có symbol tên `Send` trong repo; callee `Validate` xuất hiện ở 6 file khác nhau → không tạo cạnh; callee `IM02F00720Service.Save` khớp method `Save` của class `M02F00720Service`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-calls.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết `engine/calls.ts`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-calls.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine/calls.ts tests && git commit -m "feat(engine): by-name call resolution"`.
 
 ### Task 5: Git: commit, tổ tiên, nhánh
 
@@ -160,11 +160,11 @@
 - Produces: `gitInfo(repoRoot: string, cfg: CtxhubConfig) -> Promise<{ repo: string; branch: string; commit: string; ancestors: string[]; commits: Commit[] }>`. `repo` = tên thư mục cuối của `remote.origin.url` bỏ `.git`, không có remote thì tên thư mục. `ancestors` = `git rev-list --max-count=50 HEAD~1` (rỗng nếu chỉ 1 commit). `commits` = `git log -200 --name-only --format=...`; `features` từ `extractFeatureCodes(message + branch)`; `jira` = khớp `\b[A-Z]{2,10}-[0-9]+\b` trong message và tên nhánh.
 - Produces: `changedFilesSince(repoRoot, fromCommit: string) -> Promise<string[]>` (`git diff --name-only fromCommit HEAD`).
 
-- [ ] **Step 1: Viết test thất bại**: `branch === "fix/PROJ-2498-x"`, `ancestors.length === 2`, `commits[1].jira` = `["PROJ-2498"]`, `commits[2].features` = `["M02F00720"]`, `changedFilesSince(first)` chứa file đổi ở commit 2 và 3.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-git.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết `engine/git.ts`** dùng `Bun.spawn(["git", ...], { cwd })`.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-git.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine/git.ts tests && git commit -m "feat(engine): git metadata and ancestry"`.
+- [x] **Step 1: Viết test thất bại**: `branch === "fix/PROJ-2498-x"`, `ancestors.length === 2`, `commits[1].jira` = `["PROJ-2498"]`, `commits[2].features` = `["M02F00720"]`, `changedFilesSince(first)` chứa file đổi ở commit 2 và 3.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-git.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết `engine/git.ts`** dùng `Bun.spawn(["git", ...], { cwd })`.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-git.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine/git.ts tests && git commit -m "feat(engine): git metadata and ancestry"`.
 
 ### Task 6: Tài liệu trong repo và danh mục tên chức năng
 
@@ -178,11 +178,11 @@
 - Produces: `featureNamesFromCatalog(text: string, cfg) -> Record<string, string>` (bảng markdown: cột 1 chứa mã dạng `**M02F00720**`, cột 2 là tên; bỏ qua dòng không khớp).
 - Produces: `firstSummaryComment(symbols: Symbol[]) -> string | undefined` (nội dung `/// <summary>` ngay trước class controller, dùng làm tên dự phòng).
 
-- [ ] **Step 1: Viết test thất bại**: catalog fixture → `{ M02F00720: "Chỉ định thuốc, dịch truyền, y lệnh" }`; `chunkMarkdown` trên `docs/specs/M02F00720-spec.md` cho ít nhất 2 chunk, chunk đầu có `features` chứa `M02F00720`; một văn bản 2000 từ không tiêu đề → ≥ 3 chunk.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-docs.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết `engine/docs.ts`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-docs.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine/docs.ts tests && git commit -m "feat(engine): docs chunks and feature catalog"`.
+- [x] **Step 1: Viết test thất bại**: catalog fixture → `{ M02F00720: "Chỉ định thuốc, dịch truyền, y lệnh" }`; `chunkMarkdown` trên `docs/specs/M02F00720-spec.md` cho ít nhất 2 chunk, chunk đầu có `features` chứa `M02F00720`; một văn bản 2000 từ không tiêu đề → ≥ 3 chunk.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-docs.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết `engine/docs.ts`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-docs.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine/docs.ts tests && git commit -m "feat(engine): docs chunks and feature catalog"`.
 
 ### Task 7: Ghép index, cache tăng dần, quét secret, CLI `ctxhub-index run`
 
@@ -197,12 +197,12 @@
 - Produces: `buildIndex(repoRoot: string, opts: { full?: boolean }) -> Promise<{ index: IndexJson; stats: { files: number; parsed: number; cached: number; ms: number } }>`. Cache: `.ctxhub/cache/<sha1-of-content>.json` giữ kết quả `parseCSharp`; `full: true` bỏ cache. `features[]` = hợp của mã thấy ở mọi bảng; `name` từ catalog, dự phòng `firstSummaryComment`. `engine_version` = `version` trong `package.json`. Trước khi trả: chạy `scanSecrets` trên mọi `body`, `statements`, `docs[].text`; có hit → ném `SecretFoundError` với danh sách `{ file, line, rule }`.
 - Produces: CLI `ctxhub-index run [--full] [--out <path>]`: ghi `.ctxhub/index.json.gz` (gzip của JSON) và `.ctxhub/index.meta.json` (`{ commit, branch, size_bytes, ms, warnings: number }`); in một dòng `indexed <files> files in <ms>ms, <size>KB, <warnings> warnings`; thoát 2 khi `SecretFoundError`, in từng hit.
 
-- [ ] **Step 1: Viết test thất bại** `engine-secrets`: 5 rule mỗi rule một mẫu khớp và một mẫu `example` không khớp. `engine-build`: trên repo git tạm từ fixture (bỏ `.env` khỏi walk nên không có secret) → `index.features` có `M02F00720` với `name` đúng, `endpoints.length ≥ 1`, `commits.length ≥ 1`, `ancestors` đúng, `warnings` rỗng; chạy lần 2 `stats.cached === stats.files parsed lần 1`; thêm file có `password = "supersecret123"` vào thân method → `buildIndex` ném `SecretFoundError`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-secrets.test.ts tests/engine-build.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết 4 file.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-*.test.ts` Expected: PASS, tất cả test engine.
-- [ ] **Step 5: Đo trên his-server thật (chỉ đo, không nộp).** Run: `cd /Users/nguyenhoanghai1502/MedViet/Backend/his-server && bun /Users/nguyenhoanghai1502/Workspace/context_hub/engine/cli.ts run --full && bun .../engine/cli.ts run` Expected: dòng tổng kết lần 1 `< 60000ms`, lần 2 `< 10000ms`, size `< 20480KB`. Ghi 3 số vào progress.md. Nếu vượt, tối ưu trước khi commit (không nâng ngưỡng).
-- [ ] **Step 6: Commit.** Run: `git add engine package.json tests && git commit -m "feat(engine): build, cache, secret scan, CLI"`.
+- [x] **Step 1: Viết test thất bại** `engine-secrets`: 5 rule mỗi rule một mẫu khớp và một mẫu `example` không khớp. `engine-build`: trên repo git tạm từ fixture (bỏ `.env` khỏi walk nên không có secret) → `index.features` có `M02F00720` với `name` đúng, `endpoints.length ≥ 1`, `commits.length ≥ 1`, `ancestors` đúng, `warnings` rỗng; chạy lần 2 `stats.cached === stats.files parsed lần 1`; thêm file có `password = "supersecret123"` vào thân method → `buildIndex` ném `SecretFoundError`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-secrets.test.ts tests/engine-build.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết 4 file.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/engine-*.test.ts` Expected: PASS, tất cả test engine.
+- [x] **Step 5: Đo trên his-server thật (chỉ đo, không nộp).** Run: `cd /Users/nguyenhoanghai1502/MedViet/Backend/his-server && bun /Users/nguyenhoanghai1502/Workspace/context_hub/engine/cli.ts run --full && bun .../engine/cli.ts run` Expected: dòng tổng kết lần 1 `< 60000ms`, lần 2 `< 10000ms`, size `< 20480KB`. Ghi 3 số vào progress.md. Nếu vượt, tối ưu trước khi commit (không nâng ngưỡng).
+- [x] **Step 6: Commit.** Run: `git add engine package.json tests && git commit -m "feat(engine): build, cache, secret scan, CLI"`.
 
 ### Task 8: SQLite, tài khoản và `hub-admin`
 
@@ -215,11 +215,11 @@
 - Produces: `createUser(db, name, role) -> { token: string }` (token `ch_` + 32 ký tự `[A-Za-z0-9]`, lưu SHA-256 hex), `revokeUser(db, name)`, `authenticate(db, bearer: string) -> { id; name; role } | null` (null khi revoked), `requireRole(user, ...roles)` ném `HttpError(403, "role <r> không được phép")`.
 - Produces: CLI `hub-admin user add <name> --role ba|dev|admin` (in token một lần), `user revoke <name>`, `user list`, `project add <slug> <name> --default-branch <b>`; đường dẫn DB từ `CTXHUB_DATA` (mặc định `./data`), file `hub.sqlite`.
 
-- [ ] **Step 1: Viết test thất bại**: tạo user `linh` vai `ba` → token bắt đầu `ch_`, dài 35; `authenticate` với token đúng → vai `ba`; sai → null; sau `revokeUser` → null; `requireRole(ba, "dev")` ném 403.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-auth.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết 3 file.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-auth.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src/db.ts src/auth.ts src/admin.ts tests && git commit -m "feat(server): sqlite schema, users, hub-admin"`.
+- [x] **Step 1: Viết test thất bại**: tạo user `linh` vai `ba` → token bắt đầu `ch_`, dài 35; `authenticate` với token đúng → vai `ba`; sai → null; sau `revokeUser` → null; `requireRole(ba, "dev")` ném 403.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-auth.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết 3 file.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-auth.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src/db.ts src/auth.ts src/admin.ts tests && git commit -m "feat(server): sqlite schema, users, hub-admin"`.
 
 ### Task 9: Nhận gói `code-index` và thứ tự tổ tiên
 
@@ -231,11 +231,11 @@
 - Consumes: `openDb` (Task 8), `IndexJson`, `scanSecrets` (Task 7).
 - Produces: `ingestCodeIndex(db, dataDir, { user, project, indexGz: Uint8Array, summary: string }) -> { id: number; status: "replaced" | "stale" | "divergent"; warnings: string[] }`. Quy tắc: engine major phải bằng server major (`SERVER_VERSION` từ `package.json`), lệch → `HttpError(422, "engine_version_mismatch")`; `scanSecrets` trên summary và mọi `body`/`statements`/`docs.text` → hit → `HttpError(422, "secret_found")`; so với `repo_state`: không có → `replaced`; `state.commit ∈ index.ancestors` → `replaced`; `index.commit ∈ state.ancestors` → `stale` (lưu `submissions`, không đổi dữ liệu, trả 409 ở tầng HTTP); còn lại → `replaced` + `divergent = 1`. `replaced` chạy trong một transaction: xoá mọi dòng `repo_state_key` cũ, chèn dữ liệu mới, cập nhật FTS, ghi `summary` và `docs` vào `chunks`. Lưu `index.json.gz` và `summary.md` vào `dataDir/submissions/<id>/`. Sau khi chèn, xoá `payload_path` của gói `code-index` thứ 21 trở đi cùng repo-nhánh, đặt `payload_pruned = 1`.
 
-- [ ] **Step 1: Viết test thất bại**: index A (commit a1, ancestors []) → `replaced`; index B (commit b1, ancestors [a1]) → `replaced`, bảng `endpoints` chỉ còn dữ liệu B; nộp lại A → `stale`, bảng không đổi; index C (commit c1, ancestors [a1]) → `replaced` và `divergent`; index có `body` chứa `password = "supersecret123"` → ném 422 `secret_found`; `engine_version: "9.0.0"` → 422 `engine_version_mismatch`; nộp 21 gói → gói đầu `payload_pruned = 1` và file không còn.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-ingest.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết `src/ingest.ts`**, `src/secrets.ts` re-export.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-ingest.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src/ingest.ts src/secrets.ts tests && git commit -m "feat(server): ingest code-index with ancestry rules"`.
+- [x] **Step 1: Viết test thất bại**: index A (commit a1, ancestors []) → `replaced`; index B (commit b1, ancestors [a1]) → `replaced`, bảng `endpoints` chỉ còn dữ liệu B; nộp lại A → `stale`, bảng không đổi; index C (commit c1, ancestors [a1]) → `replaced` và `divergent`; index có `body` chứa `password = "supersecret123"` → ném 422 `secret_found`; `engine_version: "9.0.0"` → 422 `engine_version_mismatch`; nộp 21 gói → gói đầu `payload_pruned = 1` và file không còn.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-ingest.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết `src/ingest.ts`**, `src/secrets.ts` re-export.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-ingest.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src/ingest.ts src/secrets.ts tests && git commit -m "feat(server): ingest code-index with ancestry rules"`.
 
 ### Task 10: Nhận tài liệu và session-note
 
@@ -250,11 +250,11 @@
 - Produces: `ingestDocument(db, dataDir, { user, project, filename, bytes, note? }) -> { id; chunks: number; reason? }` (chunk bằng `chunkMarkdown` từ Task 6 với `file = filename`; secret → 422; `unsupported` → 422; `no_text` → lưu gói, 0 chunk, trả `reason`).
 - Produces: `ingestSessionNote(db, dataDir, { user, project, repo, branch, commit, text }) -> { id }` (kind `session-note`, text thành 1 chunk, secret → 422).
 
-- [ ] **Step 1: Viết test thất bại**: `.md` → ≥ 1 chunk; `.docx` → text chứa câu đã biết; `.pdf` có chữ → ≥ 1 chunk; `scan.pdf` → `chunks: 0`, `reason: "no_text"`; `.xlsx` → 422 `unsupported`; note chứa `AKIAABCDEFGHIJKLMNOP` → 422.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-documents.test.ts` Expected: FAIL.
-- [ ] **Step 3: Cài 2 gói, viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-documents.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src package.json bun.lock tests && git commit -m "feat(server): ingest documents and session notes"`.
+- [x] **Step 1: Viết test thất bại**: `.md` → ≥ 1 chunk; `.docx` → text chứa câu đã biết; `.pdf` có chữ → ≥ 1 chunk; `scan.pdf` → `chunks: 0`, `reason: "no_text"`; `.xlsx` → 422 `unsupported`; note chứa `AKIAABCDEFGHIJKLMNOP` → 422.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-documents.test.ts` Expected: FAIL.
+- [x] **Step 3: Cài 2 gói, viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-documents.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src package.json bun.lock tests && git commit -m "feat(server): ingest documents and session notes"`.
 
 ### Task 11: Truy vấn đọc có `source`
 
@@ -277,11 +277,11 @@
   - `logTool(user_id, tool, args, count)`.
   - `branch?` không truyền → `projects.default_branch`.
 
-- [ ] **Step 1: Viết test thất bại**: `search("chỉ định thuốc")` ra chunk doc trước; `search("m02f00720")` ra feature `M02F00720`; `search("zzzz")` → `Empty` với `reason: "no_match"`; `getFeature("M02F00720")` có `endpoints.length ≥ 1`, `docs.length ≥ 1`, mọi phần tử có `source.submission_id`; `getSymbol("CUPrescription")` có `callers` chứa controller method; `impact("M02F00720Service")` có `levels[0].symbols.length ≥ 1` và `resolution === "by-name"`; `timeline({ author: "dev1" })` có 2 gói; `getFeature("X99F00000")` → `Empty` `reason: "feature_not_found"`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-queries.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết `src/queries.ts`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-queries.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src/queries.ts tests && git commit -m "feat(server): read queries with sources"`.
+- [x] **Step 1: Viết test thất bại**: `search("chỉ định thuốc")` ra chunk doc trước; `search("m02f00720")` ra feature `M02F00720`; `search("zzzz")` → `Empty` với `reason: "no_match"`; `getFeature("M02F00720")` có `endpoints.length ≥ 1`, `docs.length ≥ 1`, mọi phần tử có `source.submission_id`; `getSymbol("CUPrescription")` có `callers` chứa controller method; `impact("M02F00720Service")` có `levels[0].symbols.length ≥ 1` và `resolution === "by-name"`; `timeline({ author: "dev1" })` có 2 gói; `getFeature("X99F00000")` → `Empty` `reason: "feature_not_found"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-queries.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết `src/queries.ts`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-queries.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src/queries.ts tests && git commit -m "feat(server): read queries with sources"`.
 
 ### Task 12: MCP tools, `instructions`, HTTP server
 
@@ -295,11 +295,11 @@
 - Produces: Hono app: `GET /health`; `POST /api/submit` multipart (`kind`, `project`, `summary`, file `index` ≤ 50MB) vai `dev`/`admin`, trả `{ id, status }` với 409 khi `stale`; `ALL /mcp` stateless, mỗi request `authenticate` rồi `createMcpServer` cho user đó; 401 khi thiếu hoặc sai token; `HttpError` → JSON `{ error, reason }`.
 - Env: `CTXHUB_DATA` (mặc định `./data`), `PORT` (mặc định 7777).
 
-- [ ] **Step 1: Viết test thất bại**: không token → 401; token `ba` POST `/api/submit` → 403 `role ba không được phép`; token `dev` nộp index fixture → 200 `status: "replaced"`; nộp lại gói cũ → 409; MCP `initialize` qua `/mcp` với token `ba` → `instructions` chứa "hub chưa có thông tin này"; `tools/list` có đúng 10 tool; `tools/call hub_feature` → JSON có `endpoints`; `tools/call hub_submit` với token `ba` → lỗi 403 trong kết quả; `tools/call hub_submit_document` với token `ba` nội dung `.md` → `{ id, chunks ≥ 1 }`; bảng `tool_log` có đúng số dòng bằng số tool đã gọi.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-http.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết lại `src/mcp.ts`, `src/server.ts`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-http.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): MCP tools, instructions, HTTP submit"`.
+- [x] **Step 1: Viết test thất bại**: không token → 401; token `ba` POST `/api/submit` → 403 `role ba không được phép`; token `dev` nộp index fixture → 200 `status: "replaced"`; nộp lại gói cũ → 409; MCP `initialize` qua `/mcp` với token `ba` → `instructions` chứa "hub chưa có thông tin này"; `tools/list` có đúng 10 tool; `tools/call hub_feature` → JSON có `endpoints`; `tools/call hub_submit` với token `ba` → lỗi 403 trong kết quả; `tools/call hub_submit_document` với token `ba` nội dung `.md` → `{ id, chunks ≥ 1 }`; bảng `tool_log` có đúng số dòng bằng số tool đã gọi.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-http.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết lại `src/mcp.ts`, `src/server.ts`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/server-http.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): MCP tools, instructions, HTTP submit"`.
 
 ### Task 13: Gỡ v0.1 và cập nhật tài liệu repo
 
@@ -309,10 +309,10 @@
 
 **Interfaces:** không có.
 
-- [ ] **Step 1: Xoá file v0.1, cập nhật package.json.**
-- [ ] **Step 2: Chạy toàn bộ test và typecheck.** Run: `bun test && bunx tsc --noEmit` Expected: mọi test pass, không lỗi type, không còn import tới file đã xoá.
-- [ ] **Step 3: Viết lại README.md** (kiến trúc mới, cài plugin, chạy server local, `hub-admin`, bảng tool), **AGENTS.md** (Commands, Architecture theo thư mục `engine/`, `src/`, `plugin/`; mục "Things agents get wrong" giữ 2 dòng cũ).
-- [ ] **Step 4: Commit.** Run: `git add -A && git commit -m "chore: remove v0.1 markdown store, update docs"`.
+- [x] **Step 1: Xoá file v0.1, cập nhật package.json.**
+- [x] **Step 2: Chạy toàn bộ test và typecheck.** Run: `bun test && bunx tsc --noEmit` Expected: mọi test pass, không lỗi type, không còn import tới file đã xoá.
+- [x] **Step 3: Viết lại README.md** (kiến trúc mới, cài plugin, chạy server local, `hub-admin`, bảng tool), **AGENTS.md** (Commands, Architecture theo thư mục `engine/`, `src/`, `plugin/`; mục "Things agents get wrong" giữ 2 dòng cũ).
+- [x] **Step 4: Commit.** Run: `git add -A && git commit -m "chore: remove v0.1 markdown store, update docs"`.
 
 ### Task 14: Plugin Claude Code: skill `index`, skill `ask`, `setup`, hook Stop
 
@@ -330,11 +330,11 @@
 - Produces: `summary.md` mẫu với 6 mục cố định: `Mã chức năng`, `Làm gì`, `Làm tới đâu`, `Còn gì`, `Theo đặc tả`, `Ticket`.
 - Produces: `skills/index/SKILL.md`: 4 bước của spec (chạy engine, viết summary theo mẫu, quét secret là việc của engine, nộp); với tài liệu: gọi `hub_submit_document`. `skills/ask/SKILL.md`: thứ tự gọi tool (`hub_features` → `hub_search` → `hub_feature`/`hub_symbol`/`hub_impact` → `hub_get`), định dạng trả lời: Kết luận / Nguồn (mỗi ý một nguồn) / Gợi ý task cho dev.
 
-- [ ] **Step 1: Viết test thất bại** `plugin-hooks`: `stop.ts` với cwd là repo tạm không có `ctxhub.json` → stdout rỗng, exit 0; có `ctxhub.json` và commit mới → stdout JSON `decision: "block"`; `.ctxhub/last-note` = HEAD → stdout rỗng. `setup` trên repo tạm → `.git/hooks/post-commit` tồn tại và thực thi được, chạy lần 2 không ghi đè. `submit` với server giả (`Bun.serve` trả 200 `{id:1,status:"replaced"}`) → in `submitted #1 (replaced)`; server trả 409 → exit 0 in `stale`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-hooks.test.ts` Expected: FAIL.
-- [ ] **Step 3: Viết plugin và mở rộng CLI.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/plugin-hooks.test.ts` Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin engine/cli.ts tests && git commit -m "feat(plugin): index/ask skills, setup, post-commit and Stop hooks"`.
+- [x] **Step 1: Viết test thất bại** `plugin-hooks`: `stop.ts` với cwd là repo tạm không có `ctxhub.json` → stdout rỗng, exit 0; có `ctxhub.json` và commit mới → stdout JSON `decision: "block"`; `.ctxhub/last-note` = HEAD → stdout rỗng. `setup` trên repo tạm → `.git/hooks/post-commit` tồn tại và thực thi được, chạy lần 2 không ghi đè. `submit` với server giả (`Bun.serve` trả 200 `{id:1,status:"replaced"}`) → in `submitted #1 (replaced)`; server trả 409 → exit 0 in `stale`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-hooks.test.ts` Expected: FAIL.
+- [x] **Step 3: Viết plugin và mở rộng CLI.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/plugin-hooks.test.ts` Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin engine/cli.ts tests && git commit -m "feat(plugin): index/ask skills, setup, post-commit and Stop hooks"`.
 
 ### Task 15: Desktop Extension cho Claude Desktop
 
@@ -346,10 +346,10 @@
 - Produces: `manifest.json` theo định dạng Desktop Extension (`manifest_version: "0.2"`, `name: "medviet-context-hub"`, `server.type: "node"`, `server.entry_point: "node_modules/mcp-remote/dist/proxy.js"`, `server.mcp_config.command: "node"`, `args: ["${__dirname}/node_modules/mcp-remote/dist/proxy.js", "${user_config.server_url}/mcp", "--header", "Authorization: Bearer ${user_config.token}"]`, `user_config.server_url` (string, mặc định `http://localhost:7777`), `user_config.token` (string, `sensitive: true`)).
 - Produces: `build.sh`: `npm i mcp-remote@0.15.2 --prefix desktop && npx @anthropic-ai/mcpb pack desktop` → `medviet-context-hub.mcpb`.
 
-- [ ] **Step 1: Viết manifest và build.sh.**
-- [ ] **Step 2: Build.** Run: `sh desktop/build.sh` Expected: file `.mcpb` sinh ra, không lỗi.
+- [x] **Step 1: Viết manifest và build.sh.**
+- [x] **Step 2: Build.** Run: `sh desktop/build.sh` Expected: file `.mcpb` sinh ra, không lỗi.
 - [ ] **Step 3: Cài thủ công vào Claude Desktop trên máy anh Hai** với server local đang chạy (Task 16 chuẩn bị), nhập token `ba`; trong Claude Desktop hỏi "dự án có những gì" → thấy tool `hub_projects` được gọi và trả dữ liệu. Ghi kết quả vào progress.md.
-- [ ] **Step 4: Commit.** Run: `git add desktop && git commit -m "feat(desktop): Claude Desktop extension via mcp-remote"`.
+- [x] **Step 4: Commit.** Run: `git add desktop && git commit -m "feat(desktop): Claude Desktop extension via mcp-remote"`.
 
 ### Task 16: Chạy end-to-end local trên his-server
 
@@ -359,13 +359,13 @@
 
 **Interfaces:** không có.
 
-- [ ] **Step 1: Khởi động server local.** Run: `CTXHUB_DATA=./data PORT=7777 bun src/server.ts` Expected: `listening on :7777`.
-- [ ] **Step 2: Tạo dự án và tài khoản.** Run: `bun src/admin.ts project add his-server "HIS Server" --default-branch main && bun src/admin.ts user add hai --role admin && bun src/admin.ts user add dev1 --role dev && bun src/admin.ts user add linh --role ba` Expected: 3 token in ra.
-- [ ] **Step 3: Setup và nộp index thật.** Run: `cd /Users/nguyenhoanghai1502/MedViet/Backend/his-server && CTXHUB_TOKEN=<dev1> bun .../engine/cli.ts setup --project his-server --server http://localhost:7777 && bun .../engine/cli.ts run --full && bun .../engine/cli.ts submit` Expected: `submitted #1 (replaced)`; thời gian và kích thước thoả R11.
-- [ ] **Step 4: Nộp một đặc tả thật** (`docs/specs/M02F40010-LaborChart-Integration.md` của his-server) qua `hub_submit_document` bằng Claude Code với token `linh`. Expected: `chunks ≥ 1`.
-- [ ] **Step 5: Năm câu hỏi chuẩn R15** qua Claude Code (plugin cài từ thư mục `plugin/`, token `linh`): "Tính năng chỉ định thuốc có cảnh báo tương tác chưa?", "Bug ký tablet ở M02F30000 có thể do đâu?", "Sửa M02F00720Service ảnh hưởng gì?", "dev1 đang làm tới đâu?", "Dự án có những gì?". Expected: mỗi câu trả lời có mục Nguồn với file, dòng, commit và kết thúc bằng Gợi ý task; không câu nào bịa mã chức năng không có trong `hub_features`. Chép 5 câu trả lời vào `docs/local-run.md`.
-- [ ] **Step 6: Hook thật.** Trong his-server tạo một commit rỗng (`git commit --allow-empty -m "chore(M02F00720): test ctxhub hook"`), chờ `.git/ctxhub.log` → Expected: dòng `submitted #2 (replaced)` dưới 10 giây; `hub_timeline(author: dev1)` thấy 2 gói. Xoá commit thử bằng `git reset --hard HEAD~1`.
-- [ ] **Step 7: Ghi kết quả đo vào progress.md và commit.** Run: `git add docs/local-run.md sdlc && git commit -m "docs: local end-to-end run on his-server"`.
+- [x] **Step 1: Khởi động server local.** Run: `CTXHUB_DATA=./data PORT=7777 bun src/server.ts` Expected: `listening on :7777`.
+- [x] **Step 2: Tạo dự án và tài khoản.** Run: `bun src/admin.ts project add his-server "HIS Server" --default-branch main && bun src/admin.ts user add hai --role admin && bun src/admin.ts user add dev1 --role dev && bun src/admin.ts user add linh --role ba` Expected: 3 token in ra.
+- [x] **Step 3: Setup và nộp index thật.** Run: `cd /Users/nguyenhoanghai1502/MedViet/Backend/his-server && CTXHUB_TOKEN=<dev1> bun .../engine/cli.ts setup --project his-server --server http://localhost:7777 && bun .../engine/cli.ts run --full && bun .../engine/cli.ts submit` Expected: `submitted #1 (replaced)`; thời gian và kích thước thoả R11.
+- [x] **Step 4: Nộp một đặc tả thật** (`docs/specs/M02F40010-LaborChart-Integration.md` của his-server) qua `hub_submit_document` bằng Claude Code với token `linh`. Expected: `chunks ≥ 1`.
+- [x] **Step 5: Năm câu hỏi chuẩn R15** qua Claude Code (plugin cài từ thư mục `plugin/`, token `linh`): "Tính năng chỉ định thuốc có cảnh báo tương tác chưa?", "Bug ký tablet ở M02F30000 có thể do đâu?", "Sửa M02F00720Service ảnh hưởng gì?", "dev1 đang làm tới đâu?", "Dự án có những gì?". Expected: mỗi câu trả lời có mục Nguồn với file, dòng, commit và kết thúc bằng Gợi ý task; không câu nào bịa mã chức năng không có trong `hub_features`. Chép 5 câu trả lời vào `docs/local-run.md`.
+- [x] **Step 6: Hook thật.** Trong his-server tạo một commit rỗng (`git commit --allow-empty -m "chore(M02F00720): test ctxhub hook"`), chờ `.git/ctxhub.log` → Expected: dòng `submitted #2 (replaced)` dưới 10 giây; `hub_timeline(author: dev1)` thấy 2 gói. Xoá commit thử bằng `git reset --hard HEAD~1`.
+- [x] **Step 7: Ghi kết quả đo vào progress.md và commit.** Run: `git add docs/local-run.md sdlc && git commit -m "docs: local end-to-end run on his-server"`.
 
 ## Risks
 

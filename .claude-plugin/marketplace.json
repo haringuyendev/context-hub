@@ -1,0 +1,13 @@
+{
+  "name": "context-hub",
+  "description": "Marketplace cục bộ của Context Hub: plugin Claude Code cho dev",
+  "owner": { "name": "MedViet" },
+  "plugins": [
+    {
+      "name": "medviet-context-hub",
+      "source": "./plugin",
+      "description": "Context Hub cho dev: index repo và nộp lên hub sau mỗi commit, nhắc viết ghi chú cuối phiên cho BA, MCP server context-hub và hai skill index, ask.",
+      "version": "0.1.0"
+    }
+  ]
+}

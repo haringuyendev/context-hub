@@ -1,0 +1,150 @@
+import { Database } from "bun:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+
+// Index tables: one row per IndexJson item; nested/array fields are JSON text (*_json).
+// repo_state_key = "<project_id>|<repo>|<branch>". FTS tables are standalone: Task 9 inserts
+// and deletes FTS rows explicitly with rowid = base-table id.
+const FTS_TOKENIZE = `tokenize="unicode61 remove_diacritics 2"`;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL CHECK (role IN ('ba','dev','admin')),
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  revoked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS projects (
+  id INTEGER PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  default_branch TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS submissions (
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id),
+  kind TEXT NOT NULL,
+  submitter_id INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  repo TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  "commit" TEXT NOT NULL,
+  ancestors_json TEXT NOT NULL DEFAULT '[]',
+  engine_version TEXT,
+  summary TEXT,
+  payload_path TEXT,
+  payload_pruned INTEGER NOT NULL DEFAULT 0,
+  divergent INTEGER NOT NULL DEFAULT 0,
+  meta_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_submissions_project ON submissions(project_id, repo, branch);
+CREATE TABLE IF NOT EXISTS repo_state (
+  project_id INTEGER NOT NULL REFERENCES projects(id),
+  repo TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  submission_id INTEGER NOT NULL REFERENCES submissions(id),
+  "commit" TEXT NOT NULL,
+  ancestors_json TEXT NOT NULL DEFAULT '[]',
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (project_id, repo, branch)
+);
+
+CREATE TABLE IF NOT EXISTS features (
+  id INTEGER PRIMARY KEY, repo_state_key TEXT NOT NULL,
+  code TEXT NOT NULL, module TEXT, name TEXT, files_json TEXT NOT NULL DEFAULT '[]'
+);
+CREATE TABLE IF NOT EXISTS endpoints (
+  id INTEGER PRIMARY KEY, repo_state_key TEXT NOT NULL,
+  verb TEXT, route TEXT, controller TEXT, method TEXT, sends TEXT, feature TEXT,
+  loc_file TEXT, loc_line INTEGER, loc_end_line INTEGER
+);
+CREATE TABLE IF NOT EXISTS handlers (
+  id INTEGER PRIMARY KEY, repo_state_key TEXT NOT NULL,
+  request TEXT, handler TEXT, kind TEXT, feature TEXT, body TEXT,
+  loc_file TEXT, loc_line INTEGER, loc_end_line INTEGER
+);
+CREATE TABLE IF NOT EXISTS services (
+  id INTEGER PRIMARY KEY, repo_state_key TEXT NOT NULL,
+  interface TEXT, class TEXT, deps_json TEXT NOT NULL DEFAULT '[]', methods_json TEXT NOT NULL DEFAULT '[]',
+  module TEXT, feature TEXT,
+  loc_file TEXT, loc_line INTEGER, loc_end_line INTEGER
+);
+CREATE TABLE IF NOT EXISTS entities (
+  id INTEGER PRIMARY KEY, repo_state_key TEXT NOT NULL,
+  table_name TEXT, module TEXT, props_json TEXT NOT NULL DEFAULT '[]',
+  loc_file TEXT, loc_line INTEGER, loc_end_line INTEGER
+);
+CREATE TABLE IF NOT EXISTS migrations (
+  id INTEGER PRIMARY KEY, repo_state_key TEXT NOT NULL,
+  date TEXT, feature TEXT, module TEXT, name TEXT, statements_json TEXT NOT NULL DEFAULT '[]',
+  loc_file TEXT, loc_line INTEGER, loc_end_line INTEGER
+);
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY, repo_state_key TEXT NOT NULL, code TEXT, file TEXT
+);
+CREATE TABLE IF NOT EXISTS tests (
+  id INTEGER PRIMARY KEY, repo_state_key TEXT NOT NULL, file TEXT, module TEXT, feature TEXT
+);
+CREATE TABLE IF NOT EXISTS symbols (
+  id INTEGER PRIMARY KEY, repo_state_key TEXT NOT NULL,
+  sym_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, container TEXT, signature TEXT, body TEXT,
+  attributes_json TEXT NOT NULL DEFAULT '[]', attr_args_json TEXT,
+  feature TEXT, module TEXT,
+  loc_file TEXT, loc_line INTEGER, loc_end_line INTEGER
+);
+CREATE TABLE IF NOT EXISTS calls (
+  id INTEGER PRIMARY KEY, repo_state_key TEXT NOT NULL,
+  from_sym TEXT NOT NULL, to_sym TEXT NOT NULL, resolution TEXT
+);
+CREATE TABLE IF NOT EXISTS commits (
+  id INTEGER PRIMARY KEY, repo_state_key TEXT NOT NULL,
+  hash TEXT NOT NULL, date TEXT, author TEXT, message TEXT,
+  features_json TEXT NOT NULL DEFAULT '[]', jira_json TEXT NOT NULL DEFAULT '[]', files_json TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS idx_features_rsk ON features(repo_state_key);
+CREATE INDEX IF NOT EXISTS idx_endpoints_rsk ON endpoints(repo_state_key);
+CREATE INDEX IF NOT EXISTS idx_handlers_rsk ON handlers(repo_state_key);
+CREATE INDEX IF NOT EXISTS idx_services_rsk ON services(repo_state_key);
+CREATE INDEX IF NOT EXISTS idx_entities_rsk ON entities(repo_state_key);
+CREATE INDEX IF NOT EXISTS idx_migrations_rsk ON migrations(repo_state_key);
+CREATE INDEX IF NOT EXISTS idx_reports_rsk ON reports(repo_state_key);
+CREATE INDEX IF NOT EXISTS idx_tests_rsk ON tests(repo_state_key);
+CREATE INDEX IF NOT EXISTS idx_symbols_rsk ON symbols(repo_state_key);
+CREATE INDEX IF NOT EXISTS idx_calls_rsk ON calls(repo_state_key);
+CREATE INDEX IF NOT EXISTS idx_commits_rsk ON commits(repo_state_key);
+
+CREATE TABLE IF NOT EXISTS chunks (
+  id INTEGER PRIMARY KEY,
+  submission_id INTEGER REFERENCES submissions(id),
+  project_id INTEGER NOT NULL REFERENCES projects(id),
+  file TEXT, heading TEXT, text TEXT, features_json TEXT NOT NULL DEFAULT '[]', line INTEGER,
+  origin TEXT NOT NULL DEFAULT 'document' -- 'summary' | 'repo-doc' | 'document' | 'note'
+);
+CREATE TABLE IF NOT EXISTS tool_log (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id),
+  tool TEXT NOT NULL, args_json TEXT, result_count INTEGER,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, heading, ${FTS_TOKENIZE});
+CREATE VIRTUAL TABLE IF NOT EXISTS features_fts USING fts5(code, name, ${FTS_TOKENIZE});
+CREATE VIRTUAL TABLE IF NOT EXISTS symbols_fts USING fts5(name, signature, body, ${FTS_TOKENIZE});
+CREATE VIRTUAL TABLE IF NOT EXISTS commits_fts USING fts5(message, ${FTS_TOKENIZE});
+`;
+
+export function openDb(path: string): Database {
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  const db = new Database(path, { create: true });
+  db.run("PRAGMA journal_mode=WAL");
+  db.run("PRAGMA foreign_keys=ON");
+  db.exec(SCHEMA);
+  // DBs created before chunks.origin existed: CREATE TABLE IF NOT EXISTS left the old shape.
+  const chunkCols = db.query("PRAGMA table_info(chunks)").all() as { name: string }[];
+  if (!chunkCols.some((c) => c.name === "origin")) {
+    db.run("ALTER TABLE chunks ADD COLUMN origin TEXT NOT NULL DEFAULT 'document'");
+  }
+  return db;
+}

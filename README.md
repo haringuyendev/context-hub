@@ -1,102 +1,126 @@
 # Context Hub
 
-Shared project context for **every agent, every model, every user, every machine**. Anyone who can reach the hub understands the project without asking someone else.
+Context Hub là kho ngữ cảnh dự án dùng chung cho BA, PO và dev. Dev chạy `ctxhub-index` trên máy mình để index repo C# (tính năng, endpoint, handler, entity, lịch sử commit) thành `index.json.gz`, rồi nộp lên server. BA hỏi bằng Claude: Claude gọi các tool MCP của hub và trả lời bằng ngôn ngữ nghiệp vụ, có nguồn, nên BA không cần đọc code hay hỏi dev.
 
 ```
-                 ┌──────────────── hub/ (markdown in git) ────────────────┐
-                 │ projects/<slug>/ index · state · conventions · glossary │
-                 │                  decisions/ · log/                      │
-                 │ org/                                                    │
-                 └───────────────────────┬─────────────────────────────────┘
-                                         │ src/store.ts
-          ┌──────────────┬───────────────┼────────────────┬───────────────┐
-      ctxhub CLI     MCP (stdio)    MCP (HTTP /mcp)    REST API      plain files
-      humans, shell  local agents   remote agents      any language   cat / grep
+ Máy dev                         Server hub                          Máy BA / PO
+┌───────────────────┐  submit  ┌─────────────────────────┐   MCP    ┌──────────────────┐
+│ repo C#           │ ───────▶ │ Bun + Hono + SQLite     │ ◀─────── │ Claude           │
+│ ctxhub-index      │ index    │ POST /api/submit        │  /mcp    │ (hỏi bằng tiếng  │
+│ (che secret)      │ .json.gz │ /mcp  (10 tool, token)  │ bearer   │  Việt, có nguồn) │
+└───────────────────┘          │ $CTXHUB_DATA/hub.sqlite │          └──────────────────┘
+                               └─────────────────────────┘
 ```
 
-Design in one sentence: **plain markdown in a git repo is the source of truth**; the CLI, MCP server and REST API are thin, identical views over it. Git is the sync layer between machines.
-
-## Quick start
+## Chạy thử trên máy
 
 ```bash
 bun install
-bun src/cli.ts projects                 # list projects
-bun src/cli.ts brief context-hub        # the one-call context pack
-bun src/cli.ts search "git sync"
-bun src/cli.ts new-project emr "MedViet EMR" --summary "..."
-bun src/cli.ts log emr "Done: ... Learned: ... Next: ..." --author hai
-bun src/cli.ts decide emr "Use Postgres" --context "..." --decision "..."
-bun src/cli.ts sync                     # commit + pull --rebase + push
+
+# 1. tạo project và user (token chỉ hiện một lần, hãy lưu lại)
+bun run admin project add his "HIS" --default-branch main
+bun run admin user add hai --role admin
+bun run admin user add an --role ba
+
+# 2. chạy server (mặc định cổng 7777, dữ liệu ở ./data)
+bun run serve
+
+# 3. index một repo C# (kết quả: <repo>/.ctxhub/index.json.gz)
+bun run index -- run --repo <path-to-repo>
 ```
 
-Make `ctxhub` global: `ln -s "$PWD/src/cli.ts" ~/.local/bin/ctxhub` (needs bun on PATH).
-
-Env: `CTXHUB_ROOT` (hub dir, default `./hub`), `CTXHUB_AUTHOR` (default author for CLI writes).
-
-## MCP: register in your agent
-
-**Local (stdio)** — Claude Code:
+Nộp index lên server: gửi `index.json.gz` qua `POST /api/submit` (multipart: `kind=code-index`, `project`, `summary`, file `index`; header `Authorization: Bearer <token>`; cần vai dev hoặc admin) hoặc qua tool MCP `hub_submit`:
 
 ```bash
-claude mcp add --scope user context-hub -- bun /Users/<you>/Workspace/context_hub/src/mcp.ts
+curl -X POST http://localhost:7777/api/submit \
+  -H "Authorization: Bearer <token>" \
+  -F kind=code-index -F project=his \
+  -F "summary=index lần đầu" \
+  -F index=@<repo>/.ctxhub/index.json.gz
 ```
 
-Codex (`~/.codex/config.toml`):
+Server trả `{"id":…,"status":…}`; status `stale` (HTTP 409) nghĩa là index cũ hơn bản đã có.
 
-```toml
-[mcp_servers.context-hub]
-command = "bun"
-args = ["/Users/<you>/Workspace/context_hub/src/mcp.ts"]
-```
+Lệnh khác của `bun run admin`: `user revoke <tên>`, `user list`. Tùy chọn của `ctxhub-index run`: `--full` (bỏ cache), `--out <path>`, `--repo <path>`.
 
-Cursor / Gemini CLI / others: same `command` + `args` in their MCP JSON.
+- `bun run admin submission list <project>`: liệt kê các gói nộp (mới nhất trước) để tìm id.
+- `bun run admin submission delete <id>`: xoá gói nộp cùng chunk và file payload; nếu đó là index hiện hành của repo-branch thì xoá luôn dữ liệu index và `repo_state`, lần nộp kế tiếp được coi là lần đầu.
 
-**Remote (Streamable HTTP)** — any machine that can reach the server:
+Docker: `docker compose up --build` chạy server với `./data` gắn vào `/data`.
+
+## Cài plugin cho dev
+
+Plugin Claude Code `medviet-context-hub` (thư mục `plugin/`) làm ba việc: sau mỗi commit tự index và nộp lên hub, cuối phiên có commit mới thì nhắc agent viết ghi chú cho BA, và cung cấp MCP server `context-hub` cùng hai skill `index`, `ask`.
 
 ```bash
-claude mcp add --transport http context-hub http://hub.internal:7777/mcp --header "Authorization: Bearer $CTXHUB_TOKEN"
+# 1. trong checkout context_hub: cài lệnh ctxhub-index toàn cục
+bun install && bun link
+
+# 2. trong repo cần index (chạy lại nhiều lần cũng được)
+ctxhub-index setup --project his --server http://<hub>:7777 --token <token>
+
+# 3. cài plugin vào Claude Code
+claude plugin marketplace add <đường-dẫn-checkout-context_hub>
+claude plugin install medviet-context-hub@context-hub
 ```
 
-Tools exposed: `hub_projects`, `hub_brief` (start here), `hub_search`, `hub_get`, `hub_put`, `hub_log`, `hub_decide`, `hub_new_project`, `hub_sync`.
+`setup` làm:
+- tạo `ctxhub.json` nếu chưa có (`project`, `repo`, `conventions`, `default_branch` lấy từ `origin/HEAD`, `server_url` nếu có `--server`). File này để ngoài git; team có thể commit để dùng chung.
+- cài `post-commit` tại `git rev-parse --git-path hooks/post-commit` với đường dẫn tuyệt đối tới `bun` và `engine/cli.ts`. Đã có hook thì không ghi đè, chỉ in dòng cần thêm vào.
+- thêm `.ctxhub/` vào `.git/info/exclude`.
+- `--token`: lưu token vào `~/.config/ctxhub/token` (quyền 0600), không bao giờ ghi vào repo.
 
-Then tell the agent what to do with them: copy [HUB-PROTOCOL.md](HUB-PROTOCOL.md) into your project's `AGENTS.md` / `CLAUDE.md`, or add one line: *"Before starting, call hub_brief <slug>; at the end, call hub_log."*
+Lệnh nộp `ctxhub-index submit [--summary <file>] [--repo <path>]`: index lại nếu `.ctxhub/index.json.gz` chưa có hoặc cũ hơn HEAD, rồi gửi lên `/api/submit`. Token lấy từ `CTXHUB_TOKEN`, không có thì từ `~/.config/ctxhub/token`; địa chỉ server lấy từ `CTXHUB_URL`, không có thì từ `server_url` trong `ctxhub.json`. Tóm tắt mặc định là tiêu đề commit HEAD kèm mã chức năng. Thoát 0 khi nộp xong hoặc `stale, bỏ qua` (409), 1 khi thiếu token/địa chỉ, lỗi mạng hoặc server từ chối, 2 khi còn secret.
 
-## Server (REST + MCP over HTTP)
+MCP server của plugin đọc hai biến môi trường, cần đặt trước khi mở Claude Code:
 
 ```bash
-CTXHUB_TOKEN=change-me CTXHUB_AUTO_SYNC=1 CTXHUB_PULL_INTERVAL_SEC=60 bun src/server.ts
-# or
-docker compose up -d
+export CTXHUB_URL=http://<hub>:7777
+export CTXHUB_TOKEN=<token>
 ```
 
-| Method | Path | Purpose |
-|--------|------|---------|
-| GET | `/projects` | list |
-| GET | `/projects/:slug/brief?max_chars=&log_days=` | context pack (text) |
-| GET | `/search?q=&project=&limit=` | ranked hits |
-| GET / PUT | `/docs/<path>` | read / write one doc |
-| POST | `/projects/:slug/log` `{text, author}` | journal entry |
-| POST | `/projects/:slug/decide` `{title, context, decision, …}` | ADR |
-| POST | `/projects` `{slug, title, summary}` | scaffold |
-| POST | `/sync` | git sync |
-| ALL | `/mcp` | MCP Streamable HTTP |
+Hook của plugin:
+- `post-commit` (git): chạy nền `ctxhub-index run` rồi `submit`, không làm chậm commit; log ở `.git/ctxhub.log`.
+- `Stop` (Claude Code, `plugin/hooks/stop.ts`): chỉ chạy ở repo có `ctxhub.json`. Lần đầu ghi HEAD vào `.ctxhub/last-note`; các lần sau, nếu có commit mới hơn `last-note` thì yêu cầu agent viết ghi chú theo `plugin/templates/summary.md`, nộp bằng `hub_submit` (`kind: "session-note"`) rồi ghi HEAD vào `last-note`.
 
-`CTXHUB_AUTO_SYNC=1` commits and pushes after every write; `CTXHUB_PULL_INTERVAL_SEC` pulls periodically so the server sees edits made elsewhere.
+Biến môi trường khác: `CTXHUB_WORKDIR` (thư mục thay cho `<repo>/.ctxhub`), `CTXHUB_CONFIG_DIR` (thay cho `~/.config/ctxhub`, dùng cho test).
 
-## Multi-machine setup
+## Cài cho BA (Claude Desktop)
 
-1. Push this repo to a shared remote (GitLab group recommended).
-2. Each machine: clone it, register the MCP server (stdio) pointing at its own clone, run `ctxhub sync` at session end (or let the agent call `hub_sync`).
-3. Optionally run one server instance (docker) for agents that cannot clone (CI, cloud agents, phones): they use `/mcp` or REST.
+BA/PO dùng Claude Desktop cài extension `.mcpb` (cầu nối `mcp-remote`, nhập địa chỉ server và token lúc cài). Build bằng `sh desktop/build.sh`; hướng dẫn cài và kiểm tra: [desktop/README.md](desktop/README.md).
 
-Conflicts are ordinary git conflicts on markdown. `state.md` is the only file that is regularly overwritten; logs and decisions are append-only, so conflicts are rare.
+## Tool MCP
 
-## Content model
+Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <token>`.
 
-See [hub/_schema/README.md](hub/_schema/README.md). Short version: `index.md` (what/why), `state.md` (now), `conventions.md` (rules), `glossary.md`, `decisions/` (ADRs, immutable), `log/` (daily journal, append-only).
+| Tool | Mục đích |
+|------|----------|
+| `hub_projects` | Liệt kê project, repo/nhánh đã có index, commit, thời điểm nộp |
+| `hub_features` | Danh sách tính năng (mã, module, tên) kèm số endpoint, handler, entity, tài liệu |
+| `hub_search` | Tìm toàn văn: tài liệu, tính năng, symbol, commit, ghi chú |
+| `hub_feature` | Mọi thứ hub biết về một mã tính năng, mỗi mục có nguồn |
+| `hub_symbol` | Một class/hàm: vị trí, nơi gọi, nó gọi gì, tính năng liên quan |
+| `hub_impact` | Ảnh hưởng khi sửa một class/hàm (ghép theo tên, nên chỉ là "có thể") |
+| `hub_timeline` | Lịch sử các lần nộp và commit, lọc theo người, tính năng, ngày |
+| `hub_get` | Đọc nội dung gốc phía sau một nguồn lấy từ kết quả tool khác |
+| `hub_submit_document` | Nộp tài liệu đặc tả (.md, .txt, .docx, .pdf, tối đa 10MB) |
+| `hub_submit` | Nộp index code (`kind: "code-index"`) hoặc ghi chú cuối phiên (`kind: "session-note"`); chỉ dev/admin |
 
-## Development
+## Vai trò
 
-```bash
-bun test
-```
+| Vai | Được làm |
+|-----|----------|
+| `ba` | Hỏi (mọi tool đọc), nộp tài liệu đặc tả. Câu trả lời dùng ngôn ngữ nghiệp vụ, tên file/hàm chỉ ở phần nguồn |
+| `dev` | Như `ba`, thêm nộp index code (`hub_submit`, `POST /api/submit`) |
+| `admin` | Như `dev`; quản lý user và project bằng `bun run admin` trên máy server |
+
+## Dữ liệu và sao lưu
+
+Mọi dữ liệu nằm dưới `$CTXHUB_DATA` (mặc định `./data`): `hub.sqlite` và các file đã nộp. Sao lưu bằng cách dừng server rồi copy cả thư mục. Biến môi trường: xem `.env.example`.
+
+## Bảo mật
+
+- Engine che secret (khóa, token, mật khẩu) khỏi nội dung trước khi ghi `index.json.gz`.
+- Server quét lại mọi thứ được nộp (index, tóm tắt, tài liệu) và từ chối bằng 422 `secret_found` nếu còn secret.
+- Token của user chỉ lưu dạng hash; thu hồi bằng `bun run admin user revoke`.
+- Hub không gọi hệ thống ngoài (GitLab, Lark, Drive, Jira): chỉ nhận dữ liệu được nộp.
