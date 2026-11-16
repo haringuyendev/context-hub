@@ -24,3 +24,6 @@ Hai chọn bỏ qua phỏng vấn spec. Đọc hết TL01–TL10; `context-hub-s
 
 ### 2026-11-16 — Hai + Claude (spec accepted)
 Builder check một vòng: 3 câu hỏi. Hai câu Claude tự quyết và ghi vào spec (trường proposal được sửa + version hoá title/attributes; phạm vi ghi và phạm vi duyệt). Một câu của Hai: embedding provider/model — Hai hỏi lại bge-m3 có nhẹ không, chưa chốt; plan tạm lấy 1024 chiều. Hai duyệt spec. Commit spec cùng thư mục `context-hub-spec-rust-v1.1/`. Tiếp theo: plan. Rủi ro: Docker đang tắt; rmcp HTTP + bearer chưa kiểm chứng.
+
+### 2026-11-16 — Hai + Claude (spec amended)
+Hai gửi điều chỉnh thiết kế: retrieval FTS-first, embedding tuỳ chọn (Ollama `bge-m3` 1024 chiều khi bật). Sửa spec.md: R31–R35, R38, R45 và thêm R34a–R34d; schema lõi bỏ pgvector, thêm `migrations-embedding/` với `embedding_profiles` + `context_chunk_embeddings`; năm thành phần retrieval; cấu hình `EMBEDDING_ENABLED`; lệnh admin `embedding install|profile add|reindex`. Flagged concern 1 đóng. Claude quyết: index HNSW theo từng profile bằng index biểu thức + điều kiện (cần kiểm trên tài liệu pgvector). Tiếp theo: viết plan.md.
