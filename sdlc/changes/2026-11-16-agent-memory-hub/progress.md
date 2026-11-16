@@ -3,8 +3,8 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:worktree → build
-blocked_by: Hai quyết cách tích hợp nhánh nền change/shared-context-hub (5 nit trong review.md)
+next: ai-native-sdlc:build (Task 1)
+blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -25,3 +25,6 @@ Viết plan.md bản nháp: 15 task trên nền nhánh `change/shared-context-hu
 
 ### 2026-11-16 — Hai + Claude (worktree)
 Chưa tạo worktree: plan yêu cầu tách nhánh từ đầu `change/shared-context-hub` (f178350) sau khi change đó finish, mà nhánh đó chưa vào master (55 commit trước master, master trước nó 3 commit sdlc). Chờ Hai quyết: merge nhánh nền vào master rồi tách nhánh mới, hay tách chồng lên nhánh nền. Chưa viết dòng code nào cho change này.
+
+### 2026-11-16 — Hai + Claude (worktree sẵn sàng)
+Hai quyết merge nhánh nền vào master (d32b619); change cũ đã done (0769120). Worktree `.claude/worktrees/agent-memory-hub`, nhánh `change/agent-memory-hub`, tách từ master 0769120. Baseline: 222 test pass, tsc sạch (đã `bun install` và `npm install --prefix desktop`). Chưa bắt đầu Task 1. Tiếp theo: ai-native-sdlc:build, Subagent-driven.
