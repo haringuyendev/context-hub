@@ -32,18 +32,32 @@ export function loadJournal(ctx: RepoContext, sessionId: string): Journal | null
   }
 }
 
+/** Never throws: every hook calls it and none may fail. */
 export function saveJournal(ctx: RepoContext, j: Journal): void {
-  writeAtomic(journalFile(ctx, j.session_id), JSON.stringify(j));
+  try {
+    writeAtomic(journalFile(ctx, j.session_id), JSON.stringify(j));
+  } catch { /* a lost journal write must not break a hook */ }
 }
 
-/** Paths git reports as modified or untracked right now. */
+/** Plain repo-relative paths git reports as modified or untracked right now (NUL-separated, so no quoting). */
 async function dirtyFiles(root: string): Promise<string[]> {
-  const out = await gitQuick(root, ["status", "--porcelain"]);
+  const out = await gitQuick(root, ["status", "--porcelain", "-z"]);
   if (!out) return [];
-  return out.split("\n").map((l) => l.slice(3).trim()).filter(Boolean);
+  const records = out.split("\0");
+  const paths: string[] = [];
+  for (let i = 0; i < records.length; i++) {
+    const rec = records[i];
+    if (rec.length < 4) continue;
+    paths.push(rec.slice(3));
+    if (rec[0] === "R" || rec[0] === "C" || rec[1] === "R" || rec[1] === "C") i++; // the original path is its own record
+  }
+  return paths;
 }
 
+/** The session's journal; an existing one is returned untouched (a resumed session or a hook that runs twice). */
 export async function startJournal(ctx: RepoContext, sessionId: string): Promise<Journal> {
+  const existing = loadJournal(ctx, sessionId);
+  if (existing) return existing;
   const j: Journal = {
     session_id: sessionId, started_at: new Date().toISOString(), start_head: ctx.head,
     start_dirty: await dirtyFiles(ctx.root), edited: [], injected: [], file_hinted: [], noted_files: [],
@@ -69,11 +83,12 @@ export async function outboxFlush(ctx: RepoContext): Promise<number> {
   const started = Date.now();
   let sent = 0;
   for (const name of names) {
-    if (Date.now() - started > 2000) break; // a hook has two seconds at most
+    const left = 2000 - (Date.now() - started); // a hook has two seconds at most, across all notes
+    if (left <= 0) break;
     const file = join(outboxDir(ctx), name);
     let note: WorkNoteInput;
     try { note = JSON.parse(readFileSync(file, "utf8")); } catch { continue; }
-    if (!(await hub("POST", "/api/note", note))) continue;
+    if (!(await hub("POST", "/api/note", note, left))) continue;
     try { rmSync(file, { force: true }); } catch { /* already sent */ }
     sent++;
   }

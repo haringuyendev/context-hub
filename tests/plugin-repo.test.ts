@@ -250,6 +250,36 @@ describe("journal", () => {
     expect(j.start_dirty.sort()).toEqual(["a.txt", "new.txt"]);
   });
 
+  test("startJournal returns an existing journal unchanged", async () => {
+    const ctx = ctxOf(makeRepo(), join(tmp("w"), ".ctxhub"));
+    const first = await startJournal(ctx, "s1");
+    saveJournal(ctx, { ...first, edited: ["a.cs"], injected: ["k1"], file_hinted: ["a.cs"], last_note_at: "t", noted_files: ["a.cs"], noted_head: "h" });
+    const again = await startJournal(ctx, "s1");
+    expect(again.edited).toEqual(["a.cs"]);
+    expect(again.injected).toEqual(["k1"]);
+    expect(again.noted_head).toBe("h");
+    expect(loadJournal(ctx, "s1")).toEqual(again);
+  });
+
+  test("start_dirty holds plain paths for renames, spaces and non-ASCII names", async () => {
+    const root = makeRepo();
+    writeFileSync(join(root, "old name.txt"), "o");
+    git(root, "add", ".");
+    git(root, "commit", "-q", "-m", "more");
+    git(root, "mv", "old name.txt", "new name.txt");
+    writeFileSync(join(root, "có dấu.txt"), "v");
+    writeFileSync(join(root, "a b.txt"), "s");
+    const j = await startJournal(ctxOf(root, join(tmp("w"), ".ctxhub")), "s1");
+    expect(j.start_dirty.sort()).toEqual(["a b.txt", "có dấu.txt", "new name.txt"].sort());
+  });
+
+  test("saveJournal never throws", () => {
+    const base = tmp("w");
+    writeFileSync(join(base, ".ctxhub"), "a file where the workdir should be");
+    const ctx = ctxOf(makeRepo(), join(base, ".ctxhub"));
+    expect(() => saveJournal(ctx, { session_id: "s1", started_at: "", start_head: "", start_dirty: [], edited: [], injected: [], file_hinted: [], noted_files: [] })).not.toThrow();
+  });
+
   test("session_id with path characters cannot escape the sessions dir", async () => {
     const base = tmp("w");
     const ctx = ctxOf(makeRepo(), join(base, ".ctxhub"));
@@ -265,6 +295,30 @@ describe("journal", () => {
 });
 
 describe("outbox", () => {
+  test("the 2 s budget covers the whole flush when the hub never answers", async () => {
+    // First request is answered with an error after 1 s, later ones never: a per-call timeout alone would allow 3 s.
+    let seen = 0;
+    const silent = Bun.serve({
+      port: 0,
+      fetch: async () => {
+        if (seen++ === 0) { await Bun.sleep(1000); return new Response("{}", { status: 500 }); }
+        return new Promise<Response>(() => {});
+      },
+    });
+    try {
+      writeConfig(`http://localhost:${silent.port}`);
+      const ctx = ctxOf(makeRepo(), join(tmp("w"), ".ctxhub"));
+      outboxAdd(ctx, NOTE);
+      outboxAdd(ctx, { ...NOTE, session_id: "s2" });
+      const t0 = performance.now();
+      expect(await outboxFlush(ctx)).toBe(0);
+      expect(performance.now() - t0).toBeLessThan(2300);
+      expect(readdirSync(join(ctx.workdir, "outbox"))).toHaveLength(2);
+    } finally {
+      silent.stop(true);
+    }
+  });
+
   test("keeps a note when the hub is down and sends it later", async () => {
     const ctx = ctxOf(makeRepo(), join(tmp("w"), ".ctxhub"));
     const port = server!.port;
