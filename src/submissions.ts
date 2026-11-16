@@ -30,6 +30,8 @@ export function deleteSubmission(
       clearIndexRows(db, rsk);
       db.query("DELETE FROM repo_state WHERE submission_id = ?").run(id);
     }
+    db.query("DELETE FROM work_notes WHERE submission_id = ?").run(id);
+    db.query("DELETE FROM note_refs WHERE submission_id = ?").run(id);
     db.query("DELETE FROM submissions WHERE id = ?").run(id);
     return !!current;
   })();

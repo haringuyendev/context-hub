@@ -239,10 +239,12 @@ function projectIdOf(db: Database, slug: string): number {
 type NewSubmission = {
   projectId: number; kind: string; userId: number; repo: string; branch: string; commit: string;
   meta: object | null; files: Record<string, Uint8Array | string>; chunks: NewChunk[]; origin: string;
+  /** Extra rows tied to the submission, written inside the same transaction. */
+  extra?: (id: number) => void;
 };
 
 /** Submission row, payload files and chunks in one transaction; files are removed if it fails. */
-function storeSubmission(db: Database, dataDir: string, n: NewSubmission): number {
+export function storeSubmission(db: Database, dataDir: string, n: NewSubmission): number {
   let payloadDir: string | undefined;
   try {
     return db.transaction(() => {
@@ -258,6 +260,7 @@ function storeSubmission(db: Database, dataDir: string, n: NewSubmission): numbe
       db.query("UPDATE submissions SET payload_path = ? WHERE id = ?").run(payloadPath, id);
       const add = chunkInserter(db, n.projectId, id);
       for (const c of n.chunks) add(c, n.origin);
+      n.extra?.(id);
       return id;
     })();
   } catch (e) {

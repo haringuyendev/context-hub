@@ -147,6 +147,21 @@ CREATE TABLE IF NOT EXISTS repos (
   UNIQUE (project_id, name)
 );
 
+-- Work notes (kind 'work-note'): session metadata plus structured references to query by repo, file, symbol.
+CREATE TABLE IF NOT EXISTS work_notes (
+  submission_id INTEGER PRIMARY KEY REFERENCES submissions(id),
+  session_id TEXT NOT NULL, auto INTEGER NOT NULL, dirty INTEGER NOT NULL,
+  refs_json TEXT NOT NULL, sections_json TEXT
+);
+CREATE TABLE IF NOT EXISTS note_refs (
+  submission_id INTEGER NOT NULL REFERENCES submissions(id),
+  repo TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('file','symbol','feature','ticket')),
+  value TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_note_refs_lookup ON note_refs(repo, kind, value);
+CREATE INDEX IF NOT EXISTS idx_note_refs_submission ON note_refs(submission_id);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, heading, ${FTS_TOKENIZE});
 CREATE VIRTUAL TABLE IF NOT EXISTS features_fts USING fts5(code, name, ${FTS_TOKENIZE});
 CREATE VIRTUAL TABLE IF NOT EXISTS symbols_fts USING fts5(name, signature, body, ${FTS_TOKENIZE});
