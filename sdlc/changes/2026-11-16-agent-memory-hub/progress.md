@@ -282,3 +282,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer kiểm lại (82d2e6f..705fdca); chưa có kết quả. Task 22 chưa tick.
 - Còn dở: review lại Task 22; Task 23–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: lần mở đầu tiên của database thật sẽ dựng index mới bằng một lượt quét bảng `chunks` (một lần duy nhất); hub thật chưa khởi động lại.
+
+### 2026-11-17 — Hai + Claude (Task 22 xong, Task 23 đang chạy)
+- Task 22 fix round 2 qua review lại: đã hết, không lỗi mới (reviewer tự chạy `tests/server-knowledge.test.ts`: 41 pass). Task 22 đã tick (a621027). Tổng cộng Task 22: 33ab277, d04a853, 82d2e6f, 705fdca.
+- Task 23 (plugin đưa mục tri thức vào khối trạng thái, gợi ý theo file, tra cứu; dòng nhắc trong lời nhắc ghi chú; skill `remember`; trường `agent` trên ghi chú) đã giao implementer bằng model mạnh, base a621027, chưa có kết quả.
+- Còn dở: Task 23 (chờ, rồi review), Task 24–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: Task 23 sửa `plugin/`, có hiệu lực ngay ở phiên Claude Code kế tiếp của Hai; hub thật còn chạy code cũ (không trả trường `knowledge`), plugin phải chạy như cũ với hub đó.
