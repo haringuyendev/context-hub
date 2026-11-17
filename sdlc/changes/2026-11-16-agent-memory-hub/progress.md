@@ -241,3 +241,7 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Ruling: cho sửa đúng khẳng định đó thành "mục tri thức không bao giờ bị trả về như ghi chú công việc"; chấp nhận trường `knowledge` là tuỳ chọn trong kiểu dữ liệu. Đã gửi lại implementer, kèm yêu cầu giới hạn luật khớp của recall trong repo đang hỏi và mục của project. Đang chạy; commit 33ab277 hiện để suite đỏ một test. Task 22 chưa tick, chưa review.
 - Còn dở: implementer sửa và chạy lại cả suite; review Task 22; Task 23–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: nhánh đang có một commit với suite đỏ cho tới khi commit sửa vào.
+
+### 2026-11-17 — Hai + Claude (Task 22, implementer đang sửa test đỏ)
+- Implementer của Task 22 đang sửa file trong cây làm việc (`tests/server-knowledge.test.ts`, `src/queries/memory.ts`), chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Còn dở, rủi ro và `next`: như mục trước. Checkbox Task 22 chưa tick vì suite chưa xanh và chưa qua review.
