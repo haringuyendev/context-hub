@@ -628,7 +628,7 @@ Theo spec R27.
   - `runSessionEndJob(cwd, sessionId)`: chạy cho mọi repo trong `sessionRoots` và repo của thư mục mở phiên, không giới hạn 5.
   - Skill `note`: phiên chạm nhiều repo thì viết một file ghi chú cho mỗi repo, theo đường dẫn nêu trong khối trạng thái của repo đó hoặc trong yêu cầu của hook.
 
-- [ ] **Step 1: Viết test thất bại** (trong `tests/plugin-multi-repo.test.ts`):
+- [x] **Step 1: Viết test thất bại** (trong `tests/plugin-multi-repo.test.ts`):
   - "one stop asks once for two repos and names both note files".
   - "both notes are submitted on the next stop, each with its own files only".
   - "a seventh touched repo waits: one stop handles five repos, newest first".
@@ -637,7 +637,7 @@ Theo spec R27.
   - "the work-note ask for two repos and the BA ask give one block".
   - "hub down: the stop hook exits 0 with empty stdout in under 2 s with five touched repos".
   - "existing stop tests still pass": Run `bun test tests/plugin-stop.test.ts tests/plugin-hooks.test.ts`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-multi-repo.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code và cập nhật `README.md`** (làm việc ở thư mục cha chứa nhiều repo).
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin tests README.md && git commit -m "feat(plugin): work notes for every repo a session touched"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-multi-repo.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code và cập nhật `README.md`** (làm việc ở thư mục cha chứa nhiều repo).
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin tests README.md && git commit -m "feat(plugin): work notes for every repo a session touched"`.
