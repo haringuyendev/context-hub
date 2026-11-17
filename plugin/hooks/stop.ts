@@ -11,13 +11,14 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { ADAPTERS } from "../core/adapters.ts";
+import { ADAPTERS, type AgentAdapter } from "../core/adapters.ts";
 import { stopWork, workNoteAskFor, type DueNote } from "../core/events/stop.ts";
 import { NO_SESSION } from "../core/events/session-start.ts";
 import { folderRoot } from "../core/repo.ts";
 
-/** This script is registered for Claude Code only (hooks.json, `Stop`). */
-const ADAPTER = ADAPTERS["claude-code"]!;
+/** `--agent <id>` picks the adapter; without it this is the Claude Code registration (hooks.json, `Stop`). */
+const agentArg = process.argv.indexOf("--agent");
+const ADAPTER: AgentAdapter | undefined = agentArg < 0 ? ADAPTERS["claude-code"] : ADAPTERS[process.argv[agentArg + 1] ?? ""];
 const TEMPLATE = resolve(import.meta.dir, "..", "templates", "summary.md");
 /** Whole-run budget: the hub is down or slow, the hook still ends before the 2 seconds R17 allows. */
 const BUDGET_MS = 1700;
@@ -92,6 +93,7 @@ const NOTHING_TO_SEND = async () => {};
  * The queued notes are sent after the block is decided (`flush`), so a slow hub never costs the ask.
  */
 async function main(): Promise<Outcome> {
+  if (!ADAPTER) return { flush: NOTHING_TO_SEND }; // an agent this plugin does not know: stay silent
   const input = JSON.parse((await Bun.stdin.text()) || "{}");
   const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
   const active = input.stop_hook_active === true;

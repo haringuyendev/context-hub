@@ -7,7 +7,7 @@ const claude = ADAPTERS["claude-code"]!;
 
 describe("adapters", () => {
   test("adapter table has claude-code only, and core/events import no Claude event or tool names", () => {
-    expect(Object.keys(ADAPTERS)).toEqual(["claude-code"]);
+    expect(Object.keys(ADAPTERS)).toEqual(["claude-code", "codex"]);
     expect(claude.id).toBe("claude-code");
     const dir = resolve(import.meta.dir, "..", "plugin", "core", "events");
     const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));

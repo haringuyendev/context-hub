@@ -1,7 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import type { AgentAdapter } from "../adapters.ts";
+import type { AgentAdapter, ToolTouch } from "../adapters.ts";
 import { hub } from "../hub.ts";
-import { loadJournal, startJournal, updateJournal } from "../journal.ts";
+import { loadJournal, startJournal, updateJournal, type Journal } from "../journal.ts";
 import { renderFileHint } from "../render.ts";
 import { realPath, repoRootOf, resolveRepoAnswer, rootOfDir, type RepoContext } from "../repo.ts";
 import { claimStateAttempt, markStateShown, markUnknown, recentlyUnknown, touchRepo } from "../session-index.ts";
@@ -21,20 +21,47 @@ function inside(base: string, path: string): string | null {
  * folder's also shows that repo's state block, as a session start there would.
  */
 export async function onTool(a: AgentAdapter, input: any): Promise<string | null> {
-  const touched = a.tool(input);
-  if (!touched) return null;
+  const touches = a.tools ? a.tools(input) : [a.tool(input)].filter((t): t is ToolTouch => t !== null);
+  if (!touches.length) return null;
   const cwd = a.cwd(input);
+  const sessionId = a.sessionId(input) || NO_SESSION;
+  const now = new Date();
+  const answers = new Map<string, Promise<RepoContext | null>>(); // one hub question per repo per event
+  const recorded: Recorded[] = [];
+  // first every path is journaled, then the hub is asked for context: a slow hint never costs a later file's edit
+  for (const touched of touches) {
+    const r = await record(touched, cwd, sessionId, now, answers);
+    if (r) recorded.push(r);
+  }
+  const parts: string[] = [];
+  for (const { ctx, root, rel, journal } of recorded) {
+    // the session folder's own repo had its block at session start; another repo's comes until one fetch succeeds
+    const due = root !== rootOfDir(cwd) && claimStateAttempt(sessionId, ctx.root, now);
+    const state = due ? await firstTouchState(ctx, sessionId) : null;
+    const hint = journal.file_hinted.includes(rel) ? null : await fileHint(ctx, sessionId, rel);
+    parts.push(...[state, hint].filter((p): p is string => p !== null));
+  }
+  return parts.length ? a.context("tool", parts.join("\n\n"), input) : null;
+}
+
+type Recorded = { ctx: RepoContext; root: string; rel: string; journal: Journal };
+
+/** Journals one touched path in the repo that holds it; null when no enrolled repo holds it. */
+async function record(
+  touched: ToolTouch, cwd: string, sessionId: string, now: Date, answers: Map<string, Promise<RepoContext | null>>,
+): Promise<Recorded | null> {
   const real = realPath(resolve(cwd, touched.path));
   const root = repoRootOf(real);
   if (!root) return null;
-  const sessionId = a.sessionId(input) || NO_SESSION;
-  const now = new Date();
   if (recentlyUnknown(sessionId, root, now)) return null; // no git and no hub call for a repo the hub just said it does not know
-  const { ctx, unknown } = await resolveRepoAnswer(root);
-  if (!ctx) {
-    if (unknown) markUnknown(sessionId, root, now); // a hub that did not answer silences nothing
-    return null;
+  if (!answers.has(root)) {
+    answers.set(root, resolveRepoAnswer(root).then(({ ctx, unknown }) => {
+      if (!ctx && unknown) markUnknown(sessionId, root, now); // a hub that did not answer silences nothing
+      return ctx;
+    }));
   }
+  const ctx = await answers.get(root)!;
+  if (!ctx) return null;
   const rel = inside(ctx.root, real);
   if (!rel || inside(realPath(ctx.workdir), real)) return null;
 
@@ -44,14 +71,7 @@ export async function onTool(a: AgentAdapter, input: any): Promise<string | null
   const journal = updateJournal(ctx, sessionId, (j) => {
     if (touched.kind === "edit" && !j.edited.includes(rel)) j.edited.push(rel);
   });
-  if (!journal) return null;
-
-  // the session folder's own repo had its block at session start; another repo's comes until one fetch succeeds
-  const due = root !== rootOfDir(cwd) && claimStateAttempt(sessionId, ctx.root, now);
-  const state = due ? await firstTouchState(ctx, sessionId) : null;
-  const hint = journal.file_hinted.includes(rel) ? null : await fileHint(ctx, sessionId, rel);
-  const parts = [state, hint].filter((p): p is string => p !== null);
-  return parts.length ? a.context("tool", parts.join("\n\n")) : null;
+  return journal ? { ctx, root, rel, journal } : null;
 }
 
 /** The state block of a repo the session reaches for the first time from another folder. */

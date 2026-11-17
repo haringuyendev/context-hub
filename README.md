@@ -92,7 +92,7 @@ Mở Claude Code ở thư mục cha (ví dụ chứa nhiều checkout) vẫn đ�
 - Khi dừng lượt, hook nộp file ghi chú đang chờ của từng repo và, nếu có repo có việc chưa ghi chú, chặn dừng một lần duy nhất với một yêu cầu: mỗi repo một dòng gồm `project/repo`, số file và đường dẫn file ghi chú của repo đó (`<repo>/.ctxhub/notes/<session_id>.md`).
 - File ghi chú đã viết của mọi repo được nộp ở mỗi lần dừng lượt, không giới hạn. Một yêu cầu nêu tối đa 5 repo, chỉ repo có file đã sửa chưa ghi chú và đã quá 30 phút từ lần hỏi trước; repo chưa hỏi lần nào trước, rồi repo hỏi lâu nhất. Repo còn lại tới lượt ở lần dừng sau; commit ở repo khác mà không sửa file qua tool thì vào ghi chú tự động cuối phiên.
 - Khi kết thúc phiên, mọi repo phiên đã chạm (không giới hạn 5) được nộp file ghi chú đang chờ, rồi ghi một ghi chú tự động cho việc chưa ghi chú.
-- Ghi chú do plugin nộp mang trường `agent` là id của adapter đang dùng (`claude-code`); trường này chỉ để biết ai ghi, không dùng để lọc.
+- Ghi chú do plugin nộp mang trường `agent` là id của adapter đang dùng (`claude-code`, `codex`); trường này chỉ để biết ai ghi, không dùng để lọc.
 
 ### Mục tri thức
 
@@ -100,6 +100,37 @@ Mục tri thức là điều còn đúng qua nhiều phiên, khác ghi chú làm
 - Ghi thế nào: agent gọi `hub_submit` với `kind: "knowledge"` và một object `knowledge` (`kind`, `title` tối đa 200 ký tự, `body` tối đa 2.000 ký tự, `key` ngắn tuỳ chọn, `repo` hoặc bỏ trống cho cả project, `refs.files`). Skill `remember` hướng dẫn việc này ("ghi lại quyết định này", "nhớ quy ước này"); lời nhắc ghi chú khi dừng lượt cũng có một dòng nhắc ghi quyết định và quy ước dùng lâu dài thành mục tri thức.
 - Hiện ở đâu: khối Context Hub đầu phiên (và lần chạm đầu một repo khác) có nhóm "Tri thức" tối đa 5 dòng, mỗi dòng loại, tiêu đề và `source`, không có nội dung; mục của repo xếp trước mục của project, và khi khối vượt 4.096 byte thì dòng tri thức bị bỏ trước ghi chú. Đọc hoặc sửa một file được mục tham chiếu thì gợi ý theo file đưa mục đó trước ghi chú: loại, tiêu đề, dòng đầu nội dung, dấu cũ/mới (repo git: số commit trong index đã đổi file từ khi mục được ghi; thư mục không phải git: theo thời điểm sửa file trên máy), `source`. Prompt nhắc tới một mục thì mục đó được đưa kèm nội dung, một lần trong phiên.
 - Thay thế và cho nghỉ: gửi lại cùng `key` để ghi phiên bản mới (bản cũ vẫn đọc được bằng `hub_get`); gửi mục mới với `supersedes: "<key cũ>"` để thay một mục; gửi lại cùng `key` với `status: "retired"` để cho nghỉ (`"active"` để đưa lại). Mục bị thay hoặc đã nghỉ không còn hiện tự động, nhưng `hub_search` vẫn tìm được, có nhãn.
+
+## Cài cho dev dùng Codex CLI
+
+Codex dùng chung hub, chung phần lõi `plugin/` với Claude Code qua bộ chuyển `codex` (`plugin/core/adapters.ts`); gói `codex/` không chép code, chỉ đăng ký hook và MCP trỏ vào checkout này. Ghi chú do Codex nộp mang `agent: "codex"` và hiện ở phiên Claude Code của cùng repo (và ngược lại).
+
+```bash
+# cài (đường dẫn trong cấu hình Codex trỏ vào checkout đang chạy lệnh; dời checkout thì cài lại)
+bun codex/install.ts install --codex-home ~/.codex
+# gỡ: chỉ bỏ những gì lệnh cài đã thêm
+bun codex/install.ts uninstall --codex-home ~/.codex
+```
+
+Lệnh không có thư mục mặc định: phải đưa `--codex-home` hoặc đặt `CODEX_HOME`. Lệnh cài:
+- thêm 6 hook vào `<codex-home>/hooks.json` (`SessionStart`, `UserPromptSubmit`, `PreToolUse` với matcher `^Bash$`, `PostToolUse` với matcher `apply_patch`, `Stop`, `SessionEnd` với timeout 3 giây), đặt sau hook sẵn có của người dùng;
+- chạy `codex app-server` để cấp tin cậy cho đúng 6 hook đó (`config/batchWrite`, `hooks.state` trong `config.toml`); hook chưa được tin cậy thì Codex bỏ qua im lặng. Đổi checkout hoặc nâng cấp gói làm đổi hash của hook: chạy lại lệnh cài;
+- thêm `[mcp_servers.ctxhub]` (`bun <checkout>/plugin/bin/mcp-bridge.ts`, `env_vars = ["CTXHUB_CONFIG_DIR"]`): cầu nối đọc địa chỉ hub và token từ `~/.config/ctxhub` (hoặc `CTXHUB_CONFIG_DIR`), không có token nào trong cấu hình Codex. Đã có `[mcp_servers.ctxhub]` không phải của Context Hub thì lệnh dừng, không ghi gì;
+- chép skill `ctxhub` vào `<codex-home>/skills/ctxhub/SKILL.md`: hướng dẫn phần Codex không tự làm (gọi `hub_file` trước khi sửa file, sửa bằng `apply_patch`, ghi chú bằng `hub_note` với `agent: "codex"`, tri thức bằng `hub_submit`). Không sửa `AGENTS.md` của người dùng.
+
+Chạy lại lệnh cài không đổi gì; mục cấu hình, hook và skill khác của người dùng được giữ nguyên.
+
+| phần tự động | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| khối trạng thái đầu phiên | có | có | chưa có |
+| tra cứu theo prompt | có | có | chưa có |
+| gợi ý theo file | có (đọc và sửa) | chỉ khi sửa bằng `apply_patch`; khi đọc: không có (Codex không có tool đọc file) | chưa có |
+| nhật ký sửa file | có (`Edit`, `Write`) | chỉ `apply_patch` (kể cả `apply_patch <<EOF` chạy qua shell); sửa bằng lệnh shell khác không thấy được | chưa có |
+| nhắc ghi chú khi dừng | có | có | chưa có |
+| ghi chú tự động cuối phiên | có | có | chưa có |
+| tool MCP | có | có | chưa có |
+
+Hành vi của Codex (Codex CLI 0.169.0) được đo bằng `codex exec` với một model giả chạy cục bộ (`scripts/hook-probe/codex/`), không phải với model thật và không qua giao diện TUI tương tác; xem `docs/hook-contract.md` (mục "Codex CLI") và `docs/local-run.md` (mục "Codex"). Bề mặt tool phụ thuộc model: model không có `apply_patch` sửa file bằng shell, khi đó nhật ký sửa file trống và hub chỉ thấy các file đó qua git (file thay đổi, commit của phiên).
 
 ## Cài cho BA (Claude Desktop)
 

@@ -1,0 +1,6 @@
+[
+  [{"type":"custom_tool_call","call_id":"e1","name":"exec","input":"text(JSON.stringify(await tools.apply_patch(\"*** Begin Patch\\n*** Update File: notes.txt\\n@@\\n-dummy\\n+dummy edited by codex\\n*** End Patch\\n\")));"}],
+  [{"type":"message","role":"assistant","content":[{"type":"output_text","text":"FAKE-EDITED"}]}],
+  [{"type":"custom_tool_call","call_id":"e2","name":"exec","input":"text(JSON.stringify(await tools.exec_command({cmd:\"s=$(ls .ctxhub/sessions | head -n1); mkdir -p .ctxhub/notes; printf '## Đang làm dở\\\\nCODEX-E2E-NOTE: sửa notes.txt qua apply_patch\\\\n' > .ctxhub/notes/${s%.json}.md && echo written\"})));"}],
+  [{"type":"message","role":"assistant","content":[{"type":"output_text","text":"FAKE-NOTED"}]}]
+]

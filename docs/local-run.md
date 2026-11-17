@@ -344,3 +344,53 @@ File sao lưu chứa `hub.sqlite` (bản `VACUUM INTO`, nhất quán dù server 
 11. **Nguồn của endpoint** bắt đầu từ dòng attribute (ví dụ `M02F00720Controller.cs:97` là `[Produces(...)]`), không phải dòng khai báo hàm.
 
 Đối chiếu với bản clone, những kết quả sau là đúng: không có file `M02F00720Service.cs` (chỉ có `M02F00720Commands`); không có `DrugInteraction` trong file `.cs` nào; route `PreviewTreatmentProcess` đúng là của hàm `PreviewSignClinicalRequest` (`M02F00700Controller.cs:308-309`); `CUDrugUtilizationAnalysis` ở dòng 34.
+
+## f. Codex
+
+**Đo với provider model giả cục bộ** (`scripts/hook-probe/codex/fake-provider.ts`), Codex CLI 0.169.0, `codex exec` (không phải TUI), ngày 2026-11-17. Không đăng nhập, không dùng `~/.codex`, `~/.config/ctxhub`, `~/.ctxhub` thật. Mọi lệnh `codex` chạy trong `sandbox-exec -f scripts/hook-probe/codex/no-external-network.sb` (chặn mọi kết nối ra ngoài trừ loopback); nhật ký provider giả chỉ có `POST /v1/responses`. `<E>` là thư mục tạm, `<ctxhub>` là checkout này, `<SB>` là file sandbox trên.
+
+```bash
+# hub tạm trên cổng trống (không phải 7777), repo git tạm ghi danh theo đường dẫn
+export CTXHUB_CONFIG_DIR=<E>/cfg CTXHUB_DATA=<E>/data
+bun src/admin.ts init --owner hai --port 47391
+HOST=127.0.0.1 PORT=47391 bun src/server.ts &               # chạy nền tới cuối
+bun engine/cli.ts enroll --project demo --repo <E>/repo     # -> demo/repo (mới, generic)
+# một ghi chú như Claude Code nộp: POST /api/note với agent "claude-code", doing "CLAUDE-E2E-NOTE: ..." -> 200
+
+# provider giả + CODEX_HOME tạm (config.toml: model_provider = "fake", approval_policy = "never")
+CODEX_HOME=<E>/ch bun scripts/hook-probe/codex/fake-provider.ts <E>/fp scripts/hook-probe/codex/scenarios/e2e-note.json &
+CODEX_HOME=<E>/ch sandbox-exec -f <SB> bun codex/install.ts install    # hai lần
+#   -> Đã cài Context Hub cho Codex vào <E>/ch: 6 hook (6 đã tin cậy), MCP "ctxhub", skill "ctxhub".
+#   lần hai: config.toml và hooks.json giống từng byte lần một
+
+# phiên A (kịch bản e2e-note.json: apply_patch sửa notes.txt, dừng, viết file ghi chú qua shell, dừng)
+cd <E>/repo && CODEX_HOME=<E>/ch sandbox-exec -f <SB> codex exec --json "sửa notes.txt" < /dev/null
+# phiên B (e2e-auto.json: tool MCP hub_state, apply_patch <<EOF qua shell, apply_patch hai file, dừng, không viết ghi chú)
+cd <E>/repo && CODEX_HOME=<E>/ch sandbox-exec -f <SB> codex exec --json "tiếp tục" < /dev/null
+
+# phiên Claude Code sau đó, cùng hub tạm
+echo '{"session_id":"claude-after-codex","cwd":"<E>/repo","hook_event_name":"SessionStart","source":"startup"}' \
+  | bun plugin/hooks/hook.ts --agent claude-code
+CODEX_HOME=<E>/ch sandbox-exec -f <SB> bun codex/install.ts uninstall
+```
+
+Kết quả (đọc từ body request mà Codex gửi provider giả, nhật ký phiên trong `<E>/repo/.ctxhub/sessions/` và bảng `work_notes` của hub tạm):
+
+| kiểm | kết quả |
+|---|---|
+| khối trạng thái đầu phiên có ghi chú `agent: "claude-code"` | có: `CLAUDE-E2E-NOTE` nằm trong message `developer` của request 1 (phiên A) |
+| `apply_patch` vào nhật ký | phiên A: `edited: ["notes.txt"]`; phiên B: `["heredoc.txt","notes.txt","sub/new.txt"]` (`heredoc.txt` đến từ `PreToolUse` của `apply_patch <<'EOF'` qua shell, hai file kia từ một sự kiện `PostToolUse` có hai đường dẫn) |
+| gợi ý theo file khi sửa | phiên A request 2 có `# Context Hub: notes.txt` (file có ghi chú cũ) |
+| hỏi ghi chú khi dừng | request 3 (phiên A) có `<hook_prompt hook_run_id="stop:5:<E>/ch/hooks.json">Phiên này có việc chưa ghi chú (1 file, 0 commit)...`; phiên B: `(3 file, 0 commit)` |
+| ghi chú nộp qua Codex mang `agent: "codex"` | `work_notes`: phiên A `auto=0, agent=codex, doing="CODEX-E2E-NOTE: ..."` (file ghi chú nộp ở lần dừng thứ hai); phiên B `auto=1, agent=codex, files=[heredoc.txt, notes.txt, sub/new.txt]` (ghi chú tự động cuối phiên: tiến trình tách rời vẫn chạy xong sau khi `codex exec` thoát) |
+| ghi chú của Codex hiện ở phiên Claude Code | `hookEventName: "SessionStart"`, khối có `Đang làm dở: CODEX-E2E-NOTE: sửa notes.txt qua apply_patch` và dòng của Claude Code; khối đầu phiên B (Codex) cũng có ghi chú của phiên A |
+| tool MCP qua cầu nối | phiên B gọi `mcp__ctxhub__hub_state({project:"demo",repo:"repo"})`, trả trạng thái `demo/repo` với commit index đúng HEAD của repo tạm: cầu nối đọc hub tạm nhờ `env_vars = ["CTXHUB_CONFIG_DIR"]` |
+| gỡ cài | `config.toml` trở về đúng nội dung trước khi cài; `hooks.json` và skill `ctxhub` bị xoá (thư mục tạm không có `hooks.json` trước đó) |
+| giữ cấu hình người dùng (thư mục tạm khác, `codex app-server` thật) | có sẵn `[mcp_servers.mine]`, một hook `Stop` của người dùng và grant tin cậy của nó: cài hai lần (giống từng byte), gỡ, `config.toml` và `hooks.json` giống từng byte bản gốc |
+
+Sandbox của Codex và hook:
+- `sandbox_mode` mặc định của `codex exec` (chỉ đọc): hook đầu phiên vẫn gọi được hub trên 127.0.0.1, ghi được nhật ký trong `<repo>/.ctxhub/sessions/` và danh sách phiên trong `<CTXHUB_CONFIG_DIR>/sessions/` (ngoài workspace). Hook không bị sandbox của tool giới hạn; chính `apply_patch` thì bị từ chối ("writing is blocked by read-only sandbox").
+- `workspace-write`: không đo được ở đây, vì sandbox của Codex lồng trong `sandbox-exec` ngoài làm mọi lệnh ghi file thất bại. Phiên A và B chạy với `sandbox_mode = "danger-full-access"` như các phép đo của Task 25, bên trong sandbox mạng ngoài.
+- Môi trường: hook nhận nguyên biến môi trường của `codex` (`CTXHUB_CONFIG_DIR` tới được hook). Server MCP thì không: Codex lọc biến môi trường, chỉ chuyển biến có tên trong `env_vars` của mục MCP (đã thử: không có `env_vars` thì biến không tới server).
+
+Không có gì rời khỏi máy: mọi request model đi tới provider giả trên 127.0.0.1, mọi lệnh `codex` nằm trong sandbox chặn mạng ngoài, hub là hub tạm.
