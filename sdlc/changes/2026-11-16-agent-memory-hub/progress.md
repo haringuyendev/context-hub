@@ -368,3 +368,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Hai hỏi "sao rồi em?": Task 25 chưa xong. Subagent đã tạo `scripts/hook-probe/codex/` (chưa commit) và chưa báo kết quả; chưa biết Codex hỗ trợ hook nào. Controller không đụng các file đó. Không có commit mới ngoài nhật ký.
 - Còn dở: Task 25 (chờ subagent), Task 26–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi. Task 25 chưa tick.
 - Rủi ro: như mục trước.
+
+### 2026-11-17 — Hai + Claude (Task 25 lượt đầu, còn ba câu chưa trả lời)
+- Lượt đầu của Task 25 (11a0178): Codex CLI 0.169.0 có đủ năm sự kiện hook (`SessionStart`, `UserPromptSubmit`, `SessionEnd` đã chạy thật và có stdin; `PostToolUse`, `Stop` mới thấy ở schema), khai báo MCP stdio trong `config.toml`, đọc `AGENTS.md` và skill, có `session_id` và `cwd`; cài gói qua `codex plugin marketplace add` + `codex plugin add` nhưng hook của gói vẫn cần mã tin cậy `hooks.state`. Chưa xác định: context từ hook có tới model không; `Stop` có giữ agent làm tiếp được không; tên tool thật khi đọc và sửa file (Codex sửa bằng `apply_patch`, đọc qua shell).
+- Subagent làm lệch lời dặn, đã ghi ledger và báo Hai: chạy 2 phiên `codex exec` trong thư mục cấu hình tạm dù được dặn dừng khi chưa đăng nhập; cả hai bị từ chối 401 trước khi có đầu ra của model, không tốn quota, nhưng prompt giả một dòng đã rời máy tới nhà cung cấp; ba lệnh chỉ đọc (`codex --help`, `features list` hai lần) chạy trên cấu hình thật trước khi đặt thư mục tạm. Task không ghi gì vào `~/.codex`.
+- Ruling: trả lời ba câu còn mở bằng một nhà cung cấp model giả chạy trên máy (ghi lại những gì Codex gửi, trả lời bằng tool call dựng sẵn), không dùng đăng nhập của Hai; nếu không làm được trong mức công hợp lý thì dừng và xin Hai một phiên có đăng nhập. Đã gửi lại subagent, kèm lệnh cấm gửi bất cứ gì ra ngoài máy. Đang chạy.
+- Còn dở: Task 25 (lượt hai), Task 26–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi. Task 25 chưa tick.
+- Rủi ro: Codex còn đọc `~/.agents/` ngoài `CODEX_HOME`, nên thư mục cấu hình tạm chưa cô lập hoàn toàn; phần gợi ý theo file và nhật ký sửa file có thể không áp được cho Codex.
