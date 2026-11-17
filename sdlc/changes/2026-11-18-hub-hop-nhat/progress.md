@@ -32,3 +32,13 @@ links: {}
 - Không có commit mã.
 - Còn dở: đọc ba báo cáo → đề xuất cách chia change và thứ tự → viết spec.
 - Rủi ro: báo cáo của subagent là bản tóm tắt, cần đối chiếu lại với mã ở những điểm định dựa vào khi thiết kế.
+
+### 2026-11-18 — Hai + Claude (ba báo cáo nghiên cứu đã về; kiểm một điểm trên máy)
+- Ba báo cáo ở `.ai-sdlc/sdd/2026-11-18-hub-hop-nhat/research/`: `context-mode.md` (commit 99c5f38), `deja-vu.md` (621cef8), `gitnexus.md` (85e7d84). Chưa đối chiếu lại với mã, trừ điểm dưới đây.
+- Điểm chính của từng báo cáo: context-mode: benchmark của chính tác giả cho thấy plugin không giảm chi phí phiên (+2% đến +34%); hook sau tool của nó thay mọi kết quả tool MCP trên 4.096 byte bằng một con trỏ. deja-vu: trí nhớ do agent tự viết gần như không được dùng (9 lần ghi so với 3.793 lần tự đưa vào); giá trị nằm ở sổ phiên tự ghi từ hook và gói chuyển giao không cần model. GitNexus: luồng chạy tính sẵn, cạnh có độ tin cậy, phân tích ảnh hưởng có trần; không có trích route ASP.NET, entity EF hay khái niệm tính năng nghiệp vụ.
+- Đã kiểm trên máy Hai với bản context-mode đang cài (2.2.0): một lượt `claude -p` bật cả hub lẫn context-mode, gọi `hub_projects` một lần. Model nhận 422 byte (một con trỏ vào index của context-mode) thay cho 14.408 byte hub trả về, rồi phải gọi `ToolSearch` và `ctx_search` để lấy lại. Vậy trong cấu hình Claude Code thật của Hai (cả hai plugin cùng bật), mọi câu trả lời của hub trên khoảng 4 KB đều bị thay; benchmark "chỉ hub" không mô tả cấu hình đó.
+- Cũng thấy: tool của hub và của context-mode ở dạng tải chậm trong Claude Code (model phải gọi `ToolSearch` trước), nên hướng dẫn ghi trong mô tả tool không tới được model cho tới khi nó tự tìm.
+- Tư vấn của advisor đã nhận: sửa thước đo trước (đáp án mẫu, chạy ≥3 lần, chỉ số chi phí cho Codex, biến thể có cả context-mode và deja); chia thành các lát nhỏ, mỗi lát một spec và một con số phải đạt; lát đầu là làm gọn câu trả lời của hub và tra tính năng theo từ khóa.
+- Không có commit mã.
+- Còn dở: Hai chọn thứ tự các lát; viết spec cho lát đầu.
+- Rủi ro: mã mới cần nhánh và worktree riêng, vì hook Codex và plugin Claude Code đang chạy trực tiếp từ worktree này; hai commit 1b52932 và 03b0395 chưa qua review range.
