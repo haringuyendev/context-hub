@@ -439,3 +439,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer kiểm lại (4711797..0080010), chỉ đọc; chưa có kết quả. Task 26 chưa tick.
 - Còn dở: review lại Task 26; Task 27–28; Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex thật không. `next` không đổi.
 - Rủi ro: tên `hai` còn trong bộ dựng test có từ trước Task 26 (`tests/plugin-hook-harness.ts`), chưa đổi.
+
+### 2026-11-17 — Hai + Claude (Task 26 xong, Task 27 đang chạy)
+- Task 26 qua review lại (4711797..0080010): lỗi "sửa ma" đã hết, bốn chỉnh nhỏ đã xong, không lỗi Critical/Important mới. Task 26 đã tick (ac54f82). Bước 5 của plan ("phiên Codex thật") được làm với nhà cung cấp giả theo ruling; chưa có phiên Codex có đăng nhập nào và chưa cài gì vào `~/.codex` thật. Minor ghi ledger.
+- Task 27 (kiểm chứng hook và cấu hình của Antigravity `agy` 1.5.9) đã giao subagent, base ac54f82, chưa có kết quả. Ruling (ghi ledger): không gì được rời máy ngay từ lệnh đầu; ngoài `--version`/`--help` và đọc file đi kèm bản cài, mọi lệnh `agy` chạy trong hồ sơ sandbox chặn mạng; không đăng nhập, không đọc credential, không sửa `~/.gemini` hay `~/.antigravity`; nếu `agy` không chạy được một lượt mà không gọi nhà cung cấp hoặc không có đăng nhập của Hai thì dừng, trả lời bằng tài liệu đi kèm, ghi phần còn lại là chưa xác định và báo cần gì từ Hai.
+- Còn dở: Task 27 (chờ), Task 28; review range mới (Task 21–28); Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex thật không. `next` không đổi.
+- Rủi ro: Antigravity có thể không có hệ thống hook, khi đó bản cho `agy` chỉ gồm tool MCP và hướng dẫn; có thể cần một phiên có đăng nhập của Hai để trả lời hết các câu hỏi.
