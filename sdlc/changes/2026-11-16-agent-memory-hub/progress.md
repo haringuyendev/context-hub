@@ -566,3 +566,13 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đang chạy: 5 câu với `agy -p --mode plan` (không dùng cờ bỏ qua hỏi quyền).
 - Còn dở: kết quả `agy`; giảm chi phí tool của hub (`hub_projects` gọn, kết quả tìm kiếm gọn, tra tính năng theo từ khóa, hướng dẫn dừng sớm) rồi đo lại; các việc chờ Hai như cũ.
 - Rủi ro: ở trạng thái hiện tại, bật hub cho Codex làm câu hỏi về code tốn token hơn là không bật.
+
+### 2026-11-18 — Hai + Claude (agy không giao diện; benchmark Claude Code: hub, context-mode, deja)
+- `agy -p --mode plan`, 5 câu ở `dhs-studio`: 3 câu không ra câu trả lời vì chế độ không giao diện tự từ chối tool cần quyền (2 lần tool MCP của hub, 1 lần lệnh shell), 1 câu lỗi 503 phía Google, chỉ câu mốc trả lời được; khoảng 34k token nền mỗi câu. Không đánh giá được hub qua đường này.
+- Hai nhắn: "anh cần so sánh benmark của context hub, context mode và deja khi sử dụng cho claude code trên folder medviet! hỏi cùng câu hỏi!". Đã chạy `claude -p` (Sonnet 5.5) ở `~/MedViet`, 5 câu × 4 cấu hình (không công cụ nhớ, chỉ hub, chỉ context-mode, chỉ deja), mỗi cấu hình tắt mọi plugin/hook/MCP khác (`--setting-sources ""`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`), cấm tool sửa file, chỉ cấp tool đọc. Script và kết quả thô: `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/bench-2026-11-18/` (git-ignored).
+- Tổng 5 câu: mốc 290 s / $0,40; hub 140 s / $0,49; context-mode 257 s / $0,40; deja 323 s / $0,40. Token đầu vào cộng dồn gần bằng nhau (739k–775k).
+- Theo câu: API kê đơn: cả bốn đều grep, hub không được gọi (mốc 17 s, hub 40 s, context-mode 24 s, deja 68 s và chỉ ra tên handler). Ảnh hưởng đăng nhập: hub 18 s (3 `hub_search`) so với 153–184 s của ba cấu hình kia, nhưng câu trả lời của hub tự ghi mức "có thể" và không có phần frontend. Phiên cũ ở `dhs-studio`: hub 15 s (ghi chú #39), deja 15 s (nhiều phiên hơn), context-mode không tìm thấy gì. Lịch sử `his-server`: chỉ context-mode trả lời được.
+- Hạn chế của phép đo: danh sách quyền `Bash(git log:*)` không khớp `git -C <đường dẫn> log` nên `git` bị từ chối ở cả bốn cấu hình (2–5 lần mỗi câu ở ba câu sau); context-mode vượt qua bằng `ctx_execute`, nên câu lịch sử thiên về nó. Mỗi câu chỉ chạy một lần. Mở ở `~/MedViet` (thư mục cha) nên hub không có khối trạng thái đầu phiên. Chưa kiểm độ đúng của câu trả lời "ảnh hưởng".
+- `hub_projects` vẫn trả 16 KB; `hub_timeline` trả kết quả lớn tới mức model định dùng python để đọc.
+- Còn dở: Hai quyết có chạy lại ba câu bị ảnh hưởng với quyền `git` rộng hơn không; giảm chi phí tool của hub rồi đo lại; chọn điểm của deja để mang sang; các việc chờ Hai như cũ.
+- Rủi ro: benchmark dùng tài khoản Claude của Hai (20 lượt, khoảng $1,7 theo số Claude Code báo).
