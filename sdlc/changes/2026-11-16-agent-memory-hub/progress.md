@@ -139,3 +139,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 ### 2026-11-17 — Hai + Claude (Task 17, implementer đang sửa)
 - Implementer của Task 17 đang sửa file trong cây làm việc cho fix round 1 (`plugin/core/events/tool.ts`, `tests/plugin-folder.test.ts`), chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
 - Còn dở, rủi ro và `next`: như mục trước. Checkbox Task 17 chưa tick vì chưa qua review lại.
+
+### 2026-11-17 — Hai + Claude (Task 17 xong, Task 18 đang chạy)
+- Task 17 fix round 1 (62f33d6): file trong repo git lồng không còn bị ghi thành việc của thư mục cha; 492 test pass, tsc sạch. Review lại: đã hết, không lỗi mới. Task 17 đã tick trong plan.md (055269a).
+- Task 18 (repo đi theo file được chạm, R25/R26/R28) đã giao implementer bằng model mạnh, base 055269a, chưa có kết quả. Đã dặn: `plugin/` đang chạy thật trong Claude Code của Hai nên không để mã dở dang hay in debug.
+- Còn dở: Task 18 (chờ, rồi review), Task 19, review range mới, Task 15 Step 2–5, #8, các Nit. `next` không đổi.
+- Rủi ro: trong lúc Task 18 sửa `plugin/`, phiên Claude Code mới của Hai chạy mã chưa review.
