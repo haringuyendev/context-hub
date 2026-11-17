@@ -549,3 +549,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Chưa làm: phiên Codex và Antigravity thật với model thật; `log scrub` trên hub thật.
 - Còn dở và `next`: như cũ, trừ việc cài hai gói đã xong.
 - Rủi ro: nếu worktree này bị xóa hoặc dời, hook và MCP của Codex hỏng cho tới khi cài lại từ checkout khác; bản Antigravity là bản chụp, sửa `plugin/` thì phải cài lại; `agy -p` không giao diện từ chối tool MCP của hub nếu không cấp quyền.
+
+### 2026-11-17 — Hai + Claude (Codex chậm lúc trả lời: chặn trần hub_search; đang thử câu hỏi thật)
+- Hai báo: thử Codex thấy ổn nhưng chậm ở lúc trả lời; `agy` mở ở `~/MedViet` treo ở "Calling MCP tool...". Đo trên máy Hai: hook Codex 40–160 ms mỗi lần, hub trả tool trong vài mili giây; log tool cho thấy Codex gọi `hub_search` lấy 100 kết quả hai lần và 50 một lần (khoảng 45 KB JSON mỗi lần 100 kết quả, 9 KB cho 20). Cấu hình Codex của Hai có 22 MCP server và nhiều hook khác; chưa đo phần đó.
+- Hai nhắn: "Em sửa cái số 1 rồi test thử lại với nhiều loại câu hỏi với codex và agy giúp anh nhé!". Sửa (1b52932, `fix: hub_search returns at most 20 hits per call`): `SEARCH_MAX = 20` trong `src/queries/search.ts`, mô tả tool nói rõ trần và cách thu hẹp. Test mới RED (thiếu export) → GREEN; `bun test` 667 pass / 0 fail, `tsc` sạch. Hub thật đã khởi động lại, `/health` 200.
+- Đang chạy: 5 loại câu hỏi với Codex thật (`codex exec -s read-only`, repo `dhs-studio`), sau đó với `agy -p --mode plan`; đo thời gian, số lần gọi hub, token. Đây là các phiên có đăng nhập đầu tiên, theo yêu cầu của Hai; không dùng cờ bỏ qua hỏi quyền của `agy`.
+- Còn dở: kết quả thử; các việc chờ Hai như cũ.
+- Rủi ro: `agy -p` không giao diện có thể từ chối tool MCP của hub, khi đó chỉ kiểm được phần hook tự động.
