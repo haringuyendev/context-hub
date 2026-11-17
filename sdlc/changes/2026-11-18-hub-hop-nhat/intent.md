@@ -43,7 +43,7 @@ Giả định của Claude (chưa phải lời anh Hai):
 
 ## Open questions
 - Repo gốc và giấy phép (tra ngày 2026-11-18 qua metadata công khai, chưa đọc mã):
-  - deja đang cài trên máy anh Hai là bản 0.16.7 của `github.com/vshulcz/deja-vu` (Go, MIT; bản mới nhất v0.24.2). Repo anh Hai gửi, `github.com/acoyfellow/deja` (TypeScript, MIT), là một dự án khác trùng tên. Nghiên cứu repo nào, hay cả hai?
+  - deja đang cài trên máy anh Hai là bản 0.16.7 của `github.com/vshulcz/deja-vu` (Go, MIT; bản mới nhất v0.24.2). Repo anh Hai gửi, `github.com/acoyfellow/deja` (TypeScript, MIT), là một dự án khác trùng tên. Anh Hai đã chốt (2026-11-18): nghiên cứu bản đang cài trên máy, tức `vshulcz/deja-vu`.
   - context-mode: `github.com/mksglu/context-mode`, giấy phép Elastic-2.0 (xem được mã, có điều kiện sử dụng).
   - gitnexus: `github.com/abhigyanpatwari/GitNexus`, giấy phép PolyForm-Noncommercial-1.0.0 (chỉ cho dùng phi thương mại). Anh Hai đã trả lời: đang dùng cho cá nhân.
 - Context Hub sẽ dùng giấy phép nào khi mở mã nguồn, và trong repo hiện có gì phải gỡ trước khi công khai (quy ước riêng của `his-server` trong `engine/`, tên và ví dụ lấy từ MedViet trong test và tài liệu)?
