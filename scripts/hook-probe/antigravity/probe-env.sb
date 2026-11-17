@@ -1,0 +1,24 @@
+;; macOS sandbox profile for the Antigravity (`agy`) probes.
+;; 1. Network: nothing leaves the machine except loopback and unix sockets (same shape as the Codex profile).
+;; 2. Files: the owner's real configuration and credential directories are neither readable nor writable,
+;;    so even if `agy` ignored the temporary HOME it could not touch them. Paths come in as parameters
+;;    (nothing is hard-coded here):
+;;      sandbox-exec -D H_GEMINI=$HOME/.gemini -D H_ANTIGRAVITY=$HOME/.antigravity -D H_CODEX=$HOME/.codex \
+;;        -D H_AGENTS=$HOME/.agents -D H_CTXHUB=$HOME/.ctxhub -D H_CTXCFG=$HOME/.config/ctxhub \
+;;        -D H_KEYCHAINS=$HOME/Library/Keychains -f probe-env.sb <command>
+(version 1)
+(allow default)
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*"))
+(allow network-outbound (remote unix-socket))
+;; Name resolution on macOS goes through mDNSResponder (a different process, outside this sandbox), so a
+;; lookup of an external host name could leave the machine even though the connect would be blocked.
+(deny mach-lookup (global-name "com.apple.dnssd.service"))
+(deny mach-lookup (global-name "com.apple.networkd"))
+(deny file-read* file-write* (subpath (param "H_GEMINI")))
+(deny file-read* file-write* (subpath (param "H_ANTIGRAVITY")))
+(deny file-read* file-write* (subpath (param "H_CODEX")))
+(deny file-read* file-write* (subpath (param "H_AGENTS")))
+(deny file-read* file-write* (subpath (param "H_CTXHUB")))
+(deny file-read* file-write* (subpath (param "H_CTXCFG")))
+(deny file-read* file-write* (subpath (param "H_KEYCHAINS")))

@@ -1,0 +1,6 @@
+{
+  "turns": [
+    { "call": { "name": "call_mcp_tool", "args": { "ServerName": "probe-plugin_plugin-echo", "ToolName": "probe_echo", "Arguments": { "text": "hi" } } } },
+    { "text": "FAKE-FINAL" }
+  ]
+}

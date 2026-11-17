@@ -211,3 +211,141 @@ Các lệnh Codex đọc thư mục `~/.agents/` của người dùng ngay cả 
 - Cấp tin cậy qua TUI; `plugin add` có tự cấp tin cậy khi dùng nguồn Git hay marketplace từ xa không (với nguồn local thì không: hook plugin ra `untrusted`); `config/batchWrite` đã thử cho hook người dùng, chưa thử cho hook plugin (hash `<a>/<b>`); hook plugin chưa từng được thấy chạy trong `codex exec`, nên tuyến plugin còn chưa được chứng minh.
 - Hành vi của `notify` (không cần nữa vì `Stop` đạt).
 - Windows/Linux: chỉ đo trên macOS x64.
+
+# Hợp đồng hook Antigravity CLI (`agy`) 1.5.9 (đã kiểm chứng với model giả cục bộ)
+
+- `agy --version`: 1.5.9 (binary Go một file, `~/.local/bin/agy`, khoảng 230 MB). `bun --version`: 1.3.11. Ngày đo: 2026-11-17, macOS (Darwin 24.6.0).
+- Gói cài không có thư mục tài liệu rời. Tài liệu có sẵn **nhúng trong binary** (đọc bằng `strings -a` trên file `agy`, không chạy gì): trang "Lifecycle Hooks (`hooks.json`)", "MCP Servers (`mcp_config.json`)", "Plugins", "JSON Configuration Files", "Customization Elements/Roots", skill `migrate-agent-settings`, và toàn bộ changelog (cũng là đầu ra của `agy changelog`). Nguồn bằng chứng, xếp theo độ tin cậy:
+  - **[quan sát]** thấy chạy thật trên máy này: `agy -p` (một lượt, và hai lượt qua `--input-format stream-json`), `agy mcp add/list`, `agy plugin validate/install/list`, với `HOME` tạm, model giả cục bộ, repo git tạm chỉ có file giả.
+  - **[tài liệu đi kèm]** văn bản nhúng trong binary, chưa thấy chạy.
+  - **[chưa xác định]** không đo được.
+- **Có gì rời máy không: không.** Mọi lệnh `agy` cần chạy một lượt, một lệnh con đọc cấu hình hoặc cài plugin đều chạy trong `sandbox-exec` với `scripts/hook-probe/antigravity/probe-env.sb`: chặn mọi kết nối ra ngoài trừ loopback và unix socket, chặn tra cứu tên miền (`com.apple.dnssd.service`), và chặn đọc/ghi các thư mục cấu hình thật của chủ máy (`~/.gemini`, `~/.antigravity`, `~/.codex`, `~/.agents`, `~/.ctxhub`, `~/.config/ctxhub`, `~/Library/Keychains`), đường dẫn truyền vào bằng tham số, không ghi cứng. Kiểm bằng `check-sandbox.ts` chạy trong chính profile đó: địa chỉ TEST-NET `192.0.2.1` bị chặn sau 15 ms (`FailedToOpenSocket`), một tên `.invalid` thất bại sau 16 ms (`ConnectionRefused`), loopback trả 200, đọc sáu thư mục thật đều `EPERM`. Các lệnh `agy` chạy **ngoài** sandbox chỉ là: `agy --version`, `agy --help`, `agy <mcp|plugin|changelog|install> --help`, `agy mcp add --help`, `agy plugin validate --help`, và hai lệnh `agy plugin install --help` và `agy plugin import --help` (trợ giúp không được hỗ trợ cho hai lệnh này: `install` coi `--help` là đường dẫn và báo "install target must be a directory: --help", không làm gì thêm; đầu ra của `import --help` không được đọc lại).
+- Model là **một server giả** (`fake-gemini.ts`, nghe `127.0.0.1`, nói Gemini API `:streamGenerateContent`, ghi mỗi request vào file) nối bằng đường chính thức mà changelog của `agy` ghi: `modelProvider: "gemini"` trong `settings.json` (truyền bằng cờ `--settings '{"modelProvider":"gemini"}'`, "never saved"), `GEMINI_API_KEY` (giá trị giả) và `GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:<cổng>`. Không đăng nhập, không dùng token thật; không có thông tin đăng nhập nào được sao chép. Cô lập cấu hình: `HOME` trỏ vào thư mục tạm có hiệu lực (`agy mcp add` ghi `<HOME tạm>/.gemini/config/mcp_config.json`, thư mục thật không đổi; nhờ profile, dù `agy` có phớt lờ `HOME` cũng không chạm được thư mục thật). Không cần biến môi trường riêng nào ngoài `HOME` (cùng `TMPDIR`, `XDG_CONFIG_HOME` trỏ vào thư mục tạm).
+- Mọi phép đo hành vi dưới đây là với **model giả**: thứ tự message, vị trí văn bản chèn và hành vi `Stop` do `agy` quyết định phía máy khách nên khả năng cao đúng với model thật; model thật có chọn công cụ và đối số như kịch bản hay không thì chưa đo.
+
+| mục | kết quả | bằng chứng | hệ quả cho Task 28 |
+|---|---|---|---|
+| 1. Hook đầu phiên / mỗi prompt / sau tool đọc-sửa file / dừng lượt / kết thúc phiên; cấu hình ở đâu; định dạng stdin | **đạt một phần**: có đầu phiên, sau tool, dừng lượt; **không có** hook "mỗi prompt" riêng và **không có** hook kết thúc phiên | [quan sát] Sáu sự kiện: `SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse`, `PostToolUse`, `Stop`, cả sáu thấy chạy trong `agy -p`. `agy plugin validate` với hook `SessionEnd`: `unknown event "SessionEnd" is ignored (events: SessionStart, PreInvocation, PostInvocation, Stop, PreToolUse, PostToolUse)`; `agy plugin install` bản plugin Claude của repo: `SessionEnd hooks skipped: there is no SessionEnd event` và `UserPromptSubmit hooks skipped: there is no UserPromptSubmit event`; probe `SessionEnd` không bao giờ chạy. `SessionStart` chạy **một lần cho mỗi hội thoại mới**, không chạy khi `--continue`. Hook "mỗi prompt": `PreInvocation` chạy trước **mỗi lần gọi model**; `invocationNum` về 0 ở đầu mỗi message người dùng (hai prompt trong một phiên `stream-json`: 0,1 rồi 0) và `lastUserInput` đổi theo prompt, nên "lần `PreInvocation` đầu của một message" = `invocationNum == 0`. `Stop` chạy khi kết thúc mỗi lượt (`executionNum` 0 ở mỗi message mới), không phải cuối phiên. Cấu hình đọc từ ba nơi [quan sát]: `hooks.json` ở gốc plugin đã cài, `<HOME>/.gemini/config/hooks.json` (toàn cục), `<repo>/.agents/hooks.json` (dự án); tên hook ở khoá cấp cao nhất, mỗi hook có mảng theo sự kiện (xem "Cấu hình mẫu"). `SessionStart`, `PreInvocation`, `PostInvocation`, `Stop`: danh sách phẳng; `PreToolUse`, `PostToolUse`: nhóm `{matcher, hooks:[…]}` (khớp tài liệu đi kèm). | `eventOf` ánh xạ: `SessionStart`→`session_start`; `PreInvocation` với `invocationNum==0`→`prompt` (bỏ qua các lần khác); `PostToolUse`→`tool`; `Stop`→`stop`. **Không có `session_end`**: cần quyết định ở Task 28 (ví dụ ghi ghi chú tự động ở mỗi `Stop`, đã có cờ chống lặp theo `conversationId`). `SessionStart` không chạy khi tiếp tục hội thoại: nếu chưa phát khối trạng thái cho `conversationId` đó thì phát ở `PreInvocation` đầu tiên. |
+| 2. Hook nào đưa văn bản vào ngữ cảnh model, định dạng stdout | **đạt** cho `SessionStart`, `PreInvocation`, `PostInvocation`, `Stop`; **không** cho `PreToolUse`, `PostToolUse` | [quan sát, model giả] Stdout `{"injectSteps":[{"systemMessage":{"systemMessage":"PROBE-…-7391"}}]}`. Trong body request `POST /v1beta/models/<model>:streamGenerateContent?alt=sse` (mảng `contents`), mỗi lần chèn là một message vai **`user`**, bọc: `The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\nThe following system message was injected by a <Sự kiện> hook:\nPROBE-<SỰ KIỆN>-7391\n</SYSTEM_MESSAGE>`. Vị trí: `SessionStart` ở 1 (ngay sau message người dùng ở 0, `<USER_REQUEST>…`), `PreInvocation` ở 2; cả hai còn nguyên ở các request sau (bền trong lịch sử hội thoại). `PostInvocation` (chạy sau mỗi lần gọi model, kể cả lần gọi tool): văn bản hiện ở request kế tiếp, ngay sau message `functionCall` của model. `Stop` trả `continue` + `reason`: xem dòng 3. `PostToolUse` in `injectSteps` (dù tài liệu nói chỉ nhận `{}`) và `PreToolUse` in `{"decision":"allow","reason":"PROBE-…"}`: **không** văn bản nào trong số đó xuất hiện ở bất kỳ request nào. [tài liệu đi kèm] `injectSteps` còn nhận `{"userMessage":"…"}`, `{"errorMessage":{"userMessage":"…"}}`; `metadata.user_markdown` hiển thị cho người dùng mà model không đọc; `terminationBehavior` `"terminate"`/`"force_continue"` (chưa thử). | Khác Claude Code/Codex: không có `additionalContext` mà là `injectSteps[].systemMessage.systemMessage`. `AgentAdapter.context(event, text)` cho `session_start`/`prompt` trả `{injectSteps:[{systemMessage:{systemMessage:text}}]}`. **Gợi ý theo file đọc (PostToolUse) không đưa được vào ngữ cảnh bằng đường trực tiếp**; đường vòng chưa thử: `PostToolUse` ghi vào sổ, `PostInvocation` hoặc `PreInvocation` kế tiếp đọc sổ và chèn (stdin của `PostInvocation` không có thông tin tool). Giữ khối ngắn: văn bản bền trong lịch sử nên mỗi prompt chèn thêm là cộng dồn. |
+| 3. Hook dừng lượt có giữ agent làm tiếp được không | **đạt** | [quan sát, model giả] Lần 1 hook `Stop` in `{"decision":"continue","reason":"PROBE-STOP-7391"}`: `agy` gửi request thứ hai tới model; request chứa lịch sử cộng một message vai `user` ở cuối `The following is a <SYSTEM_MESSAGE> …\nStop hook blocked termination: PROBE-STOP-7391\n</SYSTEM_MESSAGE>`. Lần 2 hook in `{}` và phiên kết thúc (`Stop` chạy 2 lần: `executionNum` 0 rồi 1). **Lưu ý:** tài liệu nói `continuationActive` là `true` sau khi một hook `Stop` đã giữ agent làm tiếp; quan sát thấy `false` ở lần `Stop` thứ hai (`executionNum` 1). Không dựa vào `continuationActive`. [tài liệu đi kèm] mọi giá trị khác `"continue"` cho phép dừng; `terminationReason` ∈ `NO_TOOL_CALL`, `MAX_INVOCATIONS`, `MAX_FORCED_INVOCATIONS`, `MAX_TOKEN_BUDGET_EXCEEDED`, `ERROR`, `USER_CANCELED`, `TERMINAL_STEP_TYPE`, `TERMINAL_CUSTOM_HOOK`, `INJECTED_RESPONSE`; có giới hạn số lần ép tiếp (`MAX_FORCED_INVOCATIONS`). | Hook `Stop` nhắc agent viết ghi chú: in `{"decision":"continue","reason":"<nhắc>"}` ở lần đầu của lượt. Chống lặp bằng `executionNum > 0` hoặc sổ theo `conversationId`, không bằng `continuationActive`. `terminationReason != "NO_TOOL_CALL"` (lỗi, bị huỷ) nên bỏ qua việc ép tiếp. |
+| 4. Thời gian tối đa mỗi hook | **đạt** | [quan sát] Hook `PreInvocation` ghi một tick mỗi 500 ms. Với `"timeout": 2`: ticks 0,5/1,0/1,5 s rồi bị cắt (không có tick 2,0 s). Không đặt `timeout`: tick 59 ở 29,6 s là tick cuối, tick 60 (30,0 s) không có: **mặc định 30 s**. Hết hạn thì tiến trình bị giết nhưng `agy` **không** huỷ lượt (hook `PreInvocation` thứ hai vẫn chạy sau đó). [tài liệu đi kèm] `timeout` là số nguyên giây, mặc định 30; hook chạy đồng bộ, chặn vòng lặp của agent; hook plugin import từ Claude mặc định 60 s (changelog); plugin Claude của repo giữ `timeout` 5 và 30 khi cài (quan sát: `hooks.json` sinh ra có `"timeout": 5` và `30`). Không có sự kiện `SessionEnd` nên không có giới hạn 1 s như Claude Code/Codex. | Giữ `timeout` tường minh 5 s cho `SessionStart`/`PreInvocation`/`PostToolUse` và 30 s cho `Stop`, như bản Claude Code. Mỗi hook chặn vòng lặp: hook `PreInvocation` chạy **mỗi lần gọi model** nên phải thoát sớm khi `invocationNum != 0` (độ trễ đúng vào đường găng của mỗi lần gọi). |
+| 5. Khai báo MCP server stdio | **đạt** | [quan sát] `agy mcp add --env PROBE_OUT=<dir> hubprobe -- bun <script>` ghi `<HOME>/.gemini/config/mcp_config.json`: `{"mcpServers":{"hubprobe":{"command":"…/bun","args":["<script>"],"disabled":false,"env":{"PROBE_OUT":"<dir>"}}}}`; `agy mcp list` đọc lại (`NAME TYPE STATUS COMMAND/URL`). Plugin có `mcp_config.json` cùng dạng ở gốc plugin; server của plugin được đăng ký với tên `<plugin>_<server>` (`probe-plugin_plugin-echo`), và server giả ghi nhận `initialize` (`clientInfo.name:"antigravity-client"`, `protocolVersion:"2025-11-25"`), `notifications/initialized`, `tools/list`, một gọi `server/discover` trước `initialize` (server trả `method not found` mà không sao), rồi `tools/call`. Thư mục làm việc của server plugin = thư mục plugin đã cài. Phía model [quan sát, model giả]: tool MCP không xuất hiện thành tool riêng mà qua tool chung **`call_mcp_tool`** với `{ServerName:"probe-plugin_plugin-echo", ToolName:"probe_echo", Arguments:{"text":"hi"}}`; tên server và tên tool được liệt kê trong system prompt (khối `<mcp_servers>`, tool ở mục `Lazy`). Cuộc gọi chạy được (`tools/call` tới server), và `PreToolUse`/`PostToolUse` bắn với `toolCall.name:"call_mcp_tool"` và `toolCall.args` như trên. [tài liệu đi kèm] cũng có transport HTTP (`url`, hoặc `serverUrl`); SSE kiểu cũ không hỗ trợ. | Cầu nối `plugin/bin/mcp-bridge.ts` khai báo được y như Claude Code (`command`/`args`), không cần biến môi trường (cầu nối đọc cấu hình từ thư mục cấu hình của hub). Tên tool hub mà model thấy là `ToolName` bên trong `call_mcp_tool`, không phải tên toàn cục; mô tả tool và `instructions` theo vai phải nằm ở nơi model thấy được (rules/skill của plugin). Hook `PreToolUse`/`PostToolUse` cho MCP có tên `call_mcp_tool`, cần ánh xạ nếu muốn nhận ra tool của hub. |
+| 6. File hướng dẫn, skill, prompt | **đạt** cho `AGENTS.md`/`GEMINI.md` và skill; rules lẻ chưa chứng minh; prompt tuỳ chỉnh chưa thử | [quan sát] Nội dung vào **system prompt** (`systemInstruction`), trong khối `<user_rules>`: `<HOME>/.gemini/GEMINI.md` (nhãn `<RULE[user_global]>`), `<repo>/AGENTS.md` và `<repo>/GEMINI.md` (nhãn bằng đường dẫn tuyệt đối), và `rules/AGENTS.md` trong plugin đã cài. Skill: `skills/<tên>/SKILL.md` (frontmatter `name`, `description`) ở `<HOME>/.gemini/config/skills/`, `<repo>/.agents/skills/` và `skills/` của plugin: system prompt liệt kê `- <tên> (<đường dẫn SKILL.md>): <description>`, **thân** skill không có trong prompt (tải theo nhu cầu). File lẻ `<HOME>/.gemini/config/rules/g-rule.md` và `<repo>/.agents/rules/p-rule.md` (không frontmatter) **không** vào prompt. [tài liệu đi kèm] gốc tuỳ biến toàn cục là `~/.gemini/config/`, dự án là `.agents/` (cũng `.agent/`, `_agents/`, `_agent/`); lệnh/workflow `commands/`, `workflows/` của plugin không nạp. | Hướng dẫn cho agent: đặt trong plugin `rules/AGENTS.md` (khuyến nghị trong tài liệu đi kèm) và/hoặc `skills/<tên>/SKILL.md`; không cần sửa `AGENTS.md` của dự án. Bốn skill hiện có (`ask`, `index`, `note`, `remember`) cài được nguyên vẹn (quan sát khi cài bản plugin Claude: "4 installed"). |
+| 7. `session_id` và thư mục làm việc trong dữ liệu hook | **đạt** | [quan sát] Stdin thật của cả sáu sự kiện có `conversationId` (UUID, cùng giá trị trong cả phiên và trong biến môi trường `ANTIGRAVITY_CONVERSATION_ID` của tiến trình hook plugin) và `cwd` (đường dẫn đã giải symlink: `/private/tmp/…` khi truyền `/tmp/…`); còn có `workspacePaths[]`, `transcriptPath`, `artifactDirectoryPath`, `modelName`, `lastUserInput`, `hookEventName`. `cwd` trong stdin là thư mục làm việc của **agent**; thư mục làm việc của **tiến trình hook** là thư mục chứa `hooks.json` (thư mục plugin, hoặc `<repo>/.agents`). Hook plugin còn có biến môi trường `PLUGIN_ROOT`, `PLUGIN_DATA`. Không có trường `prompt`: câu người dùng là `lastUserInput` (có ở mọi sự kiện, kể cả `SessionStart`). | `sessionId` = `conversationId`, `cwd` = `cwd` (chuẩn hoá bằng `realpath` khi so với đường dẫn người dùng nhập, như Codex), `prompt` = `lastUserInput` ở `PreInvocation`. `workspacePaths[0]` là phương án dự phòng cho `cwd`. |
+| 8. Cài gói cho Antigravity không sửa tay cấu hình của người dùng | **đạt** (với plugin cục bộ; marketplace không thử) | [quan sát] `agy plugin install <thư mục plugin>` chép vào `<HOME>/.gemini/config/plugins/<tên>/`, ghi `import_manifest.json`, và in `skills: 1 installed`, `rules: 1`, `mcpServers: 1`, `hooks: 1`; `agy plugin list` thấy `(enabled, 0.0.1)`; ở lần chạy `agy -p` sau đó hook, MCP, rule, skill của plugin đều hoạt động **không có bước cấp tin cậy/xác nhận nào** (trong chế độ `-p`; TUI chưa chạy). Plugin native cần `plugin.json` ở gốc và **`hooks.json` ở gốc plugin** (`hooks/hooks.json` không được đọc). `agy plugin validate <thư mục> [--strict]` kiểm trước. Cài bản **plugin Claude Code** của repo (`.claude-plugin/plugin.json`, bản sao trong thư mục tạm) cũng chạy: chuyển `hooks/hooks.json` thành `hooks.json` ở gốc với `PostToolUse` (matcher `Read|Edit|Write|NotebookEdit` → `view_file|read_file|replace_file_content|edit_file|write_to_file|write_file|notebook_edit`), `SessionStart`, `Stop`; bỏ `UserPromptSubmit` và `SessionEnd`; đổi `${CLAUDE_PLUGIN_ROOT}/hooks/hook.ts` thành `./hooks/hook.ts`; `.mcp.json` thành `mcp_config.json` với đường dẫn tuyệt đối tới bản đã cài. Lệnh vẫn là `hook.ts --agent claude-code`. | Tuyến cài cho Task 28: **thêm plugin native** (một thư mục có `plugin.json`, `hooks.json`, `mcp_config.json`, `rules/AGENTS.md`, `skills/`) rồi `agy plugin validate --strict` và `agy plugin install <thư mục>`; không dựa vào bộ chuyển đổi Claude vì nó làm rơi `UserPromptSubmit`/`SessionEnd` và để nguyên `--agent claude-code`. Hook dùng đường dẫn tương đối (`bun ./hooks/hook.ts --agent antigravity`) vì hook chạy trong thư mục plugin. |
+
+## Hình dạng stdin của Antigravity (chỉ tên trường, giá trị giả)
+
+Mọi sự kiện, khoá camelCase, thêm các trường chung:
+
+```json
+{ "conversationId": "00000000-0000-0000-0000-000000000000", "workspacePaths": ["/tmp/repo"], "transcriptPath": "/tmp/home/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl", "artifactDirectoryPath": "/tmp/home/.gemini/antigravity-cli/brain/<id>", "modelName": "gemini-3.1-pro-low", "lastUserInput": "dummy prompt", "hookEventName": "PreInvocation", "cwd": "/tmp/repo" }
+```
+
+Riêng từng sự kiện (cộng các trường chung):
+
+- `SessionStart`: không thêm trường nào (`lastUserInput` có mặt).
+- `PreInvocation`, `PostInvocation`: `invocationNum` (0, 1, … trong một message người dùng), `initialNumSteps`.
+- `PreToolUse`: `toolCall: { id, name, args }`, `stepIdx`. Không có trường `error`.
+- `PostToolUse`: như `PreToolUse` cộng `error` (chuỗi rỗng khi thành công; cùng `toolCall.id` với `PreToolUse` của lời gọi đó).
+- `Stop`: `executionNum`, `terminationReason`, `error`, `fullyIdle`, `continuationActive`.
+
+Tên tool và đối số trong `toolCall` (quan sát: bề mặt tool mà `agy` tự khai báo cho model giả; mọi đường dẫn đều là khoá `Path`):
+
+| việc | `toolCall.name` | `toolCall.args` |
+|---|---|---|
+| đọc file | `read_file` | `{"Path":"/tmp/repo/a.txt"}` (còn `StartLine`, `EndLine`, `ByteOffset` tuỳ chọn) |
+| sửa file | `edit_file` | `{"Path":"/tmp/repo/a.txt","Target":"alpha","Replacement":"alpha2"}` |
+| ghi/ tạo file | `write_file` | `{"Path":"/tmp/repo/src/new.txt","Content":"gamma\n"}` (còn `Append`, `Overwrite`) |
+| chạy lệnh | `run_command` | `{"CommandLine":"echo x","toolSummary":"…","WaitMsBeforeAsync":500}` |
+| tool MCP | `call_mcp_tool` | `{"ServerName":"<plugin>_<server>","ToolName":"probe_echo","Arguments":{"text":"hi"}}` |
+
+Mỗi lời gọi sửa/ghi chỉ chạm **một** `Path`, nên `AgentAdapter.tool()` trả một `{kind, path}` được (không có vấn đề nhiều file như `apply_patch` của Codex). Tên cũ trong tài liệu đi kèm và trong bộ chuyển đổi (`view_file`, `replace_file_content`, `write_to_file`, `notebook_edit`, `multi_replace_file_content`) **chưa** thấy trong bề mặt tool này; nếu `matcher` chỉ liệt kê `read_file|edit_file|write_file` thì bỏ sót tên cũ nếu model khác dùng, nên đưa cả hai nhóm tên vào matcher và vào adapter.
+
+Stdout:
+
+```json
+// SessionStart / PreInvocation / PostInvocation
+{ "injectSteps": [ { "systemMessage": { "systemMessage": "PROBE-TEXT" } } ] }
+// Stop (giữ agent làm tiếp); mọi giá trị decision khác, hoặc {}, cho phép dừng
+{ "decision": "continue", "reason": "PROBE-TEXT" }
+// PreToolUse (tài liệu đi kèm; reason không tới model theo quan sát)
+{ "decision": "allow" }
+// PostToolUse
+{}
+```
+
+## Cấu hình mẫu (đã được `agy plugin validate`, `agy plugin install` và `agy -p` chấp nhận)
+
+Plugin native `plugin/`-kiểu (thư mục gốc plugin), cấu trúc đã cài và chạy được:
+
+```text
+<plugin>/plugin.json          # {"name":"…","version":"…","description":"…"}
+<plugin>/hooks.json           # ở gốc plugin, không phải hooks/hooks.json
+<plugin>/mcp_config.json
+<plugin>/rules/AGENTS.md
+<plugin>/skills/<tên>/SKILL.md
+```
+
+`hooks.json` (tên hook ở khoá cấp cao nhất; lệnh chạy bằng `sh -c` trong thư mục chứa file):
+
+```json
+{
+  "medviet-context-hub": {
+    "SessionStart": [ { "type": "command", "command": "bun ./hooks/hook.ts --agent antigravity", "timeout": 5 } ],
+    "PreInvocation": [ { "type": "command", "command": "bun ./hooks/hook.ts --agent antigravity", "timeout": 5 } ],
+    "PostToolUse": [ { "matcher": "read_file|edit_file|write_file", "hooks": [ { "type": "command", "command": "bun ./hooks/hook.ts --agent antigravity", "timeout": 5 } ] } ],
+    "Stop": [ { "type": "command", "command": "bun ./hooks/stop.ts", "timeout": 30 } ]
+  }
+}
+```
+
+Chú ý: đặt `"hooks"` làm khoá cấp cao nhất kiểu Claude Code là sai (được nạp như một hook tên `hooks`, theo tài liệu đi kèm và cảnh báo của `agy plugin validate`).
+
+`mcp_config.json` (gốc plugin hoặc `<HOME>/.gemini/config/mcp_config.json`):
+
+```json
+{ "mcpServers": { "context-hub": { "command": "bun", "args": ["./bin/mcp-bridge.ts"], "env": {} } } }
+```
+
+(đường dẫn tương đối: **chưa thử**; bộ chuyển đổi Claude ghi đường dẫn tuyệt đối tới bản đã cài, đó là dạng đã được thấy chạy.)
+
+Lệnh cài, đã chạy: `agy plugin validate <thư mục> --strict`, `agy plugin install <thư mục>`, `agy plugin list`.
+
+## Antigravity có / Antigravity không có (so với plugin Claude Code)
+
+Mức bằng chứng: "[giả]" = thấy trong request gửi cho model giả cục bộ, chưa thấy với model thật.
+
+Antigravity có:
+- Khối trạng thái đầu phiên: `SessionStart` + `injectSteps` (message vai `user` bọc `<SYSTEM_MESSAGE>`, bền trong hội thoại) [giả]. Chỉ ở hội thoại **mới**.
+- Recall theo prompt: `PreInvocation` (lần có `invocationNum == 0`) + `lastUserInput` + `injectSteps` [giả].
+- Nhật ký sửa file: `PostToolUse` với `edit_file`/`write_file`, đường dẫn `toolCall.args.Path` [quan sát].
+- Nhắc viết ghi chú khi dừng lượt: `Stop` `decision:"continue"` + `reason` [giả].
+- Công cụ MCP của hub: khai báo stdio `mcpServers`, gọi qua `call_mcp_tool` [quan sát/giả].
+- Hướng dẫn và skill: `rules/AGENTS.md`, `skills/<tên>/SKILL.md` trong plugin [quan sát].
+- Cài bằng lệnh: `agy plugin install` [quan sát].
+
+Antigravity không có:
+- Hook kết thúc phiên (`SessionEnd`): không tồn tại [quan sát]; nên ghi chú tự động cuối phiên phải đổi cách (ví dụ ở mỗi `Stop`).
+- Hook "mỗi prompt" riêng (`UserPromptSubmit`): không tồn tại [quan sát]; thay bằng `PreInvocation` lọc `invocationNum == 0`.
+- Gợi ý theo file đọc đưa thẳng vào ngữ cảnh: `PostToolUse` không chèn được văn bản [giả]; đường vòng qua `PostInvocation`/`PreInvocation` chưa thử.
+- `SessionStart` khi tiếp tục hội thoại (`--continue`) [quan sát].
+- `continuationActive` đáng tin cậy (quan sát thấy `false` khi tài liệu nói `true`).
+
+## Antigravity đọc gì ngoài `HOME` tạm
+
+Trong thư mục `HOME` tạm, `agy` tự tạo `~/.gemini/antigravity-cli/` (`brain/`, `builtin/skills/`, …) và đọc `<HOME>/.gemini/config/`, `<HOME>/.gemini/GEMINI.md`. Profile `probe-env.sb` chặn đọc/ghi các thư mục cấu hình thật của chủ máy nên không phép đo nào phụ thuộc vào chúng; việc `agy` có cố đọc chúng khi bị chặn không được ghi lại. Không có biến môi trường cấu hình riêng nào được dùng ngoài `HOME`, `GEMINI_API_KEY`, `GOOGLE_GEMINI_BASE_URL` (giá trị giả/loopback). Chuỗi biến môi trường khác trong binary (`ANTIGRAVITY_CONFIG_REL_DIR`, `ANTIGRAVITY_EXECUTABLE_DATA_DIR`, `AGY_LLM_GATEWAY_URL`) có tồn tại nhưng không được dùng và không rõ tác dụng.
+
+## Chưa kiểm được (Antigravity)
+
+- **Mọi điều ở mục 2, 3 và các bảng tên tool** đo với model giả (cùng dạng wire Gemini API, tên model `gemini-3.1-pro-preview` do `agy` tự chọn), không phải model thật. Việc model thật có đọc/nghe theo văn bản `<SYSTEM_MESSAGE>` đó, có chọn `read_file`/`edit_file`/`write_file` hay chạy lệnh shell (`run_command` với `cat`, `sed`, `tee`, patch) để đọc/sửa file, có dùng tên tool cũ (`view_file`, `replace_file_content`, `write_to_file`, `multi_replace_file_content`) hay không: chưa đo. Cần một phiên đăng nhập thật của chủ máy để xác nhận (xem dưới).
+- Giao diện TUI tương tác chưa được chạy; chỉ `agy -p` và `--input-format stream-json`. Không biết TUI có hỏi cấp tin cậy cho hook plugin/dự án, hay `/hooks` hiển thị gì.
+- `PostInvocation` có thể dùng để chèn gợi ý theo file (đã thấy chèn được, nhưng stdin không có thông tin tool) và `PostToolUse` ghi sổ cho `PreInvocation` kế tiếp: chưa thử.
+- Hành vi khi hook thoát khác 0, in không phải JSON, hoặc in `decision:"deny"`/`terminationBehavior`: chưa thử (và chưa thử `PreToolUse` trả `overwrite`).
+- Hook `SessionStart` toàn cục (`~/.gemini/config/hooks.json`) và dự án (`.agents/hooks.json`) thấy chạy và `cwd` tiến trình hook đúng như bảng; biến môi trường `PLUGIN_ROOT`/`PLUGIN_DATA` chỉ xác nhận cho hook của plugin cài.
+- `agy mcp add --type http`, MCP `url`/`serverUrl`, đường dẫn tương đối trong `mcp_config.json` của plugin, thư mục làm việc của server MCP toàn cục: chưa thử.
+- `agy plugin install plugin@marketplace`, `agy plugin import claude|gemini`, `agy plugin link`: chưa thử (cần mạng hoặc đọc `~/.claude`, `~/.gemini` thật).
+- Các `terminationReason` khác `NO_TOOL_CALL`; `SessionStart` khi `--conversation <id>`; hai hội thoại song song cùng thư mục.
+- Rules lẻ (`rules/*.md`) có frontmatter; `GEMINI.md` ở thư mục con; thứ tự ưu tiên giữa nhiều nguồn rule.
+- Tên công cụ và hành vi trên Windows/Linux, và các biến thể `agy` khác (Antigravity IDE, Antigravity 2.0, `antigravity-ide/`): chỉ đo macOS, `agy` 1.5.9.
+- **Một phiên thật của chủ máy cần xác nhận:** (1) chạy `agy` thật (đã đăng nhập) trong một repo thử với plugin probe cài bằng `agy plugin install`, hỏi một câu cần đọc một file rồi sửa một file, rồi đọc `$PROBE_OUT/PostToolUse-*.json` để xem `toolCall.name`/`args` thật; (2) hỏi một câu thường để xem khối `injectSteps` của `SessionStart`/`PreInvocation` có tới model và model có theo hay không; (3) chạy TUI để xem có hộp thoại tin cậy hook plugin; (4) chạy `agy --continue` để xác nhận `SessionStart` không chạy lại. Lệnh để tái hiện: xem `scripts/hook-probe/antigravity/` (`make-fixture.ts`, `run-scenario.sh`, `scenarios/`).
