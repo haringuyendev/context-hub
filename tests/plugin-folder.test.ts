@@ -176,12 +176,42 @@ describe("a folder that is not a git repo", () => {
     expect(j).toMatchObject({ start_head: "", start_dirty: [], edited: [] });
   });
 
-  test("an edit outside the folder, in a nested repo's folder or in .ctxhub is not recorded", async () => {
+  test("an edit outside the folder or in .ctxhub is not recorded", async () => {
     const root = await makeFolder();
     await start(root);
     await edit(root, ".ctxhub/notes/x.md");
     await edit(root, "../elsewhere.txt");
     expect(JSON.parse(readFileSync(join(root, ".ctxhub", "sessions", "sess-a.json"), "utf8")).edited).toEqual([]);
+  });
+
+  test("a file in a nested git repo is not the folder's work: not journaled, not hinted, not in any note", async () => {
+    const root = await makeFolder();
+    mkdirSync(join(root, "inner", "src"), { recursive: true });
+    mkdirSync(join(root, "inner", ".git")); // a .git entry is what makes it a repo
+    writeFileSync(join(root, "inner", "src", "x.cs"), "class X {}");
+    // the hub knows a note about that path, so a hint would show if the hook looked it up
+    await h.postNote(h.noteInput(1, { repo: NAME, branch: "", commit: "", refs: { files: ["inner/src/x.cs"], symbols: [], features: [], tickets: [] } }));
+    await start(root);
+    const journal = () => JSON.parse(readFileSync(join(root, ".ctxhub", "sessions", "sess-a.json"), "utf8"));
+
+    expect((await edit(root, "inner/src/x.cs")).stdout).toBe("");
+    expect((await read(root, "inner/src/x.cs", "sess-a")).stdout).toBe("");
+    expect(journal().edited).toEqual([]);
+    expect(journal().file_hinted).toEqual([]);
+
+    await edit(root, "a.txt"); // the folder's own file is still recorded
+    expect(journal().edited).toEqual(["a.txt"]);
+    writePending(root, noteText({ "Đang làm dở": "Việc của thư mục" }));
+    await stop(root);
+    const note = (await state()).notes[0];
+    expect(note.refs.files).toEqual(["a.txt"]);
+    // a second session ends with un-noted edits: its auto note lists the folder's own file only
+    await start(root, "sess-b");
+    await edit(root, "inner/src/x.cs", "sess-b");
+    await edit(root, "chương/b c.txt", "sess-b");
+    await h.runHook(hookInput(root, "SessionEnd", { reason: "other" }, "sess-b"), env());
+    const after = await until(state, (v) => v.unwritten.length > 0);
+    expect(after.unwritten.map((u) => u.files)).toEqual([["chương/b c.txt"]]);
   });
 
   test("a folder that is gone or renamed while a session is open keeps the hooks silent", async () => {

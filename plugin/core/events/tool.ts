@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentAdapter } from "../adapters.ts";
 import { hub } from "../hub.ts";
@@ -22,6 +22,14 @@ function inside(base: string, path: string): string | null {
   return rel.split(sep).join("/");
 }
 
+/** Whether a directory between `path` and `root` (root excluded) has a `.git` entry: the file belongs to a nested repo. File system only, no process. */
+function inNestedRepo(root: string, path: string): boolean {
+  for (let dir = dirname(path); dir !== root && dir !== dirname(dir); dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return true;
+  }
+  return false;
+}
+
 /** Records edits in the journal and, the first time a file is touched in the session, shows what the hub knows about it. */
 export async function onTool(a: AgentAdapter, input: any): Promise<string | null> {
   const touched = a.tool(input);
@@ -32,6 +40,7 @@ export async function onTool(a: AgentAdapter, input: any): Promise<string | null
   const real = realPath(resolve(cwd, touched.path));
   const rel = inside(ctx.root, real);
   if (!rel || inside(realPath(ctx.workdir), real)) return null;
+  if (ctx.git === false && inNestedRepo(ctx.root, real)) return null; // a nested repo's file is that repo's, not the folder's
 
   const sessionId = a.sessionId(input) || NO_SESSION;
   if (!loadJournal(ctx, sessionId)) await startJournal(ctx, sessionId);
