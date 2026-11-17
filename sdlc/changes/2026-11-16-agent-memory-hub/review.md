@@ -34,3 +34,39 @@ Lượt sửa (1c4c61c, 2026-11-17): một subagent sửa #1, #2, #3, #5, #6, #7
 
 ## Verdict
 Ready to merge: With fixes — Kiến trúc vững và có test tốt (ngân sách thời gian của hook, không mất ghi chú, tra cứu an toàn với ký tự đặc biệt, giới hạn byte, sao lưu và khôi phục). Phải sửa #1 và #5 trước khi Task 15 đụng repo thật, #2 và #3 trước khi merge, có quyết định về #7, và sửa ghi chép ở #9.
+
+# Review bổ sung: Task 16–19 (R25–R31)
+Range: 1ecf64b..7234c65. Reviewer: subagent độc lập (Claude Fable 5.2, model mạnh nhất có sẵn). Ngày: 2026-11-17. Pass và mức độ theo REVIEW.md.
+
+Reviewer đọc mọi hunk code và test của package theo bốn lượt, chạy `bun test` (514 pass, 0 fail) và `bunx tsc --noEmit` (sạch) với thư mục cấu hình và dữ liệu tạm, chạy một phép thử trên thư mục tạm. Chưa mở: hunk plan.md/progress.md, `engine/setup.ts`, `src/mcp.ts`, `src/admin.ts` (chỉ một dòng), thân `src/notes.ts`, `plugin/core/server.ts`, `plugin/core/adapters.ts`, `plugin/hooks/hooks.json`, phần lớn `tests/plugin-hook-harness.ts`, `docs/local-run.md` ngoài hunk.
+
+## Findings
+| # | Pass | Mức | File:line | Vấn đề và vì sao quan trọng | Status |
+|---|---|---|---|---|---|
+| 13 | Bugs | Important | `engine/git.ts:68`; `engine/build.ts:131` | Index của repo git lấy tên từ git (đoạn cuối của origin, không có thì tên thư mục), không lấy tên đã ghi danh. Dùng `--name`, hoặc `--move` sang thư mục khác tên, hoặc repo theo đường dẫn có thêm remote khác tên, thì index rơi vào một repo ma: repo đã ghi danh mãi ghi "index: chưa có" và job index nền chạy lại ở mỗi lần mở phiên và mỗi lần chạm đầu. Chưa có test nào index sau `--name`. | open |
+| 14 | Bugs | Important | `src/repos.ts:87,99-100` | Repo ghi danh theo đường dẫn mà sau đó có remote thì không chuyển được: ghi danh lại bị `repo_name_taken`, thêm `--move` bị `repo_has_origin`. Plugin chỉ chạy được chừng nào `.ctxhub/repo.json` còn; sau `git clean -fdx`, sang máy mới hay ở bản clone khác, trí nhớ của repo bị kẹt sau một cái tên không ai ghi danh lại được. Máy anh Hai có 4 backend thuộc loại này. Chiều ngược lại (repo có origin bị mất remote) cũng kẹt như vậy. (Nâng từ minor hoãn của Task 16.) | open |
+| 15 | Bugs | Important | `src/queries/memory.ts:173-187` (code cũ, lộ ra do `plugin/core/events/stop.ts`) | Hai checkout của cùng một origin trong một phiên che ghi chú của nhau: `repoState` giữ một ghi chú có lời cho mỗi `session_id`, mà phiên ở thư mục cha giờ nộp mỗi checkout một ghi chú cùng `session_id`. Ghi chú viết cho nhánh `feat-b` không bao giờ hiện trong khối trạng thái của checkout đó (vẫn tìm được qua gợi ý theo file và tìm kiếm). | open |
+| 16 | Compliance | Important | `engine/enroll.ts:131-133` | Worktree hoặc bản sao của một repo không có remote nhận khoá đường dẫn riêng, thành một repo khác trong hub, và cùng `--name` thì bị từ chối. R2 (các checkout dùng chung ghi chú) vì vậy không đúng với 4 backend không có remote, dù R29 nói mọi tính năng áp dụng đủ. Đây là hệ quả của cách định danh trong R29, không phải lỗi code. Hai lựa chọn: định danh theo đường dẫn của worktree chính (`git-common-dir`), hoặc chấp nhận và ghi rõ trong README. | open |
+| 17 | Bugs | Nit | `plugin/hooks/stop.ts:7` | Chú thích ghi việc nộp bị giới hạn 5 repo; thực tế chỉ lời nhắc bị giới hạn. | open |
+| 18 | Bugs | Nit | `tests/engine-enroll.test.ts:82` | Khẳng định còn lại giờ vô nghĩa vì chuỗi "no-origin" chứa "origin". | open |
+| 19 | Bugs | Nit | `engine/folder.ts:25` | Giới hạn 20.000 file được lấp theo thứ tự sắp xếp, nên `.venv/`, `.aws/` và tương tự đứng trước và có thể chiếm hết chỗ của file thật. | open |
+| 20 | Bugs | Nit | `engine/enroll.ts:121` | `enroll --all ~/MedViet` giờ báo lỗi cho chính thư mục cha chưa có commit và thoát mã 1. | open |
+| 21 | Compliance | Nit | `plugin/core/session-index.ts` | Khối trạng thái hiện một lần cho mỗi thư mục gốc, không phải mỗi repo, nên hai checkout của một origin tốn hai khối. | open |
+
+Nit vượt cap: 2 (không ghi thành dòng).
+
+Rà yêu cầu của reviewer: đạt — R25, R26, R28, R30, R31 (test của R31 yếu: kiểm ghi chú do chính test nộp). R27 đạt, có các điểm lệch chủ ý được chấp nhận: thứ tự nhắc là "chưa từng nhắc trước" thay cho "việc mới nhất trước"; `sessionRepos` thay bằng `stopWork`/`touchedRepos`; tra cứu lọc theo repo đã chạm (chặt hơn plan); repo chỉ có commit ngoài repo mở phiên chờ ghi chú cuối phiên. R29 đạt trừ #13, #14, #16. Mọi test nêu tên trong Task 16–19 có mặt và pass. R1–R24 không thụt lùi (R4, R9, R17 giữ); R2 và R11 chỉ bị ảnh hưởng qua #13–#16. Khẳng định test cũ bị đổi: đúng những chỗ đã có ruling, đều ở `tests/engine-enroll.test.ts`.
+
+Ruling trong ledger (từ dòng "Amendment 2026-11-17"): xác nhận hết; riêng câu hỏi "có nên giới hạn `/api/recall` theo repo ở phía server" trả lời là nên, không chặn merge. Hai finding còn mở của review trước: #4 nặng hơn một chút (cùng 1,7 giây giờ gánh tới 5 repo và việc thu ghi chú không giới hạn; đã giảm nhẹ bằng in trước rồi gửi sau); #8 cùng loại nhưng rộng hơn (khối trạng thái ở lần chạm đầu cũng không ghi vào `journal.injected`).
+
+Cần kiểm trong Task 15 (thêm): thời gian hook dừng lượt với 5 repo thật; cuối phiên với khoảng 30 thư mục gốc; tên file lưu ở dạng Unicode tách dấu (một file có thể bị liệt kê hai lần); phiên đầu sau khi khởi động máy (hub chưa lên thì repo mở phiên không có khối trạng thái); tool chạy song song làm mất một mục của chỉ mục phiên; chi phí token của một khối trạng thái cho mỗi checkout đã chạm; chi phí mỗi prompt ở `~/MedViet` (4 tiến trình git và một lần gọi hub).
+
+## Declined to judge
+- Chính `~/MedViet` không ghi danh được (chưa có commit, và có `.git` nên không phải thư mục thường): spec chọn báo lỗi, R26 lo cho phiên mở ở đó.
+- Sửa bằng lệnh shell trong repo chưa từng chạm qua tool không được ghi: R25 định nghĩa chạm là qua tool file.
+- File bị phiên khác làm bẩn sau lần chạm đầu bị tính cho phiên này: nghĩa của R7, không đổi ở range này.
+- `CTXHUB_WORKDIR` đặt toàn cục làm mọi thư mục gốc dùng chung một cache: nghĩa của biến có từ trước.
+- Dev nào cũng `--move` được repo theo đường dẫn trong project: spec không có quyền sở hữu theo repo.
+
+## Verdict
+Ready to merge: With fixes — Thiết kế "repo đi theo file", quy tắc sở hữu và việc dựng lại hook dừng lượt đều vững và có test tốt. Nhưng `--name`/`--move` làm index nằm sai tên repo, repo theo đường dẫn kẹt khi có remote, và ghi chú cùng phiên của hai checkout cùng repo che nhau, đều rơi đúng vào cách bố trí thư mục của anh Hai. Sửa #13–#15 kèm test trước khi merge; #16 cần anh Hai quyết.
