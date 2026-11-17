@@ -121,3 +121,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Hai báo nhắn nhầm về Lark Docs: không xuất gì, không gửi gì lên Lark.
 - Task 16: implementer đang sửa file trong cây làm việc (chưa commit); controller không đụng các file đó. Không có commit mới ngoài nhật ký.
 - Còn dở và rủi ro: như mục trước. `next` không đổi: build Task 16–19.
+
+### 2026-11-17 — Hai + Claude (Task 16 xong, Task 17 đang chạy)
+- Task 16 (a668eca): repo git không có remote ghi danh theo đường dẫn; `--name`, `--move`; `enroll --all` xét cả chính thư mục; `GET /api/repo?path=`. 470 test pass, tsc sạch. Review: Approved, không lỗi Critical/Important; đã tick trong plan.md (8b1ab81). Minor ghi ledger. Chưa chạy lại ghi danh trên `~/MedViet`.
+- Ruling: giữ mã lỗi cũ `missing_field:origin` (sửa câu trong plan.md cho khớp); từ chối origin bắt đầu bằng `local:`; lỗi chữ hoa/thường của đường dẫn trên macOS đưa vào Task 17 thành việc bắt buộc.
+- Task 17 (thư mục không phải git) đã giao implementer, base 8b1ab81, chưa có kết quả.
+- Còn dở: Task 17 (chờ, rồi review), Task 18–19, review range mới, Task 15 Step 2–5, #8, các Nit.
+- Rủi ro: repo ghi danh theo đường dẫn mà sau đó có remote thì chưa chuyển được sang định danh theo origin (minor, ghi ledger).
