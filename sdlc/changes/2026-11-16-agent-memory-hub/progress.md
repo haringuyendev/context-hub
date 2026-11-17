@@ -251,3 +251,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer độc lập kiểm Task 22 (b36a54b..d04a853); chưa có kết quả. Task 22 chưa tick.
 - Còn dở: review Task 22; Task 23–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: file ngoài danh sách của plan bị sửa ở Task 22 (`src/queries/search.ts`, `source.ts`, `history.ts`, `plugin/core/types.ts`); `stale` của mục tri thức là chuỗi, khác kiểu của ghi chú, reviewer đang xét.
+
+### 2026-11-17 — Hai + Claude (Task 22, fix round 1)
+- Review Task 22: Needs fixes, 3 Important: mục ghi từ trước task này không có đoạn tìm kiếm nên `hub_search` và recall theo chữ không thấy, mà báo cáo không nêu; admin xoá phiên bản mới nhất làm mục còn hiệu lực nhưng không tìm được; dấu cũ/mới được tính cho mọi mục khớp trước khi cắt còn 3, nên một mã được hàng chục mục nhắc tới tốn hàng chục lần quét bảng commit ở mỗi prompt. Phần "mục hiện hành", phạm vi repo/project, thứ tự, khoá `exclude` và sửa log được xác nhận đúng.
+- Ruling đưa thêm vào vòng sửa: dấu cũ/mới của mục tri thức dùng cùng kiểu với ghi chú (không phải câu tiếng Việt dựng sẵn), vì Task 23 hiển thị cả hai; mã chỉ được coi là "đã nêu" khi phiên bản mới nhất đang hiệu lực nhắc tới.
+- Đã gửi lại implementer (fix round 1/5), đang chạy, chưa commit. Task 22 chưa tick.
+- Còn dở: fix round 1 của Task 22 và re-review; Task 23–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: bước bù đoạn tìm kiếm chạy mỗi lần hub mở database, phải rẻ khi không thiếu gì.
