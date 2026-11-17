@@ -116,3 +116,8 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Hai yêu cầu "xuất file lark docs giúp anh": chưa gửi gì lên Lark, đang hỏi Hai muốn xuất nội dung nào và đặt ở đâu.
 - Còn dở: Task 16 (chờ implementer, rồi review), Task 17–19, review range mới, Task 15 Step 2–5, #8, các Nit.
 - Rủi ro: như mục trước; chưa tick checkbox nào của Task 16.
+
+### 2026-11-17 — Hai + Claude (Task 16 vẫn đang chạy)
+- Hai báo nhắn nhầm về Lark Docs: không xuất gì, không gửi gì lên Lark.
+- Task 16: implementer đang sửa file trong cây làm việc (chưa commit); controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Còn dở và rủi ro: như mục trước. `next` không đổi: build Task 16–19.
