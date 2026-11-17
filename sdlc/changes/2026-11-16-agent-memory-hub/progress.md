@@ -151,3 +151,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Review: Needs fixes, 3 Important: tra cứu prompt có thể đưa mục của repo phiên chưa chạm (R28); lấy khối trạng thái thất bại thì không bao giờ hiện lại (R26); hub tắt ở lần chạm đầu làm repo im lặng 10 phút và mất nhật ký sửa file (R7). Đã gửi lại implementer (fix round 1/5), đang chạy, chưa commit. Task 18 chưa tick.
 - Còn dở: fix round 1 của Task 18 và re-review; Task 19; review range mới; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: bản Task 18 chưa sửa (72330fb) đang là mã plugin chạy trong Claude Code của Hai; ba lỗi trên có thể xảy ra ở phiên thật cho tới khi fix round xong.
+
+### 2026-11-17 — Hai + Claude (Task 18 xong, Task 19 đang chạy)
+- Task 18 fix round 1 (ec14037): tra cứu prompt ở thư mục cha chỉ giữ mục của repo phiên đã chạm; khối trạng thái lấy hỏng được thử lại tối đa mỗi phút một lần; hub tắt không còn làm repo im lặng 10 phút. 503 test pass, tsc sạch. Review lại: cả ba đã hết, không lỗi Critical/Important mới. Task 18 đã tick (b9e3c61). Minor ghi ledger; p95 hook file ở thư mục cha đo 226 ms ở lượt này (trước 137 ms), cần xem lại ở Task 15.
+- Task 19 (ghi chú cho mọi repo phiên đã chạm, R27) đã giao implementer bằng model mạnh, base b9e3c61, chưa có kết quả.
+- Còn dở: Task 19 (chờ, rồi review), review range mới (1ecf64b..), Task 15 Step 2–5, #8, các Nit. `next` không đổi.
+- Rủi ro: Task 19 sửa hook dừng lượt, là hook có thể chặn phiên; plugin trên máy Hai chạy thẳng từ worktree này.
