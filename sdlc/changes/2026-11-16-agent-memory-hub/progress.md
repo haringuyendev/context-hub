@@ -135,3 +135,7 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Review: Needs fixes, 1 Important: hook đọc/sửa file ghi việc trong repo git lồng bên trong thành việc của thư mục cha. Đã gửi lại implementer (fix round 1/5), đang chạy. Task 17 chưa tick.
 - Còn dở: fix round 1 của Task 17 và re-review; Task 18–19; review range mới; Task 15 Step 2–5; #8; các Nit.
 - Rủi ro: danh sách loại trừ của thư mục thường chưa phủ hết dạng chứng chỉ và khoá (chỉ lộ tên file, minor ghi ledger).
+
+### 2026-11-17 — Hai + Claude (Task 17, implementer đang sửa)
+- Implementer của Task 17 đang sửa file trong cây làm việc cho fix round 1 (`plugin/core/events/tool.ts`, `tests/plugin-folder.test.ts`), chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Còn dở, rủi ro và `next`: như mục trước. Checkbox Task 17 chưa tick vì chưa qua review lại.
