@@ -221,3 +221,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer độc lập (a1dd036..e114ac9); chưa có kết quả. Task 21 chưa tick.
 - Còn dở: review Task 21; Task 22–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: implementer tự quyết ba điểm spec để ngỏ (hai tiêu đề khác nhau sinh cùng khoá thì thành phiên bản của cùng một mục; ghi lại không nêu trạng thái thì mục hoạt động trở lại; thay thế một mục đã nghỉ thì giữ trạng thái của nó), reviewer đang xét. Hub thật trên máy Hai vẫn chạy code cũ cho tới khi khởi động lại.
+
+### 2026-11-17 — Hai + Claude (Task 21, fix round 1)
+- Review Task 21: Needs fixes, 2 Important: khoá sinh từ tiêu đề mà trùng mục khác thì lặng lẽ ghi đè mục đó (tiêu đề dài, khác hoa/thường hay dấu câu, và mọi tiêu đề bị che vì giống secret đều ra cùng một khoá); ghi lại không nêu trạng thái làm mục đã cho nghỉ hoạt động trở lại. Phần lưu trữ, transaction, che secret, schema chỉ thêm và `hub_submit` được xác nhận tốt.
+- Ruling: khoá sinh tự động trùng mục có sẵn chỉ là ghi lại khi tiêu đề giống hệt, ngược lại từ chối 409 `key_exists`; tiêu đề bị che toàn bộ thì từ chối 422; ghi lại giữ nguyên trạng thái trước trừ khi nêu `status`.
+- Đã gửi lại implementer (fix round 1/5), kèm yêu cầu kiểm mọi truy vấn đọc `note_refs` để mục tri thức không bị trả về như ghi chú công việc. Đang chạy, chưa commit. Task 21 chưa tick.
+- Còn dở: fix round 1 của Task 21 và re-review; Task 22–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: như mục trước.
