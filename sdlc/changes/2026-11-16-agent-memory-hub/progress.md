@@ -272,3 +272,7 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 ### 2026-11-17 — Hai + Claude (Task 22, implementer đang sửa vòng 2)
 - Implementer của Task 22 đang sửa file trong cây làm việc cho fix round 2 (`src/knowledge.ts`, `src/db.ts`, test), chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
 - Còn dở, rủi ro và `next`: như mục trước. Checkbox Task 22 chưa tick vì chưa qua review lại.
+
+### 2026-11-17 — Hai + Claude (Task 22, vòng 2: implementer đang chạy lại cả suite)
+- Implementer đã sửa `src/db.ts`, `src/knowledge.ts`, `tests/server-knowledge.test.ts` trong cây làm việc và đang chờ lượt chạy đủ `bun test` kết thúc; chưa commit, chưa báo kết quả. Không có commit mới ngoài nhật ký.
+- Còn dở, rủi ro và `next`: không đổi so với mục trước. Task 22 chưa tick.
