@@ -3,7 +3,8 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: review
-next: ai-native-sdlc:fix-review — sửa #1–#3, #5–#8 trong review.md (một lượt, một subagent, một lần review lại); Task 15 cần Hai đồng ý; chờ Hai quyết việc hỗ trợ repo không có remote và thư mục không phải git
+next: chờ Hai: (1) cho chạy Task 15 trên máy thật; (2) cho đổi khẳng định ở tests/plugin-server.test.ts:192 để sửa #8; (3) quyết việc hỗ trợ repo không có remote và thư mục không phải git; (4) các Nit trong review.md → sau đó ai-native-sdlc:finish
+blocked_by: Hai quyết bốn việc ghi ở next (Task 15, #8, repo không remote/thư mục không git, Nit)
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -76,3 +77,10 @@ Build Subagent-driven, ledger tại `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/le
 
 ### 2026-11-17 — Hai + Claude (review written)
 Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 9 Important (4 Bugs: `.ctxhub/` không được loại khỏi git sau ghi danh; pull bị tính là việc của phiên; đường dẫn ngoài ASCII bị lưu dạng trích dẫn; ngân sách 1,7 giây của hook dừng lượt chưa đo. 2 Security: URL origin nguyên bản, có thể kèm credential, bị gửi lên hub; `server_url` lấy từ file trong repo ở đường chạy hook git. 3 Compliance: gợi ý theo file bật cả khi không có work-note (R15); ghi chú ở khối đầu phiên bị đưa lại ở prompt; một ruling trong ledger không khớp code) và 3 Nit. Viết review.md, mọi dòng `open`. Em nâng #6 và #8 từ ghi chú của reviewer lên Important theo hậu quả. Còn dở: lượt sửa; Task 15. Rủi ro: #1 và #5 phải sửa trước khi chạy trên repo thật.
+
+### 2026-11-17 — Hai + Claude (fix pass sau review)
+- Một lượt sửa, một subagent, commit 1c4c61c: #1 `.ctxhub/` được loại khỏi git khi ghi danh và mỗi lần nhận diện repo; #2 pull và rebase không còn bị tính là việc của phiên; #3 đường dẫn ngoài ASCII lưu đúng tên; #5 credential trong URL origin bị cắt ở plugin, lệnh ghi danh và server; #6 địa chỉ hub trong thư mục cấu hình thắng địa chỉ ghi trong repo; #7 gợi ý theo file chỉ bật khi có work-note. Mỗi finding có test đỏ rồi xanh. Một lần review lại (8961e81..1c4c61c): cả sáu đã hết, không lỗi Critical/Important mới. `bun test` 449 pass / 0 fail, `bunx tsc --noEmit` sạch.
+- Không sửa: #8 (ghi chú đầu phiên bị đưa lại ở prompt) vì bản sửa làm đỏ `tests/plugin-server.test.ts:192`; #4 (ngân sách 1,7 giây của hook dừng lượt) chờ đo ở Task 15; 3 Nit (#10–#12).
+- Ruling em tự quyết và Nit hoãn: đủ trong ledger `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/ledger.md` (các dòng `Ruling:` và `minor (deferred)`) và trong tin nhắn cuối phiên gửi Hai.
+- Còn dở: Task 15 chưa bắt đầu (cần Hai đồng ý: cài plugin vào Claude Code thật, ghi `~/.ctxhub` và `~/.config/ctxhub`, clone repo dùng một lần, chạy `claude -p`); chưa merge.
+- Rủi ro: mục tiêu "add vào bất cứ repo/folder nào" chưa đạt với repo không có remote và thư mục không phải git; bộ index lưu sai đường dẫn có dấu; `AGENTS.md` sẽ xung đột với nhánh `change/context-hub-rust` khi tích hợp.
