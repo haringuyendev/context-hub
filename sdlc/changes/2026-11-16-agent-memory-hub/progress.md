@@ -523,3 +523,11 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao review cả range 671c747..82b897f (Task 20–28, 83 file ngoài `sdlc/`, +5981/−135) cho model mạnh nhất, chỉ đọc, kèm rubric `REVIEW.md`, spec, plan và 38 dòng Ruling/minor của ledger. Chưa có kết quả.
 - Còn dở: kết quả review range → một lượt sửa → phụ lục `review.md`; khởi động lại hub thật để chạy mã mới; Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex và gói Antigravity thật không. `next` không đổi cho tới khi review range xong.
 - Rủi ro: như mục trước; hub thật đang chạy mã cũ (a3b064c), thiếu `/api/format` và các thay đổi sau đó.
+
+### 2026-11-17 — Hai + Claude (review range Task 20–28: With fixes; lượt sửa đang chạy)
+- Review cả range 671c747..82b897f (Claude Fable 5.2, chỉ đọc; `tsc` sạch; ba phép thử tạm): With fixes. 3 Important: #22 `supersedes` từ mục không active làm cả hai mục biến mất; #23 dòng `tool_log` cũ còn nguyên văn tham số chưa che; #24 knowledge chỉ che secret ở server, R37 đòi cả ở máy người nộp. 5 Nit thành hàng (#25–#29), 6 Nit không liệt kê. Đã ghi phụ lục vào `review.md`.
+- Reviewer xác nhận bằng phép thử: mở cơ sở dữ liệu schema cũ bằng mã mới không mất dữ liệu; mục retire/superseded không lọt vào phiên; đầu vào FTS đặc biệt không gây lỗi; đường của Claude Code tương đương sau khi tách.
+- Ruling (ghi ledger): #22 nộp kèm `supersedes` mà không ghi trạng thái thì thành active, kèm trạng thái không active thì từ chối; #23 thêm lệnh admin `log scrub` do chủ repo tự chạy (có `--dry-run`, chỉ in số đếm), không tự chạy, controller không chạy trên hub thật; #24 để Hai quyết (che ở cầu nối hoặc sửa R37). Nit #25–#28 hoãn; #29 (tên user test) sửa luôn.
+- Đã giao một lượt sửa (#22, #23, #29) cho subagent, test trước; đang chạy, chưa có kết quả.
+- Còn dở: kết quả lượt sửa → cập nhật Status trong `review.md`; khởi động lại hub thật; Task 15 Step 2–5; #8; #24; các Nit; Hai quyết có cài gói Codex và gói Antigravity thật không, có chạy `log scrub` trên hub thật không.
+- Rủi ro: reviewer nêu hai điều chỉ phiên thật mới trả lời: `executionNum` của agy có về 0 ở tin nhắn thứ hai không (nếu không, lời nhắc dừng lượt chỉ chạy một lần mỗi hội thoại), và Codex có bắn `PostToolUse` cho `apply_patch` thất bại không.

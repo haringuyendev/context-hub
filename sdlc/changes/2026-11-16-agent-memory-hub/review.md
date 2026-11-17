@@ -72,3 +72,41 @@ Cần kiểm trong Task 15 (thêm): thời gian hook dừng lượt với 5 repo
 
 ## Verdict
 Ready to merge: With fixes — Thiết kế "repo đi theo file", quy tắc sở hữu và việc dựng lại hook dừng lượt đều vững và có test tốt. Nhưng `--name`/`--move` làm index nằm sai tên repo, repo theo đường dẫn kẹt khi có remote, và ghi chú cùng phiên của hai checkout cùng repo che nhau, đều rơi đúng vào cách bố trí thư mục của anh Hai. Sửa #13–#15 kèm test trước khi merge; #16 cần anh Hai quyết.
+
+# Review bổ sung: Task 20–28 (lớp knowledge, chuẩn dữ liệu, Codex, Antigravity)
+
+Range: 671c747..82b897f · Reviewer: Claude Fable 5.2 (subagent, chỉ đọc) · 2026-11-17
+
+Đã đọc đủ: `src/knowledge.ts`, diff của `src/` và `plugin/`, hai installer, rubric, spec R25–R40. Đọc mẫu: thân test, tài liệu, script thử. Đã chạy: `bunx tsc --noEmit` (sạch) và ba phép thử tạm trên cơ sở dữ liệu tạm (chuỗi supersede, đầu vào FTS, mở cơ sở dữ liệu dựng bằng mã ở 671c747, giới hạn byte). Không chạy bộ test đầy đủ, không chạy `codex`/`agy`/installer.
+
+## Findings
+| # | Pass | Mức | File:line | Vấn đề và vì sao quan trọng | Status |
+|---|---|---|---|---|---|
+| 22 | Bugs | Important | `src/knowledge.ts:158-161` | Mục đã bị thay thế hoặc đã retire được nộp lại kèm `supersedes` vẫn giữ trạng thái cũ, trong khi mục đích bị đánh dấu superseded: cả hai biến mất khỏi mọi phiên, lệnh trả `{created:false}` không báo lỗi. | open |
+| 23 | Security | Important | `src/mcp.ts:41-43,65-73` | Log tool chỉ được sửa cho dòng mới; các dòng `tool_log` cũ còn giữ nguyên văn tham số (phần ghi chú, tóm tắt index, ghi chú tài liệu) chưa che secret, và bản sao lưu (`VACUUM INTO`) chép theo. | open |
+| 24 | Compliance | Important | `plugin/bin/mcp-bridge.ts` | R37 yêu cầu che secret "ở máy người nộp và ở server"; knowledge chỉ được che ở server. Với hub ở xa, nội dung chưa che rời máy. Hub trên loopback thì không lộ. | needs decision |
+| 25 | Bugs | Nit | `plugin/core/render.ts:192-194` | Ba mục knowledge có tiêu đề tiếng Việt dài trên một file: gợi ý chỉ còn một mục (hoặc chỉ tiêu đề và "còn nữa"), trong khi file đã bị đánh dấu là đã gợi ý. | needs decision |
+| 26 | Compliance | Nit | `plugin/core/events/stop.ts:27` | Lời nhắc dừng lượt ghi "xem skill remember"; Codex và Antigravity mang skill tên `ctxhub`. Cùng loại với "skill note" trong `render.ts:128`. | needs decision |
+| 27 | Bugs | Nit | `src/notes.ts:38-47` | `agent` như `"Claude Code"` hoặc `""` làm cả ghi chú bị từ chối 422 dù trường chỉ để tham khảo; mô tả tool không nêu mẫu hợp lệ. | needs decision |
+| 28 | Bugs | Nit | `src/knowledge.ts:135-136` | Tiêu đề không có chữ Latin hay số và không kèm key bị báo `invalid_field:key` dù người gọi không gửi key. | needs decision |
+| 29 | Compliance | Nit | `tests/server-knowledge.test.ts:24,549,577` | Test mới tạo user tên trùng tên chủ repo. | open |
+
+Còn 6 Nit không liệt kê thành hàng (vượt giới hạn của rubric).
+
+Thiếu test: `supersedes` từ mục không active; ký tự đặc biệt FTS với kind `knowledge`; gợi ý file mà mục đầu không vừa.
+
+Điểm mạnh được xác nhận bằng phép thử: mở cơ sở dữ liệu schema cũ bằng mã mới giữ nguyên `submissions`, `work_notes`, `chunks` (chỉ thêm cột `agent`); mục retire/superseded/phiên bản cũ không lọt vào khối trạng thái, gợi ý file hay recall; đầu vào FTS có `"`, `*`, `:`, `(`, `NEAR(` và chuỗi 100 KB không gây lỗi; đường tool và stop của Claude Code tương đương sau khi tách nhiều file; recall tệ nhất 1.970 byte.
+
+Phân loại ledger: mọi Ruling của Task 20–28 đứng vững, trừ "rewrite giữ trạng thái" khi có `supersedes` (#22) và dòng log tool cũ (#23, nâng lên Important). Các minor (deferred) đúng mức Nit; ba mục không còn áp dụng vì đã được sửa trong range.
+
+## Declined to judge
+- Mọi thứ chỉ một phiên Codex hoặc Antigravity thật, có đăng nhập, mới cho thấy; cả hai installer mới chạy với bản thay thế.
+- `executionNum` của agy có về 0 ở tin nhắn thứ hai của một hội thoại không: mọi quan sát là một lượt. Nếu không về 0, lời nhắc dừng lượt không bao giờ chạy lại và agy không có ghi chú cuối phiên.
+- Codex có bắn `PostToolUse` cho `apply_patch` thất bại không (hợp đồng ghi chưa thử); nếu có, `adapters.ts:82` ghi một lần sửa ma.
+- Hai tiến trình ghi cùng lúc: không đặt `busy_timeout`; server là một tiến trình đồng bộ và có ràng buộc UNIQUE.
+- Chi phí `staleOf` (`src/knowledge.ts:306-310`) trên index hàng nghìn commit: chưa đo.
+- `src/queries/search.ts:47` không giới hạn số từ: truy vấn 102 KB mất 9,5 giây trong `search()`; phần dựng truy vấn không đổi trong range này.
+- `docs/data-format.md` so với mã ngoài những gì test đã khẳng định; bộ test đầy đủ (không chạy).
+
+## Verdict
+Ready to merge: With fixes — Lớp knowledge, việc nâng cấp cơ sở dữ liệu và các adapter đứng vững khi thử, nhưng khai `supersedes` từ một mục không active âm thầm loại cả hai mục khỏi mọi phiên. Văn bản chưa che còn trong `tool_log` cũ và việc thiếu che ở phía máy người nộp cần quyết định của chủ repo.
