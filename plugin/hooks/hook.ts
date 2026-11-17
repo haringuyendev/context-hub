@@ -23,7 +23,7 @@ async function main(): Promise<string | null> {
   }
   const endJob = args.indexOf("--session-end-job");
   if (endJob >= 0) { // the detached process the session-end hook starts
-    await runSessionEndJob(args[endJob + 1] ?? "", args[endJob + 2] ?? "");
+    await runSessionEndJob(args[endJob + 1] ?? "", args[endJob + 2] ?? "", args[endJob + 3]);
     return null;
   }
   const agent = args[args.indexOf("--agent") + 1];

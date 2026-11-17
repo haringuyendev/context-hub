@@ -92,6 +92,14 @@ Mở Claude Code ở thư mục cha (ví dụ chứa nhiều checkout) vẫn đ�
 - Khi dừng lượt, hook nộp file ghi chú đang chờ của từng repo và, nếu có repo có việc chưa ghi chú, chặn dừng một lần duy nhất với một yêu cầu: mỗi repo một dòng gồm `project/repo`, số file và đường dẫn file ghi chú của repo đó (`<repo>/.ctxhub/notes/<session_id>.md`).
 - File ghi chú đã viết của mọi repo được nộp ở mỗi lần dừng lượt, không giới hạn. Một yêu cầu nêu tối đa 5 repo, chỉ repo có file đã sửa chưa ghi chú và đã quá 30 phút từ lần hỏi trước; repo chưa hỏi lần nào trước, rồi repo hỏi lâu nhất. Repo còn lại tới lượt ở lần dừng sau; commit ở repo khác mà không sửa file qua tool thì vào ghi chú tự động cuối phiên.
 - Khi kết thúc phiên, mọi repo phiên đã chạm (không giới hạn 5) được nộp file ghi chú đang chờ, rồi ghi một ghi chú tự động cho việc chưa ghi chú.
+- Ghi chú do plugin nộp mang trường `agent` là id của adapter đang dùng (`claude-code`); trường này chỉ để biết ai ghi, không dùng để lọc.
+
+### Mục tri thức
+
+Mục tri thức là điều còn đúng qua nhiều phiên, khác ghi chú làm việc (chỉ là việc của một phiên). Có bốn loại: `decision` (quyết định kèm lý do), `convention` (quy ước), `fact` (sự thật về hệ thống), `guide` (các bước làm một việc).
+- Ghi thế nào: agent gọi `hub_submit` với `kind: "knowledge"` và một object `knowledge` (`kind`, `title` tối đa 200 ký tự, `body` tối đa 2.000 ký tự, `key` ngắn tuỳ chọn, `repo` hoặc bỏ trống cho cả project, `refs.files`). Skill `remember` hướng dẫn việc này ("ghi lại quyết định này", "nhớ quy ước này"); lời nhắc ghi chú khi dừng lượt cũng có một dòng nhắc ghi quyết định và quy ước dùng lâu dài thành mục tri thức.
+- Hiện ở đâu: khối Context Hub đầu phiên (và lần chạm đầu một repo khác) có nhóm "Tri thức" tối đa 5 dòng, mỗi dòng loại, tiêu đề và `source`, không có nội dung; mục của repo xếp trước mục của project, và khi khối vượt 4.096 byte thì dòng tri thức bị bỏ trước ghi chú. Đọc hoặc sửa một file được mục tham chiếu thì gợi ý theo file đưa mục đó trước ghi chú: loại, tiêu đề, dòng đầu nội dung, dấu cũ/mới (repo git: số commit trong index đã đổi file từ khi mục được ghi; thư mục không phải git: theo thời điểm sửa file trên máy), `source`. Prompt nhắc tới một mục thì mục đó được đưa kèm nội dung, một lần trong phiên.
+- Thay thế và cho nghỉ: gửi lại cùng `key` để ghi phiên bản mới (bản cũ vẫn đọc được bằng `hub_get`); gửi mục mới với `supersedes: "<key cũ>"` để thay một mục; gửi lại cùng `key` với `status: "retired"` để cho nghỉ (`"active"` để đưa lại). Mục bị thay hoặc đã nghỉ không còn hiện tự động, nhưng `hub_search` vẫn tìm được, có nhãn.
 
 ## Cài cho BA (Claude Desktop)
 
@@ -112,7 +120,7 @@ Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <to
 | `hub_timeline` | Lịch sử các lần nộp và commit, lọc theo người, tính năng, ngày |
 | `hub_get` | Đọc nội dung gốc phía sau một nguồn lấy từ kết quả tool khác |
 | `hub_submit_document` | Nộp tài liệu đặc tả (.md, .txt, .docx, .pdf, tối đa 10MB) |
-| `hub_submit` | Nộp index code (`kind: "code-index"`) hoặc ghi chú cuối phiên (`kind: "session-note"`); chỉ dev/admin |
+| `hub_submit` | Nộp index code (`kind: "code-index"`) , ghi chú cuối phiên (`kind: "session-note"`) hoặc mục tri thức (`kind: "knowledge"`); chỉ dev/admin |
 
 ## Vai trò
 

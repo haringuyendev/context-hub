@@ -23,6 +23,8 @@ const TEMPLATE = resolve(import.meta.dir, "..", "..", "templates", "work-note.md
 const NOTE_RULE =
   "Chỉ dựa trên việc đã làm; không trích nguyên văn hội thoại; không chép token, mật khẩu, chuỗi kết nối hay dữ liệu bệnh nhân.";
 const KEYS = Object.keys(SECTION_TITLES) as (keyof NoteSections)[];
+const KNOWLEDGE_ASK =
+  "3. Quyết định hoặc quy ước dùng lâu dài thì ghi thêm thành mục tri thức bằng tool MCP hub_submit (kind \"knowledge\", xem skill remember), không chỉ ghi vào file ghi chú.";
 
 type Secrets = {
   redactLines(text: string, marker: (rule: string) => string): { text: string; hits: unknown[] };
@@ -69,11 +71,11 @@ export async function submitNote(ctx: RepoContext, note: WorkNoteInput): Promise
   await outboxFlush(ctx);
 }
 
-/** The fields every note of this session shares. */
-export function noteBase(ctx: RepoContext, j: Journal, work: SessionWork, refs: NoteRefs): Omit<WorkNoteInput, "auto" | "sections"> {
+/** The fields every note of this session shares; `agent` is the id of the adapter in use. */
+export function noteBase(ctx: RepoContext, j: Journal, work: SessionWork, refs: NoteRefs, agent?: string): Omit<WorkNoteInput, "auto" | "sections"> {
   return {
     project: ctx.cfg.project, repo: ctx.cfg.repo, branch: ctx.branch, commit: ctx.head,
-    session_id: j.session_id, dirty: work.dirty, refs,
+    session_id: j.session_id, dirty: work.dirty, refs, ...(agent ? { agent } : {}),
   };
 }
 
@@ -101,7 +103,7 @@ export const withNoteFields = (j: Journal): Journal => ({ ...j, noted_files: j.n
  * Submits the note file the agent wrote for this session: its sections plus the mechanical references,
  * secrets masked, cut to the limit. True when a note was queued or sent.
  */
-export async function collectPendingNote(ctx: RepoContext, j: Journal, flush = true): Promise<boolean> {
+export async function collectPendingNote(ctx: RepoContext, j: Journal, flush = true, agent?: string): Promise<boolean> {
   const file = pendingNoteFile(ctx, j.session_id);
   let raw: string;
   try { raw = readFileSync(file, "utf8"); } catch { return false; }
@@ -114,10 +116,10 @@ export async function collectPendingNote(ctx: RepoContext, j: Journal, flush = t
   let note: WorkNoteInput;
   if (secrets) {
     const masked = Object.fromEntries(KEYS.map((k) => [k, secrets.redactLines(sections[k], redactionMarker).text])) as NoteSections;
-    note = { ...noteBase(ctx, j, work, cleanRefs(refs, secrets)), auto: false, sections: fitToLimit(masked) };
+    note = { ...noteBase(ctx, j, work, cleanRefs(refs, secrets), agent), auto: false, sections: fitToLimit(masked) };
   } else {
     // without the engine's secret scan the prose cannot be checked, so only the files are sent
-    note = { ...noteBase(ctx, j, work, refs), auto: true };
+    note = { ...noteBase(ctx, j, work, refs, agent), auto: true };
   }
   outboxAdd(ctx, note);
   rmSync(file, { force: true });
@@ -148,6 +150,7 @@ export function workNoteAskFor(due: DueNote[], now: Date): string | null {
   const tail = [
     `   ${NOTE_RULE}`,
     "2. Không cần gọi tool để nộp: file được nộp ở lần dừng lượt kế tiếp. Danh sách file đã sửa do hook tự ghi.",
+    KNOWLEDGE_ASK,
   ];
   if (due.length === 1) {
     const [d] = due;
@@ -221,7 +224,9 @@ const askedAt = (j: Journal): number => {
  *   then the longest ago, then the most recent work. A session commit in another repo without an edit is left to the
  *   automatic note at session end.
  */
-export async function stopWork(cwd: string, sessionId: string, active: boolean, now: Date): Promise<{ due: DueNote[]; flush: () => Promise<void> }> {
+export async function stopWork(
+  cwd: string, sessionId: string, active: boolean, now: Date, agent?: string,
+): Promise<{ due: DueNote[]; flush: () => Promise<void> }> {
   const own = await resolveRepo(cwd);
   const roots = touchedRoots(own, sessionId);
   const collected: RepoContext[] = [];
@@ -230,7 +235,7 @@ export async function stopWork(cwd: string, sessionId: string, active: boolean, 
       if (!existsSync(pendingNoteFile(lightContext(t), sessionId))) return;
       const ctx = await contextOf(t);
       const j = ctx && loadJournal(ctx, sessionId);
-      if (ctx && j && await collectPendingNote(ctx, j, false)) collected.push(ctx);
+      if (ctx && j && await collectPendingNote(ctx, j, false, agent)) collected.push(ctx);
     } catch { /* one repo failing does not stop the others */ }
   }));
   const flush = async () => { await Promise.all(collected.map((ctx) => outboxFlush(ctx))); };

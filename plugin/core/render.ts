@@ -1,12 +1,18 @@
 import { statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { gitQuick, type RepoContext } from "./repo.ts";
-import type { FileView, NoteView, RecallItem, RepoStateView } from "./types.ts";
+import type { FileView, KnowledgeFileLine, NoteView, RecallItem, RepoStateView, Stale } from "./types.ts";
 
 const STATE_BYTES = 4096;
 const RECALL_BYTES = 2048;
 const FILE_HINT_BYTES = 1024;
 const SECTION_CHARS = 300;
+/** Knowledge lines shown in a state block. */
+const STATE_KNOWLEDGE_LINES = 5;
+/** Room a recalled knowledge body may take, so one item always fits the recall block with its title and source. */
+const RECALL_BODY_BYTES = 1100;
+/** A file hint line of a knowledge item (title, first line): short, so a few items and a note share 1,024 bytes. */
+const HINT_LINE_CHARS = 120;
 const MORE = "… còn nữa, hỏi hub để xem tiếp";
 
 const bytes = (s: string) => Buffer.byteLength(s);
@@ -35,16 +41,36 @@ export function capItems(header: string, items: string[], maxBytes: number, more
   return cutBytes(join(count, true), maxBytes);
 }
 
-/** One line of at most `SECTION_CHARS` characters. */
-function oneLine(text: string): string {
+/** One line of at most `max` characters. */
+function oneLine(text: string, max = SECTION_CHARS): string {
   const flat = text.replace(/\s+/g, " ").trim();
   const chars = [...flat];
-  return chars.length > SECTION_CHARS ? `${chars.slice(0, SECTION_CHARS).join("")}…` : flat;
+  return chars.length > max ? `${chars.slice(0, max).join("")}…` : flat;
 }
 
 const sourceLine = (source: unknown) => `source: ${JSON.stringify(source)}`;
 
 const UNKNOWN_STALE = "không kiểm được ghi chú còn đúng không";
+
+/** What staleness is counted from: a note, or a knowledge item's file refs with its last write as `created_at`. */
+type StaleSubject = Pick<NoteView, "created_at" | "commit"> & { refs: { files: string[] } };
+
+const commitsStale = (n: number) => n === 0 ? "chưa có commit nào đổi các file này từ khi ghi chú" : `${n} commit đã đổi file này từ khi ghi chú`;
+
+/** The hub's count worded as `localStale` words a local one; null when the hub sent none (an item with no file refs). */
+function hubStale(s: Stale | undefined): string | null {
+  if (!s) return null;
+  return "unknown" in s ? UNKNOWN_STALE : commitsStale(s.commits);
+}
+
+/**
+ * Staleness of a knowledge item that names `file`. A folder counts it locally by modification time, as for a note; a git
+ * checkout has no commit of the item to count from, so the hub's count (commits of the index after the item) is worded.
+ */
+async function knowledgeStale(ctx: RepoContext, k: KnowledgeFileLine, file: string): Promise<string | null> {
+  if (ctx.git === false) return localStale(ctx, { created_at: k.updated_at, commit: "", refs: { files: [file] } });
+  return hubStale(k.stale);
+}
 
 /** Modification time of a note's file inside the folder; null when it is gone, not a file, or outside the folder. */
 function mtimeOf(ctx: RepoContext, file: string): number | null {
@@ -59,7 +85,7 @@ function mtimeOf(ctx: RepoContext, file: string): number | null {
 }
 
 /** A folder has no commits: the files of `note` that were modified after the note was written. */
-function folderStale(ctx: RepoContext, note: NoteView): string {
+function folderStale(ctx: RepoContext, note: StaleSubject): string {
   const since = Date.parse(note.created_at);
   const times = note.refs.files.map((f) => mtimeOf(ctx, f)).filter((t): t is number => t !== null);
   if (times.length === 0 || !Number.isFinite(since)) return UNKNOWN_STALE;
@@ -68,7 +94,7 @@ function folderStale(ctx: RepoContext, note: NoteView): string {
 }
 
 /** Whether the files of `note` changed in this checkout since the note's commit, counted with local git; in a folder, by modification time. */
-export async function localStale(ctx: RepoContext, note: NoteView): Promise<string> {
+export async function localStale(ctx: RepoContext, note: StaleSubject): Promise<string> {
   if (ctx.git === false) return folderStale(ctx, note);
   const unknown = UNKNOWN_STALE;
   const files = note.refs.files;
@@ -76,7 +102,7 @@ export async function localStale(ctx: RepoContext, note: NoteView): Promise<stri
   const out = await gitQuick(ctx.root, ["rev-list", "--count", `${note.commit}..HEAD`, "--", ...files.map((f) => `:(literal)${f}`)]);
   const n = out === null ? NaN : Number(out);
   if (!Number.isInteger(n)) return unknown;
-  return n === 0 ? "chưa có commit nào đổi các file này từ khi ghi chú" : `${n} commit đã đổi file này từ khi ghi chú`;
+  return commitsStale(n);
 }
 
 async function renderNote(ctx: RepoContext, n: NoteView): Promise<string> {
@@ -103,12 +129,30 @@ export async function renderState(ctx: RepoContext, s: RepoStateView, indexing: 
   const notes = await Promise.all(s.notes.map((n) => renderNote(ctx, n)));
   const unwritten = s.unwritten.map((u) =>
     `- phiên ${u.session_id.slice(0, 8)} (${u.created_at.slice(0, 10)}) đã sửa ${u.files.length} file, chưa có phần lời. ${sourceLine(u.source)}`);
-  return capItems(header, [...notes, ...unwritten], STATE_BYTES, MORE);
+  // last, so the cap drops them before any note; the heading rides on the first one so it never stands alone
+  const knowledge = (s.knowledge ?? []).slice(0, STATE_KNOWLEDGE_LINES).map((k, i) =>
+    `${i === 0 ? "Tri thức (hỏi hub để đọc nội dung):\n" : ""}${knowledgeTitle(k)}\n  ${sourceLine(k.source)}`);
+  return capItems(header, [...notes, ...unwritten, ...knowledge], STATE_BYTES, MORE);
+}
+
+const knowledgeTitle = (k: { kind: string; title: string }, max = SECTION_CHARS) => `- [${k.kind}] ${oneLine(k.title, max)}`;
+
+/** A recalled knowledge item: kind, title, its body (cut so the item always fits the block), staleness, source. */
+function renderRecalledKnowledge(it: RecallItem): string {
+  const full = (it.body ?? it.snippet).split(/\r?\n/).filter((l) => l.trim() !== "").map((l) => `  ${l.trim()}`).join("\n");
+  const cut = cutBytes(full, RECALL_BODY_BYTES);
+  const lines = [knowledgeTitle({ kind: it.item_kind ?? it.kind, title: it.title })];
+  if (full) lines.push(cut === full ? full : `${cut}…`);
+  const stale = hubStale(it.stale);
+  if (stale) lines.push(`  ${stale}`);
+  lines.push(`  ${sourceLine(it.source)}`);
+  return lines.join("\n");
 }
 
 /** `ctx`: the checkout a note's staleness is counted in; a function when the items come from several repos. */
 export async function renderRecall(ctx: RepoContext | ((it: RecallItem) => RepoContext), items: RecallItem[]): Promise<string> {
   const rendered = await Promise.all(items.map(async (it) => {
+    if (it.kind === "knowledge") return renderRecalledKnowledge(it);
     const lines = [`- [${it.kind}] ${oneLine(it.title)}`, `  ${oneLine(it.snippet)}`];
     if (it.note) lines.push(`  ${await localStale(typeof ctx === "function" ? ctx(it) : ctx, it.note)}`);
     lines.push(`  ${sourceLine(it.source)}`);
@@ -127,9 +171,21 @@ async function renderHintNote(ctx: RepoContext, n: NoteView): Promise<string> {
   return lines.join("\n");
 }
 
+/** A knowledge item that names the file, as the file hint shows it: kind, title, first line of the body, staleness, source. */
+async function renderHintKnowledge(ctx: RepoContext, k: KnowledgeFileLine, file: string): Promise<string> {
+  const lines = [knowledgeTitle(k, HINT_LINE_CHARS)];
+  if (k.first_line.trim()) lines.push(`  ${oneLine(k.first_line, HINT_LINE_CHARS)}`);
+  const stale = await knowledgeStale(ctx, k, file);
+  if (stale) lines.push(`  ${stale}`);
+  lines.push(`  ${sourceLine(k.source)}`);
+  return lines.join("\n");
+}
+
 export async function renderFileHint(ctx: RepoContext, f: FileView): Promise<string> {
   const header = `# Context Hub: ${f.path}${f.features.length ? ` (${f.features.join(", ")})` : ""}`;
-  let out = capItems(header, await Promise.all(f.notes.map((n) => renderHintNote(ctx, n))), FILE_HINT_BYTES, MORE);
+  const knowledge = await Promise.all((f.knowledge ?? []).map((k) => renderHintKnowledge(ctx, k, f.path)));
+  const notes = await Promise.all(f.notes.map((n) => renderHintNote(ctx, n)));
+  let out = capItems(header, [...knowledge, ...notes], FILE_HINT_BYTES, MORE);
   if (out.endsWith(MORE)) return out;
   for (const c of f.commits) { // commits only fill what the notes left over
     const line = `- ${c.hash.slice(0, 8)} ${c.date.slice(0, 10)} ${c.author}: ${oneLine(c.message)}\n  ${sourceLine(c.source)}`;

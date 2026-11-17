@@ -16,6 +16,8 @@ import { stopWork, workNoteAskFor, type DueNote } from "../core/events/stop.ts";
 import { NO_SESSION } from "../core/events/session-start.ts";
 import { folderRoot } from "../core/repo.ts";
 
+/** This script is registered for Claude Code only (hooks.json, `Stop`). */
+const ADAPTER = ADAPTERS["claude-code"]!;
 const TEMPLATE = resolve(import.meta.dir, "..", "templates", "summary.md");
 /** Whole-run budget: the hub is down or slow, the hook still ends before the 2 seconds R17 allows. */
 const BUDGET_MS = 1700;
@@ -95,14 +97,14 @@ async function main(): Promise<Outcome> {
   const active = input.stop_hook_active === true;
   let work: { due: DueNote[]; flush: () => Promise<void> } = { due: [], flush: NOTHING_TO_SEND };
   try {
-    const sessionId = ADAPTERS["claude-code"].sessionId(input) || NO_SESSION;
-    work = await stopWork(cwd, sessionId, active, new Date());
+    const sessionId = ADAPTER.sessionId(input) || NO_SESSION;
+    work = await stopWork(cwd, sessionId, active, new Date(), ADAPTER.id);
   } catch { /* the BA note below does not depend on the work note */ }
   if (active) return { flush: work.flush };
   const ba = await baNoteReason(cwd);
   // no await from here on: the repos named in the ask are marked only when the block is printed
   const reasons = [workNoteAskFor(work.due, new Date()), ba].filter((r): r is string => !!r);
-  return { out: reasons.length ? ADAPTERS["claude-code"].block(reasons.join("\n\n")) : undefined, flush: work.flush };
+  return { out: reasons.length ? ADAPTER.block(reasons.join("\n\n")) : undefined, flush: work.flush };
 }
 
 const started = Date.now();

@@ -98,4 +98,49 @@ describe("hook latency", () => {
     console.log(`file hook p95 (ms) from a parent folder over ${RUNS} runs:`, Math.round(p95(times)));
     expect(p95(times)).toBeLessThan(P95_LIMIT_MS);
   }, 180_000);
+
+  test("p95 of the hooks is still under 300 ms with 50 knowledge items", async () => {
+    for (let n = 1; n <= 50; n++) {
+      const res = await fetch(`${h.url}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${h.token}` },
+        body: JSON.stringify({
+          jsonrpc: "2.0", id: n, method: "tools/call",
+          params: {
+            name: "hub_submit",
+            arguments: {
+              kind: "knowledge", project: "medviet",
+              knowledge: {
+                ...(n % 5 === 0 ? {} : { repo: "his" }), key: `quy-uoc-ke-don-${n}`, kind: "convention",
+                title: `Quy ước kê đơn thuốc số ${n}`, body: `Nội dung quy ước kê đơn thuốc số ${n}.\n${"Chi tiết. ".repeat(40)}`,
+                refs: { files: [`F${n % 10}.cs`] },
+              },
+            },
+          },
+        }),
+      });
+      const body = (await res.json()) as any;
+      if (body.result?.isError) throw new Error(body.result.content[0].text);
+    }
+    const timings: Record<"session start" | "prompt" | "file", number[]> = { "session start": [], prompt: [], file: [] };
+    for (let i = 0; i < RUNS; i++) {
+      const session = `lat-kn-${i}`;
+      const start = await h.runHook(h.sessionStart(root, session));
+      const prompt = await h.runHook(h.prompt(root, "nhắc lại quy ước kê đơn thuốc", session));
+      const file = await h.runHook({
+        session_id: session, cwd: root, hook_event_name: "PostToolUse", tool_name: "Read", tool_input: { file_path: join(root, "F1.cs") },
+      });
+      for (const run of [start, prompt, file]) expect(run.code).toBe(0);
+      timings["session start"].push(start.ms);
+      timings.prompt.push(prompt.ms);
+      timings.file.push(file.ms);
+      if (i === 0) {
+        // each hook renders knowledge items
+        for (const run of [start, prompt, file]) expect(contextOf(run.stdout)).toContain("[convention] Quy ước kê đơn thuốc số");
+      }
+    }
+    const figures = Object.fromEntries(Object.entries(timings).map(([k, v]) => [k, Math.round(p95(v))]));
+    console.log(`hook p95 (ms) over ${RUNS} runs with 50 knowledge items:`, JSON.stringify(figures));
+    for (const values of Object.values(timings)) expect(p95(values)).toBeLessThan(P95_LIMIT_MS);
+  }, 180_000);
 });

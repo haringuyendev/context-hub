@@ -43,12 +43,14 @@ async function recallTouched(sessionId: string, prompt: string): Promise<string 
   for (const c of touched) if (c.cfg.project === project && !byRepo.has(c.cfg.repo)) byRepo.set(c.cfg.repo, c); // newest checkout wins
   const exclude = [...new Set(touched.flatMap((c) => loadJournal(c, sessionId)?.injected ?? []))];
   const found = await recall(project, repo, prompt, exclude);
-  const items = (found?.items ?? []).filter((it) => it.source.repo !== undefined && byRepo.has(it.source.repo));
+  // a knowledge item of the whole project (no repo) belongs to the project queried, so it may come too
+  const projectWide = (it: RecallItem) => it.kind === "knowledge" && !it.source.repo;
+  const items = (found?.items ?? []).filter((it) => projectWide(it) || (it.source.repo !== undefined && byRepo.has(it.source.repo)));
   if (items.length === 0) return null;
-  const ctxOf = (it: RecallItem) => byRepo.get(it.source.repo!)!;
+  const ctxOf = (it: RecallItem) => byRepo.get(it.source.repo ?? "") ?? touched[0]!;
   const text = await renderRecall(ctxOf, items);
-  for (const [name, c] of byRepo) {
-    const shown = items.filter((it) => it.source.repo === name && text.includes(JSON.stringify(it.source))).map((it) => it.key);
+  for (const c of new Set(items.map(ctxOf))) { // a project-wide item is remembered in the journal of the repo queried
+    const shown = items.filter((it) => ctxOf(it) === c && text.includes(JSON.stringify(it.source))).map((it) => it.key);
     if (shown.length) updateJournal(c, sessionId, (j) => { j.injected.push(...shown.filter((k) => !j.injected.includes(k))); });
   }
   return text;
