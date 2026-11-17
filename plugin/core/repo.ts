@@ -131,6 +131,24 @@ export function folderRoot(cwd: string): string | null {
   }
 }
 
+/** The real path of `p`; for a file or directories that are gone, the real path of the nearest existing parent plus the rest. */
+export function realPath(p: string): string {
+  try { return realpathSync.native(p); } catch { /* deleted, or not there yet */ }
+  const parent = dirname(p);
+  return parent === p ? p : join(realPath(parent), basename(p));
+}
+
+/** The nearest directory at or above `dir` with a `.git` entry or a `.ctxhub/repo.json`; null at the top of the disk. No process. */
+export function rootOfDir(dir: string): string | null {
+  for (let d = realPath(resolve(dir)); ; d = dirname(d)) {
+    if (existsSync(join(d, ".git")) || existsSync(join(d, ".ctxhub", "repo.json"))) return d;
+    if (dirname(d) === d) return null;
+  }
+}
+
+/** The root of the repo or enrolled folder that holds `file` (symlinks resolved): the nearest root wins, so a nested repo owns its files. */
+export const repoRootOf = (file: string): string | null => rootOfDir(dirname(realPath(resolve(file))));
+
 /** Which hub repo does `cwd` belong to? Null when unknown; then nothing is written. */
 export async function resolveRepo(cwd: string): Promise<RepoContext | null> {
   try {

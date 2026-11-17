@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { buildIndex } from "../engine/build";
 import { contextOf, FEATURE, git, startHarness, type Harness } from "./plugin-hook-harness";
 
@@ -79,5 +79,23 @@ describe("hook latency", () => {
     const figures = Object.fromEntries(Object.entries(timings).map(([k, v]) => [k, Math.round(p95(v))]));
     console.log(`hook p95 (ms) over ${RUNS} runs, ${REPOS} repos, ${NOTES} notes:`, JSON.stringify(figures));
     for (const values of Object.values(timings)) expect(p95(values)).toBeLessThan(P95_LIMIT_MS);
+  }, 180_000);
+
+  test("p95 of the file hook from a parent folder is under 300 ms", async () => {
+    const parent = dirname(root);
+    const session = "lat-parent";
+    const touch = (rel: string) => h.runHook({
+      session_id: session, cwd: parent, hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: join(root, rel) },
+    });
+    // the first touch shows the repo's state block; the measured runs touch a repo the session already knows
+    expect(contextOf((await touch("F0.cs")).stdout)).not.toBeNull();
+    const times: number[] = [];
+    for (let i = 0; i < RUNS; i++) {
+      const run = await touch(`F${i}.cs`);
+      expect(run.code).toBe(0);
+      times.push(run.ms);
+    }
+    console.log(`file hook p95 (ms) from a parent folder over ${RUNS} runs:`, Math.round(p95(times)));
+    expect(p95(times)).toBeLessThan(P95_LIMIT_MS);
   }, 180_000);
 });

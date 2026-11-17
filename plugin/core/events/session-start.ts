@@ -8,6 +8,7 @@ import { pendingNoteFile } from "./stop.ts";
 import { renderState } from "../render.ts";
 import { ensureServer } from "../server.ts";
 import { gitQuick, resolveRepo, type RepoContext } from "../repo.ts";
+import { markStateShown, touchRepo } from "../session-index.ts";
 import type { RepoStateView } from "../types.ts";
 
 export const NO_SESSION = "no-session";
@@ -104,10 +105,21 @@ export async function onSessionStart(a: AgentAdapter, input: any): Promise<strin
   const ctx = await resolveRepo(a.cwd(input));
   if (!ctx) return null;
   const sessionId = a.sessionId(input) || NO_SESSION;
+  touchRepo(sessionId, ctx.root, new Date());
+  markStateShown(sessionId, ctx.root); // the block below is this repo's; a later touch does not show it again
   await startJournal(ctx, sessionId);
   await outboxFlush(ctx);
+  const block = await repoStateBlock(ctx, sessionId);
+  return block ? a.context("session_start", block) : null;
+}
+
+/**
+ * The state block a session start in this repo shows (with this session's note file line), starting the background
+ * index job when the hub's index is behind. Null when the hub does not answer.
+ */
+export async function repoStateBlock(ctx: RepoContext, sessionId: string): Promise<string | null> {
   const query = new URLSearchParams({ project: ctx.cfg.project, repo: ctx.cfg.repo, branch: ctx.branch });
   const state = await hub<RepoStateView>("GET", `/api/state?${query}`);
   if (!state) return null;
-  return a.context("session_start", await renderState(ctx, state, indexNotice(ctx, state), pendingNoteFile(ctx, sessionId)));
+  return renderState(ctx, state, indexNotice(ctx, state), pendingNoteFile(ctx, sessionId));
 }

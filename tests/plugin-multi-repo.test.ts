@@ -1,0 +1,164 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { repoRootOf } from "../plugin/core/repo";
+import { contextOf, FEATURE, ORIGIN, startHarness, type Harness } from "./plugin-hook-harness";
+
+const KHO_ORIGIN = "git@example.com:org/kho.git";
+const STATE_BYTES = 4096;
+const FILE_HINT_BYTES = 1024;
+
+let h: Harness;
+let parent: string;
+let his: string;
+let kho: string;
+
+/** Each repo keeps its own `.ctxhub/` (no CTXHUB_WORKDIR), as on the owner's machine with many checkouts under one folder. */
+const env = () => ({ CTXHUB_WORKDIR: "" });
+
+/** A git repo at `parent/name`; a fresh lock stands in for a running index job, so no background job outlives the test. */
+function child(name: string, origin: string): string {
+  const root = join(parent, name);
+  mkdirSync(root, { recursive: true });
+  h.initRepo(root, origin);
+  mkdirSync(join(root, ".ctxhub"), { recursive: true });
+  writeFileSync(join(root, ".ctxhub", "indexing.json"), JSON.stringify({ head: "x", at: Date.now() }));
+  return root;
+}
+
+beforeEach(async () => {
+  h = await startHarness({ installDir: "/nonexistent" });
+  await h.call("POST", "/api/repos", {
+    project: "medviet", repo: "kho", origin: KHO_ORIGIN, conventions: "generic", default_branch: "main", exclude: [], feature_regex: "",
+  });
+  parent = realpathSync(h.tmp("parent"));
+  his = child("his", ORIGIN);
+  kho = child("kho", KHO_ORIGIN);
+});
+afterEach(() => h.stop());
+
+const toolInput = (cwd: string, name: string, file: string, sessionId = "sess-a") =>
+  ({ session_id: sessionId, cwd, hook_event_name: "PostToolUse", tool_name: name, tool_input: { file_path: file } });
+const edit = (cwd: string, file: string, sessionId = "sess-a") => h.runHook(toolInput(cwd, "Edit", file, sessionId), env());
+const read = (cwd: string, file: string, sessionId = "sess-a") => h.runHook(toolInput(cwd, "Read", file, sessionId), env());
+const journalOf = (root: string, sessionId = "sess-a") => JSON.parse(readFileSync(join(root, ".ctxhub", "sessions", `${sessionId}.json`), "utf8"));
+const hasJournal = (root: string, sessionId = "sess-a") => existsSync(join(root, ".ctxhub", "sessions", `${sessionId}.json`));
+const noteOn = (repo: string, file: string, n = 1) => h.noteInput(n, {
+  repo, refs: { files: [file], symbols: [], features: [], tickets: [] },
+  sections: { doing: "đang làm", done: "", decisions: `Giữ nguyên chữ ký hàm số ${n}`, abandoned: "", pointers: "", next: "" },
+});
+const bytes = (s: string) => new TextEncoder().encode(s).length;
+
+describe("repo of a touched file", () => {
+  test("repoRootOf finds the nearest root: nested repo, folder root, none", () => {
+    mkdirSync(join(his, "inner", ".git"), { recursive: true });
+    mkdirSync(join(his, "inner", "src"), { recursive: true });
+    expect(repoRootOf(join(his, "inner", "src", "x.cs"))).toBe(join(his, "inner"));
+    expect(repoRootOf(join(his, "src", "a.cs"))).toBe(his); // a directory that does not exist yet
+    const folder = join(parent, "docs");
+    mkdirSync(join(folder, ".ctxhub"), { recursive: true });
+    writeFileSync(join(folder, ".ctxhub", "repo.json"), "{}");
+    expect(repoRootOf(join(folder, "a", "b.txt"))).toBe(folder);
+    expect(repoRootOf(join(parent, "loose.txt"))).toBeNull();
+  });
+
+  test("a session in the parent folder journals each edit in the repo that holds the file", async () => {
+    expect((await edit(parent, join(his, "src", "a.cs"))).code).toBe(0);
+    expect((await edit(parent, join(kho, "lib", "b.ts"))).code).toBe(0);
+    expect(journalOf(his).edited).toEqual(["src/a.cs"]);
+    expect(journalOf(kho).edited).toEqual(["lib/b.ts"]);
+  });
+
+  test("the first touch of another repo injects its state block once", async () => {
+    const first = await read(parent, join(his, "a.txt"));
+    expect(first.code).toBe(0);
+    const text = contextOf(first.stdout)!;
+    expect(text).toContain("# Context Hub: medviet/his nhánh main");
+    expect(text).toContain("ghi chú làm việc của phiên này");
+    expect(bytes(text)).toBeLessThanOrEqual(STATE_BYTES);
+    expect((await read(parent, join(his, "b.txt"))).stdout).toBe("");
+    // another repo has its own first touch
+    expect(contextOf((await read(parent, join(kho, "a.txt"))).stdout)).toContain("# Context Hub: medviet/kho");
+  });
+
+  test("the state block and the file hint come together on a first touch, each within its cap", async () => {
+    for (let n = 1; n <= 30; n++) await h.postNote(noteOn("his", "src/x.cs", n));
+    const text = contextOf((await read(parent, join(his, "src", "x.cs"))).stdout)!;
+    const hintAt = text.indexOf("# Context Hub: src/x.cs");
+    expect(text.startsWith("# Context Hub: medviet/his")).toBe(true);
+    expect(hintAt).toBeGreaterThan(0);
+    expect(bytes(text.slice(0, hintAt).trimEnd())).toBeLessThanOrEqual(STATE_BYTES);
+    expect(bytes(text.slice(hintAt))).toBeLessThanOrEqual(FILE_HINT_BYTES);
+    expect(journalOf(his).file_hinted).toEqual(["src/x.cs"]);
+  });
+
+  test("a file in a nested repo belongs to the nested repo, not to the enrolled parent", async () => {
+    // kho checked out inside his; and an unknown repo inside his
+    const inner = join(his, "vendor", "kho");
+    mkdirSync(inner, { recursive: true });
+    h.initRepo(inner, KHO_ORIGIN);
+    const unknown = join(his, "vendor", "other");
+    mkdirSync(unknown, { recursive: true });
+    h.initRepo(unknown, "git@example.com:org/other.git");
+    await h.postNote(noteOn("his", "vendor/other/x.cs"));
+    await h.runHook(h.sessionStart(his), env());
+
+    expect((await edit(his, join(inner, "x.cs"))).code).toBe(0);
+    expect((await edit(his, join(unknown, "x.cs"))).stdout).toBe("");
+    expect((await read(his, join(unknown, "x.cs"))).stdout).toBe("");
+    expect(journalOf(his).edited).toEqual([]);
+    expect(journalOf(his).file_hinted).toEqual([]);
+    expect(journalOf(inner).edited).toEqual(["x.cs"]);
+    expect(hasJournal(unknown)).toBe(false);
+  });
+
+  test("a file outside every known root prints nothing and writes nothing", async () => {
+    const loose = join(parent, "notes");
+    mkdirSync(loose);
+    const before = readdirSync(h.configDir).sort();
+    for (const run of [await edit(parent, join(loose, "x.md")), await read(parent, join(loose, "x.md")), await edit(parent, "/x.md")]) {
+      expect(run.code).toBe(0);
+      expect(run.stdout).toBe("");
+    }
+    expect(readdirSync(loose)).toEqual([]);
+    expect(existsSync(join(h.configDir, "sessions"))).toBe(false);
+    expect(readdirSync(h.configDir).sort()).toEqual(before);
+    expect(hasJournal(his)).toBe(false);
+  });
+
+  test("prompt recall in the parent folder searches the last touched repo, and nothing before any touch", async () => {
+    await h.postNote(h.noteInput(1, {
+      repo: "kho", refs: { files: ["F1.cs"], symbols: [], features: [FEATURE], tickets: [] },
+      sections: { doing: `Làm xong ${FEATURE} ở kho`, done: "", decisions: "", abandoned: "", pointers: "", next: "" },
+    }));
+    const ask = () => h.runHook(h.prompt(parent, `Sửa tiếp ${FEATURE} giúp tôi`), env());
+    const none = await ask();
+    expect(none.code).toBe(0);
+    expect(none.stdout).toBe("");
+
+    await read(parent, join(his, "a.txt"));
+    expect(contextOf((await ask()).stdout)).toContain(`Làm xong ${FEATURE} ở kho`); // the hub searches the whole project
+    expect(journalOf(his).injected.length).toBe(1); // what was shown is remembered in the repo the recall was for
+    expect((await ask()).stdout).toBe("");
+    await read(parent, join(kho, "a.txt"));
+    // kho is now the last touched: its own journal has not seen the item
+    expect(contextOf((await ask()).stdout)).toContain(`Làm xong ${FEATURE} ở kho`);
+    expect(journalOf(kho).injected.length).toBe(1);
+  });
+
+  test("a session opened inside a repo behaves as before", async () => {
+    await h.postNote(noteOn("his", "src/x.cs"));
+    const start = contextOf((await h.runHook(h.sessionStart(his), env())).stdout)!;
+    expect(start).toContain("# Context Hub: medviet/his");
+    const hint = contextOf((await read(his, join(his, "src", "x.cs"))).stdout)!;
+    expect(hint.startsWith("# Context Hub: src/x.cs")).toBe(true);
+    expect(hint).not.toContain("medviet/his");
+    expect((await edit(his, join(his, "b.cs"))).stdout).toBe("");
+    expect(journalOf(his).edited).toEqual(["b.cs"]);
+    // the session index has the session repo, owner-only
+    const dir = join(h.configDir, "sessions");
+    expect(readFileSync(join(dir, "sess-a.json"), "utf8")).toContain(his);
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+    expect(statSync(join(dir, "sess-a.json")).mode & 0o777).toBe(0o600);
+  });
+});
