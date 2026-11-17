@@ -182,3 +182,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Hai nhắn "làm tiếp đi em" sau khi em trình #16 (worktree của repo không có remote) kèm khuyến nghị định danh theo worktree chính. Hai chưa nói rõ chọn cách nào; em hiểu là đi theo khuyến nghị và đã báo lại Hai cách hiểu này. Sẽ làm thành Task 20 sau lượt sửa, có test và review; hoàn lại được nếu Hai chọn giữ nguyên.
 - Subagent sửa #13–#15 đang sửa file trong cây làm việc, chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
 - Còn dở, rủi ro và `next`: như mục trước, thêm Task 20 (#16).
+
+### 2026-11-17 — Hai + Claude (lượt sửa #13–#15 xong, Task 20 đang chạy)
+- Lượt sửa (671c747): #13 index mang tên đã ghi danh; #14 `--move` gắn lại repo theo mọi chiều giữa đường dẫn và origin, ghi chú theo repo; #15 ghi chú gom theo phiên và nhánh. Mỗi finding có test đỏ rồi xanh. Một lần review lại (4b969f7..671c747): cả ba đã hết, không lỗi Critical/Important mới. `bun test` 521 pass / 0 fail, tsc sạch, không đổi schema. Một test cũ đổi theo ruling: "move is refused for a repo that has an origin". review.md đã cập nhật trạng thái (da8ef4b).
+- Task 20 (worktree của repo không có remote dùng chung định danh của worktree chính, từ #16) đã viết vào plan.md và giao implementer, base da8ef4b, chưa có kết quả. Làm theo khuyến nghị vì Hai nhắn "làm tiếp đi em" mà không chọn rõ; hoàn lại được.
+- Còn dở: Task 20 (chờ, rồi review); ghi danh lại `~/MedViet`; Task 15 Step 2–5; #8; các Nit (#10–#12, #17–#21). `stage` vẫn build.
+- Rủi ro: thêm một test cũ bị đổi theo quyết định của em (không phải theo câu chữ spec); dev nào của project cũng gắn lại được repo của project đó.
