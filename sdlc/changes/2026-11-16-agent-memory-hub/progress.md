@@ -110,3 +110,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đổi một quyết định thiết kế khi lập plan: không thêm cột `local_path`; cột `origin` lưu `local:<đường dẫn>` cho repo định danh theo đường dẫn (SQLite không bỏ được `NOT NULL UNIQUE` bằng `ALTER TABLE`). Đã sửa dòng tương ứng trong spec.
 - Còn dở: build Task 16–19 (subagent-driven); Task 15 Step 2–5; #8; các Nit.
 - Rủi ro: plugin trên máy Hai vẫn bật và đọc thẳng từ worktree này trong lúc build.
+
+### 2026-11-17 — Hai + Claude (Task 16 đang chạy)
+- Đã giao Task 16 cho implementer (base 1ecf64b). Nó dừng trước khi sửa để hỏi: mã lỗi `missing_field:origin_or_local_path` trong plan đụng hai khẳng định có sẵn (`tests/server-repos.test.ts:157-163`, `tests/server-memory-http.test.ts:108-109`). Ruling: giữ mã cũ `missing_field:origin`, không sửa test; thêm chốt từ chối origin bắt đầu bằng `local:`. Đã ghi ledger và cho implementer làm tiếp; chưa có kết quả, chưa có commit code của Task 16.
+- Hai yêu cầu "xuất file lark docs giúp anh": chưa gửi gì lên Lark, đang hỏi Hai muốn xuất nội dung nào và đặt ở đâu.
+- Còn dở: Task 16 (chờ implementer, rồi review), Task 17–19, review range mới, Task 15 Step 2–5, #8, các Nit.
+- Rủi ro: như mục trước; chưa tick checkbox nào của Task 16.
