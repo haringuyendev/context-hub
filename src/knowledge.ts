@@ -170,21 +170,30 @@ export function putKnowledge(db: Database, dataDir: string, user: AuthUser, inpu
 const chunkOf = (key: string, title: string, body: string) => ({ file: key, heading: title, text: body, features: [] as string[], line: 1 });
 
 /**
+ * Newest versions with no search chunk; `?1` is a project id, `?2` a scope and `?3` a key, all NULL for every item.
+ * The lookup carries `origin = 'knowledge'` so it can use the partial index `idx_chunks_knowledge` (see `openDb`):
+ * a scan of `chunks` per item would cost items x chunks on every open.
+ */
+export const KNOWLEDGE_GAP_SQL = `SELECT k.submission_id, k.project_id, k.key, k.title, k.body FROM knowledge k
+  WHERE (?1 IS NULL OR (k.project_id = ?1 AND k.repo = ?2 AND k.key = ?3))
+    AND k.version = (SELECT max(m.version) FROM knowledge m WHERE m.project_id = k.project_id AND m.repo = k.repo AND m.key = k.key)
+    AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.submission_id = k.submission_id AND c.origin = 'knowledge')`;
+type Gap = { submission_id: number; project_id: number; key: string; title: string; body: string };
+
+/**
  * Gives the newest version of each item (all of them, or only `key` in `scope`) the search chunk it lacks:
  * items stored before chunks were written, and the version left newest when a newer one is deleted.
  * Touches only `chunks` and `chunks_fts`; running it again finds nothing to add.
  */
 export function ensureKnowledgeChunks(db: Database, only?: { projectId: number; scope: string; key: string }): void {
-  const missing = db.query(
-    `SELECT k.submission_id, k.project_id, k.key, k.title, k.body FROM knowledge k
-     WHERE (?1 IS NULL OR (k.project_id = ?1 AND k.repo = ?2 AND k.key = ?3))
-       AND k.version = (SELECT max(m.version) FROM knowledge m WHERE m.project_id = k.project_id AND m.repo = k.repo AND m.key = k.key)
-       AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.submission_id = k.submission_id)`,
-  ).all(only?.projectId ?? null, only?.scope ?? null, only?.key ?? null) as { submission_id: number; project_id: number; key: string; title: string; body: string }[];
-  if (!missing.length) return;
+  const params = [only?.projectId ?? null, only?.scope ?? null, only?.key ?? null];
+  if (!(db.query(KNOWLEDGE_GAP_SQL).all(...params) as Gap[]).length) return; // the usual case, with no write lock taken
+  // Read again under the write lock: another process opening the database now may have filled the gap already.
   db.transaction(() => {
-    for (const m of missing) chunkInserter(db, m.project_id, m.submission_id)(chunkOf(m.key, m.title, m.body), "knowledge");
-  })();
+    for (const m of db.query(KNOWLEDGE_GAP_SQL).all(...params) as Gap[]) {
+      chunkInserter(db, m.project_id, m.submission_id)(chunkOf(m.key, m.title, m.body), "knowledge");
+    }
+  }).immediate();
 }
 
 /** Removes the search chunks of the older versions of an item, so only the version being written can match. */

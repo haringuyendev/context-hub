@@ -205,6 +205,8 @@ export function openDb(path: string): Database {
   // DBs created before work_notes.agent existed.
   const noteCols = db.query("PRAGMA table_info(work_notes)").all() as { name: string }[];
   if (!noteCols.some((c) => c.name === "agent")) db.run("ALTER TABLE work_notes ADD COLUMN agent TEXT");
+  // Only knowledge chunks are indexed, so the index stays small and is built over `chunks` once; after the origin column exists.
+  db.run("CREATE INDEX IF NOT EXISTS idx_chunks_knowledge ON chunks(submission_id) WHERE origin = 'knowledge'");
   // Items stored before their search text was written become searchable; nothing to do on a hub that is up to date.
   ensureKnowledgeChunks(db);
   return db;

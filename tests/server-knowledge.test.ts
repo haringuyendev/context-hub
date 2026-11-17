@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { createUser, HttpError, type AuthUser } from "../src/auth";
 import { openDb } from "../src/db";
-import { getKnowledge, putKnowledge, type KnowledgeInput } from "../src/knowledge";
+import { ensureKnowledgeChunks, getKnowledge, KNOWLEDGE_GAP_SQL, putKnowledge, type KnowledgeInput } from "../src/knowledge";
 import { ingestWorkNote, type WorkNoteInput } from "../src/notes";
 import { deleteSubmission } from "../src/submissions";
 import { fileHistory, recall, repoState, search } from "../src/queries";
@@ -556,6 +556,30 @@ describe("reading knowledge", () => {
     expect(chunks(third)).toBe(1);
     expect((third.query("SELECT COUNT(*) n FROM chunks_fts").get() as { n: number }).n).toBe(1);
     third.close();
+  });
+
+  test("the backfill check looks chunks up through an index and adds nothing on a hub that is up to date", () => {
+    const path = join(dataDir, "many.sqlite");
+    const big = openDb(path);
+    big.run("INSERT INTO projects(slug, name, default_branch) VALUES ('his', 'HIS', 'main')");
+    createUser(big, "hai", "dev");
+    const user = big.query("SELECT id, name, role FROM users WHERE name = 'hai'").get() as AuthUser;
+    big.transaction(() => {
+      const add = big.prepare("INSERT INTO chunks(submission_id, project_id, file, heading, text, origin) VALUES (NULL, 1, 'f', 'h', 't', 'document')");
+      for (let i = 0; i < 20000; i++) add.run();
+    })();
+    for (let i = 0; i < 300; i++) putKnowledge(big, dataDir, user, { project: "his", key: `k${i}`, kind: "fact", title: `Mục ${i}`, body: "nội dung" });
+    big.close();
+
+    const reopened = openDb(path);
+    const plan = (reopened.query(`EXPLAIN QUERY PLAN ${KNOWLEDGE_GAP_SQL}`).all(null, null, null) as { detail: string }[]).map((r) => r.detail).join("\n");
+    expect(plan).not.toMatch(/SCAN c\b|SCAN chunks/);
+    expect(plan).toContain("idx_chunks_knowledge");
+    expect(reopened.query(KNOWLEDGE_GAP_SQL).all(null, null, null)).toEqual([]);
+    const before = (reopened.query("SELECT COUNT(*) n FROM chunks").get() as { n: number }).n;
+    ensureKnowledgeChunks(reopened);
+    expect((reopened.query("SELECT COUNT(*) n FROM chunks").get() as { n: number }).n).toBe(before);
+    reopened.close();
   });
 
   test("deleting the newest version leaves the previous one current and searchable", () => {
