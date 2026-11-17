@@ -324,3 +324,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer kiểm lại cả hai vòng sửa (c599bc6..a3b064c); chưa có kết quả. Task 23 chưa tick.
 - Còn dở: review lại Task 23; Task 24–28; khởi động lại hub thật sau khi Task 23 qua review; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: commit 44b7bb0 có tiêu đề nhắc một bản sửa nó không chứa (bản sửa nằm ở a3b064c), không sửa lịch sử.
+
+### 2026-11-17 — Hai + Claude (Task 23 xong, hub khởi động lại, Task 24 đang chạy)
+- Task 23 qua review lại (c599bc6..a3b064c): cả ba lỗi và hai chỉnh nhỏ đã hết, không lỗi mới. Task 23 đã tick (76b0cc5). Lớp knowledge (Task 21–23) đủ ba phần.
+- Khởi động lại hub thật trên máy Hai: dừng tiến trình cũ, để hook đầu phiên tự khởi động lại; `/health` trả 200 ở 127.0.0.1:7777; qua cầu nối MCP, hub có 13 tool và `hub_submit` nhận các loại `code-index`, `session-note`, `knowledge`. Không ghi dữ liệu thử nào vào hub thật.
+- Task 24 (tài liệu chuẩn dữ liệu, R39) đã giao implementer, base 76b0cc5, chưa có kết quả.
+- Còn dở: Task 24 (chờ, rồi review); Task 25–28 (Codex, Antigravity); Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: lớp knowledge chưa được thử trong phiên Claude Code thật; hub thật giờ chạy code tại a3b064c, sau này cập nhật checkout thì phải khởi động lại lần nữa.
