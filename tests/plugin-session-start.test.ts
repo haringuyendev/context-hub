@@ -26,6 +26,22 @@ describe("session start hook", () => {
     expect(text).toContain("medviet/his");
   });
 
+  test("state block names this session's pending note file, even with long notes, on every source", async () => {
+    const long = "ệ".repeat(280);
+    for (const n of [1, 2, 3, 4]) {
+      await h.postNote(h.noteInput(n, { sections: { doing: long, done: "", decisions: "", abandoned: "", pointers: "", next: long } }));
+    }
+    const root = h.makeRepo();
+    for (const source of ["startup", "resume", "clear", "compact"]) {
+      const text = contextOf((await h.runHook(h.sessionStart(root, "sess-a", source))).stdout)!;
+      const lines = text.split("\n");
+      const at = lines.findIndex((l) => l.includes(join(h.workdir, "notes", "sess-a.md")));
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(at).toBeLessThan(4); // in the header, before the notes
+      expect(Buffer.byteLength(text)).toBeLessThanOrEqual(4096);
+    }
+  });
+
   test("session start in an unknown repo prints nothing", async () => {
     await h.postNote(h.noteInput(1));
     const root = h.makeRepo("git@example.com:org/unknown.git");

@@ -9,7 +9,7 @@ Ghi chú giúp phiên sau (của bạn hoặc người khác) làm tiếp mà kh
 
 ## Cách viết
 
-1. Tạo file `<workdir>/notes/<session_id>.md` (đường dẫn chính xác nằm trong yêu cầu của hook) theo mẫu `templates/work-note.md` của plugin: giữ nguyên đủ 6 tiêu đề `## ...`, mục nào không có gì thì để trống.
+1. Tạo file ở đường dẫn ghi trong khối Context Hub đầu phiên (dòng "ghi chú làm việc của phiên này"), hoặc trong yêu cầu của hook dừng lượt nếu có. Không có đường dẫn nào trong hai nơi đó nghĩa là hub chưa biết repo này, không có gì để ghi. Viết theo mẫu `templates/work-note.md` của plugin: giữ nguyên đủ 6 tiêu đề `## ...`, mục nào không có gì thì để trống.
 2. Tổng cộng tối đa 2.000 ký tự cho cả 6 mục. Viết ngắn, đúng việc.
 3. Không trích nguyên văn hội thoại với người dùng.
 4. Không chép token, mật khẩu, chuỗi kết nối, nội dung `.env` hay chứng chỉ, và không đưa dữ liệu bệnh nhân vào.

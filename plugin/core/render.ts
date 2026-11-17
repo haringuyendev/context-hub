@@ -66,9 +66,11 @@ async function renderNote(ctx: RepoContext, n: NoteView): Promise<string> {
   return lines.join("\n");
 }
 
-export async function renderState(ctx: RepoContext, s: RepoStateView, indexing: string | null): Promise<string> {
+/** `noteFile`: where this session's work note is written; it sits in the header so the cap never drops it. */
+export async function renderState(ctx: RepoContext, s: RepoStateView, indexing: string | null, noteFile?: string): Promise<string> {
   const header = [
     `# Context Hub: ${s.project}/${s.repo} nhánh ${s.branch}`,
+    ...(noteFile ? [`ghi chú làm việc của phiên này: viết vào ${noteFile} (skill note), nộp ở lần dừng lượt kế tiếp`] : []),
     s.index ? `index: commit ${s.index.commit} (${s.index.submitted_at})` : "index: chưa có",
     ...(indexing ? [indexing] : []),
   ].join("\n");

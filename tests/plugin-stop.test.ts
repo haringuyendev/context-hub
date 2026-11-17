@@ -171,6 +171,22 @@ describe("stop hook: work notes", () => {
     expect(all.some((n) => n.sections.doing === "d".repeat(2000))).toBe(true);
   });
 
+  test("note written without a prior ask goes to the path from the session-start block", async () => {
+    const root = h.makeRepo();
+    const start = await h.runHook(h.sessionStart(root));
+    const context = JSON.parse(start.stdout).hookSpecificOutput.additionalContext as string;
+    const path = /(\S+\/notes\/sess-a\.md)/.exec(context)?.[1];
+    expect(path).toBe(pendingFile());
+    await edit(root, "a.cs");
+    mkdirSync(join(h.workdir, "notes"), { recursive: true });
+    writeFileSync(path!, noteText({ "Đã xong": "viết ngay theo yêu cầu người dùng" }));
+    expect((await stop(root, true)).stdout).toBe("");
+    const all = await notes();
+    expect(all).toHaveLength(1);
+    expect(all[0].auto).toBe(false);
+    expect(all[0].sections.done).toBe("viết ngay theo yêu cầu người dùng");
+  });
+
   test("pending file with missing or reordered sections is read by title", async () => {
     const root = await startedRepo();
     await edit(root, "a.cs");

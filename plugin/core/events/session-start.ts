@@ -4,6 +4,7 @@ import type { AgentAdapter } from "../adapters.ts";
 import { readConfig } from "../config.ts";
 import { hub } from "../hub.ts";
 import { outboxFlush, startJournal } from "../journal.ts";
+import { pendingNoteFile } from "./stop.ts";
 import { renderState } from "../render.ts";
 import { gitQuick, resolveRepo, type RepoContext } from "../repo.ts";
 import type { RepoStateView } from "../types.ts";
@@ -83,10 +84,11 @@ function indexNotice(ctx: RepoContext, state: RepoStateView): string | null {
 export async function onSessionStart(a: AgentAdapter, input: any): Promise<string | null> {
   const ctx = await resolveRepo(a.cwd(input));
   if (!ctx) return null;
-  await startJournal(ctx, a.sessionId(input) || NO_SESSION);
+  const sessionId = a.sessionId(input) || NO_SESSION;
+  await startJournal(ctx, sessionId);
   await outboxFlush(ctx);
   const query = new URLSearchParams({ project: ctx.cfg.project, repo: ctx.cfg.repo, branch: ctx.branch });
   const state = await hub<RepoStateView>("GET", `/api/state?${query}`);
   if (!state) return null;
-  return a.context("session_start", await renderState(ctx, state, indexNotice(ctx, state)));
+  return a.context("session_start", await renderState(ctx, state, indexNotice(ctx, state), pendingNoteFile(ctx, sessionId)));
 }
