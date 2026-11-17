@@ -51,3 +51,10 @@ links: {}
 - Không có commit mã.
 - Còn dở: nhận kết quả builder check → sửa spec → đưa Hai duyệt.
 - Rủi ro: đổi hình dạng câu trả lời sẽ làm một số test hiện có đỏ, cần Hai cho phép đổi từng khẳng định.
+
+### 2026-11-18 — Hai + Claude (builder check xong; spec chờ Hai duyệt)
+- Builder check trả 5 câu hỏi. Đã tự trả lời ba câu và ghi vào spec: `ref` mã hóa đủ mọi loại nguồn, kèm `at` cho người đọc (R13); tiêu đề của mọi mục tri thức active có `refs.features` thành văn bản tìm kiếm của tính năng, quyền ghi giữ như cũ (R11); `M02F00720` có 17 endpoint khoảng 800 byte (đo trên hub thật), tính năng nhiều nhất có 44, nên đích là một lần gọi, và tính năng có trên nhiều nhánh chỉ lấy một nhánh (R12).
+- Hai câu là của Hai: cho phép trước việc đổi các khẳng định test mâu thuẫn trực tiếp với R9, R12, R13; cho phép chạy lượt đo thật theo R18 bằng tài khoản của Hai và chốt số câu, số lần.
+- Spec vẫn là bản nháp. Không có commit mã.
+- Còn dở: Hai trả lời hai câu trên và duyệt spec → `ai-native-sdlc:plan`.
+- Rủi ro: như mục trước.
