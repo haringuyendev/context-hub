@@ -375,3 +375,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Ruling: trả lời ba câu còn mở bằng một nhà cung cấp model giả chạy trên máy (ghi lại những gì Codex gửi, trả lời bằng tool call dựng sẵn), không dùng đăng nhập của Hai; nếu không làm được trong mức công hợp lý thì dừng và xin Hai một phiên có đăng nhập. Đã gửi lại subagent, kèm lệnh cấm gửi bất cứ gì ra ngoài máy. Đang chạy.
 - Còn dở: Task 25 (lượt hai), Task 26–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi. Task 25 chưa tick.
 - Rủi ro: Codex còn đọc `~/.agents/` ngoài `CODEX_HOME`, nên thư mục cấu hình tạm chưa cô lập hoàn toàn; phần gợi ý theo file và nhật ký sửa file có thể không áp được cho Codex.
+
+### 2026-11-17 — Hai + Claude (Task 25 lượt hai xong, đang review)
+- Lượt hai (51980c0), mọi thứ đo với nhà cung cấp model giả trên máy, chạy trong `sandbox-exec` chặn mạng ngoài loopback; subagent báo không có gì rời máy ở lượt này (một lệnh `codex debug models` chạy ngoài sandbox, không có credential, không chứng minh được là không gọi mạng). Kết quả: context từ hook tới model dưới dạng tin nhắn `developer`; `Stop` với `decision:"block"` làm Codex gửi yêu cầu thứ hai mang lý do, lần `Stop` sau có `stop_hook_active:true`; tên tool: shell là `Bash` (`{command}`), sửa file là `apply_patch` (đường dẫn nằm trong các dòng `*** Add/Update File:`), MCP là `mcp__<server>__<tool>`. Không nhận biết được việc đọc file (chỉ có chuỗi lệnh shell) và sửa bằng shell cũng vô hình: hợp đồng ghi gợi ý theo file là "không có", nhật ký sửa file chỉ phủ `apply_patch`. Mã tin cậy `hooks.state` đặt được bằng `codex app-server` `config/batchWrite` (mới thử với hook của người dùng, chưa thử hook của gói).
+- Chưa thử: dạng patch `Delete File` và `Move to`; `config/batchWrite` cho hook của gói; model thật có làm theo văn bản được chèn hay không.
+- Đã giao reviewer đọc hợp đồng và script thăm dò (7335376..51980c0), chỉ đọc, không chạy Codex; chưa có kết quả. Task 25 chưa tick.
+- Còn dở: review Task 25; Task 26–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: toàn bộ kết luận về Codex mới đo với model giả; bản cho Codex sẽ không có gợi ý theo file.
