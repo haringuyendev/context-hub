@@ -726,7 +726,7 @@ Theo spec R35 (phần server), R36, R38.
   - `hub_state`, `hub_file` trả thêm phần trên; `hub_search` tìm được mục tri thức mọi trạng thái, mục `superseded`/`retired` có nhãn trạng thái trong kết quả; `hub_get` với `source` của một mục tri thức trả nội dung đầy đủ và danh sách phiên bản.
   - `Source.kind` có thêm giá trị `"knowledge"`.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "state lists at most five active items, repo items before project items, newest first".
   - "superseded and retired items are not in state, file or recall".
   - "file view lists the items that reference the file, with the first line of the body".
@@ -735,10 +735,10 @@ Theo spec R35 (phần server), R36, R38.
   - "an item with file refs reports the commits that touched those files since it was written".
   - "hub_search finds a superseded item and labels it"; "hub_get returns the body and both versions".
   - "items of another repo of the same project are not in this repo's state; project items are".
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-knowledge.test.ts tests/server-memory-queries.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): knowledge in state, file view, recall, search and get"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-knowledge.test.ts tests/server-memory-queries.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): knowledge in state, file view, recall, search and get"`.
 
 ### Task 23: Plugin đưa và nhắc ghi mục tri thức
 
