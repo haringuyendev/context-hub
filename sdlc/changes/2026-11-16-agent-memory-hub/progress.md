@@ -427,3 +427,8 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã gửi lại implementer (fix round 1/5), kèm bốn chỉnh nhỏ: dừng đọc patch ở dòng kết thúc heredoc; thay tên chủ máy trong lệnh ở `docs/local-run.md` bằng chỗ giữ chỗ; bỏ câu rào đón về `agent` trong skill; ghi rõ hai giới hạn trong README. Đang chạy, chưa commit. Task 26 chưa tick.
 - Còn dở: fix round 1 của Task 26 và re-review; Task 27–28; Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex thật không. `next` không đổi.
 - Rủi ro: như mục trước.
+
+### 2026-11-17 — Hai + Claude (Task 26, implementer đang sửa vòng 1)
+- Implementer của Task 26 đang sửa file trong cây làm việc cho fix round 1 (`plugin/core/adapters.ts`, `tests/codex-adapter.test.ts`, `codex/skills/ctxhub/SKILL.md`, `README.md`, `docs/local-run.md`), chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Còn dở và `next`: không đổi. Task 26 chưa tick vì chưa qua review lại.
+- Rủi ro: bản đang sửa của `plugin/` là mã chạy trong phiên Claude Code mới của Hai cho tới khi vòng sửa commit.
