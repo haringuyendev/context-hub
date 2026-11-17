@@ -1,5 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { extractFeatureCodes } from "../../engine/features.ts";
+import {
+  knowledgeBySubmission, knowledgeForFile, knowledgeLines,
+  type KnowledgeFileLine, type KnowledgeKind, type KnowledgeLine, type RecalledKnowledge,
+} from "../knowledge.ts";
 import type { NoteRefs, NoteSections } from "../notes.ts";
 import {
   CONFIG, codeSource, empty, findProject, fold, IN_JSON, parseJson, selectStates,
@@ -17,14 +21,22 @@ export type RepoStateView = {
   project: string; repo: string; branch: string;
   index: { commit: string; submitted_at: string } | null;
   notes: NoteView[];
+  /** Active knowledge items of the repo and its project, at most five, titles only. Optional so a client still reads a hub that predates them. */
+  knowledge?: KnowledgeLine[];
   unwritten: { session_id: string; created_at: string; files: string[]; source: Source }[];
 };
 export type FileView = {
   path: string; notes: NoteView[];
+  /** Active knowledge items that name the file in their refs. Optional like `RepoStateView.knowledge`. */
+  knowledge?: KnowledgeFileLine[];
   commits: { hash: string; date: string; author: string; message: string; source: Source }[];
   features: string[]; symbols: { name: string; kind: string; line: number }[];
 };
-export type RecallItem = { key: string; kind: SearchKind; title: string; snippet: string; source: Source; note?: NoteView };
+/** A recalled knowledge item also carries `body`, `item_kind` (decision, convention, ...) and, when it has file refs, `stale`. */
+export type RecallItem = {
+  key: string; kind: SearchKind; title: string; snippet: string; source: Source; note?: NoteView;
+  body?: string; item_kind?: KnowledgeKind; stale?: string;
+};
 
 const MAX_NOTES = 3;
 const MAX_UNWRITTEN = 5;
@@ -197,7 +209,7 @@ export function repoState(db: Database, project: string, repo: string, branch: s
   return {
     project, repo, branch,
     index: state ? { commit: state.commit, submitted_at: submitted!.created_at } : null,
-    notes, unwritten,
+    notes, knowledge: knowledgeLines(db, p.id, repo), unwritten,
   };
 }
 
@@ -249,8 +261,9 @@ export function fileHistory(db: Database, project: string, repo: string, path: s
     ).all(state.rsk, path) as Row[];
     features = [...new Set([...fromTable.map((f) => f.code as string), ...syms.map((s) => s.feature as string | null).filter((f): f is string => !!f)])];
   }
-  if (!notes.length && !commits.length && !features.length && !symbols.length) return empty("no_match");
-  return { path, notes, commits, features, symbols };
+  const knowledge = knowledgeForFile(db, p.id, repo, path, state?.rsk);
+  if (!notes.length && !knowledge.length && !commits.length && !features.length && !symbols.length) return empty("no_match");
+  return { path, notes, knowledge, commits, features, symbols };
 }
 
 type Found = { item: RecallItem; repo: string | undefined; sid: number };
@@ -260,8 +273,8 @@ type Found = { item: RecallItem; repo: string | undefined; sid: number };
  * first 2,000 characters. With an identifier in the prompt (feature code, ticket, file path or
  * name, symbol name) the answer is what the hub holds on that identifier: notes first, then the
  * feature, symbol or file itself. Without one, an item matches when it contains at least two
- * different meaningful words of the prompt. Same-repo items first, notes before other kinds,
- * newest first; `exclude` lists keys already shown.
+ * different meaningful words of the prompt. Knowledge items (of the repo, then of its project) come
+ * first, then same-repo items, notes before other kinds, newest first; `exclude` lists keys already shown.
  */
 export function recall(db: Database, q: { project: string; repo: string; prompt: string; exclude: string[] }): RecallItem[] {
   const p = findProject(db, q.project);
@@ -272,7 +285,9 @@ export function recall(db: Database, q: { project: string; repo: string; prompt:
   const byRsk = new Map(states.map((s) => [s.rsk, s]));
   const rsks = JSON.stringify(states.map((s) => s.rsk));
 
-  const found = byIdentifier(db, p, prompt, view, byRsk, rsks) ?? byWords(db, p, prompt, states, view);
+  const rsk = states.find((s) => s.repo === q.repo)?.rsk;
+  const knowledge = (ids: number[]) => knowledgeBySubmission(db, p.id, q.repo, ids, rsk).map(knowledgeItem);
+  const found = byIdentifier(db, p, prompt, view, byRsk, rsks, knowledge) ?? byWords(db, p, prompt, q.repo, states, view, knowledge);
   const seen = new Set(q.exclude);
   const items: Found[] = [];
   for (const f of found) {
@@ -280,10 +295,10 @@ export function recall(db: Database, q: { project: string; repo: string; prompt:
     seen.add(f.item.key);
     items.push(f);
   }
-  const rank = (f: Found) => [f.repo === q.repo ? 0 : 1, f.item.kind === "note" ? 0 : 1];
+  const rank = (f: Found) => [f.item.kind === "knowledge" ? 0 : 1, f.repo === q.repo ? 0 : 1, f.item.kind === "note" ? 0 : 1];
   items.sort((a, b) => {
     const [ra, rb] = [rank(a), rank(b)];
-    return ra[0] - rb[0] || ra[1] - rb[1] || b.sid - a.sid;
+    return ra[0] - rb[0] || ra[1] - rb[1] || ra[2] - rb[2] || b.sid - a.sid;
   });
   return items.slice(0, MAX_RECALL).map((f) => f.item);
 }
@@ -298,6 +313,15 @@ function noteItem(row: Row, view: (r: Row) => NoteView): Found {
     snippet: snippetOf(text), source: note.source, note,
   };
   return { item, repo: row.repo, sid: row.id };
+}
+
+/** A recalled knowledge item. Its key is the item's, not a version's, so it holds across rewrites and cannot equal a note's. */
+function knowledgeItem(k: RecalledKnowledge): Found {
+  const item: RecallItem = {
+    key: `knowledge:${k.repo ?? ""}:${k.key}`, kind: "knowledge", title: k.title, snippet: snippetOf(k.body), source: k.source,
+    body: k.body, item_kind: k.kind, ...(k.stale ? { stale: k.stale } : {}),
+  };
+  return { item, repo: k.repo ?? "", sid: k.source.submission_id };
 }
 
 /** Text of a note for the snippet: its prose sections, or the file list of an automatic note. */
@@ -315,7 +339,7 @@ function tokensOf(prompt: string): string[] {
 /** Matches by identifier, or `null` when the prompt names none (the word rule then applies). */
 function byIdentifier(
   db: Database, p: Project, prompt: string,
-  view: (r: Row) => NoteView, byRsk: Map<string, RepoState>, rsks: string,
+  view: (r: Row) => NoteView, byRsk: Map<string, RepoState>, rsks: string, knowledge: (ids: number[]) => Found[],
 ): Found[] | null {
   const noteIds = new Set<number>();
   const hits: Found[] = [];
@@ -393,7 +417,7 @@ function byIdentifier(
   }
 
   if (!named) return null;
-  return [...notesByIds(db, p, [...noteIds]).map((r) => noteItem(r, view)), ...hits];
+  return [...knowledge([...noteIds]), ...notesByIds(db, p, [...noteIds]).map((r) => noteItem(r, view)), ...hits];
 }
 
 const quote = (w: string) => `"${w.replaceAll('"', '""')}"`;
@@ -414,7 +438,10 @@ function dVariants(word: string): string[] {
 const wordSet = (s: string) => new Set(fold(s).split(/[^a-z0-9]+/).filter(Boolean));
 
 /** Matches by meaningful words: an item must contain at least two different ones. */
-function byWords(db: Database, p: Project, prompt: string, states: RepoState[], view: (r: Row) => NoteView): Found[] {
+function byWords(
+  db: Database, p: Project, prompt: string, repo: string, states: RepoState[],
+  view: (r: Row) => NoteView, knowledge: (ids: number[]) => Found[],
+): Found[] {
   const words = [...wordSet(prompt)].filter((w) => w.length >= 3 && !STOP_WORDS.has(w)).slice(0, MAX_WORDS);
   if (words.length < 2) return [];
   const terms = new Set(words.flatMap(dVariants));
@@ -422,18 +449,26 @@ function byWords(db: Database, p: Project, prompt: string, states: RepoState[], 
     `SELECT c.submission_id AS sid, c.file AS file, c.heading AS heading, c.line AS line, c.origin AS origin, c.text AS text,
        s.repo AS repo, s.branch AS branch, s."commit" AS "commit"
      FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid JOIN submissions s ON s.id = c.submission_id
-     WHERE chunks_fts MATCH ? AND c.project_id = ? AND c.origin IN ('note', 'document', 'repo-doc')
+     WHERE chunks_fts MATCH ? AND c.project_id = ? AND c.origin IN ('note', 'document', 'repo-doc', 'knowledge')
        AND (c.origin != 'repo-doc' OR c.submission_id ${IN_JSON})
+       AND (c.origin != 'knowledge' OR c.submission_id IN (
+         SELECT k.submission_id FROM knowledge k WHERE k.project_id = c.project_id AND k.status = 'active' AND k.repo IN (?, '')))
      ORDER BY bm25(chunks_fts) LIMIT ?`,
-  ).all([...terms].map(quote).join(" OR "), p.id, JSON.stringify(states.map((s) => s.submission_id)), CANDIDATES) as Row[];
+  ).all([...terms].map(quote).join(" OR "), p.id, JSON.stringify(states.map((s) => s.submission_id)), repo, CANDIDATES) as Row[];
 
   const matching = rows.filter((r) => {
     const have = wordSet(`${r.heading ?? ""} ${r.text ?? ""}`);
     return words.filter((w) => have.has(w)).length >= 2;
   });
   const noteRows = new Map(notesByIds(db, p, matching.filter((r) => r.origin === "note").map((r) => r.sid)).map((r) => [r.id as number, r]));
+  const items = new Map(knowledge(matching.filter((r) => r.origin === "knowledge").map((r) => r.sid)).map((f) => [f.sid, f]));
   const out: Found[] = [];
   for (const r of matching) {
+    if (r.origin === "knowledge") {
+      const found = items.get(r.sid);
+      if (found) out.push(found);
+      continue;
+    }
     if (r.origin === "note") {
       const note = noteRows.get(r.sid);
       if (note) {

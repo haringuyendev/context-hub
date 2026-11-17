@@ -2,10 +2,15 @@ import type { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { IndexJson } from "../../engine/types.ts";
+import { readKnowledge, type KnowledgeStatus, type KnowledgeVersion } from "../knowledge.ts";
 import { empty, type Empty, type Row, type Source } from "./common.ts";
 
 /** `meta.row` is set when the source is a report or test file: that index row. */
-export type SourceText = { text: string; meta: Source & { current: boolean; row?: Record<string, unknown> } };
+export type SourceText = {
+  text: string; meta: Source & { current: boolean; row?: Record<string, unknown> };
+  /** Knowledge item only: where it stands now and every version, oldest first. */
+  status?: KnowledgeStatus; superseded_by?: string; versions?: KnowledgeVersion[];
+};
 type Found = { text: string; row?: Record<string, unknown> } | undefined;
 
 /**
@@ -23,6 +28,7 @@ export function getSource(db: Database, dataDir: string, src: Source): SourceTex
   const answer = (found: Found): SourceText | Empty =>
     found ? { text: found.text, meta: { ...src, current, ...(found.row ? { row: found.row } : {}) } } : empty("no_match");
 
+  if (src.kind === "knowledge") return knowledgeText(db, sub, src);
   if (src.kind === "doc" || src.kind === "note") {
     const chunk = db.query(
       "SELECT text FROM chunks WHERE submission_id = ?1 AND file = ?2 AND (?3 IS NULL OR line = ?3) ORDER BY id LIMIT 1",
@@ -33,6 +39,19 @@ export function getSource(db: Database, dataDir: string, src: Source): SourceTex
   if (current) return answer(fromTables(db, `${sub.project_id}|${sub.repo}|${sub.branch}`, src));
   const index = readPayload(dataDir, sub);
   return index ? answer(fromPayload(index, src)) : empty("source_pruned");
+}
+
+/**
+ * An item is read by its key in the scope of the submission, so a source from an older version opens the newest one;
+ * `current` says whether the source was the newest version.
+ */
+function knowledgeText(db: Database, sub: Row, src: Source): SourceText | Empty {
+  const item = sub.kind === "knowledge" ? readKnowledge(db, sub.project_id, sub.repo, src.file) : null;
+  if (!item) return empty("no_match");
+  return {
+    text: `# ${item.title}\n\n${item.body}`, meta: { ...src, current: item.source.submission_id === sub.id },
+    status: item.status, ...(item.superseded_by ? { superseded_by: item.superseded_by } : {}), versions: item.versions,
+  };
 }
 
 /** A report or test file row for `file`: its path is the text. */

@@ -7,6 +7,8 @@ import type { IndexJson } from "../engine/types";
 import { createUser, type AuthUser } from "../src/auth";
 import { openDb } from "../src/db";
 import { ingestCodeIndex, SERVER_VERSION } from "../src/ingest";
+import { putKnowledge } from "../src/knowledge";
+import { enrollRepo } from "../src/repos";
 import { ingestWorkNote, type NoteRefs, type NoteSections, type WorkNoteInput } from "../src/notes";
 import {
   fileHistory, getSource, getSymbol, recall, repoState,
@@ -395,5 +397,42 @@ describe("getSymbol notes", () => {
     const r = getSymbol(db, "p", "Run");
     if (isEmpty(r) || "candidates" in r) throw new Error("expected one symbol");
     expect(r.notes).toEqual([]);
+  });
+});
+
+describe("knowledge staleness", () => {
+  const enroll = (repo: string) =>
+    enrollRepo(db, dev, {
+      project: "p", repo, origin: `git@example.com:org/${repo}.git`, conventions: "generic", default_branch: "main", exclude: [], feature_regex: "",
+    });
+  const age = (key: string, at: string) =>
+    db.query("UPDATE submissions SET created_at = ? WHERE id IN (SELECT submission_id FROM knowledge WHERE key = ?)").run(at, key);
+  const item = (key: string, files: string[], repo = "r1") =>
+    putKnowledge(db, dataDir, dev, { project: "p", repo, key, kind: "fact", title: `Mục ${key}`, body: `nội dung ${key}`, refs: { files } });
+  const fileItems = (path: string, repo = "r1") => (fileHistory(db, "p", repo, path) as FileView).knowledge!;
+
+  test("an item with file refs reports the commits that touched those files since it was written", () => {
+    enroll("r1");
+    enroll("r2");
+    indexRepo("r1"); // commits c3 (a.cs), c2 (a.cs, b.ts), c1 (a.cs), all dated 2026-11-01
+    item("old-a", ["a.cs"]);
+    item("old-b", ["b.ts", "src/none.cs"]);
+    item("fresh", ["a.cs"]);
+    putKnowledge(db, dataDir, dev, { project: "p", repo: "r1", key: "no-refs", kind: "convention", title: "Quy ước đặt tên bảng", body: "Tên bảng viết thường." });
+    age("old-a", "2026-10-01T00:00:00.000Z");
+    age("old-b", "2026-10-01T00:00:00.000Z");
+    age("fresh", "2026-11-15T00:00:00.000Z");
+    const byKey = (path: string) => Object.fromEntries(fileItems(path).map((i) => [i.key, i.stale]));
+    expect(byKey("a.cs")).toEqual({
+      "old-a": "3 commit đã đổi các file này kể từ lúc ghi",
+      fresh: "chưa có commit nào đổi các file này kể từ lúc ghi",
+    });
+    expect(byKey("b.ts")).toEqual({ "old-b": "1 commit đã đổi các file này kể từ lúc ghi" });
+    const asked = recall(db, { project: "p", repo: "r1", prompt: "đặt tên bảng viết thường", exclude: [] });
+    expect(asked.map((i) => i.title)).toEqual(["Quy ước đặt tên bảng"]);
+    expect("stale" in asked[0]).toBe(false);
+
+    item("elsewhere", ["a.cs"], "r2"); // repo without an index
+    expect(fileItems("a.cs", "r2").map((i) => i.stale)).toEqual(["không kiểm được"]);
   });
 });

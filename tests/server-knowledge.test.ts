@@ -397,3 +397,209 @@ describe("hub_submit kind knowledge", () => {
     expect(logged).toContain('"knowledge":{"bytes":');
   });
 });
+
+describe("reading knowledge", () => {
+  const age = (key: string, at: string) =>
+    db.query("UPDATE submissions SET created_at = ? WHERE id IN (SELECT submission_id FROM knowledge WHERE key = ?)").run(at, key);
+  const stateOf = (repo = "his-server") => repoState(db, "his", repo, "main") as unknown as { knowledge: any[] };
+  const fileOf = (path: string, repo = "his-server") => fileHistory(db, "his", repo, path) as unknown as { knowledge: any[] };
+  const ask = (prompt: string, exclude: string[] = [], repo = "his-server") => recall(db, { project: "his", repo, prompt, exclude });
+  const workNote = (doing: string, over: Partial<WorkNoteInput> = {}) =>
+    ingestWorkNote(db, dataDir, dev, {
+      project: "his", repo: "his-server", branch: "main", commit: "c1", session_id: "s1", auto: false, dirty: false,
+      refs: { files: [], symbols: [], features: [], tickets: [] },
+      sections: { doing, done: "-", decisions: "-", abandoned: "-", pointers: "-", next: "-" }, ...over,
+    });
+
+  test("state lists at most five active items, repo items before project items, newest first", () => {
+    for (const [i, key] of ["r1", "r2", "r3", "r4"].entries()) { put({ key, title: `Mục repo ${key}` }); age(key, `2026-10-0${i + 1}T00:00:00.000Z`); }
+    for (const [i, key] of ["p1", "p2", "p3"].entries()) { put({ key, repo: undefined, title: `Mục project ${key}` }); age(key, `2026-10-1${i}T00:00:00.000Z`); }
+    const lines = stateOf().knowledge;
+    expect(lines.map((l) => l.key)).toEqual(["r4", "r3", "r2", "r1", "p3"]);
+    expect(Object.keys(lines[0]).sort()).toEqual(["key", "kind", "repo", "source", "title", "updated_at"]);
+    expect(lines[0]).toMatchObject({ kind: "decision", title: "Mục repo r4", repo: "his-server", source: { file: "r4", kind: "knowledge", repo: "his-server" } });
+    expect(Object.keys(lines[4]).sort()).toEqual(["key", "kind", "source", "title", "updated_at"]);
+    expect(lines[4].source).toMatchObject({ kind: "knowledge", file: "p3" });
+    expect(lines[4].source.repo).toBeUndefined();
+    expect(JSON.stringify(lines)).not.toContain("Báo cáo đọc từ bản sao");
+  });
+
+  test("an item rewritten five times is one line with its current title, and 200 items still give five lines", () => {
+    for (let i = 1; i <= 5; i++) put({ key: "viet-lai", title: `Bản số ${i}` });
+    expect(stateOf().knowledge).toMatchObject([{ key: "viet-lai", title: "Bản số 5" }]);
+    for (let i = 0; i < 200; i++) put({ key: `pj-${i}`, repo: undefined, title: `Mục project số ${i}` });
+    expect(stateOf().knowledge).toHaveLength(5);
+  });
+
+  test("items of another repo of the same project are not in this repo's state; project items are", () => {
+    put({ key: "cua-server", title: "Mục của server" });
+    put({ key: "cua-web", repo: "his-web", title: "Mục của web" });
+    put({ key: "chung", repo: undefined, title: "Mục chung" });
+    expect(stateOf("his-server").knowledge.map((l) => l.key).sort()).toEqual(["chung", "cua-server"]);
+    expect(stateOf("his-web").knowledge.map((l) => l.key).sort()).toEqual(["chung", "cua-web"]);
+    expect(ask("Mục của web").map((i) => i.key)).toEqual([]);
+  });
+
+  test("superseded and retired items are not in state, file or recall", () => {
+    const refs = { files: ["src/Report.cs"], features: [], tickets: ["HIS-9"] };
+    put({ key: "x", title: "Dùng ElasticSearch tìm kiếm", body: "ElasticSearch tìm kiếm toàn văn", refs });
+    put({ key: "z", title: "Quy ước Redis bộ nhớ đệm", body: "Redis bộ nhớ đệm phiên", refs });
+    put({ key: "y", title: "Dùng Lucene thay thế", body: "Lucene tìm kiếm thay thế", refs, supersedes: "x" });
+    put({ key: "z", status: "retired", title: "Quy ước Redis bộ nhớ đệm", body: "Redis bộ nhớ đệm phiên", refs });
+    expect(stateOf().knowledge.map((l) => l.key)).toEqual(["y"]);
+    expect(fileOf("src/Report.cs").knowledge.map((l) => l.key)).toEqual(["y"]);
+    expect(ask("HIS-9").map((i) => i.key)).toEqual(["knowledge:his-server:y"]);
+    expect(ask("ElasticSearch tìm kiếm").map((i) => i.title)).not.toContain("Dùng ElasticSearch tìm kiếm");
+    expect(ask("Redis bộ nhớ đệm")).toEqual([]);
+  });
+
+  test("file view lists the items that reference the file, with the first line of the body", () => {
+    put({ key: "a", kind: "convention", title: "Quy ước báo cáo", body: "Dòng đầu tiên\n\nDòng hai", refs: { files: ["src/Report.cs", "src/Báo cáo/Tệp 1.cs"] } });
+    put({ key: "b", repo: undefined, title: "Mục chung", body: "Chung cho mọi repo", refs: { files: ["src/Report.cs"] } });
+    put({ key: "c", title: "Mục khác", body: "Về file khác", refs: { files: ["src/Other.cs"] } });
+    put({ key: "d", repo: "his-web", title: "Mục của repo kia", body: "x", refs: { files: ["src/Report.cs"] } });
+    const items = fileOf("src/Report.cs").knowledge;
+    expect(items.map((i) => i.key).sort()).toEqual(["a", "b"]);
+    const a = items.find((i) => i.key === "a");
+    expect(a).toMatchObject({
+      kind: "convention", title: "Quy ước báo cáo", first_line: "Dòng đầu tiên", repo: "his-server",
+      source: { file: "a", kind: "knowledge", repo: "his-server" },
+    });
+    expect(a.updated_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(fileOf("src/Báo cáo/Tệp 1.cs").knowledge.map((i) => i.key)).toEqual(["a"]);
+    // a file only an item names is still a file the hub knows something about
+    expect(fileHistory(db, "his", "his-server", "src/Other.cs")).toMatchObject({ knowledge: [{ key: "c" }] });
+    expect(fileHistory(db, "his", "his-server", "src/Nothing.cs")).toMatchObject({ reason: "no_match" });
+  });
+
+  test("recall puts a matching knowledge item before a matching note and honours exclude", () => {
+    workNote("Đang xem báo cáo PostgreSQL bản sao đọc");
+    put({ key: "dung-postgres" });
+    const prompt = "báo cáo đọc từ bản sao PostgreSQL";
+    const items = ask(prompt);
+    expect(items.map((i) => i.kind)).toEqual(["knowledge", "note"]);
+    expect(items[0]).toMatchObject({ key: "knowledge:his-server:dung-postgres", title: "Dùng PostgreSQL cho báo cáo", body: "Báo cáo đọc từ bản sao PostgreSQL." });
+    expect(items[0].source).toMatchObject({ kind: "knowledge", file: "dung-postgres" });
+    expect(items[0].key).not.toBe(items[1].key);
+    expect(ask(prompt, [items[0].key]).map((i) => i.kind)).toEqual(["note"]);
+    expect(ask(prompt, [items[0].key, items[1].key])).toEqual([]);
+    // the same item matched by an identifier, a ticket here, keeps the same key
+    expect(ask("HIS-12").map((i) => i.key)).toEqual([items[0].key]);
+  });
+
+  test("recall keeps three items in total and the knowledge ones first", () => {
+    for (const n of [1, 2]) put({ key: `k${n}`, title: `Cấu hình báo cáo ${n}`, body: "cấu hình báo cáo PostgreSQL" });
+    for (const n of [1, 2, 3]) workNote(`cấu hình báo cáo PostgreSQL ${n}`, { session_id: `s${n}` });
+    expect(ask("cấu hình báo cáo PostgreSQL").map((i) => i.kind)).toEqual(["knowledge", "knowledge", "note"]);
+  });
+
+  test("a prompt that matches nothing clearly returns no knowledge item", () => {
+    put({ key: "dung-postgres" });
+    expect(ask("chào anh giúp em sửa lỗi")).toEqual([]);
+    expect(ask("PostgreSQL")).toEqual([]); // one meaningful word is not a clear match
+    expect(ask("")).toEqual([]);
+    for (const prompt of ['"báo cáo" * : ( PostgreSQL', `báo cáo ${"đọc ".repeat(5000)}`, "báo AND cáo OR NEAR(x)"]) {
+      expect(() => ask(prompt)).not.toThrow();
+    }
+    expect(ask('"báo cáo" * : ( PostgreSQL').map((i) => i.kind)).toEqual(["knowledge"]);
+  });
+
+  test("a prompt typed without diacritics, with d for đ, still finds an item", () => {
+    put({ key: "dinh-dang", title: "Định dạng ngày", body: "Ngày hiển thị theo định dạng dd/MM/yyyy" });
+    expect(ask("dinh dang ngay").map((i) => i.key)).toEqual(["knowledge:his-server:dinh-dang"]);
+  });
+
+  describe("through the MCP tools", () => {
+    let app: ReturnType<typeof createApp>;
+    beforeEach(() => { app = createApp({ db, dataDir }); });
+    async function call(tool: string, args: Record<string, unknown>) {
+      const res = await app.fetch(new Request("http://hub/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${tokens.dev}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
+      }));
+      const body = (await res.json()) as any;
+      return { isError: body.result.isError as boolean | undefined, data: JSON.parse(body.result.content[0].text) };
+    }
+
+    test("hub_search finds a superseded item and labels it", async () => {
+      put({ key: "cu", title: "Dùng ElasticSearch", body: "Tìm kiếm toàn văn bằng ElasticSearch" });
+      put({ key: "moi", title: "Dùng Lucene", body: "Tìm kiếm bằng Lucene", supersedes: "cu" });
+      put({ key: "nghi", title: "Dùng Solr", body: "Tìm kiếm bằng Solr", status: "retired" });
+      const hits = (await call("hub_search", { query: "tìm kiếm", project: "his", kinds: ["knowledge"] })).data as any[];
+      const byKey = Object.fromEntries(hits.map((h) => [h.source.file, h]));
+      expect(Object.keys(byKey).sort()).toEqual(["cu", "moi", "nghi"]);
+      expect(byKey.cu).toMatchObject({ kind: "knowledge", title: "Dùng ElasticSearch", status: "superseded", source: { kind: "knowledge", repo: "his-server" } });
+      expect(byKey.nghi.status).toBe("retired");
+      expect(byKey.moi.status).toBe("active");
+      const all = (await call("hub_search", { query: "ElasticSearch", project: "his" })).data as any[];
+      expect(all.map((h) => h.kind)).toEqual(["knowledge"]);
+    });
+
+    test("hub_get returns the body and both versions", async () => {
+      put({ key: "k", title: "Bản một", body: "nội dung một zebra" });
+      put({ key: "k", title: "Bản hai", body: "nội dung hai", agent: "codex" });
+      const hit = ((await call("hub_search", { query: "hai", project: "his", kinds: ["knowledge"] })).data as any[])[0];
+      const got = await call("hub_get", { source: hit.source });
+      expect(got.isError).toBeFalsy();
+      expect(got.data.text).toContain("nội dung hai");
+      expect(got.data.meta).toMatchObject({ kind: "knowledge", current: true });
+      expect(got.data.versions).toEqual([
+        { version: 1, updated_at: expect.any(String), title: "Bản một", body: "nội dung một zebra" },
+        { version: 2, updated_at: expect.any(String), title: "Bản hai", body: "nội dung hai", agent: "codex" },
+      ]);
+      // the source of the older version still opens the item, and says it is no longer the newest
+      const older = await call("hub_get", { source: { ...hit.source, submission_id: hit.source.submission_id - 1 } });
+      expect(older.data.text).toContain("nội dung hai");
+      expect(older.data.meta.current).toBe(false);
+      expect((await call("hub_get", { source: { ...hit.source, file: "khong-co" } })).data).toMatchObject({ items: [], reason: "no_match" });
+    });
+
+    test("a new version replaces the searchable text of the old one", async () => {
+      put({ key: "k", title: "Bản một", body: "nội dung zebra" });
+      expect(((await call("hub_search", { query: "zebra", project: "his" })).data as any[])).toHaveLength(1);
+      put({ key: "k", title: "Bản hai", body: "nội dung hươu" });
+      expect((await call("hub_search", { query: "zebra", project: "his" })).data).toMatchObject({ reason: "no_match" });
+      expect(((await call("hub_search", { query: "hươu", project: "his" })).data as any[])).toHaveLength(1);
+      expect(count("SELECT COUNT(*) n FROM chunks WHERE origin = 'knowledge'")).toBe(1);
+      expect(count("SELECT COUNT(*) n FROM chunks_fts")).toBe(1);
+    });
+
+    test("the timeline lists a knowledge submission with a source hub_get opens", async () => {
+      put({ key: "k", title: "Bản một", body: "nội dung một" });
+      put({ key: "k", title: "Bản hai", body: "nội dung hai" });
+      const subs = ((await call("hub_timeline", { project: "his" })).data as any).submissions as any[];
+      const items = subs.filter((s) => s.kind === "knowledge");
+      expect(items).toHaveLength(2);
+      for (const s of items) expect(s.source).toMatchObject({ kind: "knowledge", file: "k", repo: "his-server" });
+      expect(items.map((s) => s.summary)).toEqual(["Bản hai", "Bản một"]);
+      const got = await call("hub_get", { source: items[0].source });
+      expect(got.data.text).toContain("nội dung hai");
+      expect(got.data.versions).toHaveLength(2);
+    });
+
+    test("hub_state and hub_file return knowledge", async () => {
+      put({ key: "k", title: "Bản một", body: "dòng đầu\ndòng sau", refs: { files: ["src/A.cs"] } });
+      const state = (await call("hub_state", { project: "his", repo: "his-server" })).data;
+      expect(state.knowledge.map((l: any) => l.key)).toEqual(["k"]);
+      const file = (await call("hub_file", { project: "his", repo: "his-server", path: "src/A.cs" })).data;
+      expect(file.knowledge).toMatchObject([{ key: "k", first_line: "dòng đầu" }]);
+    });
+
+    test("the logged arguments of a hub_note call hold none of the section text", async () => {
+      const r = await call("hub_note", {
+        project: "his", repo: "his-server", branch: "main", commit: "c1", refs: { files: [], symbols: [], features: [], tickets: [] },
+        sections: { doing: "việc bí mật một", done: "việc bí mật hai", decisions: "-", abandoned: "-", pointers: "-", next: "-" },
+      });
+      expect(r.isError).toBeFalsy();
+      const row = db.query("SELECT args_json FROM tool_log WHERE tool = 'hub_note'").get() as { args_json: string };
+      expect(row.args_json).not.toContain("bí mật");
+      expect(JSON.parse(row.args_json).sections).toEqual({ bytes: expect.any(Number) });
+      expect(JSON.parse(row.args_json).repo).toBe("his-server");
+      const sub = await call("hub_submit", { kind: "code-index", project: "his", summary: "tóm tắt riêng tư", index_gz_base64: "AA==" });
+      expect(sub.isError).toBe(true);
+      const logged = (db.query("SELECT args_json FROM tool_log WHERE tool = 'hub_submit'").get() as { args_json: string }).args_json;
+      expect(logged).not.toContain("tóm tắt riêng tư");
+    });
+  });
+});

@@ -21,6 +21,10 @@ export type KnowledgeView = {
   key: string; kind: KnowledgeKind; title: string; body: string; repo?: string; status: KnowledgeStatus; superseded_by?: string;
   version: number; updated_at: string; agent?: string; refs: KnowledgeRefs; source: Source;
 };
+/** One line of a repo's state: what the item is called and where to read it, never its body. */
+export type KnowledgeLine = { key: string; kind: KnowledgeKind; title: string; repo?: string; updated_at: string; source: Source };
+export type KnowledgeFileLine = KnowledgeLine & { first_line: string; stale?: string };
+export type RecalledKnowledge = KnowledgeLine & { body: string; stale?: string };
 export type KnowledgeVersion = { version: number; updated_at: string; title: string; body: string; agent?: string };
 
 const MAX_TITLE_CHARS = 200;
@@ -133,7 +137,9 @@ export function putKnowledge(db: Database, dataDir: string, user: AuthUser, inpu
   let version = 0;
   storeSubmission(db, dataDir, {
     projectId: project.id, kind: "knowledge", userId: user.id, repo: scope, branch: "", commit: "", meta: { key, kind: k.kind },
-    files: { "knowledge.md": `# ${title}\n\n${body}\n` }, chunks: [], origin: "knowledge",
+    files: { "knowledge.md": `# ${title}\n\n${body}\n` },
+    // Searchable text is the current version only; `features` stays empty so feature lookups never list an item as a document.
+    chunks: [{ file: key, heading: title, text: body, features: [], line: 1 }], origin: "knowledge",
     // The version is read inside the transaction, after the submission insert took the write lock.
     extra: (submissionId) => {
       const latest = db.query(
@@ -145,6 +151,7 @@ export function putKnowledge(db: Database, dataDir: string, user: AuthUser, inpu
       // A rewrite keeps the item's status unless one is given; "active" brings a retired or replaced item back.
       const status = k.status ?? latest?.status ?? "active";
       const supersededBy = status === "superseded" ? latest?.superseded_by ?? null : null;
+      dropSearchableText(db, project.id, scope, key);
       if (k.supersedes) supersede(db, project.id, scope, k.supersedes, key);
       db.query(
         `INSERT INTO knowledge(submission_id, project_id, repo, key, version, kind, title, body, status, superseded_by, agent, refs_json)
@@ -157,6 +164,13 @@ export function putKnowledge(db: Database, dataDir: string, user: AuthUser, inpu
     },
   });
   return { key, version, created: version === 1 };
+}
+
+/** Removes the search chunks of the older versions of an item, so only the version being written can match. */
+function dropSearchableText(db: Database, projectId: number, scope: string, key: string): void {
+  const older = "SELECT id FROM chunks WHERE submission_id IN (SELECT submission_id FROM knowledge WHERE project_id = ? AND repo = ? AND key = ?)";
+  db.query(`DELETE FROM chunks_fts WHERE rowid IN (${older})`).run(projectId, scope, key);
+  db.query(`DELETE FROM chunks WHERE id IN (${older})`).run(projectId, scope, key);
 }
 
 /** Marks the current version of `oldKey` as replaced by `newKey`; an item that is already retired or replaced keeps its state. */
@@ -179,13 +193,17 @@ export function getKnowledge(
   db: Database, project: string, repo: string | undefined, key: string,
 ): (KnowledgeView & { versions: KnowledgeVersion[] }) | null {
   const p = findProject(db, project);
-  if (!p) return null;
-  const scope = repo ?? PROJECT_SCOPE;
+  return p ? readKnowledge(db, p.id, repo ?? PROJECT_SCOPE, key) : null;
+}
+
+/** `getKnowledge` for a project id and a scope (`''` = the project itself). */
+export function readKnowledge(db: Database, projectId: number, scope: string, key: string): (KnowledgeView & { versions: KnowledgeVersion[] }) | null {
+  const repo = scope === PROJECT_SCOPE ? undefined : scope;
   const rows = db.query(
     `SELECT k.submission_id, k.version, k.kind, k.title, k.body, k.status, k.superseded_by, k.agent, k.refs_json, s.created_at
      FROM knowledge k JOIN submissions s ON s.id = k.submission_id
      WHERE k.project_id = ? AND k.repo = ? AND k.key = ? ORDER BY k.version`,
-  ).all(p.id, scope, key) as VersionRow[];
+  ).all(projectId, scope, key) as VersionRow[];
   const latest = rows[rows.length - 1];
   if (!latest) return null;
   const refs = JSON.parse(latest.refs_json) as KnowledgeRefs;
@@ -199,4 +217,81 @@ export function getKnowledge(
       version: r.version, updated_at: r.created_at, title: r.title, body: r.body, ...(r.agent ? { agent: r.agent } : {}),
     })),
   };
+}
+
+/** Items shown in a repo's state. */
+const MAX_STATE_LINES = 5;
+const FIRST_LINE_CHARS = 200;
+const STALE_UNKNOWN = "không kiểm được";
+
+type ItemRow = { submission_id: number; repo: string; key: string; kind: KnowledgeKind; title: string; body: string; refs_json: string; created_at: string };
+
+/**
+ * The items a repo sees: the newest version of each key, still `active`, whose scope is the repo or
+ * the project. Repo items come before project items, newest first. `?1` is the project id and
+ * `?2` the repo; `where` adds conditions (it may use `?3`) and `tail` follows the ordering.
+ */
+function activeItems(db: Database, projectId: number, repo: string, where: string, tail: string, ...params: (string | number)[]): ItemRow[] {
+  return db.query(
+    `SELECT k.submission_id, k.repo, k.key, k.kind, k.title, k.body, k.refs_json, s.created_at
+     FROM knowledge k JOIN submissions s ON s.id = k.submission_id
+     WHERE k.project_id = ?1 AND k.repo IN (?2, '') AND k.status = 'active'
+       AND k.version = (SELECT max(m.version) FROM knowledge m WHERE m.project_id = k.project_id AND m.repo = k.repo AND m.key = k.key)
+       ${where}
+     ORDER BY k.repo = '', s.created_at DESC, s.id DESC ${tail}`,
+  ).all(projectId, repo, ...params) as ItemRow[];
+}
+
+function lineOf(r: ItemRow): KnowledgeLine {
+  return {
+    key: r.key, kind: r.kind, title: r.title, ...(r.repo ? { repo: r.repo } : {}), updated_at: r.created_at,
+    source: { submission_id: r.submission_id, ...(r.repo ? { repo: r.repo } : {}), file: r.key, kind: "knowledge" },
+  };
+}
+
+/** The lines of a repo's state: at most five active items, no body. */
+export function knowledgeLines(db: Database, projectId: number, repo: string): KnowledgeLine[] {
+  return activeItems(db, projectId, repo, "", "LIMIT ?3", MAX_STATE_LINES).map(lineOf);
+}
+
+/**
+ * How far the files of an item have moved since it was written: commits of the repo's index that
+ * touched them and are dated after the item. `undefined` for an item with no file refs;
+ * "không kiểm được" when the repo has no index or its index holds no commits.
+ * `rsk` is the `repo_state_key` of the repo's index, if it has one.
+ */
+function staleOf(db: Database, rsk: string | undefined, r: ItemRow): string | undefined {
+  const files = (JSON.parse(r.refs_json) as Partial<KnowledgeRefs>).files ?? [];
+  if (!files.length) return undefined;
+  if (!rsk) return STALE_UNKNOWN;
+  const seen = db.query(
+    `SELECT count(*) AS total, coalesce(sum(julianday(date) > julianday(?2)
+         AND EXISTS (SELECT 1 FROM json_each(files_json) WHERE value IN (SELECT value FROM json_each(?3)))), 0) AS later
+     FROM commits WHERE repo_state_key = ?1`,
+  ).get(rsk, r.created_at, JSON.stringify(files)) as { total: number; later: number };
+  if (!seen.total) return STALE_UNKNOWN;
+  return seen.later ? `${seen.later} commit đã đổi các file này kể từ lúc ghi` : "chưa có commit nào đổi các file này kể từ lúc ghi";
+}
+
+const firstLineOf = (body: string): string => {
+  const line = body.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? "";
+  return [...line].length > FIRST_LINE_CHARS ? `${[...line].slice(0, FIRST_LINE_CHARS).join("")}…` : line;
+};
+
+/** Active items of the repo and its project that name `path` among their file refs. */
+export function knowledgeForFile(db: Database, projectId: number, repo: string, path: string, rsk: string | undefined): KnowledgeFileLine[] {
+  const where = "AND k.submission_id IN (SELECT submission_id FROM note_refs WHERE repo IN (?2, '') AND kind = 'file' AND value = ?3)";
+  return activeItems(db, projectId, repo, where, "", path).map((r) => {
+    const stale = staleOf(db, rsk, r);
+    return { ...lineOf(r), first_line: firstLineOf(r.body), ...(stale ? { stale } : {}) };
+  });
+}
+
+/** Of the submissions `ids`, the ones that are the newest version of an active item of the repo or its project, with body. */
+export function knowledgeBySubmission(db: Database, projectId: number, repo: string, ids: number[], rsk: string | undefined): RecalledKnowledge[] {
+  if (!ids.length) return [];
+  return activeItems(db, projectId, repo, "AND k.submission_id IN (SELECT value FROM json_each(?3))", "", JSON.stringify(ids)).map((r) => {
+    const stale = staleOf(db, rsk, r);
+    return { ...lineOf(r), body: r.body, ...(stale ? { stale } : {}) };
+  });
 }

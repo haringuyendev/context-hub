@@ -50,7 +50,9 @@ export function timeline(
   const since = sinceMs(filter.since);
   const rows = db.query(
     `SELECT s.id, s.kind, s.repo, s.branch, s."commit" AS "commit", s.created_at, s.summary, s.meta_json, u.name AS submitter,
-       (SELECT c.id FROM chunks c WHERE c.submission_id = s.id AND c.origin != 'repo-doc' ORDER BY c.id LIMIT 1) AS chunk_id
+       (SELECT c.id FROM chunks c WHERE c.submission_id = s.id AND c.origin != 'repo-doc' ORDER BY c.id LIMIT 1) AS chunk_id,
+       (SELECT k.key FROM knowledge k WHERE k.submission_id = s.id) AS knowledge_key,
+       (SELECT k.title FROM knowledge k WHERE k.submission_id = s.id) AS knowledge_title
      FROM submissions s LEFT JOIN users u ON u.id = s.submitter_id
      WHERE s.project_id = ?1 AND (?2 IS NULL OR u.name = ?2) AND (?3 IS NULL OR datetime(s.created_at) >= datetime(?3))
        AND (?4 IS NULL OR instr(upper(coalesce(s.summary, '')), ?4) > 0 OR EXISTS (
@@ -61,6 +63,7 @@ export function timeline(
   const chunk = db.query("SELECT file, line, text FROM chunks WHERE id = ?");
   const submissions = rows.map((s): TimelineSubmission => {
     const c = s.chunk_id === null ? null : (chunk.get(s.chunk_id) as Row);
+    if (s.kind === "knowledge") return knowledgeSubmission(s);
     const summary: string = s.summary ?? c?.text ?? "";
     const file = s.kind === "code-index" ? "summary.md" : c?.file ?? JSON.parse(s.meta_json ?? "{}").filename ?? "";
     return {
@@ -74,6 +77,15 @@ export function timeline(
   });
   const result = { submissions, commits: commitsOf(db, p.id, filter.author, code, since) };
   return submissions.length || result.commits.length ? result : empty("no_match");
+}
+
+/** A knowledge version in the timeline: its title, and a source `getSource` opens as the item (the older versions share the key). */
+function knowledgeSubmission(s: Row): TimelineSubmission {
+  return {
+    id: s.id, kind: s.kind, repo: s.repo, branch: s.branch, commit: s.commit, submitter: opt(s.submitter), submitted_at: s.created_at,
+    summary: s.knowledge_title ?? "", features: [],
+    source: { submission_id: s.id, repo: s.repo || undefined, file: s.knowledge_key ?? "", kind: "knowledge" },
+  };
 }
 
 /** Commits of every repo-branch of the project, newest first, one per hash. */

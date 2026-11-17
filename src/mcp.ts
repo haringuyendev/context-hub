@@ -23,8 +23,8 @@ export const INSTRUCTIONS = [
   "Kết quả có resolution: by-name nghĩa là \"có thể\" liên quan hoặc bị ảnh hưởng, không phải \"chắc chắn\".",
   "Trả lời bằng tiếng Việt; khi người hỏi là BA hoặc PO, dùng ngôn ngữ nghiệp vụ dễ hiểu cho người không đọc code.",
   "Khi người hỏi là BA hoặc PO, tên file và tên hàm chỉ ghi trong phần nguồn; với dev có thể nêu trực tiếp.",
-  "Khi bắt đầu làm việc ở một repo, gọi hub_state để biết hub đang có gì và các ghi chú làm dở của phiên trước.",
-  "Trước khi sửa một file, gọi hub_file để xem lịch sử, ghi chú và tính năng liên quan đến file đó.",
+  "Khi bắt đầu làm việc ở một repo, gọi hub_state để biết hub đang có gì, các ghi chú làm dở của phiên trước và các mục tri thức (quyết định, quy ước) đang hiệu lực; hub_get mở một mục đầy đủ.",
+  "Trước khi sửa một file, gọi hub_file để xem lịch sử, ghi chú, mục tri thức và tính năng liên quan đến file đó.",
   "Trước khi kết thúc một phiên có thay đổi, gọi hub_note để ghi lại việc đang làm, quyết định và bước tiếp theo. Quyết định, quy ước hay sự thật lâu dài về hệ thống (không gắn với phiên) thì ghi bằng hub_submit kind \"knowledge\".",
 ].join("\n");
 
@@ -37,8 +37,10 @@ export function instructionsFor(role: Role): string {
 const EMPTY_HINT = " Nếu kết quả rỗng (items: [] kèm reason) thì trả lời \"hub chưa có thông tin này\", không đoán.";
 
 export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
-/** Payload arguments logged as their size only. */
-const PAYLOAD_ARGS = ["content", "index_gz_base64", "text"];
+/** Payload arguments logged as their size only: free text and files, never the content. */
+const PAYLOAD_ARGS = ["content", "index_gz_base64", "text", "summary", "note"];
+/** Object arguments logged as their size only (the knowledge item of `hub_submit`, the sections of `hub_note`). */
+const PAYLOAD_OBJECT_ARGS = ["knowledge", "sections"];
 
 type ToolOutput = { content: { type: "text"; text: string }[]; isError?: boolean };
 
@@ -62,7 +64,9 @@ function resultCount(result: unknown): number {
 
 function loggedArgs(args: Record<string, unknown>): Record<string, unknown> {
   const out = { ...args };
-  if (out.knowledge && typeof out.knowledge === "object") out.knowledge = { bytes: Buffer.byteLength(JSON.stringify(out.knowledge)) };
+  for (const key of PAYLOAD_OBJECT_ARGS) {
+    if (out[key] && typeof out[key] === "object") out[key] = { bytes: Buffer.byteLength(JSON.stringify(out[key])) };
+  }
   for (const key of PAYLOAD_ARGS) {
     if (typeof out[key] === "string") out[key] = { bytes: Buffer.byteLength(out[key] as string) };
   }
@@ -85,7 +89,7 @@ const sourceSchema = z.object({
   line: z.number().int().optional(),
   end_line: z.number().int().optional(),
   commit: z.string().optional(),
-  kind: z.enum(["code", "doc", "note", "commit"]),
+  kind: z.enum(["code", "doc", "note", "commit", "knowledge"]),
 });
 
 export function createMcpServer(db: Database, dataDir: string, user: AuthUser): McpServer {
@@ -139,11 +143,11 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_search",
-    "Tìm toàn văn trong hub: tài liệu, tính năng, symbol, commit, ghi chú. Mỗi kết quả có source để đọc tiếp bằng hub_get.",
+    "Tìm toàn văn trong hub: tài liệu, tính năng, symbol, commit, ghi chú, mục tri thức (kể cả mục đã bị thay thế hoặc cho nghỉ, có status). Mỗi kết quả có source để đọc tiếp bằng hub_get.",
     {
       query: z.string().describe("từ khóa, tiếng Việt có dấu hoặc không dấu"),
       project: z.string().optional().describe("slug project; bỏ trống = mọi project"),
-      kinds: z.array(z.enum(["doc", "feature", "symbol", "commit", "note", "file"])).optional().describe("chỉ lấy các loại này"),
+      kinds: z.array(z.enum(["doc", "feature", "symbol", "commit", "note", "file", "knowledge"])).optional().describe("chỉ lấy các loại này"),
       limit: z.number().int().positive().optional().describe("số kết quả tối đa"),
       branch,
     },
@@ -191,21 +195,21 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_get",
-    "Đọc nội dung gốc phía sau một source (đoạn code, đoạn tài liệu, ghi chú, commit) lấy từ kết quả của tool khác.",
+    "Đọc nội dung gốc phía sau một source (đoạn code, đoạn tài liệu, ghi chú, commit, mục tri thức kèm các phiên bản) lấy từ kết quả của tool khác.",
     { source: sourceSchema.describe("nguyên object source trong kết quả của tool khác") },
     ({ source }) => getSource(db, dataDir, source),
   );
 
   readTool(
     "hub_state",
-    "Tình trạng một repo trong hub: index đang có (commit, độ cũ), tối đa ba ghi chú làm dở gần nhất và các phiên chỉ có ghi chú tự động. Gọi khi bắt đầu làm việc ở một repo.",
+    "Tình trạng một repo trong hub: index đang có (commit, độ cũ), tối đa ba ghi chú làm dở gần nhất, các phiên chỉ có ghi chú tự động và tối đa năm mục tri thức đang hiệu lực (knowledge, chỉ tiêu đề; đọc đủ bằng hub_get). Gọi khi bắt đầu làm việc ở một repo.",
     { project, repo: z.string().describe("tên repo trong project"), branch },
     ({ project: p, repo, branch: b }) => repoState(db, p, repo, b ?? findProject(db, p)?.default_branch ?? ""),
   );
 
   readTool(
     "hub_file",
-    "Hub biết gì về một file của repo: ghi chú nhắc tới file, commit đã sửa file, tính năng và symbol trong file. Gọi trước khi sửa file.",
+    "Hub biết gì về một file của repo: ghi chú nhắc tới file, mục tri thức tham chiếu file (knowledge, có dấu stale), commit đã sửa file, tính năng và symbol trong file. Gọi trước khi sửa file.",
     { project, repo: z.string().describe("tên repo trong project"), path: z.string().describe("đường dẫn file tính từ gốc repo") },
     ({ project: p, repo, path }) => fileHistory(db, p, repo, path),
   );
@@ -280,7 +284,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
           files: z.array(z.string()).optional(), features: z.array(z.string()).optional(), tickets: z.array(z.string()).optional(),
         }).optional().describe("file, mã tính năng, ticket liên quan"),
         supersedes: z.string().optional().describe("khóa của mục cùng phạm vi mà mục này thay thế"),
-        status: z.enum(["active", "retired"]).optional().describe("retired = cho mục nghỉ"),
+        status: z.enum(["active", "retired"]).optional().describe("retired = cho mục nghỉ; active = đưa một mục đã nghỉ hoặc đã bị thay thế trở lại hiệu lực"),
         agent: z.string().optional().describe("agent đang ghi, ví dụ claude-code, codex; chỉ để biết nguồn"),
       }).optional().describe("kind knowledge: nội dung mục tri thức"),
     },

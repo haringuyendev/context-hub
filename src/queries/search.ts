@@ -1,15 +1,17 @@
 import type { Database } from "bun:sqlite";
 import { extractFeatureCodes } from "../../engine/features.ts";
+import type { KnowledgeStatus } from "../knowledge.ts";
 import {
   CONFIG, empty, findProject, IN_JSON, opt, selectStates, codeSource,
   type Empty, type Project, type RepoState, type Row, type Source,
 } from "./common.ts";
 
-export type SearchKind = "doc" | "feature" | "symbol" | "commit" | "note" | "file";
-export type SearchHit = { kind: SearchKind; title: string; snippet: string; score: number; source: Source };
+export type SearchKind = "doc" | "feature" | "symbol" | "commit" | "note" | "file" | "knowledge";
+/** `status` is set on knowledge hits only: a superseded or retired item is found too, and says so. */
+export type SearchHit = { kind: SearchKind; title: string; snippet: string; score: number; source: Source; status?: KnowledgeStatus };
 export type SearchOptions = { project?: string; kinds?: SearchKind[]; limit?: number; branch?: string };
 
-const ALL_KINDS: SearchKind[] = ["doc", "feature", "symbol", "commit", "note", "file"];
+const ALL_KINDS: SearchKind[] = ["doc", "feature", "symbol", "commit", "note", "file", "knowledge"];
 /** Bonus for a hit whose feature codes include one named in the query. */
 const CODE_BOOST = 10;
 
@@ -19,7 +21,7 @@ type Query = { match: string; codes: string[]; trigram: string | null };
 const TRIGRAM_MIN = 3;
 
 /**
- * Full-text search over docs, notes, features, symbols and commits. Each whitespace-separated
+ * Full-text search over docs, notes, knowledge items, features, symbols and commits. Each whitespace-separated
  * word becomes a quoted FTS token, OR-ed; score is `-bm25`, +10 when the hit carries a feature
  * code from the query. Terms of 3+ characters also match file paths and symbol names by any part.
  */
@@ -36,7 +38,7 @@ export function search(db: Database, query: string, opts: SearchOptions = {}): S
   for (const project of projects as Project[]) hits.push(...searchProject(db, project, q, kinds, opts.branch));
   for (const h of hits) if (h.features.some((f) => q.codes.includes(f))) h.score += CODE_BOOST;
   hits.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
-  const top = hits.slice(0, opts.limit ?? 20).map(({ kind, title, snippet, score, source }) => ({ kind, title, snippet, score, source }));
+  const top = hits.slice(0, opts.limit ?? 20).map(({ kind, title, snippet, score, source, status }) => ({ kind, title, snippet, score, source, ...(status ? { status } : {}) }));
   return top.length ? top : empty("no_match");
 }
 
@@ -58,16 +60,24 @@ function searchProject(db: Database, project: Project, q: Query, kinds: Set<Sear
   const rsks = JSON.stringify(states.map((s) => s.rsk));
   const hits: Hit[] = [];
 
-  const origins = [...(kinds.has("doc") ? ["document", "repo-doc"] : []), ...(kinds.has("note") ? ["note", "summary"] : [])];
+  const origins = [...(kinds.has("doc") ? ["document", "repo-doc"] : []), ...(kinds.has("note") ? ["note", "summary"] : []), ...(kinds.has("knowledge") ? ["knowledge"] : [])];
   if (origins.length) {
     const rows = db.query(
       `SELECT c.id, c.submission_id, c.file, c.heading, c.line, c.origin, c.features_json, s.repo, s.branch, s."commit" AS "commit",
-         -bm25(chunks_fts) AS score, snippet(chunks_fts, 0, '', '', '…', 16) AS snip
+         -bm25(chunks_fts) AS score, snippet(chunks_fts, 0, '', '', '…', 16) AS snip, k.status AS status
        FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid JOIN submissions s ON s.id = c.submission_id
+         LEFT JOIN knowledge k ON k.submission_id = c.submission_id
        WHERE chunks_fts MATCH ? AND c.project_id = ? AND c.origin ${IN_JSON}
          AND (c.origin != 'repo-doc' OR c.submission_id ${IN_JSON})`,
     ).all(q.match, project.id, JSON.stringify(origins), JSON.stringify(states.map((s) => s.submission_id))) as Row[];
     for (const r of rows) {
+      if (r.origin === "knowledge") {
+        hits.push({
+          key: `chunk:${String(r.id).padStart(12, "0")}`, kind: "knowledge", title: r.heading, snippet: r.snip, score: r.score,
+          features: [], status: r.status, source: { submission_id: r.submission_id, repo: r.repo || undefined, file: r.file, kind: "knowledge" },
+        });
+        continue;
+      }
       const kind = r.origin === "document" || r.origin === "repo-doc" ? "doc" : "note";
       hits.push({
         key: `chunk:${String(r.id).padStart(12, "0")}`, kind, title: r.heading ? `${r.file} › ${r.heading}` : r.file,

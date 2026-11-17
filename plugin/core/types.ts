@@ -34,7 +34,10 @@ export type Source = {
   kind: SourceKind;
 };
 
-export type SearchKind = "doc" | "feature" | "symbol" | "commit" | "note" | "file";
+export type SearchKind = "doc" | "feature" | "symbol" | "commit" | "note" | "file" | "knowledge";
+export type KnowledgeKind = "decision" | "convention" | "fact" | "guide";
+export type KnowledgeLine = { key: string; kind: KnowledgeKind; title: string; repo?: string; updated_at: string; source: Source };
+export type KnowledgeFileLine = KnowledgeLine & { first_line: string; stale?: string };
 export type Stale = { commits: number; index_commit: string } | { unknown: true };
 export type NoteView = {
   id: number; session_id: string; created_at: string; branch: string; commit: string; auto: boolean; dirty: boolean;
@@ -44,11 +47,16 @@ export type RepoStateView = {
   project: string; repo: string; branch: string;
   index: { commit: string; submitted_at: string } | null;
   notes: NoteView[];
+  knowledge?: KnowledgeLine[];
   unwritten: { session_id: string; created_at: string; files: string[]; source: Source }[];
 };
 export type FileView = {
   path: string; notes: NoteView[];
+  knowledge?: KnowledgeFileLine[];
   commits: { hash: string; date: string; author: string; message: string; source: Source }[];
   features: string[]; symbols: { name: string; kind: string; line: number }[];
 };
-export type RecallItem = { key: string; kind: SearchKind; title: string; snippet: string; source: Source; note?: NoteView };
+export type RecallItem = {
+  key: string; kind: SearchKind; title: string; snippet: string; source: Source; note?: NoteView;
+  body?: string; item_kind?: KnowledgeKind; stale?: string;
+};
