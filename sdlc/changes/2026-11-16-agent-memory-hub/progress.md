@@ -3,8 +3,8 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: review
-next: chờ Hai: (1) cho chạy Task 15 trên máy thật; (2) cho đổi khẳng định ở tests/plugin-server.test.ts:192 để sửa #8; (3) quyết việc hỗ trợ repo không có remote và thư mục không phải git; (4) các Nit trong review.md → sau đó ai-native-sdlc:finish
-blocked_by: Hai quyết bốn việc ghi ở next (Task 15, #8, repo không remote/thư mục không git, Nit)
+next: Task 15 đang làm: hub và plugin đã cài trên máy Hai; tiếp theo Hai chọn repo để ghi danh rồi thử 4 tình huống (Step 1–3). Còn chờ Hai: cho đổi khẳng định ở tests/plugin-server.test.ts:192 để sửa #8; quyết việc hỗ trợ repo không có remote và thư mục không phải git; các Nit trong review.md → sau đó ai-native-sdlc:finish
+blocked_by: Hai chọn repo để ghi danh và thử plugin trong Claude Code
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -84,3 +84,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Ruling em tự quyết và Nit hoãn: đủ trong ledger `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/ledger.md` (các dòng `Ruling:` và `minor (deferred)`) và trong tin nhắn cuối phiên gửi Hai.
 - Còn dở: Task 15 chưa bắt đầu (cần Hai đồng ý: cài plugin vào Claude Code thật, ghi `~/.ctxhub` và `~/.config/ctxhub`, clone repo dùng một lần, chạy `claude -p`); chưa merge.
 - Rủi ro: mục tiêu "add vào bất cứ repo/folder nào" chưa đạt với repo không có remote và thư mục không phải git; bộ index lưu sai đường dẫn có dấu; `AGENTS.md` sẽ xung đột với nhánh `change/context-hub-rust` khi tích hợp.
+
+### 2026-11-17 — Hai + Claude (Task 15, cài trên máy)
+- Hai yêu cầu: "Tạo giúp anh hub trên máy rồi cài plugin vào claude code giúp anh với". Đã làm phần đầu của Step 1 Task 15: `CTXHUB_DATA=~/.ctxhub/data bun src/admin.ts init --owner hai` (lệnh `init` không có cờ `--data` như plan ghi; thư mục dữ liệu lấy từ `CTXHUB_DATA`); thêm marketplace `context-hub` trỏ vào worktree này; `claude plugin install medviet-context-hub@context-hub` (scope user, đọc thẳng từ `plugin/` của worktree).
+- Đã kiểm: `~/.config/ctxhub/config.json` (mode local, 127.0.0.1:7777, `install_dir` là worktree này) và file `token` quyền 0600; chạy hook đầu phiên một lần ngoài repo → hub tự khởi động, `/health` trả 200, chỉ nghe ở 127.0.0.1:7777; cầu nối MCP trả đủ 13 tool. Không có commit code mới.
+- Chưa làm: ghi danh repo (Hai chưa chọn repo), Step 2–5 của Task 15. Checkbox Task 15 chưa tick.
+- Rủi ro: plugin và `install_dir` trỏ vào worktree `change/agent-memory-hub`; xoá hoặc dời worktree thì plugin hỏng, sau khi merge phải cài lại từ checkout chính. Plugin ở scope user nên hook chạy ở mọi phiên Claude Code trên máy (im lặng ở repo chưa ghi danh, nhưng vẫn giữ hub chạy nền).
