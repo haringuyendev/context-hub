@@ -367,7 +367,7 @@
   - `onSessionStart(a: AgentAdapter, input: any): Promise<string | null>`; `onPrompt(a: AgentAdapter, input: any): Promise<string | null>`.
   - File `<workdir>/last-index.json` `{ commit: string; ok: boolean; at: string }` do tiến trình index nền ghi.
 
-- [ ] **Step 1: Viết test thất bại** (chạy `bun plugin/hooks/hook.ts --agent claude-code` với stdin giả, hub tạm thật):
+- [x] **Step 1: Viết test thất bại** (chạy `bun plugin/hooks/hook.ts --agent claude-code` với stdin giả, hub tạm thật):
   - "session start injects the state block": có 3 ghi chú trong hub → stdout là JSON có `additionalContext` ≤ 4.096 byte chứa 3 ghi chú.
   - "session start in an unknown repo prints nothing".
   - "session start creates the journal with start_head and start_dirty"; nguồn `resume` giữ nhật ký cũ.
@@ -378,10 +378,10 @@
   - "prompt hook output is at most 2048 bytes".
   - "hub down: both hooks exit 0 with empty stdout in under 2 s".
   - "adapter table has claude-code only, and core/events import no Claude event or tool names": đọc mã nguồn `plugin/core/events/*.ts`, không file nào chứa `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `"Read"`, `"Edit"`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-session-start.test.ts tests/plugin-prompt.test.ts tests/plugin-adapters.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.** Index nền: tiến trình tách rời chạy `bun <install_dir>/engine/cli.ts run --repo <root>` rồi `submit --repo <root>`, ghi log vào `<git dir>/ctxhub.log` và ghi `last-index.json`. Không chờ tiến trình đó.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): session-start state block and prompt recall hooks"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-session-start.test.ts tests/plugin-prompt.test.ts tests/plugin-adapters.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.** Index nền: tiến trình tách rời chạy `bun <install_dir>/engine/cli.ts run --repo <root>` rồi `submit --repo <root>`, ghi log vào `<git dir>/ctxhub.log` và ghi `last-index.json`. Không chờ tiến trình đó.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): session-start state block and prompt recall hooks"`.
 
 ### Task 11: Hook đọc/sửa file
 
