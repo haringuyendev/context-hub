@@ -690,7 +690,7 @@ Bổ sung 2026-11-17 (2) theo spec R32, R33, R37 và phần trường `agent` c�
   - Tool `hub_submit` nhận thêm `kind: "knowledge"` cùng một đối tượng `knowledge` (các trường của `KnowledgeInput` trừ `project` lấy từ tham số sẵn có); số tool vẫn là 13.
   - Trường `agent?: string` (khớp `^[a-z0-9][a-z0-9-]{0,39}$`) trên `WorkNoteInput` và `KnowledgeInput`; lưu lại và trả ra trong view của ghi chú và của mục tri thức; thiếu thì không có trường này trong view.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "put stores a decision for a repo and get returns it with refs".
   - "writing the same key again makes version 2 and keeps version 1 readable".
   - "a missing key is derived from a Vietnamese title": tiêu đề "Dùng PostgreSQL cho báo cáo" → khoá `dung-postgresql-cho-bao-cao`.
@@ -703,10 +703,10 @@ Bổ sung 2026-11-17 (2) theo spec R32, R33, R37 và phần trường `agent` c�
   - "hub_submit with kind knowledge stores an item and tools/list still has 13 tools".
   - "a work note and a knowledge item keep the agent that wrote them; old notes have none".
   - "an existing database gets the knowledge table without losing data" (mở một db tạo bằng schema trước task này).
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-knowledge.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): knowledge items with versions, supersede and retire"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-knowledge.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): knowledge items with versions, supersede and retire"`.
 
 ### Task 22: Đọc mục tri thức qua truy vấn và tool sẵn có
 
