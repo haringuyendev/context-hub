@@ -1,0 +1,97 @@
+import { gitQuick, type RepoContext } from "./repo.ts";
+import type { FileView, NoteView, RecallItem, RepoStateView } from "./types.ts";
+
+const STATE_BYTES = 4096;
+const RECALL_BYTES = 2048;
+const FILE_HINT_BYTES = 1024;
+const SECTION_CHARS = 300;
+const MORE = "… còn nữa, hỏi hub để xem tiếp";
+
+const bytes = (s: string) => Buffer.byteLength(s);
+
+/** `s` cut to at most `max` bytes without splitting a character. */
+function cutBytes(s: string, max: number): string {
+  let out = "";
+  let used = 0;
+  for (const ch of s) {
+    const n = bytes(ch);
+    if (used + n > max) break;
+    out += ch;
+    used += n;
+  }
+  return out;
+}
+
+/** `header` plus whole `items`, in order, while they fit; when some are left out the last line is `more`. Never above `maxBytes`. */
+export function capItems(header: string, items: string[], maxBytes: number, more: string): string {
+  const join = (count: number, withMore: boolean) =>
+    [header, ...items.slice(0, count), ...(withMore ? [more] : [])].join("\n");
+  let count = 0;
+  while (count < items.length && bytes(join(count + 1, false)) <= maxBytes) count++;
+  if (count === items.length) return join(count, false);
+  while (count > 0 && bytes(join(count, true)) > maxBytes) count--;
+  return cutBytes(join(count, true), maxBytes);
+}
+
+/** One line of at most `SECTION_CHARS` characters. */
+function oneLine(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const chars = [...flat];
+  return chars.length > SECTION_CHARS ? `${chars.slice(0, SECTION_CHARS).join("")}…` : flat;
+}
+
+const sourceLine = (source: unknown) => `source: ${JSON.stringify(source)}`;
+
+/** Whether the files of `note` changed in this checkout since the note's commit, counted with local git. */
+export async function localStale(ctx: RepoContext, note: NoteView): Promise<string> {
+  const unknown = "không kiểm được ghi chú còn đúng không";
+  const files = note.refs.files;
+  if (files.length === 0 || !/^[0-9a-f]{4,64}$/i.test(note.commit)) return unknown;
+  const out = await gitQuick(ctx.root, ["rev-list", "--count", `${note.commit}..HEAD`, "--", ...files.map((f) => `:(literal)${f}`)]);
+  const n = out === null ? NaN : Number(out);
+  if (!Number.isInteger(n)) return unknown;
+  return n === 0 ? "chưa có commit nào đổi các file này từ khi ghi chú" : `${n} commit đã đổi file này từ khi ghi chú`;
+}
+
+async function renderNote(ctx: RepoContext, n: NoteView): Promise<string> {
+  const flags = [n.auto ? "tự động" : null, n.dirty ? "chưa commit" : null].filter(Boolean).join(", ");
+  const lines = [`- ${n.created_at.slice(0, 10)} ${n.branch} @${n.commit.slice(0, 8)}${flags ? ` (${flags})` : ""}`];
+  if (n.sections) {
+    if (n.sections.doing.trim()) lines.push(`  Đang làm dở: ${oneLine(n.sections.doing)}`);
+    if (n.sections.next.trim()) lines.push(`  Bước tiếp theo: ${oneLine(n.sections.next)}`);
+  } else {
+    lines.push(`  phiên này đã sửa file, không có phần lời: ${oneLine(n.refs.files.join(", "))}`);
+  }
+  lines.push(`  ${await localStale(ctx, n)}`, `  ${sourceLine(n.source)}`);
+  return lines.join("\n");
+}
+
+export async function renderState(ctx: RepoContext, s: RepoStateView, indexing: string | null): Promise<string> {
+  const header = [
+    `# Context Hub: ${s.project}/${s.repo} nhánh ${s.branch}`,
+    s.index ? `index: commit ${s.index.commit} (${s.index.submitted_at})` : "index: chưa có",
+    ...(indexing ? [indexing] : []),
+  ].join("\n");
+  const notes = await Promise.all(s.notes.map((n) => renderNote(ctx, n)));
+  const unwritten = s.unwritten.map((u) =>
+    `- phiên ${u.session_id.slice(0, 8)} (${u.created_at.slice(0, 10)}) đã sửa ${u.files.length} file, chưa có phần lời. ${sourceLine(u.source)}`);
+  return capItems(header, [...notes, ...unwritten], STATE_BYTES, MORE);
+}
+
+export async function renderRecall(ctx: RepoContext, items: RecallItem[]): Promise<string> {
+  const rendered = await Promise.all(items.map(async (it) => {
+    const lines = [`- [${it.kind}] ${oneLine(it.title)}`, `  ${oneLine(it.snippet)}`];
+    if (it.note) lines.push(`  ${await localStale(ctx, it.note)}`);
+    lines.push(`  ${sourceLine(it.source)}`);
+    return lines.join("\n");
+  }));
+  return capItems("# Context Hub: kết quả liên quan", rendered, RECALL_BYTES, MORE);
+}
+
+export async function renderFileHint(ctx: RepoContext, f: FileView): Promise<string> {
+  const notes = await Promise.all(f.notes.map((n) => renderNote(ctx, n)));
+  const commits = f.commits.map((c) =>
+    `- ${c.hash.slice(0, 8)} ${c.date.slice(0, 10)} ${c.author}: ${oneLine(c.message)}\n  ${sourceLine(c.source)}`);
+  const header = `# Context Hub: ${f.path}${f.features.length ? ` (${f.features.join(", ")})` : ""}`;
+  return capItems(header, [...notes, ...commits], FILE_HINT_BYTES, MORE);
+}

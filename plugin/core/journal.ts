@@ -40,7 +40,7 @@ export function saveJournal(ctx: RepoContext, j: Journal): void {
 }
 
 /** Plain repo-relative paths git reports as modified or untracked right now (NUL-separated, so no quoting). */
-async function dirtyFiles(root: string): Promise<string[]> {
+export async function dirtyFiles(root: string): Promise<string[]> {
   const out = await gitQuick(root, ["status", "--porcelain", "-z"]);
   if (!out) return [];
   const records = out.split("\0");
