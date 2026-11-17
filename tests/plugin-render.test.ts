@@ -118,6 +118,26 @@ describe("render", () => {
   });
 });
 
+describe("file hint decisions", () => {
+  test("file hint shows date, decisions, staleness and source, and drops commits that do not fit", async () => {
+    const { ctx, first } = makeRepo();
+    const decisions = "Chọn khoá ngoại thay vì bảng trung gian vì truy vấn đơn giản hơn";
+    const commits = Array.from({ length: 10 }, (_, i) => ({
+      hash: `deadbeef${i}`, date: "2026-11-15T00:00:00Z", author: "T", message: "m".repeat(80), source: source(50 + i),
+    }));
+    const f: FileView = {
+      path: "a.cs", notes: [note(1, first, { sections: { ...SECTIONS, decisions } })], commits, features: [], symbols: [],
+    };
+    const out = await renderFileHint(ctx, f);
+    expect(out).toContain("Quyết định và lý do: " + decisions);
+    expect(out).toContain("2026-11-16");
+    expect(out).toContain("chưa có commit nào đổi các file này từ khi ghi chú");
+    expect(out).toContain(`source: ${JSON.stringify(f.notes[0].source)}`);
+    expect(out).not.toContain("Bước tiếp theo");
+    expect(Buffer.byteLength(out)).toBeLessThanOrEqual(1024);
+  });
+});
+
 describe("localStale", () => {
   test("localStale counts commits touching the note files", async () => {
     const { ctx, first } = makeRepo();

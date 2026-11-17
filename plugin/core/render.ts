@@ -88,10 +88,24 @@ export async function renderRecall(ctx: RepoContext, items: RecallItem[]): Promi
   return capItems("# Context Hub: kết quả liên quan", rendered, RECALL_BYTES, MORE);
 }
 
+/** A note as the file hint shows it: date, decisions, staleness, source. */
+async function renderHintNote(ctx: RepoContext, n: NoteView): Promise<string> {
+  const lines = [`- ${n.created_at.slice(0, 10)} ${n.branch} @${n.commit.slice(0, 8)}`];
+  const decisions = n.sections?.decisions.trim();
+  if (decisions) lines.push(`  Quyết định và lý do: ${oneLine(decisions)}`);
+  else if (!n.sections) lines.push("  phiên này đã sửa file, không có phần lời");
+  lines.push(`  ${await localStale(ctx, n)}`, `  ${sourceLine(n.source)}`);
+  return lines.join("\n");
+}
+
 export async function renderFileHint(ctx: RepoContext, f: FileView): Promise<string> {
-  const notes = await Promise.all(f.notes.map((n) => renderNote(ctx, n)));
-  const commits = f.commits.map((c) =>
-    `- ${c.hash.slice(0, 8)} ${c.date.slice(0, 10)} ${c.author}: ${oneLine(c.message)}\n  ${sourceLine(c.source)}`);
   const header = `# Context Hub: ${f.path}${f.features.length ? ` (${f.features.join(", ")})` : ""}`;
-  return capItems(header, [...notes, ...commits], FILE_HINT_BYTES, MORE);
+  let out = capItems(header, await Promise.all(f.notes.map((n) => renderHintNote(ctx, n))), FILE_HINT_BYTES, MORE);
+  if (out.endsWith(MORE)) return out;
+  for (const c of f.commits) { // commits only fill what the notes left over
+    const line = `- ${c.hash.slice(0, 8)} ${c.date.slice(0, 10)} ${c.author}: ${oneLine(c.message)}\n  ${sourceLine(c.source)}`;
+    if (bytes(`${out}\n${line}`) > FILE_HINT_BYTES) break;
+    out += `\n${line}`;
+  }
+  return out;
 }

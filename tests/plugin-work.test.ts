@@ -67,6 +67,14 @@ describe("session work", () => {
     expect(work.commits).toEqual([]);
   });
 
+  test("a new file inside a new directory is listed by its own path", async () => {
+    const ctx = makeRepo();
+    const j = await startJournal(ctx, "s1");
+    put(ctx.root, "M02/M02F00720Service.cs");
+    const work = await sessionWork(ctx, j);
+    expect(work.files).toEqual(["M02/M02F00720Service.cs"]);
+  });
+
   test("files under the workdir never count", async () => {
     const ctx = makeRepo();
     const j = await startJournal(ctx, "s1");
