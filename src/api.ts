@@ -8,6 +8,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { HttpError, requireRole, type AuthUser } from "./auth.ts";
+import { FIELDS, FORMAT_VERSION } from "./format.ts";
 import { ingestWorkNote, type WorkNoteInput } from "./notes.ts";
 import { fileHistory, isEmpty, recall, repoState } from "./queries.ts";
 import { findProject } from "./queries/common.ts";
@@ -52,6 +53,8 @@ export function registerApiRoutes(app: Hono<ApiEnv>, db: Database, dataDir: stri
     requireRole(c.get("user"), "dev", "admin");
     return next();
   };
+
+  app.get("/api/format", (c) => c.json({ format_version: FORMAT_VERSION, kinds: Object.keys(FIELDS) }));
 
   app.get("/api/repo", (c) => {
     const { origin, path } = c.req.query();

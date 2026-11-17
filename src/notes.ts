@@ -24,7 +24,7 @@ export const SECTION_TITLES: Record<keyof NoteSections, string> = {
 };
 
 /** Limit on the six sections together, in characters (code points) before redaction. */
-const MAX_PROSE_CHARS = 2000;
+export const MAX_PROSE_CHARS = 2000;
 const EMPTY_SECTION = "(không có)";
 const AUTO_FILES_TITLE = "File đã sửa";
 const SECTION_KEYS = Object.keys(SECTION_TITLES) as (keyof NoteSections)[];
@@ -35,7 +35,8 @@ const REF_KINDS: Record<keyof NoteRefs, string> = { files: "file", symbols: "sym
 
 const missing = (name: string) => new HttpError(422, `missing_field:${name}`);
 
-const AGENT_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
+export const AGENT_MAX_CHARS = 40;
+const AGENT_PATTERN = new RegExp(`^[a-z0-9][a-z0-9-]{0,${AGENT_MAX_CHARS - 1}}$`);
 
 /** The optional `agent` of a note or a knowledge item: absent, or a short lower-case name. */
 export function agentField(o: Record<string, unknown>): string | undefined {

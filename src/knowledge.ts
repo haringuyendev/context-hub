@@ -28,11 +28,11 @@ export type KnowledgeFileLine = KnowledgeLine & { first_line: string; stale?: St
 export type RecalledKnowledge = KnowledgeLine & { body: string; files: () => string[]; stale: () => Stale | undefined };
 export type KnowledgeVersion = { version: number; updated_at: string; title: string; body: string; agent?: string };
 
-const MAX_TITLE_CHARS = 200;
-const MAX_BODY_CHARS = 2000;
-const MAX_KEY_CHARS = 64;
-const MAX_REFS = 50;
-const MAX_REF_CHARS = 300;
+export const MAX_TITLE_CHARS = 200;
+export const MAX_BODY_CHARS = 2000;
+export const MAX_KEY_CHARS = 64;
+export const MAX_REFS = 50;
+export const MAX_REF_CHARS = 300;
 const KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** `submissions.repo` and `note_refs.repo` of an item that belongs to the whole project. */
 const PROJECT_SCOPE = "";

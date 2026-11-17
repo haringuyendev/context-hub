@@ -122,6 +122,8 @@ Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <to
 | `hub_submit_document` | Nộp tài liệu đặc tả (.md, .txt, .docx, .pdf, tối đa 10MB) |
 | `hub_submit` | Nộp index code (`kind: "code-index"`), ghi chú cuối phiên (`kind: "session-note"`) hoặc mục tri thức (`kind: "knowledge"`); chỉ dev/admin |
 
+Dữ liệu hub nhận (index, ghi chú công việc, mục tri thức, ghi danh repo, tài liệu) theo một chuẩn chung cho mọi agent, có số phiên bản: xem [docs/data-format.md](docs/data-format.md).
+
 ## Vai trò
 
 | Vai | Được làm |
