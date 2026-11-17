@@ -864,9 +864,9 @@ Theo spec R40 và kết quả Task 27.
 - Consumes: mục "Antigravity" của `docs/hook-contract.md`; như Task 26.
 - Produces: `ADAPTERS["antigravity"]`, gói `antigravity/`, dòng Antigravity trong bảng của README; cùng quy tắc như Task 26 (ghi chú mang `agent: "antigravity"`; phần tự động nào không có thì bù bằng hướng dẫn và tool MCP).
 
-- [ ] **Step 1: Viết test thất bại**: cùng bộ test như Task 26, cho adapter `antigravity`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/antigravity-adapter.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code, gói cài và tài liệu.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Thử một phiên Antigravity thật trên repo tạm đã ghi danh vào hub tạm**; ghi kết quả vào `docs/local-run.md`.
-- [ ] **Step 6: Commit.** Run: `git add antigravity plugin tests README.md docs && git commit -m "feat: Antigravity adapter and install package"`.
+- [x] **Step 1: Viết test thất bại**: cùng bộ test như Task 26, cho adapter `antigravity`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/antigravity-adapter.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code, gói cài và tài liệu.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Thử một phiên Antigravity thật trên repo tạm đã ghi danh vào hub tạm**; ghi kết quả vào `docs/local-run.md`.
+- [x] **Step 6: Commit.** Run: `git add antigravity plugin tests README.md docs && git commit -m "feat: Antigravity adapter and install package"`.
