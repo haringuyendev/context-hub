@@ -758,7 +758,7 @@ Theo spec R34, R35 (phần plugin), R36 (dấu cũ/mới tính trên máy), R39 
   - Ghi chú do plugin nộp mang `agent` là `id` của adapter (`claude-code`).
   - Skill `remember`: hướng dẫn agent ghi một mục tri thức bằng `hub_submit` (chọn loại, đặt khoá ngắn, tiêu đề, nội dung tối đa 2.000 ký tự, phạm vi repo hoặc project, tham chiếu file), không trích nguyên văn hội thoại, không chép secret; nêu cách thay thế và cho nghỉ một mục.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "the state block lists knowledge titles with sources and no bodies".
   - "knowledge lines are dropped before work notes when the block is full".
   - "the first touch of another repo shows that repo's knowledge titles" (phiên ở thư mục cha).
@@ -769,10 +769,10 @@ Theo spec R34, R35 (phần plugin), R36 (dấu cũ/mới tính trên máy), R39 
   - "a note submitted by the plugin carries agent claude-code".
   - "the remember skill names hub_submit and the four kinds" (đọc file skill).
   - "p95 of the hooks is still under 300 ms with 50 knowledge items" (thêm vào `tests/plugin-latency.test.ts`).
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-knowledge.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code và cập nhật `README.md`** (mục tri thức: bốn loại, ghi thế nào, hiện ở đâu, thay thế và cho nghỉ).
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin tests README.md && git commit -m "feat(plugin): knowledge in the state block, file hint, recall and the stop ask"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-knowledge.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code và cập nhật `README.md`** (mục tri thức: bốn loại, ghi thế nào, hiện ở đâu, thay thế và cho nghỉ).
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin tests README.md && git commit -m "feat(plugin): knowledge in the state block, file hint, recall and the stop ask"`.
 
 ### Task 24: Tài liệu chuẩn dữ liệu
 
