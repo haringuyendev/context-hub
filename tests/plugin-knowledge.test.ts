@@ -229,7 +229,37 @@ describe("knowledge in the stop ask", () => {
   });
 });
 
+/** An enrolled folder (no git) `kn-docs` whose `a.txt` is a minute old, and an item "Tài liệu gốc" that references it. */
+async function folderWithItem(): Promise<string> {
+  const root = join(h.tmp("kn-folder"), "docs");
+  mkdirSync(root, { recursive: true });
+  const old = new Date(Date.now() - 60_000);
+  writeFileSync(join(root, "a.txt"), "nội dung");
+  utimesSync(join(root, "a.txt"), old, old);
+  const e: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir, CTXHUB_WORKDIR: "" };
+  delete e.CTXHUB_TOKEN;
+  delete e.CTXHUB_URL;
+  const cli = resolve(import.meta.dir, "..", "engine", "cli.ts");
+  const proc = Bun.spawn(["bun", cli, "enroll", "--project", "medviet", "--repo", root, "--name", "kn-docs"], { env: e as Record<string, string>, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+  if ((await proc.exited) !== 0) throw new Error(await new Response(proc.stderr).text());
+  writeFileSync(join(root, ".ctxhub", "indexing.json"), JSON.stringify({ head: "", at: Date.now() })); // no index job outlives the test
+  await putItem({ repo: "kn-docs", kind: "fact", title: "Tài liệu gốc của phòng khám", body: "Bản này là gốc.", refs: { files: ["a.txt"] } });
+  return root;
+}
+
 describe("knowledge edge cases", () => {
+  test("in a non-git folder a recalled knowledge item reports staleness by file modification time, the same as its file hint", async () => {
+    const root = await folderWithItem();
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(root, "a.txt"), later, later);
+    const hint = contextOf((await h.runHook(tool(root, "Read", join(root, "a.txt"), "f-1"), ownWorkdir)).stdout)!;
+    const recalled = contextOf((await h.runHook(h.prompt(root, "tài liệu gốc của phòng khám", "f-2"), ownWorkdir)).stdout)!;
+    const STALE = "  1 file đã đổi sau khi ghi chú";
+    expect(hint.split("\n")).toContain(STALE);
+    expect(recalled).toContain("- [fact] Tài liệu gốc của phòng khám");
+    expect(recalled.split("\n")).toContain(STALE);
+  });
+
   test("a title with a newline stays on one line in the state block", async () => {
     await putItem({ repo: "his", kind: "fact", title: "Dòng một\nDòng hai", body: "x" });
     const text = contextOf((await h.runHook(h.sessionStart(h.makeRepo()))).stdout)!;
@@ -267,20 +297,7 @@ describe("knowledge edge cases", () => {
   });
 
   test("in a folder that is not a git repo the file hint counts a knowledge item's staleness by modification time", async () => {
-    const root = join(h.tmp("kn-folder"), "docs");
-    mkdirSync(root, { recursive: true });
-    const old = new Date(Date.now() - 60_000);
-    writeFileSync(join(root, "a.txt"), "nội dung");
-    utimesSync(join(root, "a.txt"), old, old);
-    const e: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir, CTXHUB_WORKDIR: "" };
-    delete e.CTXHUB_TOKEN;
-    delete e.CTXHUB_URL;
-    const cli = resolve(import.meta.dir, "..", "engine", "cli.ts");
-    const proc = Bun.spawn(["bun", cli, "enroll", "--project", "medviet", "--repo", root, "--name", "kn-docs"], { env: e as Record<string, string>, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
-    if ((await proc.exited) !== 0) throw new Error(await new Response(proc.stderr).text());
-    writeFileSync(join(root, ".ctxhub", "indexing.json"), JSON.stringify({ head: "", at: Date.now() })); // no index job outlives the test
-    await putItem({ repo: "kn-docs", kind: "fact", title: "Tài liệu gốc", body: "Bản này là gốc.", refs: { files: ["a.txt"] } });
-
+    const root = await folderWithItem();
     const read = (sessionId: string) => h.runHook(tool(root, "Read", join(root, "a.txt"), sessionId), ownWorkdir);
     expect(contextOf((await read("f-1")).stdout)).toContain("chưa file nào đổi sau khi ghi chú");
     const later = new Date(Date.now() + 60_000);

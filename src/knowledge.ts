@@ -25,7 +25,7 @@ export type KnowledgeView = {
 export type KnowledgeLine = { key: string; kind: KnowledgeKind; title: string; repo?: string; updated_at: string; source: Source };
 export type KnowledgeFileLine = KnowledgeLine & { first_line: string; stale?: Stale };
 /** `stale` runs the commit scan, so a caller calls it only for the items it returns. */
-export type RecalledKnowledge = KnowledgeLine & { body: string; stale: () => Stale | undefined };
+export type RecalledKnowledge = KnowledgeLine & { body: string; files: () => string[]; stale: () => Stale | undefined };
 export type KnowledgeVersion = { version: number; updated_at: string; title: string; body: string; agent?: string };
 
 const MAX_TITLE_CHARS = 200;
@@ -285,6 +285,9 @@ export function knowledgeLines(db: Database, projectId: number, repo: string): K
   return activeItems(db, projectId, repo, "", "LIMIT ?3", MAX_STATE_LINES).map(lineOf);
 }
 
+/** The file refs of an item, from the row already read. */
+const fileRefs = (r: ItemRow): string[] => (JSON.parse(r.refs_json) as Partial<KnowledgeRefs>).files ?? [];
+
 /**
  * How far the files of an item have moved since it was written: commits of the repo's index that
  * touched them and are dated after the item. `undefined` for an item with no file refs; unknown when
@@ -292,7 +295,7 @@ export function knowledgeLines(db: Database, projectId: number, repo: string): K
  * for items that are returned.
  */
 function staleOf(db: Database, state: RepoState | undefined, r: ItemRow): Stale | undefined {
-  const files = (JSON.parse(r.refs_json) as Partial<KnowledgeRefs>).files ?? [];
+  const files = fileRefs(r);
   if (!files.length) return undefined;
   if (!state) return { unknown: true };
   const seen = db.query(
@@ -321,5 +324,5 @@ export function knowledgeForFile(db: Database, projectId: number, repo: string, 
 export function knowledgeBySubmission(db: Database, projectId: number, repo: string, ids: number[], state: RepoState | undefined): RecalledKnowledge[] {
   if (!ids.length) return [];
   return activeItems(db, projectId, repo, "AND k.submission_id IN (SELECT value FROM json_each(?3))", "", JSON.stringify(ids))
-    .map((r) => ({ ...lineOf(r), body: r.body, stale: () => staleOf(db, state, r) }));
+    .map((r) => ({ ...lineOf(r), body: r.body, files: () => fileRefs(r), stale: () => staleOf(db, state, r) }));
 }

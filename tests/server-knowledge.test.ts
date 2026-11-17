@@ -490,6 +490,18 @@ describe("reading knowledge", () => {
     expect(ask("HIS-12").map((i) => i.key)).toEqual([items[0].key]);
   });
 
+  test("a recalled knowledge item carries its file refs and updated_at", () => {
+    put({ key: "co-file", title: "Quy ước báo cáo PostgreSQL", body: "báo cáo PostgreSQL bản sao", refs: { files: ["src/Report.cs", "src/A.cs"] } });
+    put({ key: "khong-file", repo: undefined, title: "Mục chung PostgreSQL báo cáo", body: "báo cáo PostgreSQL chung", refs: { files: [], features: [], tickets: [] } });
+    const items = ask("báo cáo PostgreSQL bản sao");
+    const withFiles = items.find((i) => i.key === "knowledge:his-server:co-file")!;
+    expect(withFiles.refs).toEqual({ files: ["src/Report.cs", "src/A.cs"] });
+    expect(withFiles.updated_at).toBe(fileOf("src/Report.cs").knowledge[0].updated_at);
+    const noFiles = items.find((i) => i.key === "knowledge::khong-file")!;
+    expect(noFiles.refs).toEqual({ files: [] });
+    expect(noFiles.updated_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
   test("recall keeps three items in total and the knowledge ones first", () => {
     for (const n of [1, 2]) put({ key: `k${n}`, title: `Cấu hình báo cáo ${n}`, body: "cấu hình báo cáo PostgreSQL" });
     for (const n of [1, 2, 3]) workNote(`cấu hình báo cáo PostgreSQL ${n}`, { session_id: `s${n}` });

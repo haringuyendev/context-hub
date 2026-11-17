@@ -64,11 +64,14 @@ function hubStale(s: Stale | undefined): string | null {
 }
 
 /**
- * Staleness of a knowledge item that names `file`. A folder counts it locally by modification time, as for a note; a git
- * checkout has no commit of the item to count from, so the hub's count (commits of the index after the item) is worded.
+ * The staleness line of a knowledge item that names `files`, for the file hint and recall alike. In the item's own
+ * folder (`ctx`, not a git checkout) it is counted locally by modification time, as for a note. Otherwise the hub's count
+ * is worded: a git checkout has no commit of the item to count from, and a project-wide item has no checkout (`ctx` null).
  */
-async function knowledgeStale(ctx: RepoContext, k: KnowledgeFileLine, file: string): Promise<string | null> {
-  if (ctx.git === false) return localStale(ctx, { created_at: k.updated_at, commit: "", refs: { files: [file] } });
+async function knowledgeStale(ctx: RepoContext | null, k: { updated_at?: string; stale?: Stale }, files: string[]): Promise<string | null> {
+  if (ctx?.git === false && files.length > 0 && k.updated_at) {
+    return localStale(ctx, { created_at: k.updated_at, commit: "", refs: { files } });
+  }
   return hubStale(k.stale);
 }
 
@@ -137,13 +140,16 @@ export async function renderState(ctx: RepoContext, s: RepoStateView, indexing: 
 
 const knowledgeTitle = (k: { kind: string; title: string }, max = SECTION_CHARS) => `- [${k.kind}] ${oneLine(k.title, max)}`;
 
-/** A recalled knowledge item: kind, title, its body (cut so the item always fits the block), staleness, source. */
-function renderRecalledKnowledge(it: RecallItem): string {
+/**
+ * A recalled knowledge item: kind, title, its body (cut so the item always fits the block), staleness, source.
+ * `ctx`: the checkout of the item's repo; null for a project-wide item.
+ */
+async function renderRecalledKnowledge(ctx: RepoContext | null, it: RecallItem): Promise<string> {
   const full = (it.body ?? it.snippet).split(/\r?\n/).filter((l) => l.trim() !== "").map((l) => `  ${l.trim()}`).join("\n");
   const cut = cutBytes(full, RECALL_BODY_BYTES);
   const lines = [knowledgeTitle({ kind: it.item_kind ?? it.kind, title: it.title })];
   if (full) lines.push(cut === full ? full : `${cut}…`);
-  const stale = hubStale(it.stale);
+  const stale = await knowledgeStale(ctx, it, it.refs?.files ?? []);
   if (stale) lines.push(`  ${stale}`);
   lines.push(`  ${sourceLine(it.source)}`);
   return lines.join("\n");
@@ -152,7 +158,7 @@ function renderRecalledKnowledge(it: RecallItem): string {
 /** `ctx`: the checkout a note's staleness is counted in; a function when the items come from several repos. */
 export async function renderRecall(ctx: RepoContext | ((it: RecallItem) => RepoContext), items: RecallItem[]): Promise<string> {
   const rendered = await Promise.all(items.map(async (it) => {
-    if (it.kind === "knowledge") return renderRecalledKnowledge(it);
+    if (it.kind === "knowledge") return renderRecalledKnowledge(it.source.repo ? (typeof ctx === "function" ? ctx(it) : ctx) : null, it);
     const lines = [`- [${it.kind}] ${oneLine(it.title)}`, `  ${oneLine(it.snippet)}`];
     if (it.note) lines.push(`  ${await localStale(typeof ctx === "function" ? ctx(it) : ctx, it.note)}`);
     lines.push(`  ${sourceLine(it.source)}`);
@@ -175,7 +181,7 @@ async function renderHintNote(ctx: RepoContext, n: NoteView): Promise<string> {
 async function renderHintKnowledge(ctx: RepoContext, k: KnowledgeFileLine, file: string): Promise<string> {
   const lines = [knowledgeTitle(k, HINT_LINE_CHARS)];
   if (k.first_line.trim()) lines.push(`  ${oneLine(k.first_line, HINT_LINE_CHARS)}`);
-  const stale = await knowledgeStale(ctx, k, file);
+  const stale = await knowledgeStale(ctx, k, [file]);
   if (stale) lines.push(`  ${stale}`);
   lines.push(`  ${sourceLine(k.source)}`);
   return lines.join("\n");

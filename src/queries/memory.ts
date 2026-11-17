@@ -32,10 +32,10 @@ export type FileView = {
   commits: { hash: string; date: string; author: string; message: string; source: Source }[];
   features: string[]; symbols: { name: string; kind: string; line: number }[];
 };
-/** A recalled knowledge item also carries `body`, `item_kind` (decision, convention, ...) and, when it has file refs, `stale`. */
+/** A recalled knowledge item also carries `body`, `item_kind` (decision, convention, ...), `refs.files`, `updated_at` and, when it has file refs, `stale`. */
 export type RecallItem = {
   key: string; kind: SearchKind; title: string; snippet: string; source: Source; note?: NoteView;
-  body?: string; item_kind?: KnowledgeKind; stale?: Stale;
+  body?: string; item_kind?: KnowledgeKind; stale?: Stale; refs?: { files: string[] }; updated_at?: string;
 };
 
 const MAX_NOTES = 3;
@@ -323,9 +323,10 @@ function noteItem(row: Row, view: (r: Row) => NoteView): Found {
 function knowledgeItem(k: RecalledKnowledge): Found {
   const item: RecallItem = {
     key: `knowledge:${k.repo ?? ""}:${k.key}`, kind: "knowledge", title: k.title, snippet: snippetOf(k.body), source: k.source,
-    body: k.body, item_kind: k.kind,
+    body: k.body, item_kind: k.kind, updated_at: k.updated_at,
   };
   const finish = () => {
+    item.refs = { files: k.files() };
     const stale = k.stale();
     if (stale) item.stale = stale;
   };

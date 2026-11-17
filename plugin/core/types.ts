@@ -58,5 +58,5 @@ export type FileView = {
 };
 export type RecallItem = {
   key: string; kind: SearchKind; title: string; snippet: string; source: Source; note?: NoteView;
-  body?: string; item_kind?: KnowledgeKind; stale?: Stale;
+  body?: string; item_kind?: KnowledgeKind; stale?: Stale; refs?: { files: string[] }; updated_at?: string;
 };
