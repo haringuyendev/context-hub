@@ -459,3 +459,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Ruling: từ đây không lệnh `agy` nào chạy ngoài sandbox, kể cả `--help` và `--version`. Đã gửi lại subagent (fix round 1/5): viết lại phần cô lập cho đúng, chứng minh hoặc thừa nhận việc chặn DNS, trích tài liệu cho đường model giả (không có thì ghi rõ và không chạy model giả nữa), chạy thật mẫu `hooks.json` trong sandbox hoặc đổi tiêu đề, và trả lời các chỗ người viết bộ chuyển còn phải đoán. Đang chạy.
 - Còn dở: fix round 1 của Task 27 và re-review; Task 28; review range mới (Task 21–28); Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex thật không. `next` không đổi. Task 27 chưa tick.
 - Rủi ro: lệnh trợ giúp của `agy` chạy ngoài sandbox trong Task 27 đã ghi log vào thư mục cấu hình thật của Hai và có thể đã gọi dịch vụ cập nhật của hãng; chưa rõ cái gì trên máy gọi `agy` đều đặn cả ngày.
+
+### 2026-11-17 — Hai + Claude (Task 27, subagent đang sửa vòng 1)
+- Subagent của Task 27 đang sửa `docs/hook-contract.md` và các file dưới `scripts/hook-probe/antigravity/` trong cây làm việc, chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Đã báo Hai: lệnh trợ giúp của `agy` chạy ngoài sandbox đã ghi log vào thư mục cấu hình thật và có thể đã gọi dịch vụ cập nhật; đính chính câu đoán trước đó rằng thay đổi là do Hai hoặc tiến trình khác; hỏi Hai có công cụ nào tự gọi `agy` không.
+- Còn dở và `next`: không đổi. Task 27 chưa tick vì chưa qua review lại.
+- Rủi ro: như mục trước.
