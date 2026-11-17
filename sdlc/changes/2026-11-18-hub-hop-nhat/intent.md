@@ -1,5 +1,5 @@
 # Intent: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
-Author: Hai (chủ repo). Status: draft. Source: idea.
+Author: Hai (chủ repo). Status: accepted (Hai, 2026-11-18). Source: idea.
 
 ## Problem
 Lời anh Hai (2026-11-18):
