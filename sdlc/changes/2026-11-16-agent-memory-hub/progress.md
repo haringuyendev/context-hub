@@ -188,3 +188,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Task 20 (worktree của repo không có remote dùng chung định danh của worktree chính, từ #16) đã viết vào plan.md và giao implementer, base da8ef4b, chưa có kết quả. Làm theo khuyến nghị vì Hai nhắn "làm tiếp đi em" mà không chọn rõ; hoàn lại được.
 - Còn dở: Task 20 (chờ, rồi review); ghi danh lại `~/MedViet`; Task 15 Step 2–5; #8; các Nit (#10–#12, #17–#21). `stage` vẫn build.
 - Rủi ro: thêm một test cũ bị đổi theo quyết định của em (không phải theo câu chữ spec); dev nào của project cũng gắn lại được repo của project đó.
+
+### 2026-11-17 — Hai + Claude (Task 20 code xong, đang review)
+- Task 20 (b5f35b2): worktree của repo không có remote dùng chung định danh của worktree chính; plugin đọc `.git`/`gitdir`/`commondir` (không chạy tiến trình), engine dùng `git rev-parse --git-dir --git-common-dir`. Implementer báo lượt chạy đủ có 1 test đỏ (test mới của chính nó), đã sửa nhưng chỉ chạy lại một file. Controller tự chạy lại cả suite với thư mục cấu hình và dữ liệu tạm: `bun test` 531 pass / 0 fail, `bunx tsc --noEmit` sạch.
+- Đã giao reviewer độc lập kiểm Task 20 (da8ef4b..b5f35b2); chưa có kết quả. Task 20 chưa tick.
+- Còn dở: review Task 20; ghi danh lại `~/MedViet`; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: worktree đã ghi danh riêng theo đường dẫn trước Task 20 sẽ không còn được nhận ra từ worktree đó (trên máy Hai chưa có trường hợp này: cả 4 repo không remote chưa ghi danh).
