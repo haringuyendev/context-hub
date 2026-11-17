@@ -335,7 +335,7 @@
   - `sessionWork(ctx: RepoContext, j: Journal): Promise<SessionWork>`; `unnoted(work: SessionWork, j: Journal): SessionWork`.
   - `noteRefs(ctx: RepoContext, work: SessionWork): Promise<NoteRefs>` (`symbols` luôn rỗng).
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "capItems never exceeds the cap and never cuts an item": 5 mục tiếng Việt mỗi mục 1.500 byte, giới hạn 4.096 → kết quả ≤ 4.096 byte, chứa trọn 2 mục, kết thúc bằng dòng `more`, và `Buffer.from(out).toString()` bằng `out`.
   - "state block lists three notes with sources": mỗi ghi chú có `Đang làm dở`, `Bước tiếp theo` và dòng `source:`.
   - "state block names the indexed commit and the indexing line".
@@ -347,10 +347,10 @@
   - "files under the workdir never count".
   - "unnoted removes files and commits already noted".
   - "noteRefs takes feature codes and tickets from branch, commit messages and paths": nhánh `fix/PROJ-2498-x`, file `M02/M02F00720Service.cs` → `tickets` là `["PROJ-2498"]`, `features` là `["M02F00720"]`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-render.test.ts tests/plugin-work.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.** Commit của phiên là commit trong `start_head..HEAD` có email người commit bằng `git config user.email` và ngày commit không sớm hơn `started_at`.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): byte-capped context blocks and session work attribution"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-render.test.ts tests/plugin-work.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.** Commit của phiên là commit trong `start_head..HEAD` có email người commit bằng `git config user.email` và ngày commit không sớm hơn `started_at`.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): byte-capped context blocks and session work attribution"`.
 
 ### Task 10: Hook đầu phiên và hook prompt
 
