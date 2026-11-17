@@ -3,7 +3,7 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — review lại Task 8 (9eac68b..b02773c), rồi Task 9–15; chờ Hai quyết việc hỗ trợ thư mục không phải repo git
+next: ai-native-sdlc:build — Task 9 fix round 1 (chờ implementer, rồi re-review từ dc38f3d), sau đó Task 10–15; chờ Hai quyết việc hỗ trợ thư mục không phải repo git
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -59,3 +59,10 @@ Build Subagent-driven, ledger tại `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/le
 - Baseline tại c2ebe07: `bun test` 340 pass / 0 fail, `bunx tsc --noEmit` sạch.
 - Điểm lệch với spec đã duyệt: R1/R3 phủ mọi repo git; thư mục không phải repo git hiện bị từ chối lúc ghi danh (mục lỗi trong spec). Mục tiêu "folder" của Hai cần sửa spec; chưa sửa, chờ Hai xác nhận.
 - Tiếp theo: review lại Task 8 (9eac68b..b02773c), rồi Task 9.
+
+### 2026-11-17 — Hai + Claude (build, Task 8–9)
+- Task 8 qua review lại (fix round 1: cả 3 lỗi đã hết, không lỗi mới), đóng trong ledger và tick trong plan.md (e820904).
+- Task 9 (khối context có giới hạn byte, việc của phiên): code ở dc38f3d, 353 test pass, tsc sạch. Review trả "Needs fixes" với 2 lỗi Important: gợi ý theo file thiếu mục "Quyết định và lý do" và ngày ghi (R15), lại thêm dòng commit không được yêu cầu; `dirtyFiles` ghi thư mục mới chưa track thành `dir/` thay vì từng file. Đã gửi lại implementer (fix round 1/5), đang chạy, chưa có kết quả. Task 9 chưa tick.
+- Minor hoãn và điểm cần kiểm ở Task 10 ghi trong ledger (`.ai-sdlc/sdd/2026-11-16-agent-memory-hub/ledger.md`).
+- Còn dở: fix round 1 của Task 9 và re-review; Task 10–15; review cả nhánh.
+- Rủi ro: mục tiêu "thư mục không phải repo git" của Hai chưa có trong spec, chưa được quyết; implementer Task 9 viết code trước test (đã ghi minor).
