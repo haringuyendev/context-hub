@@ -4,7 +4,7 @@ title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: review
 next: Task 15 đang làm: hub và plugin đã cài trên máy Hai; tiếp theo Hai chọn repo để ghi danh rồi thử 4 tình huống (Step 1–3). Còn chờ Hai: cho đổi khẳng định ở tests/plugin-server.test.ts:192 để sửa #8; quyết việc hỗ trợ repo không có remote và thư mục không phải git; các Nit trong review.md → sau đó ai-native-sdlc:finish
-blocked_by: Hai chọn repo để ghi danh và thử plugin trong Claude Code
+blocked_by: Hai duyệt đoạn bổ sung spec R25–R31 (phiên ở thư mục cha, repo không remote, thư mục không phải git)
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -97,3 +97,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã kiểm ở `his-server`: có `.ctxhub/repo.json`, `git status` không hiện `.ctxhub/`. Chưa index repo nào: index chạy nền ở lần mở phiên đầu tiên của từng repo.
 - Còn dở: Hai mở phiên Claude Code trong một repo đã ghi danh để thử; Step 2–5 của Task 15. Không có commit code mới.
 - Rủi ro: 4 repo không có remote chưa dùng được trí nhớ (đúng phần đang chờ Hai quyết); lần index đầu của repo lớn chưa đo.
+
+### 2026-11-17 — Hai + Claude (bổ sung spec R25–R31, chờ duyệt)
+- Hai hỏi "nếu anh mở Medviet thôi thì sao?": phiên mở ở `~/MedViet` (repo git không remote, chưa có commit) thì plugin im lặng, và file sửa trong repo con không được ghi vì hook tra repo theo thư mục mở phiên. Hai quyết: "Làm cả hai hướng em nhé" (tra repo theo file đang chạm; định danh theo đường dẫn cho repo không có remote và thư mục không phải git).
+- Đã viết bản nháp bổ sung trong spec.md: mục "Bổ sung 2026-11-17" (R25–R31) và mục "Quyết định cho phần bổ sung 2026-11-17" trong Design. Mọi quyết định trong đó là Claude quyết, ghi nhãn rõ. Chưa có code, chưa có task trong plan.md.
+- Còn dở: Hai duyệt đoạn bổ sung → viết Task 16 trở đi trong plan.md → build; Task 15 Step 2–5; #8; các Nit. `stage` giữ `review` (review cả nhánh cho Task 1–14 đã xong); phần bổ sung sẽ có review riêng theo task và một lượt review phạm vi mới trước khi finish.
+- Rủi ro: phần bổ sung đổi schema server (cột `local_path`) và ba hook đã review; plugin đang cài trên máy Hai đọc thẳng từ worktree này nên mỗi commit vào `plugin/` có hiệu lực ngay ở phiên Claude Code kế tiếp của Hai.
