@@ -8,6 +8,7 @@ import { backup, initLocal, restore } from "./local";
 import { listRepos } from "./repos";
 import { deleteSubmission } from "./submissions";
 import { createUser, revokeUser, type Role } from "./auth";
+import { scrubToolLog } from "./toollog";
 
 const USAGE = `hub-admin
   user add <name> --role ba|dev|admin
@@ -17,6 +18,7 @@ const USAGE = `hub-admin
   submission delete <id>
   project add <slug> <name> --default-branch <b>
   repo list
+  log scrub [--dry-run]
   init [--owner <name>] [--port <n>]
   backup <file>
   restore <file> [--owner <name>] [--port <n>]`;
@@ -29,7 +31,7 @@ function fail(msg: string): never {
 const { positionals, values } = parseArgs({
   args: Bun.argv.slice(2),
   allowPositionals: true,
-  options: { role: { type: "string" }, "default-branch": { type: "string" }, owner: { type: "string" }, port: { type: "string" } },
+  options: { role: { type: "string" }, "default-branch": { type: "string" }, owner: { type: "string" }, port: { type: "string" }, "dry-run": { type: "boolean" } },
 });
 
 const [group, action, ...rest] = positionals;
@@ -110,6 +112,11 @@ try {
     if (r.clearedRepoState) console.log(`repo state cleared for ${row!.repo}@${row!.branch}; the next submission is treated as first`);
   } else if (group === "repo" && action === "list" && rest.length === 0) {
     for (const r of listRepos(db)) console.log([r.project, r.repo, r.origin, r.conventions, r.default_branch].join("\t"));
+  } else if (group === "log" && action === "scrub" && rest.length === 0) {
+    const dryRun = values["dry-run"] === true;
+    const r = scrubToolLog(db, { dryRun });
+    console.log(`đã xem ${r.examined} dòng tool_log`);
+    console.log(dryRun ? `sẽ viết lại ${r.rewritten} dòng (--dry-run: chưa ghi gì)` : `đã viết lại ${r.rewritten} dòng`);
   } else if (group === "project" && action === "add" && rest.length === 2) {
     const branch = values["default-branch"];
     if (!branch) fail("thiếu --default-branch <b>");

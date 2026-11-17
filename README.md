@@ -44,6 +44,7 @@ Server trả `{"id":…,"status":…}`; status `stale` (HTTP 409) nghĩa là ind
 Lệnh khác của `bun run admin`: `user revoke <tên>`, `user list`. Tùy chọn của `ctxhub-index run`: `--full` (bỏ cache), `--out <path>`, `--repo <path>`.
 
 - `bun run admin submission list <project>`: liệt kê các gói nộp (mới nhất trước) để tìm id.
+- `bun run admin log scrub [--dry-run]`: chủ hub chạy tay (không chạy khi server khởi động) để thay nội dung thô còn lại trong `tool_log.args_json` của các dòng cũ (ghi chú, tóm tắt index, ghi chú tài liệu) bằng kích thước, đúng dạng log hiện tại; dòng không đọc được JSON thành `{"bytes": <số byte>}`. Chạy trong một giao dịch, chỉ in số dòng đã xem và đã viết lại (không in nội dung), chạy lại thì viết lại 0 dòng; `--dry-run` chỉ đếm. File sao lưu làm trước khi scrub vẫn còn các dòng cũ.
 - `bun run admin submission delete <id>`: xoá gói nộp cùng chunk và file payload; nếu đó là index hiện hành của repo-branch thì xoá luôn dữ liệu index và `repo_state`, lần nộp kế tiếp được coi là lần đầu.
 
 Docker: `docker compose up --build` chạy server với `./data` gắn vào `/data`.

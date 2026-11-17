@@ -21,9 +21,9 @@ let tokens: { dev: string; ba: string };
 beforeEach(() => {
   db = openDb(":memory:");
   db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('his', 'HIS', 'main')");
-  tokens = { dev: createUser(db, "hai", "dev").token, ba: createUser(db, "an", "ba").token };
+  tokens = { dev: createUser(db, "dev1", "dev").token, ba: createUser(db, "an", "ba").token };
   const user = (name: string) => db.query("SELECT id, name, role FROM users WHERE name = ?").get(name) as AuthUser;
-  dev = user("hai");
+  dev = user("dev1");
   ba = user("an");
   for (const name of ["his-server", "his-web"]) {
     enrollRepo(db, dev, {
@@ -138,6 +138,39 @@ describe("putKnowledge", () => {
     put({ key: "moi-ba", supersedes: "cu" });
     expect(getKnowledge(db, "his", "his-server", "nghi")).toMatchObject({ status: "retired" });
     expect(getKnowledge(db, "his", "his-server", "cu")).toMatchObject({ status: "superseded", superseded_by: "moi" });
+  });
+
+  const activeKeys = () =>
+    ((repoState(db, "his", "his-server", "main") as unknown as { knowledge: { key: string }[] }).knowledge).map((l) => l.key);
+
+  test("an item that was superseded and is resubmitted with supersedes becomes active and its target superseded", () => {
+    put({ key: "a", title: "Mục A" });
+    put({ key: "b", title: "Mục B", supersedes: "a" });
+    expect(getKnowledge(db, "his", "his-server", "a")).toMatchObject({ status: "superseded", superseded_by: "b" });
+    put({ key: "a", title: "Mục A", supersedes: "b" });
+    expect(getKnowledge(db, "his", "his-server", "a")).toMatchObject({ status: "active", version: 2 });
+    expect(getKnowledge(db, "his", "his-server", "a")!.superseded_by).toBeUndefined();
+    expect(getKnowledge(db, "his", "his-server", "b")).toMatchObject({ status: "superseded", superseded_by: "a" });
+    expect(activeKeys()).toEqual(["a"]);
+  });
+
+  test("a retired item resubmitted with supersedes becomes active", () => {
+    put({ key: "a", title: "Mục A", status: "retired" });
+    put({ key: "b", title: "Mục B" });
+    put({ key: "a", title: "Mục A", supersedes: "b" });
+    expect(getKnowledge(db, "his", "his-server", "a")).toMatchObject({ status: "active", version: 2 });
+    expect(getKnowledge(db, "his", "his-server", "b")).toMatchObject({ status: "superseded", superseded_by: "a" });
+    expect(activeKeys()).toEqual(["a"]);
+  });
+
+  test("supersedes with an explicit non-active status is refused and neither item changes", async () => {
+    put({ key: "a", title: "Mục A" });
+    put({ key: "b", title: "Mục B" });
+    const before = count("SELECT COUNT(*) n FROM submissions");
+    await expectHttp(() => put({ key: "b", title: "Mục B", supersedes: "a", status: "retired" }), 422, "invalid_field:status");
+    expect(count("SELECT COUNT(*) n FROM submissions")).toBe(before);
+    expect(getKnowledge(db, "his", "his-server", "a")).toMatchObject({ status: "active", version: 1 });
+    expect(getKnowledge(db, "his", "his-server", "b")).toMatchObject({ status: "active", version: 1 });
   });
 
   test("retiring an item keeps its history", () => {
@@ -546,8 +579,8 @@ describe("reading knowledge", () => {
     const path = join(dataDir, "old.sqlite");
     const first = openDb(path);
     first.run("INSERT INTO projects(slug, name, default_branch) VALUES ('his', 'HIS', 'main')");
-    createUser(first, "hai", "dev");
-    const user = first.query("SELECT id, name, role FROM users WHERE name = 'hai'").get() as AuthUser;
+    createUser(first, "dev1", "dev");
+    const user = first.query("SELECT id, name, role FROM users WHERE name = 'dev1'").get() as AuthUser;
     enrollRepo(first, user, {
       project: "his", repo: "his-server", origin: "git@example.com:org/his-server.git", conventions: "generic",
       default_branch: "main", exclude: [], feature_regex: "",
@@ -574,8 +607,8 @@ describe("reading knowledge", () => {
     const path = join(dataDir, "many.sqlite");
     const big = openDb(path);
     big.run("INSERT INTO projects(slug, name, default_branch) VALUES ('his', 'HIS', 'main')");
-    createUser(big, "hai", "dev");
-    const user = big.query("SELECT id, name, role FROM users WHERE name = 'hai'").get() as AuthUser;
+    createUser(big, "dev1", "dev");
+    const user = big.query("SELECT id, name, role FROM users WHERE name = 'dev1'").get() as AuthUser;
     big.transaction(() => {
       const add = big.prepare("INSERT INTO chunks(submission_id, project_id, file, heading, text, origin) VALUES (NULL, 1, 'f', 'h', 't', 'document')");
       for (let i = 0; i < 20000; i++) add.run();

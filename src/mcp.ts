@@ -38,9 +38,9 @@ const EMPTY_HINT = " Nếu kết quả rỗng (items: [] kèm reason) thì trả
 
 export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 /** Payload arguments logged as their size only: free text and files, never the content. */
-const PAYLOAD_ARGS = ["content", "index_gz_base64", "text", "summary", "note"];
+export const PAYLOAD_ARGS = ["content", "index_gz_base64", "text", "summary", "note"];
 /** Object arguments logged as their size only (the knowledge item of `hub_submit`, the sections of `hub_note`). */
-const PAYLOAD_OBJECT_ARGS = ["knowledge", "sections"];
+export const PAYLOAD_OBJECT_ARGS = ["knowledge", "sections"];
 
 type ToolOutput = { content: { type: "text"; text: string }[]; isError?: boolean };
 
@@ -62,7 +62,7 @@ function resultCount(result: unknown): number {
   return 1;
 }
 
-function loggedArgs(args: Record<string, unknown>): Record<string, unknown> {
+export function loggedArgs(args: Record<string, unknown>): Record<string, unknown> {
   const out = { ...args };
   for (const key of PAYLOAD_OBJECT_ARGS) {
     if (out[key] && typeof out[key] === "object") out[key] = { bytes: Buffer.byteLength(JSON.stringify(out[key])) };

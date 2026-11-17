@@ -91,6 +91,7 @@ function validate(raw: unknown): Checked {
   const key = optionalKey(n, "key");
   const supersedes = optionalKey(n, "supersedes");
   if (n.status !== undefined && n.status !== "active" && n.status !== "retired") throw invalid("status");
+  if (supersedes !== undefined && n.status !== undefined && n.status !== "active") throw invalid("status");
   const rawRefs = n.refs ?? {};
   if (typeof rawRefs !== "object" || Array.isArray(rawRefs)) throw invalid("refs");
   const refs = Object.fromEntries(
@@ -155,7 +156,8 @@ export function putKnowledge(db: Database, dataDir: string, user: AuthUser, inpu
       if (derived && latest && latest.title !== title) throw new HttpError(409, "key_exists");
       version = (latest?.version ?? 0) + 1;
       // A rewrite keeps the item's status unless one is given; "active" brings a retired or replaced item back.
-      const status = k.status ?? latest?.status ?? "active";
+      // A submission that supersedes another item is the replacement: it is written active (validate refuses it with a non-active status).
+      const status = k.status ?? (k.supersedes ? "active" : latest?.status ?? "active");
       const supersededBy = status === "superseded" ? latest?.superseded_by ?? null : null;
       dropSearchableText(db, project.id, scope, key);
       if (k.supersedes) supersede(db, project.id, scope, k.supersedes, key);
