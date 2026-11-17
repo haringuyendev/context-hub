@@ -357,3 +357,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer kiểm lại (9742929..68ddbef); chưa có kết quả. Task 24 chưa tick.
 - Còn dở: review lại Task 24; Task 25–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: các đối tượng lồng nhỏ (`index`, `unwritten`, `commits`, `symbols`, `refs`, `sections`, `stale`) chỉ được mô tả trong ghi chú của dòng cha, chưa được kiểm từng khoá.
+
+### 2026-11-17 — Hai + Claude (Task 24 xong, Task 25 đang chạy)
+- Task 24 qua review lại (9742929..68ddbef): cả ba lỗi đã hết, không lỗi mới; reviewer tự chạy `tests/data-format.test.ts`: 15 pass. Task 24 đã tick (7335376). Lớp knowledge và chuẩn dữ liệu (Task 21–24) xong.
+- Task 25 (kiểm chứng hook và cấu hình của Codex CLI 0.169.0) đã giao subagent, base 7335376, chưa có kết quả. Đã dặn: mọi thử nghiệm dùng thư mục cấu hình tạm và repo tạm chỉ có file giả; không đọc hay chép credential trong `~/.codex`, không sửa `~/.codex`; nếu Codex không chạy được trong thư mục cấu hình tạm thì dừng và báo cần gì từ Hai; số phiên `codex exec` thật giữ ở mức tối thiểu, prompt giả một dòng, không đưa dữ liệu của dự án hay của Hai vào prompt; không nối Codex vào hub thật.
+- Còn dở: Task 25 (chờ), Task 26–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: Task 25 tốn một ít quota Codex của Hai và gửi prompt giả ra dịch vụ ngoài; hub thật đang chạy code tại a3b064c, chưa có route `/api/format` của Task 24 cho tới lần khởi động lại kế tiếp.
