@@ -3,8 +3,8 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: plan
-next: ai-native-sdlc:plan → plan.md
-blocked_by:
+next: Hai đọc và duyệt plan.md, chọn cách thực thi (subagent-driven hoặc inline) → ai-native-sdlc:worktree → build
+blocked_by: Hai (duyệt plan)
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-18 }
@@ -65,3 +65,11 @@ links: {}
 - Đã ghi vào spec.md (Status: accepted) và progress.md (approvals.spec, stage: plan).
 - Còn dở: viết plan.md.
 - Rủi ro: nếu Hai chỉ định trả lời hai câu đầu, việc duyệt spec cần xác nhận lại.
+
+### 2026-11-18 — Hai + Claude (plan nháp)
+- Một subagent chỉ đọc đã lập bản đồ mã (13 tool, lớp truy vấn, schema, helper văn bản, các khẳng định test sẽ đỏ, các nơi dùng hình dạng cũ). Quyết định rút ra: gọn và phân trang ở lớp tool, giữ nguyên các hàm truy vấn mà REST và hook dùng chung; nhờ đó danh sách khẳng định phải đổi chỉ còn: `tests/server-http.test.ts` 261–263 (R12), `tests/server-knowledge.test.ts` 671, 673, 683–684, 693, 696 và `tests/data-format.test.ts` 439 (R13); R9 không phải đổi khẳng định nào.
+- Đo: `tools/list` hiện 15.722 byte (đích R16: ≤ 11.005).
+- Đã viết `plan.md`: 18 task (1–4 bộ đo; 5–17 hub trả lời gọn; 18 đo thật do controller chạy). Hai quyết định của Claude ghi trong plan: danh sách nhánh lấy bằng `hub_projects` kèm `repo`; endpoint trong bản tóm tắt `hub_feature` không mang `ref` (44 endpoint kèm ref vượt trần).
+- Không có commit mã. Plan chưa được duyệt.
+- Còn dở: Hai duyệt plan và chọn cách thực thi.
+- Rủi ro: như mục Risks của plan.
