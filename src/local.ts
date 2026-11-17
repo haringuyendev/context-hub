@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { configDir, tokenFile } from "../engine/submit.ts";
@@ -90,6 +90,16 @@ export async function backup(dataDir: string, outFile: string): Promise<void> {
 
 const corrupt = (why: string) => new Error(`file sao lưu hỏng hoặc không đọc được: ${why}`);
 
+/** Only regular files (not hard-linked elsewhere) and folders may come out of an archive: no symlinks, devices or fifos. */
+function requirePlainTree(dir: string): void {
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry);
+    const st = lstatSync(path);
+    if (st.isDirectory()) requirePlainTree(path);
+    else if (!st.isFile() || st.nlink > 1) throw corrupt(`thành viên không phải file thường: ${entry}`);
+  }
+}
+
 /** Unpacks into `into`, refusing entries that would land outside it. */
 async function unpack(file: string, into: string): Promise<void> {
   const listing = await tar(["-tzf", file]);
@@ -98,6 +108,7 @@ async function unpack(file: string, into: string): Promise<void> {
   if (names.some((n) => isAbsolute(n) || n.split("/").includes(".."))) throw corrupt("đường dẫn không an toàn");
   const r = await tar(["-xzf", file, "-C", into]);
   if (r.code !== 0) throw corrupt(r.err);
+  requirePlainTree(into);
   if (!existsSync(join(into, DB_FILE))) throw corrupt(`thiếu ${DB_FILE}`);
 }
 

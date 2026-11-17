@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { authenticate, createUser, rotateToken } from "../src/auth";
@@ -232,6 +233,37 @@ describe("backup and restore", () => {
       expect(readdirSync(join(target, ".."))).toEqual([]);
     }
     expect(readdirSync(configDir).sort()).toEqual(before);
+  });
+
+  test("restore refuses an archive that contains a symlink and writes nothing", async () => {
+    const hub = startHub();
+    const good = join(tmp("bak"), "hub.tar.gz");
+    await backup(hub.dataDir, good);
+    // victim: a real hub db outside the target that a followed link would modify
+    const victim = join(tmp("victim"), "other.sqlite");
+    const victimDb = new Database(victim, { create: true });
+    victimDb.run("CREATE TABLE t(x)");
+    victimDb.close();
+    const before = readFileSync(victim);
+
+    for (const member of ["hub.sqlite", "submissions/1/payload"]) {
+      const stage = tmp("evil");
+      const real = tmp("unpacked");
+      await Bun.spawn(["tar", "-xzf", good, "-C", real]).exited;
+      if (member === "hub.sqlite") rmSync(join(real, "hub.sqlite"));
+      else mkdirSync(join(real, "submissions", "1"), { recursive: true });
+      symlinkSync(victim, join(real, member));
+      const evil = join(stage, "evil.tar.gz");
+      await Bun.spawn(["tar", "-czf", evil, "-C", real, "hub.sqlite", "submissions"]).exited;
+
+      const target = emptyTarget();
+      const configBefore = readdirSync(configDir).sort();
+      await expect(restore(evil, { dataDir: target, installDir: "/x" })).rejects.toThrow("sao lưu");
+      expect(existsSync(target)).toBe(false);
+      expect(readdirSync(join(target, ".."))).toEqual([]);
+      expect(readdirSync(configDir).sort()).toEqual(configBefore);
+      expect(readFileSync(victim).equals(before)).toBe(true);
+    }
   });
 
   test("restore then session start works with an empty config dir", async () => {
