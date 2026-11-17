@@ -128,3 +128,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Task 17 (thư mục không phải git) đã giao implementer, base 8b1ab81, chưa có kết quả.
 - Còn dở: Task 17 (chờ, rồi review), Task 18–19, review range mới, Task 15 Step 2–5, #8, các Nit.
 - Rủi ro: repo ghi danh theo đường dẫn mà sau đó có remote thì chưa chuyển được sang định danh theo origin (minor, ghi ledger).
+
+### 2026-11-17 — Hai + Claude (Task 17, fix round 1)
+- Task 17 (db3952d): thư mục không phải git ghi danh bằng `enroll --repo <dir>` với quy ước `folder`; index bằng quét thư mục; hook không gọi `git`; dấu cũ/mới theo thời điểm sửa file; đường dẫn định danh dùng `realpathSync.native`. 491 test pass, tsc sạch.
+- Ruling: cho đổi hai khẳng định cũ về "không phải repo git" trong `tests/engine-enroll.test.ts` theo R30, và khẳng định thứ ba là hệ quả trực tiếp (`["billing","plain"]`); `isValidIndex` nhận nhánh và commit rỗng chỉ khi index không có commit; `RepoContext.git` là trường tuỳ chọn.
+- Review: Needs fixes, 1 Important: hook đọc/sửa file ghi việc trong repo git lồng bên trong thành việc của thư mục cha. Đã gửi lại implementer (fix round 1/5), đang chạy. Task 17 chưa tick.
+- Còn dở: fix round 1 của Task 17 và re-review; Task 18–19; review range mới; Task 15 Step 2–5; #8; các Nit.
+- Rủi ro: danh sách loại trừ của thư mục thường chưa phủ hết dạng chứng chỉ và khoá (chỉ lộ tên file, minor ghi ledger).
