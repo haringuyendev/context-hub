@@ -1,10 +1,10 @@
 import { resolve } from "node:path";
 import type { AgentAdapter } from "../adapters.ts";
 import { loadJournal } from "../journal.ts";
-import { resolveRepo } from "../repo.ts";
+import type { RepoContext } from "../repo.ts";
 import { noteRefs, sessionWork, unnoted } from "../work.ts";
 import { NO_SESSION } from "./session-start.ts";
-import { cleanRefs, collectPendingNote, loadSecrets, markNoted, noteBase, submitNote, withNoteFields } from "./stop.ts";
+import { cleanRefs, collectPendingNote, loadSecrets, markNoted, noteBase, submitNote, touchedRepos, withNoteFields } from "./stop.ts";
 
 const HOOK_FILE = resolve(import.meta.dir, "..", "..", "hooks", "hook.ts");
 
@@ -19,11 +19,19 @@ export async function onSessionEnd(a: AgentAdapter, input: any): Promise<null> {
   return null;
 }
 
-/** The body of the detached process: submit the pending note file, then record what is still un-noted as an automatic note. */
+/**
+ * The body of the detached process, for the session folder's repo and every repo the session touched (no cap: there is
+ * no hook budget here), each on its own so one failing repo does not stop the others.
+ */
 export async function runSessionEndJob(cwd: string, sessionId: string): Promise<void> {
-  const ctx = await resolveRepo(cwd);
-  const j = ctx && loadJournal(ctx, sessionId);
-  if (!ctx || !j) return;
+  const repos = await touchedRepos(cwd, sessionId, Infinity);
+  await Promise.all(repos.map((ctx) => endRepo(ctx, sessionId).catch(() => {})));
+}
+
+/** Submit the repo's pending note file, then record what is still un-noted as an automatic note. */
+async function endRepo(ctx: RepoContext, sessionId: string): Promise<void> {
+  const j = loadJournal(ctx, sessionId);
+  if (!j) return;
   await collectPendingNote(ctx, j);
   const fresh = loadJournal(ctx, sessionId);
   if (!fresh) return;

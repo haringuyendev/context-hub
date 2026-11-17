@@ -1,8 +1,9 @@
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { engineModule } from "../config.ts";
 import { outboxAdd, outboxFlush, safeSessionId, updateJournal, type Journal } from "../journal.ts";
-import type { RepoContext } from "../repo.ts";
+import { realPath, resolveRepo, type RepoContext } from "../repo.ts";
+import { sessionRoots } from "../session-index.ts";
 import type { NoteRefs, NoteSections, WorkNoteInput } from "../types.ts";
 import { noteRefs, sessionWork, unnoted, type SessionWork } from "../work.ts";
 
@@ -125,17 +126,71 @@ export async function collectPendingNote(ctx: RepoContext, j: Journal): Promise<
   return true;
 }
 
-/** The ask to write a work note when this session has un-noted work and the last ask is 30 minutes or more ago. */
-export async function workNoteAsk(ctx: RepoContext, j: Journal, now: Date): Promise<string | null> {
+/** A repo whose un-noted work is due for a note: what the ask names. */
+export type DueNote = { ctx: RepoContext; sessionId: string; files: number; commits: number };
+
+/** Whether this repo has un-noted work and its last ask is 30 minutes or more ago. Writes nothing. */
+export async function dueNote(ctx: RepoContext, j: Journal, now: Date): Promise<DueNote | null> {
   const last = j.last_note_at ? Date.parse(j.last_note_at) : NaN;
   if (Number.isFinite(last) && now.getTime() - last < NOTE_INTERVAL_MS) return null;
   const work = unnoted(await sessionWork(ctx, withNoteFields(j)), withNoteFields(j));
   if (work.files.length === 0 && work.commits.length === 0) return null;
-  updateJournal(ctx, j.session_id, (cur) => { cur.last_note_at = now.toISOString(); });
-  return [
-    `Phiên này có việc chưa ghi chú (${work.files.length} file, ${work.commits.length} commit). Trước khi dừng, hãy viết ghi chú làm việc cho phiên sau:`,
-    `1. Tạo file ${pendingNoteFile(ctx, j.session_id)} theo mẫu ${TEMPLATE}: đủ 6 mục, tổng tối đa 2.000 ký tự.`,
+  return { ctx, sessionId: j.session_id, files: work.files.length, commits: work.commits.length };
+}
+
+/**
+ * One ask naming every due repo, each with its own note file; records the ask in each named repo's journal.
+ * Synchronous, so a hook cut short by its budget never marks a repo it did not ask about.
+ */
+export function workNoteAskFor(due: DueNote[], now: Date): string | null {
+  if (due.length === 0) return null;
+  for (const d of due) updateJournal(d.ctx, d.sessionId, (cur) => { cur.last_note_at = now.toISOString(); });
+  const tail = [
     `   ${NOTE_RULE}`,
     "2. Không cần gọi tool để nộp: file được nộp ở lần dừng lượt kế tiếp. Danh sách file đã sửa do hook tự ghi.",
+  ];
+  if (due.length === 1) {
+    const [d] = due;
+    return [
+      `Phiên này có việc chưa ghi chú (${d.files} file, ${d.commits} commit). Trước khi dừng, hãy viết ghi chú làm việc cho phiên sau:`,
+      `1. Tạo file ${pendingNoteFile(d.ctx, d.sessionId)} theo mẫu ${TEMPLATE}: đủ 6 mục, tổng tối đa 2.000 ký tự.`,
+      ...tail,
+    ].join("\n");
+  }
+  return [
+    `Phiên này có việc chưa ghi chú ở ${due.length} repo. Trước khi dừng, hãy viết ghi chú làm việc cho phiên sau, mỗi repo một file:`,
+    ...due.map((d) => `- ${d.ctx.cfg.project}/${d.ctx.cfg.repo}: ${d.files} file → ${pendingNoteFile(d.ctx, d.sessionId)}`),
+    `1. Mỗi file theo mẫu ${TEMPLATE}, chỉ ghi việc của repo đó: đủ 6 mục, tổng tối đa 2.000 ký tự.`,
+    ...tail,
   ].join("\n");
 }
+
+/** How many repos one stop handles: each costs git processes, and the stop has 2 seconds in all (R17, R27). */
+export const MAX_REPOS_PER_STOP = 5;
+
+/**
+ * The repos of this session the hub knows: the session folder's repo, then the roots the session touched, most recent
+ * first, each once, at most `limit`. A root that is gone or that cannot be resolved is skipped.
+ */
+export async function touchedRepos(cwd: string, sessionId: string, limit: number): Promise<RepoContext[]> {
+  const out: RepoContext[] = [];
+  const seen = new Set<string>();
+  const add = (ctx: RepoContext | null) => {
+    if (!ctx || out.length >= limit) return;
+    const keys = [realPath(ctx.root), resolve(ctx.workdir)]; // a shared workdir is one journal
+    if (keys.some((k) => seen.has(k))) return;
+    keys.forEach((k) => seen.add(k));
+    out.push(ctx);
+  };
+  add(await resolveRepo(cwd));
+  const roots = sessionRoots(sessionId).map((r) => realPath(r.root)).filter((r) => !seen.has(r) && existsSync(r));
+  for (let i = 0; i < roots.length && out.length < limit; ) {
+    const batch = roots.slice(i, i + limit - out.length);
+    i += batch.length;
+    (await Promise.all(batch.map((root) => resolveRepo(root)))).forEach(add);
+  }
+  return out;
+}
+
+export const sessionRepos = (cwd: string, sessionId: string): Promise<RepoContext[]> =>
+  touchedRepos(cwd, sessionId, MAX_REPOS_PER_STOP);

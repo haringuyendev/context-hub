@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { repoRootOf } from "../plugin/core/repo";
-import { contextOf, FEATURE, ORIGIN, startHarness, type Harness } from "./plugin-hook-harness";
+import { contextOf, FEATURE, git, INSTALL_DIR, ORIGIN, startHarness, type Harness } from "./plugin-hook-harness";
 
 const KHO_ORIGIN = "git@example.com:org/kho.git";
 const STATE_BYTES = 4096;
@@ -210,4 +210,163 @@ describe("repo of a touched file", () => {
     expect(statSync(dir).mode & 0o777).toBe(0o700);
     expect(statSync(join(dir, "sess-a.json")).mode & 0o777).toBe(0o600);
   });
+});
+
+const STOP = resolve(import.meta.dir, "..", "plugin", "hooks", "stop.ts");
+const TITLES = ["Đang làm dở", "Đã xong", "Quyết định và lý do", "Đã thử rồi bỏ", "Chỗ cần biết", "Bước tiếp theo"];
+
+/** Runs plugin/hooks/stop.ts as hooks.json does, every repo with its own `.ctxhub/`. */
+async function stopIn(cwd: string, active = false) {
+  const e: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir, CTXHUB_WORKDIR: "" };
+  delete e.CTXHUB_TOKEN;
+  const started = performance.now();
+  const proc = Bun.spawn([process.execPath, STOP], {
+    env: e as Record<string, string>, stdout: "pipe", stderr: "pipe",
+    stdin: new TextEncoder().encode(JSON.stringify({ session_id: "sess-a", cwd, hook_event_name: "Stop", stop_hook_active: active })),
+  });
+  const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+  return { stdout, code, ms: performance.now() - started };
+}
+
+/** A git repo `parent/name` that the hub knows as medviet/<name>. */
+async function enrolledChild(name: string): Promise<string> {
+  const origin = `git@example.com:org/${name}.git`;
+  await h.call("POST", "/api/repos", {
+    project: "medviet", repo: name, origin, conventions: "generic", default_branch: "main", exclude: [], feature_regex: "",
+  });
+  return child(name, origin);
+}
+
+const notePath = (root: string) => join(root, ".ctxhub", "notes", "sess-a.md");
+const writeNote = (root: string, done: string) => {
+  mkdirSync(join(root, ".ctxhub", "notes"), { recursive: true });
+  writeFileSync(notePath(root), TITLES.map((t) => `## ${t}\n${t === "Đã xong" ? done : ""}\n`).join("\n"));
+};
+const stateOf = (repo: string) => h.call<{ notes: any[]; unwritten: any[] }>("GET", `/api/state?project=medviet&repo=${repo}&branch=main`);
+const outboxOf = (root: string) => { try { return readdirSync(join(root, ".ctxhub", "outbox")); } catch { return []; } };
+/** The engine's secret scan is found through install_dir; this file's harness points it nowhere by default. */
+const withSecrets = () => writeFileSync(join(h.configDir, "config.json"),
+  JSON.stringify({ server_url: h.url, mode: "local", install_dir: INSTALL_DIR }));
+async function waitFor<T>(read: () => Promise<T[]>, ms = 6000): Promise<T[]> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const n = await read();
+    if (n.length > 0) return n;
+    await Bun.sleep(50);
+  }
+  return read();
+}
+
+describe("work notes for every touched repo", () => {
+  test("one stop asks once for two repos and names both note files", async () => {
+    await edit(parent, join(his, "src", "a.cs"));
+    await edit(parent, join(kho, "lib", "b.ts"));
+    await edit(parent, join(kho, "lib", "c.ts"));
+    const run = await stopIn(parent);
+    expect(run.code).toBe(0);
+    const lines = run.stdout.trim().split("\n");
+    expect(lines).toHaveLength(1);
+    const out = JSON.parse(lines[0]);
+    expect(out.decision).toBe("block");
+    expect(out.reason).toContain(`medviet/his: 1 file → ${notePath(his)}`);
+    expect(out.reason).toContain(`medviet/kho: 2 file → ${notePath(kho)}`);
+    expect(out.reason.match(/2\.000 ký tự/g)).toHaveLength(1); // the shared instructions come once
+    expect(journalOf(his).last_note_at).toBeString();
+    expect(journalOf(kho).last_note_at).toBeString();
+    expect((await stopIn(parent)).stdout).toBe("");
+  });
+
+  test("both notes are submitted on the next stop, each with its own files only", async () => {
+    withSecrets();
+    await edit(parent, join(his, "src", "a.cs"));
+    await edit(parent, join(kho, "lib", "b.ts"));
+    writeNote(his, "xong his\nPassword=Abc12345;");
+    writeNote(kho, "xong kho");
+    const run = await stopIn(parent, true);
+    expect(run.stdout).toBe("");
+    const [h1] = (await stateOf("his")).notes;
+    const [k1] = (await stateOf("kho")).notes;
+    expect(h1.refs.files).toEqual(["src/a.cs"]);
+    expect(h1.branch).toBe("main");
+    expect(h1.sections.done).toContain("xong his");
+    expect(h1.sections.done).not.toContain("Abc12345");
+    expect(k1.refs.files).toEqual(["lib/b.ts"]);
+    expect(k1.sections.done).toBe("xong kho");
+    expect(existsSync(notePath(his))).toBe(false);
+    expect(existsSync(notePath(kho))).toBe(false);
+    expect(journalOf(kho).noted_files).toEqual(["lib/b.ts"]);
+  });
+
+  test("a seventh touched repo waits: one stop handles five repos, newest first", async () => {
+    const roots: string[] = [];
+    for (let n = 1; n <= 7; n++) roots.push(await enrolledChild(`r${n}`));
+    for (const root of roots) await edit(parent, join(root, "x.cs"));
+    const reason = JSON.parse((await stopIn(parent)).stdout).reason as string;
+    for (const n of [3, 4, 5, 6, 7]) expect(reason).toContain(`medviet/r${n}: 1 file`);
+    expect(reason).not.toContain("medviet/r1:");
+    expect(reason).not.toContain("medviet/r2:");
+    expect(reason.indexOf("medviet/r7:")).toBeLessThan(reason.indexOf("medviet/r3:"));
+    expect(journalOf(roots[0]).last_note_at).toBeUndefined();
+  }, 30000);
+
+  test("session end submits one auto note per touched repo", async () => {
+    await edit(parent, join(his, "src", "a.cs"));
+    await edit(parent, join(kho, "lib", "b.ts"));
+    const run = await h.runHook({ session_id: "sess-a", cwd: parent, hook_event_name: "SessionEnd", reason: "other" }, env());
+    expect(run.code).toBe(0);
+    const hisAuto = await waitFor(async () => (await stateOf("his")).unwritten);
+    const khoAuto = await waitFor(async () => (await stateOf("kho")).unwritten);
+    expect(hisAuto).toHaveLength(1);
+    expect(hisAuto[0].files).toEqual(["src/a.cs"]);
+    expect(khoAuto).toHaveLength(1);
+    expect(khoAuto[0].files).toEqual(["lib/b.ts"]);
+  });
+
+  test("a stop in a session that touched nothing asks nothing", async () => {
+    const run = await stopIn(parent);
+    expect(run.code).toBe(0);
+    expect(run.stdout).toBe("");
+  });
+
+  test("the work-note ask for two repos and the BA ask give one block", async () => {
+    writeFileSync(join(his, "ctxhub.json"), JSON.stringify({ project: "medviet", repo: "his" }));
+    git(his, "add", "ctxhub.json");
+    git(his, "commit", "-q", "-m", "config");
+    await h.runHook(h.sessionStart(his), env());
+    expect((await stopIn(his)).stdout).toBe(""); // the first run only records HEAD for the BA note
+    h.commit(his, "src/new.cs", "feature code");
+    await edit(his, join(his, "src", "a.cs"));
+    await edit(his, join(kho, "lib", "b.ts"));
+    const lines = (await stopIn(his)).stdout.trim().split("\n");
+    expect(lines).toHaveLength(1);
+    const out = JSON.parse(lines[0]);
+    expect(out.decision).toBe("block");
+    expect(out.reason).toContain(notePath(his));
+    expect(out.reason).toContain(notePath(kho));
+    expect(out.reason).toContain("session-note");
+  });
+
+  test("hub down: the stop hook exits 0 with empty stdout in under 2 s with five touched repos", async () => {
+    const roots = [his, kho];
+    for (let n = 1; n <= 3; n++) roots.push(await enrolledChild(`r${n}`));
+    for (const root of roots) {
+      await edit(parent, join(root, "x.cs"));
+      writeNote(root, "xong");
+    }
+    // a hub that takes the connection and never answers
+    const hanging = Bun.serve({ port: 0, fetch: () => new Promise<Response>(() => {}) });
+    try {
+      h.writeConfig(`http://localhost:${hanging.port}`);
+      const run = await stopIn(parent, true);
+      expect(run.code).toBe(0);
+      expect(run.stdout).toBe("");
+      expect(run.ms).toBeLessThan(2000);
+      for (const root of roots) {
+        expect(outboxOf(root)).toHaveLength(1);
+        expect(existsSync(notePath(root))).toBe(false);
+      }
+    } finally {
+      hanging.stop(true);
+    }
+  }, 30000);
 });

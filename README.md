@@ -85,6 +85,14 @@ Hook của plugin:
 
 Biến môi trường khác: `CTXHUB_WORKDIR` (thư mục thay cho `<repo>/.ctxhub`), `CTXHUB_CONFIG_DIR` (thay cho `~/.config/ctxhub`, dùng cho test).
 
+### Làm việc ở thư mục cha chứa nhiều repo
+
+Mở Claude Code ở thư mục cha (ví dụ chứa nhiều checkout) vẫn được:
+- Mỗi file agent đọc/sửa được tính cho repo gần nhất chứa file đó: nhật ký phiên nằm ở `<repo>/.ctxhub/sessions/<session_id>.json` của chính repo ấy. Danh sách repo phiên đã chạm nằm ở `~/.config/ctxhub/sessions/<session_id>.json`.
+- Khi dừng lượt, hook nộp file ghi chú đang chờ của từng repo và, nếu có repo có việc chưa ghi chú, chặn dừng một lần duy nhất với một yêu cầu: mỗi repo một dòng gồm `project/repo`, số file và đường dẫn file ghi chú của repo đó (`<repo>/.ctxhub/notes/<session_id>.md`).
+- Mỗi lần dừng lượt xử lý tối đa 5 repo, repo vừa chạm gần nhất trước; repo còn lại chờ lần dừng sau hoặc ghi chú tự động cuối phiên.
+- Khi kết thúc phiên, mọi repo phiên đã chạm (không giới hạn 5) được nộp file ghi chú đang chờ, rồi ghi một ghi chú tự động cho việc chưa ghi chú.
+
 ## Cài cho BA (Claude Desktop)
 
 BA/PO dùng Claude Desktop cài extension `.mcpb` (cầu nối `mcp-remote`, nhập địa chỉ server và token lúc cài). Build bằng `sh desktop/build.sh`; hướng dẫn cài và kiểm tra: [desktop/README.md](desktop/README.md).

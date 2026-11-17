@@ -4,17 +4,18 @@
  * ask the agent to write a note for BAs (templates/summary.md) and submit it with hub_submit.
  * `<workdir>/last-note` holds the commit of the last note; the first run only records HEAD.
  * Silent (exit 0, no output) outside a git repo, without ctxhub.json, and on any error.
- * It also submits the pending work note and, at most every 30 minutes, asks for a new one (core/events/stop.ts);
- * both asks go into one block. With `stop_hook_active` it only submits the pending note.
+ * For every repo the session touched (at most five per stop) it also submits the pending work note and, at most every
+ * 30 minutes per repo, asks for a new one (core/events/stop.ts); all asks go into one block.
+ * With `stop_hook_active` it only submits the pending notes.
  * Imports only from plugin/; the engine's secret scan is loaded through install_dir.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { ADAPTERS } from "../core/adapters.ts";
-import { collectPendingNote, workNoteAsk } from "../core/events/stop.ts";
+import { collectPendingNote, dueNote, sessionRepos, workNoteAskFor, type DueNote } from "../core/events/stop.ts";
 import { NO_SESSION } from "../core/events/session-start.ts";
 import { loadJournal } from "../core/journal.ts";
-import { folderRoot, resolveRepo } from "../core/repo.ts";
+import { folderRoot } from "../core/repo.ts";
 
 const TEMPLATE = resolve(import.meta.dir, "..", "templates", "summary.md");
 /** Whole-run budget: the hub is down or slow, the hook still ends before the 2 seconds R17 allows. */
@@ -39,16 +40,24 @@ async function repoName(root: string, cfgRepo: unknown): Promise<string> {
   return typeof cfgRepo === "string" && cfgRepo ? cfgRepo : basename(root);
 }
 
-/** The ask for a work note (events/stop.ts) once the session's pending note file, if any, has been submitted. */
-async function workNoteReason(input: any, cwd: string, active: boolean): Promise<string | null> {
-  const ctx = await resolveRepo(cwd);
-  if (!ctx) return null;
+/**
+ * For each repo of the session (at most five, at once): submit its pending note file, then, unless `active`,
+ * see whether a work note is due. One repo failing does not stop the others.
+ */
+async function dueWorkNotes(input: any, cwd: string, active: boolean): Promise<DueNote[]> {
   const sessionId = ADAPTERS["claude-code"].sessionId(input) || NO_SESSION;
-  const journal = loadJournal(ctx, sessionId);
-  if (!journal) return null;
-  await collectPendingNote(ctx, journal);
-  const fresh = active ? null : loadJournal(ctx, sessionId); // collecting changed the journal
-  return fresh ? workNoteAsk(ctx, fresh, new Date()) : null;
+  const found = await Promise.all((await sessionRepos(cwd, sessionId)).map(async (ctx) => {
+    try {
+      const journal = loadJournal(ctx, sessionId);
+      if (!journal) return null;
+      await collectPendingNote(ctx, journal);
+      const fresh = active ? null : loadJournal(ctx, sessionId); // collecting changed the journal
+      return fresh ? await dueNote(ctx, fresh, new Date()) : null;
+    } catch {
+      return null;
+    }
+  }));
+  return found.filter((d): d is DueNote => d !== null);
 }
 
 /** The ask for a session-note for BAs when the repo has commits newer than the last one. */
@@ -98,12 +107,14 @@ async function main(): Promise<string | undefined> {
   const input = JSON.parse((await Bun.stdin.text()) || "{}");
   const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
   const active = input.stop_hook_active === true;
-  let workNote: string | null = null;
+  let due: DueNote[] = [];
   try {
-    workNote = await workNoteReason(input, cwd, active);
+    due = await dueWorkNotes(input, cwd, active);
   } catch { /* the BA note below does not depend on the work note */ }
   if (active) return;
-  const reasons = [workNote, await baNoteReason(cwd)].filter((r): r is string => !!r);
+  const ba = await baNoteReason(cwd);
+  // no await from here on: the repos named in the ask are marked only when the block is printed
+  const reasons = [workNoteAskFor(due, new Date()), ba].filter((r): r is string => !!r);
   return reasons.length ? ADAPTERS["claude-code"].block(reasons.join("\n\n")) : undefined;
 }
 

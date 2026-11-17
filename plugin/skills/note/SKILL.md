@@ -14,3 +14,4 @@ Ghi chú giúp phiên sau (của bạn hoặc người khác) làm tiếp mà kh
 3. Không trích nguyên văn hội thoại với người dùng.
 4. Không chép token, mật khẩu, chuỗi kết nối, nội dung `.env` hay chứng chỉ, và không đưa dữ liệu bệnh nhân vào.
 5. Không cần gọi tool nào để nộp: file được nộp ở lần dừng lượt kế tiếp rồi tự xoá.
+6. Phiên chạm nhiều repo thì viết một file ghi chú cho mỗi repo, theo đường dẫn nêu trong khối trạng thái của repo đó hoặc trong yêu cầu của hook dừng lượt (mỗi repo một dòng). Mỗi file chỉ ghi việc của repo đó; không ghi việc của repo A vào file của repo B.
