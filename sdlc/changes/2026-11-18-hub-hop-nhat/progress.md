@@ -42,3 +42,12 @@ links: {}
 - Không có commit mã.
 - Còn dở: Hai chọn thứ tự các lát; viết spec cho lát đầu.
 - Rủi ro: mã mới cần nhánh và worktree riêng, vì hook Codex và plugin Claude Code đang chạy trực tiếp từ worktree này; hai commit 1b52932 và 03b0395 chưa qua review range.
+
+### 2026-11-18 — Hai + Claude (lộ trình được đồng ý; spec nháp cho lát 0 và 1)
+- Hai nhắn "oke em ơi!" cho đề xuất: sáu lát, mỗi lát một change, bắt đầu từ lát 0 (thước đo) và lát 1 (hub trả lời gọn), thước đo là bộ câu hỏi benchmark.
+- Đo nền trên hub thật (chỉ đọc): `hub_projects` 14.795 byte; `hub_feature M02F00720` 178.197 byte; `hub_features` không lọc 28.252 byte, với từ khóa "kê đơn"/"Prescription"/"login" thì rỗng (cột `name` của `features` là null); mỗi kết quả `hub_search` mang `source` khoảng 250 byte.
+- Đã viết `spec.md` (Status: draft): R1–R7 cho bộ chạy benchmark, R8–R18 cho hub trả lời gọn (trần 4.096 byte mỗi câu trả lời kèm lời gọi tiếp, `hub_projects` gọn, tra tính năng theo từ khóa và tên gọi, `hub_feature` tóm tắt trước, tham chiếu nguồn dạng chuỗi, giảm 30% khai báo tool, đích đo trên câu "API kê đơn"). Các quyết định của Claude được ghi rõ trong spec; sáu điểm cần Hai quyết nằm ở Flagged concerns.
+- Đã giao builder check cho một subagent đọc spec; chưa có kết quả. Spec chưa đưa Hai duyệt.
+- Không có commit mã.
+- Còn dở: nhận kết quả builder check → sửa spec → đưa Hai duyệt.
+- Rủi ro: đổi hình dạng câu trả lời sẽ làm một số test hiện có đỏ, cần Hai cho phép đổi từng khẳng định.
