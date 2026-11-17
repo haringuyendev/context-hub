@@ -1,7 +1,11 @@
 #!/usr/bin/env bun
-import { join } from "node:path";
+import { userInfo } from "node:os";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { configDir, tokenFile } from "../engine/submit.ts";
 import { openDb } from "./db";
+import { backup, initLocal, restore } from "./local";
+import { listRepos } from "./repos";
 import { deleteSubmission } from "./submissions";
 import { createUser, revokeUser, type Role } from "./auth";
 
@@ -11,7 +15,11 @@ const USAGE = `hub-admin
   user list
   submission list <project-slug>
   submission delete <id>
-  project add <slug> <name> --default-branch <b>`;
+  project add <slug> <name> --default-branch <b>
+  repo list
+  init [--owner <name>] [--port <n>]
+  backup <file>
+  restore <file> [--owner <name>] [--port <n>]`;
 
 function fail(msg: string): never {
   console.error(msg);
@@ -21,11 +29,51 @@ function fail(msg: string): never {
 const { positionals, values } = parseArgs({
   args: Bun.argv.slice(2),
   allowPositionals: true,
-  options: { role: { type: "string" }, "default-branch": { type: "string" } },
+  options: { role: { type: "string" }, "default-branch": { type: "string" }, owner: { type: "string" }, port: { type: "string" } },
 });
 
 const [group, action, ...rest] = positionals;
-const db = openDb(join(process.env.CTXHUB_DATA ?? "./data", "hub.sqlite"));
+const dataDir = process.env.CTXHUB_DATA ?? "./data";
+const installDir = join(import.meta.dir, "..");
+
+function portOption(): number | undefined {
+  if (values.port === undefined) return undefined;
+  const port = Number(values.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) fail("--port phải là số nguyên từ 1 đến 65535");
+  return port;
+}
+
+/** `init`, `backup` and `restore` manage the data directory itself, so they run before any db is opened. */
+async function runLocal(): Promise<void> {
+  if (group === "init" && positionals.length === 1) {
+    const owner = values.owner ?? userInfo().username;
+    const port = portOption();
+    initLocal({ dataDir, owner, port, installDir });
+    console.log(`đã khởi tạo hub trong ${resolve(dataDir)}, admin ${owner}`);
+    console.log(`token của ${owner} ghi vào ${tokenFile()} (quyền 0600); cấu hình ở ${join(configDir(), "config.json")}`);
+    console.log(`chạy server: HOST=127.0.0.1 PORT=${port ?? 7777} CTXHUB_DATA=${resolve(dataDir)} bun ${join(installDir, "src", "server.ts")}`);
+  } else if (group === "backup" && positionals.length === 2) {
+    await backup(dataDir, action!);
+    console.log(`đã sao lưu ${resolve(dataDir)} vào ${resolve(action!)} (quyền 0600)`);
+  } else if (group === "restore" && positionals.length === 2) {
+    const { owner } = await restore(action!, { dataDir, owner: values.owner, port: portOption(), installDir });
+    console.log(`đã khôi phục vào ${resolve(dataDir)}; token mới của ${owner} ghi vào ${tokenFile()} (quyền 0600)`);
+    console.log("token cũ không còn dùng được; token, .ctxhub/ của từng repo và hook git không nằm trong file sao lưu");
+  } else {
+    fail(USAGE);
+  }
+}
+
+if (group === "init" || group === "backup" || group === "restore") {
+  try {
+    await runLocal();
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+  }
+  process.exit(0);
+}
+
+const db = openDb(join(dataDir, "hub.sqlite"));
 
 try {
   if (group === "user" && action === "add" && rest.length === 1) {
@@ -60,6 +108,8 @@ try {
     const r = deleteSubmission(db, process.env.CTXHUB_DATA ?? "./data", id);
     console.log(`deleted submission ${id} (${r.kind}, project ${r.project})`);
     if (r.clearedRepoState) console.log(`repo state cleared for ${row!.repo}@${row!.branch}; the next submission is treated as first`);
+  } else if (group === "repo" && action === "list" && rest.length === 0) {
+    for (const r of listRepos(db)) console.log([r.project, r.repo, r.origin, r.conventions, r.default_branch].join("\t"));
   } else if (group === "project" && action === "add" && rest.length === 2) {
     const branch = values["default-branch"];
     if (!branch) fail("thiếu --default-branch <b>");

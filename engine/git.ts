@@ -25,7 +25,7 @@ const lines = (s: string): string[] => s.split("\n").map((l) => l.trim()).filter
 const jiraKeys = (text: string): string[] => [...new Set(text.match(JIRA_RE) ?? [])];
 const union = (...lists: string[][]): string[] => [...new Set(lists.flat())];
 
-async function repoName(repoRoot: string): Promise<string> {
+export async function repoName(repoRoot: string): Promise<string> {
   let url = "";
   try {
     url = (await git(repoRoot, ["config", "--get", "remote.origin.url"])).trim();

@@ -40,6 +40,14 @@ export function createUser(db: Database, name: string, role: Role): { token: str
   return { token };
 }
 
+/** Gives an active user a new token; the old one stops working at once. */
+export function rotateToken(db: Database, name: string): { token: string } {
+  const token = generateToken();
+  const r = db.query("UPDATE users SET token_hash = ? WHERE name = ? AND revoked_at IS NULL").run(hashToken(token), name);
+  if (r.changes === 0) throw new Error(`không có user ${name} đang hoạt động`);
+  return { token };
+}
+
 export function revokeUser(db: Database, name: string): void {
   const r = db
     .query("UPDATE users SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE name = ? AND revoked_at IS NULL")

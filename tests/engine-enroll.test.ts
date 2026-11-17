@@ -1,0 +1,162 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createUser } from "../src/auth";
+import { openDb } from "../src/db";
+import { listRepos } from "../src/repos";
+import { createApp } from "../src/server";
+
+const CLI = resolve(import.meta.dir, "..", "engine", "cli.ts");
+const HIS = "git@example.com:org/his-server.git";
+const BILLING = "git@example.com:org/billing.git";
+
+const dirs: string[] = [];
+let db: ReturnType<typeof openDb>;
+let server: ReturnType<typeof Bun.serve>;
+let configDir: string;
+
+const tmp = (prefix: string) => {
+  const d = mkdtempSync(join(tmpdir(), `ctxhub-${prefix}-`));
+  dirs.push(d);
+  return d;
+};
+const git = (cwd: string, ...args: string[]) => {
+  const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+  return r.stdout.toString().trim();
+};
+/** A repo at `root` with one commit; `origin` null means no remote. */
+function makeRepo(root: string, origin: string | null, commit = true): string {
+  mkdirSync(root, { recursive: true });
+  git(root, "init", "-q", "-b", "main");
+  git(root, "config", "user.email", "t@example.com");
+  git(root, "config", "user.name", "T");
+  if (commit) {
+    writeFileSync(join(root, "a.txt"), "a");
+    git(root, "add", "a.txt");
+    git(root, "commit", "-q", "-m", "init");
+  }
+  if (origin) git(root, "remote", "add", "origin", origin);
+  return root;
+}
+
+beforeEach(() => {
+  db = openDb(":memory:");
+  const token = createUser(db, "owner", "admin").token;
+  server = Bun.serve({ port: 0, fetch: createApp({ db, dataDir: tmp("data") }).fetch });
+  configDir = tmp("cfg");
+  writeFileSync(join(configDir, "config.json"), JSON.stringify({ server_url: `http://127.0.0.1:${server.port}`, mode: "local", install_dir: "/nonexistent" }));
+  writeFileSync(join(configDir, "token"), token);
+});
+afterEach(() => {
+  server.stop(true);
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+async function enroll(args: string[], env: Record<string, string> = {}) {
+  const e: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: configDir, ...env };
+  delete e.CTXHUB_TOKEN;
+  delete e.CTXHUB_URL;
+  const proc = Bun.spawn(["bun", CLI, "enroll", ...args], { env: e as Record<string, string>, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+  const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  return { stdout, stderr, code };
+}
+
+describe("ctxhub-index enroll", () => {
+  test("enroll --all registers three repos", async () => {
+    const parent = join(tmp("scan"), "my repos"); // a space in the path
+    makeRepo(join(parent, "his-server"), HIS);
+    makeRepo(join(parent, "no-origin"), null);
+    const base = makeRepo(tmp("base"), BILLING);
+    mkdirSync(join(parent, "deep", "er"), { recursive: true });
+    git(base, "worktree", "add", "-q", "-b", "wt", join(parent, "deep", "er", "wt"));
+    expect(statSync(join(parent, "deep", "er", "wt", ".git")).isFile()).toBe(true);
+
+    const r = await enroll(["--project", "medviet", "--all", parent]);
+    expect(r.code).toBe(1);
+    const repos = listRepos(db).map((x) => [x.repo, x.conventions, x.project]).sort();
+    expect(repos).toEqual([["billing", "generic", "medviet"], ["his-server", "his-server", "medviet"]]);
+    const lines = (r.stdout + r.stderr).trim().split("\n");
+    expect(lines).toHaveLength(3);
+    expect(lines.filter((l) => l.includes("no-origin") && l.includes("origin"))).toHaveLength(1);
+  });
+
+  test("enroll writes repo.json and no ctxhub.json", async () => {
+    const root = makeRepo(tmp("repo"), HIS);
+    const workdir = tmp("work");
+    const r = await enroll(["--project", "medviet", "--repo", root, "--conventions", "generic"], { CTXHUB_WORKDIR: workdir });
+    expect(r.code).toBe(0);
+    expect(existsSync(join(root, "ctxhub.json"))).toBe(false);
+    const cached = JSON.parse(readFileSync(join(workdir, "repo.json"), "utf8"));
+    expect(cached).toMatchObject({ project: "medviet", repo: "his-server", conventions: "generic", default_branch: "main" });
+    expect(Array.isArray(cached.exclude)).toBe(true);
+    expect(Number.isNaN(Date.parse(cached.fetched_at))).toBe(false);
+    expect(listRepos(db)[0]).toMatchObject({ project: "medviet", repo: "his-server", conventions: "generic" });
+  });
+
+  test("two checkouts of one origin enrol as one repo", async () => {
+    const a = makeRepo(tmp("a"), HIS);
+    const b = makeRepo(tmp("b"), "https://Example.com/org/his-server");
+    expect((await enroll(["--project", "medviet", "--repo", a])).code).toBe(0);
+    const second = await enroll(["--project", "medviet", "--repo", b]);
+    expect(second.code).toBe(0);
+    expect(listRepos(db)).toHaveLength(1);
+    expect(second.stdout).toContain("cập nhật");
+  });
+
+  test("an origin already in another project is reported and exits 1", async () => {
+    const a = makeRepo(tmp("a"), HIS);
+    expect((await enroll(["--project", "one", "--repo", a])).code).toBe(0);
+    const r = await enroll(["--project", "two", "--repo", a]);
+    expect(r.code).toBe(1);
+    expect(r.stdout + r.stderr).toContain("origin_in_other_project");
+  });
+
+  test("enroll skips a path that is not a git repo and a repo with no commits, and continues", async () => {
+    const parent = tmp("scan");
+    makeRepo(join(parent, "fresh"), HIS, false);
+    makeRepo(join(parent, "good"), BILLING);
+    const plain = join(parent, "plain");
+    mkdirSync(plain);
+    const notRepo = await enroll(["--project", "medviet", "--repo", plain]);
+    expect(notRepo.code).toBe(1);
+    expect(notRepo.stderr).toContain("không phải repo git");
+
+    const r = await enroll(["--project", "medviet", "--all", parent]);
+    expect(r.code).toBe(1);
+    expect(listRepos(db).map((x) => x.repo)).toEqual(["billing"]);
+    expect(r.stdout + r.stderr).toContain("chưa có commit");
+  });
+
+  test("--all on a folder with no repos exits 1", async () => {
+    const r = await enroll(["--project", "medviet", "--all", tmp("empty")]);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("không có repo git");
+  });
+
+  test("--git-hooks installs three hooks and keeps an existing one", async () => {
+    const fresh = makeRepo(tmp("fresh"), HIS);
+    expect((await enroll(["--project", "medviet", "--repo", fresh, "--git-hooks"])).code).toBe(0);
+    for (const name of ["post-commit", "post-merge", "post-rewrite"]) {
+      const file = join(fresh, ".git", "hooks", name);
+      expect(statSync(file).mode & 0o111).not.toBe(0);
+      expect(readFileSync(file, "utf8")).toContain("submit --repo");
+    }
+
+    const kept = makeRepo(tmp("kept"), BILLING);
+    mkdirSync(join(kept, ".git", "hooks"), { recursive: true });
+    writeFileSync(join(kept, ".git", "hooks", "post-commit"), "#!/bin/sh\necho mine\n", { mode: 0o755 });
+    const r = await enroll(["--project", "medviet", "--repo", kept, "--git-hooks"]);
+    expect(r.code).toBe(0);
+    expect(readFileSync(join(kept, ".git", "hooks", "post-commit"), "utf8")).toBe("#!/bin/sh\necho mine\n");
+    expect(existsSync(join(kept, ".git", "hooks", "post-merge"))).toBe(true);
+    expect(existsSync(join(kept, ".git", "hooks", "post-rewrite"))).toBe(true);
+  });
+
+  test("without --git-hooks no hook is installed", async () => {
+    const root = makeRepo(tmp("repo"), HIS);
+    expect((await enroll(["--project", "medviet", "--repo", root])).code).toBe(0);
+    expect(existsSync(join(root, ".git", "hooks", "post-commit"))).toBe(false);
+  });
+});

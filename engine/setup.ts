@@ -14,10 +14,10 @@ export type SetupOptions = { repo: string; project?: string; server?: string; to
 /** Single-quotes a value for sh (paths may contain spaces or quotes). */
 const shq = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`;
 
-const gitPath = async (root: string, path: string): Promise<string> =>
+export const gitPath = async (root: string, path: string): Promise<string> =>
   resolve(root, (await git(root, ["rev-parse", "--git-path", path])).trim());
 
-async function defaultBranch(root: string): Promise<string> {
+export async function defaultBranch(root: string): Promise<string> {
   try {
     return (await git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])).trim().replace(/^origin\//, "");
   } catch {
@@ -33,7 +33,7 @@ async function repoName(root: string): Promise<string> {
   }
 }
 
-async function hookText(root: string): Promise<string> {
+export async function hookText(root: string): Promise<string> {
   const values: Record<string, string> = {
     "@BUN@": process.execPath,
     "@CLI@": CLI,

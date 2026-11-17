@@ -17,7 +17,7 @@ export function configDir(): string {
 
 export const tokenFile = (): string => join(configDir(), "token");
 
-function readToken(): string | undefined {
+export function readToken(): string | undefined {
   if (process.env.CTXHUB_TOKEN) return process.env.CTXHUB_TOKEN;
   try {
     return readFileSync(tokenFile(), "utf8").trim() || undefined;

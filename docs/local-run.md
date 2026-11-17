@@ -301,6 +301,30 @@ Lệnh này thay đổi:
 
 Sau đó chạy `run --full` và `submit` một lần, như bước 3. Khi tạo project trên server thật, nên đặt `--default-branch stable/main` cho khớp với his-server.
 
+## d2. Hub trên máy mình: ghi danh, sao lưu, khôi phục
+
+Thay cho `setup` từng repo (mục d) khi hub chạy ngay trên máy. Quy ước: `<ctxhub>` là checkout context_hub, `<repos>` là thư mục chứa nhiều repo, `<file>` là file sao lưu `.tar.gz`. Thử thì đặt `CTXHUB_CONFIG_DIR`, `CTXHUB_DATA` vào thư mục tạm để không đụng `~/.config/ctxhub`.
+
+```bash
+# 1. Cài lần đầu
+cd <ctxhub> && bun install
+bun src/admin.ts init --owner hai --port 7777     # db + admin + config.json + token (0600, không in ra màn hình)
+HOST=127.0.0.1 PORT=7777 bun src/server.ts        # terminal khác, để chạy
+bun engine/cli.ts enroll --project his --all <repos> --git-hooks
+#   -> một dòng mỗi repo; mã thoát 1 nếu có repo lỗi (chưa có commit, chưa có origin, không phải repo git)
+bun src/admin.ts repo list
+
+# 2. Sao lưu, server vẫn chạy
+bun src/admin.ts backup <file>                    # quyền 0600; không đặt trong CTXHUB_DATA
+
+# 3. Máy mới: cài plugin, khôi phục, clone repo
+git clone <context_hub> && cd context_hub && bun install
+bun src/admin.ts restore <file>                   # CTXHUB_DATA trống; in đường dẫn file token mới
+git clone <repo>                                  # plugin nhận ra repo qua origin đã ghi danh trong hub
+```
+
+File sao lưu chứa `hub.sqlite` (bản `VACUUM INTO`, nhất quán dù server đang ghi) và `submissions/`. **Không nằm trong file**: token (hub chỉ lưu hash, `restore` cấp token mới và token cũ hết hiệu lực), `.ctxhub/` của từng repo (index, cache, `repo.json`; tạo lại khi dùng), hook git (cài lại bằng `enroll --git-hooks`), `config.json` (do `restore` ghi lại) và chính các checkout. `restore` từ chối thư mục dữ liệu không trống và không ghi gì; file sao lưu hỏng hoặc bị cắt cũng không để lại gì.
+
 ## e. Giới hạn và điểm bất thường đã thấy
 
 1. **Chỉ 6/79 mã chức năng có tên**, đều ở SAM (`SAMF00010`…`SAMF00070`), và tên là tên hàm (`GetListFunction`, `GetListRole`…), không phải tên nghiệp vụ. Tên nghiệp vụ chỉ có trong tài liệu danh mục (#3), nhưng `hub_features query:"chỉ định thuốc"` vẫn trả `no_match`, vì tài liệu nộp lên không bổ sung tên cho tính năng. BA phải đi vòng qua `hub_search`.

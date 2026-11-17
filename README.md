@@ -114,9 +114,45 @@ Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <to
 | `dev` | Như `ba`, thêm nộp index code (`hub_submit`, `POST /api/submit`) |
 | `admin` | Như `dev`; quản lý user và project bằng `bun run admin` trên máy server |
 
+## Hub chạy trên máy: cài, sao lưu, sang máy mới
+
+Ba luồng cho người chạy hub trên chính máy mình. Lệnh `bun run admin` đọc `$CTXHUB_DATA` (mặc định `./data`); lệnh `ctxhub-index` đọc `config.json` và `token` ở `~/.config/ctxhub/` (đổi bằng `CTXHUB_CONFIG_DIR`).
+
+**1. Cài lần đầu**
+
+```bash
+bun install
+bun run admin init --owner <tên> [--port 7777]   # tạo db, user admin, config.json và file token (quyền 0600)
+HOST=127.0.0.1 PORT=7777 bun run serve           # terminal khác; PORT phải khớp --port của init
+ctxhub-index enroll --project <slug> --all <thư-mục-chứa-các-repo> [--conventions his-server|generic] [--git-hooks]
+bun run admin repo list                          # xem các repo đã ghi danh
+```
+
+`enroll` ghi danh mỗi repo git tìm thấy trong tối đa ba cấp thư mục con (`.git` là thư mục hay file của worktree đều được). `--repo <path>` ghi danh đúng một repo. Hub nhận diện repo bằng origin đã chuẩn hóa, nên hai bản checkout của một origin là một repo; hai project khác nhau không dùng chung một origin. Quy ước mặc định là `his-server` khi tên repo là `his-server`, còn lại `generic`. Cấu hình lưu trong hub; trên máy chỉ có `<workdir>/repo.json` (bộ nhớ đệm cho plugin), không ghi `ctxhub.json`. `--git-hooks` cài `post-commit`, `post-merge`, `post-rewrite` và không ghi đè hook có sẵn. Repo chưa có commit, chưa có origin hoặc không phải repo git bị báo lỗi và bỏ qua, các repo còn lại vẫn được ghi danh; mã thoát là 1 nếu có repo lỗi.
+
+**2. Sao lưu** (chạy được khi server đang chạy)
+
+```bash
+bun run admin backup <file.tar.gz>
+```
+
+Ra một file `.tar.gz` quyền 0600: bản chụp nhất quán của `hub.sqlite` (`VACUUM INTO`) cùng thư mục `submissions/`. File sao lưu không được nằm trong `$CTXHUB_DATA`.
+
+**3. Sang máy mới**
+
+```bash
+git clone <context_hub> && cd context_hub && bun install
+bun run admin restore <file.tar.gz>   # CTXHUB_DATA phải trống hoặc chưa có; lệnh không ghi gì nếu thư mục không trống
+# cài plugin (xem mục "Cài plugin cho dev"), rồi clone lại repo như bình thường
+```
+
+`restore` cấp token mới cho admin tạo sớm nhất (hoặc `--owner <tên>`), ghi `config.json` và `token`; token cũ hết hiệu lực. Không cần ghi danh lại và không cần hook git để plugin nhận ra repo.
+
+**Không nằm trong file sao lưu**: token (hub chỉ giữ hash, nên có token mới), thư mục `.ctxhub/` của từng repo (index, cache và `repo.json`, được tạo lại), hook git (cài lại bằng `enroll --git-hooks`), `config.json` và checkout của chính các repo.
+
 ## Dữ liệu và sao lưu
 
-Mọi dữ liệu nằm dưới `$CTXHUB_DATA` (mặc định `./data`): `hub.sqlite` và các file đã nộp. Sao lưu bằng cách dừng server rồi copy cả thư mục. Biến môi trường: xem `.env.example`.
+Mọi dữ liệu nằm dưới `$CTXHUB_DATA` (mặc định `./data`): `hub.sqlite` và các file đã nộp. Sao lưu bằng `bun run admin backup <file>` (xem trên) hoặc dừng server rồi copy cả thư mục. Biến môi trường: xem `.env.example`.
 
 ## Bảo mật
 
