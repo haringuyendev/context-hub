@@ -177,3 +177,8 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao một subagent sửa #13–#15 trong một lượt (base 4b969f7); chưa có kết quả. Sau đó một lần review lại.
 - Còn dở: lượt sửa và review lại; #16 chờ Hai; ghi danh lại `~/MedViet`; Task 15 Step 2–5; #8; các Nit. `stage` vẫn build.
 - Rủi ro: #13–#15 đang có trong bản plugin chạy trên máy Hai (không phá dữ liệu); chính thư mục `~/MedViet` không ghi danh được vì chưa có commit, nên file nằm trực tiếp ở thư mục gốc đó không thuộc repo nào.
+
+### 2026-11-17 — Hai + Claude (lượt sửa #13–#15 vẫn đang chạy)
+- Hai nhắn "làm tiếp đi em" sau khi em trình #16 (worktree của repo không có remote) kèm khuyến nghị định danh theo worktree chính. Hai chưa nói rõ chọn cách nào; em hiểu là đi theo khuyến nghị và đã báo lại Hai cách hiểu này. Sẽ làm thành Task 20 sau lượt sửa, có test và review; hoàn lại được nếu Hai chọn giữ nguyên.
+- Subagent sửa #13–#15 đang sửa file trong cây làm việc, chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Còn dở, rủi ro và `next`: như mục trước, thêm Task 20 (#16).
