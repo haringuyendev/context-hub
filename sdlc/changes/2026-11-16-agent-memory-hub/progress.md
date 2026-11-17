@@ -313,3 +313,8 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Lỗi 1 (dấu cũ/mới trong tra cứu ở thư mục thường) chưa sửa được vì `/api/recall` không gửi `refs.files` và `updated_at` cho mục tri thức. Ruling: cho thêm hai trường đó vào mục tra cứu ở server và bản sao kiểu của plugin ngay trong vòng sửa của Task 23. Đã gửi lại implementer (fix round 2/5). Đang chạy, chưa commit. Task 23 chưa tick.
 - Còn dở: fix round 2 của Task 23 và re-review; Task 24–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: như mục trước.
+
+### 2026-11-17 — Hai + Claude (Task 23, implementer đang sửa vòng 2)
+- Implementer của Task 23 đang sửa file trong cây làm việc cho fix round 2 (server `src/queries/memory.ts`, `plugin/core/types.ts`, `plugin/core/render.ts`, test), chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Còn dở và `next`: không đổi. Task 23 chưa tick vì chưa qua review lại.
+- Rủi ro: bản đang sửa của `plugin/` là mã chạy trong phiên Claude Code mới của Hai cho tới khi vòng sửa commit.
