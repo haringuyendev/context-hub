@@ -388,3 +388,8 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã gửi lại subagent (fix round 1/5): sửa câu chữ; đổi khuyến nghị sang đường đã thật sự chạy (`hooks.json` cấp người dùng + `config/batchWrite`); thử thêm các dạng patch bằng nhà cung cấp giả trong sandbox (không gì rời máy); commit hồ sơ sandbox và kịch bản trả lời; script từ chối chạy với `CODEX_HOME` thật. Đang chạy.
 - Còn dở: fix round 1 của Task 25 và re-review; Task 26–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi. Task 25 chưa tick.
 - Rủi ro: một sự kiện sửa file của Codex có thể mang nhiều đường dẫn, Task 26 phải xử lý điều adapter hiện chưa có.
+
+### 2026-11-17 — Hai + Claude (Task 25, subagent đang sửa vòng 1)
+- Subagent của Task 25 đang sửa `docs/hook-contract.md` và các file dưới `scripts/hook-probe/codex/` trong cây làm việc, chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Còn dở và `next`: không đổi. Task 25 chưa tick vì chưa qua review lại.
+- Rủi ro: như mục trước.
