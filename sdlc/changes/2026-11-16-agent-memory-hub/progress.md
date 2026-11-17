@@ -556,3 +556,13 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đang chạy: 5 loại câu hỏi với Codex thật (`codex exec -s read-only`, repo `dhs-studio`), sau đó với `agy -p --mode plan`; đo thời gian, số lần gọi hub, token. Đây là các phiên có đăng nhập đầu tiên, theo yêu cầu của Hai; không dùng cờ bỏ qua hỏi quyền của `agy`.
 - Còn dở: kết quả thử; các việc chờ Hai như cũ.
 - Rủi ro: `agy -p` không giao diện có thể từ chối tool MCP của hub, khi đó chỉ kiểm được phần hook tự động.
+
+### 2026-11-18 — Hai + Claude (đo Codex thật hai lượt; hub chưa tiết kiệm token)
+- Lượt 1 (sau khi chặn trần tìm kiếm, 1b52932), `codex exec -s read-only` ở `dhs-studio`, 5 câu: 69 s/144k token vào (đang làm dở), 62 s/57k (lịch sử), 136 s/431k (API kê đơn), 52 s/97k (ảnh hưởng), 36 s/27k (câu mốc không liên quan). Mọi lần gọi tool của hub bị Codex từ chối: "MCP tool call requires approval, but approval policy is never"; Codex tự grep trong `his-server`.
+- Sửa (03b0395, `fix: the hub's read tools are marked read-only in their MCP annotations`): 10 tool đọc mang `readOnlyHint: true`, 3 tool ghi thì không; test mới `tests/server-tool-annotations.test.ts` RED→GREEN; `bun test` 669 pass / 0 fail trên 48 file, `tsc` sạch; hub thật đã khởi động lại.
+- Lượt 2 (sau 03b0395): tool của hub chạy được trong `codex exec`, nhưng token TĂNG: đang làm dở 71 s/214k; lịch sử 58 s/94k (không gọi hub); API 148 s/729k với 40 lần gọi hub (14 `hub_search`, 20 `hub_symbol`); ảnh hưởng 117 s/466k với 22 lần gọi; câu mốc 22 s/27k. Số token là cộng dồn qua các vòng gọi model.
+- Nguyên nhân thấy trong log phiên: `hub_projects` trả 16 KB và luôn được gọi đầu tiên; `hub_features` với từ khóa "Prescription", "login" trả `no_match` nên model chuyển sang tìm toàn văn nhiều lần; mỗi kết quả tìm kiếm khoảng 450 byte vì `source` dài; model gọi `hub_symbol` từng cái một.
+- Hai hỏi về `deja`: đã so sánh (deja nhớ nguyên văn phiên cá nhân; hub nhớ ghi chú, tri thức, index code theo repo) và nêu 5 điểm có thể mang sang (chuyển giao từ transcript, trang xem dữ liệu, số đo tác động, quên/dọn, tìm theo nghĩa); chưa làm gì, chờ Hai chọn.
+- Đang chạy: 5 câu với `agy -p --mode plan` (không dùng cờ bỏ qua hỏi quyền).
+- Còn dở: kết quả `agy`; giảm chi phí tool của hub (`hub_projects` gọn, kết quả tìm kiếm gọn, tra tính năng theo từ khóa, hướng dẫn dừng sớm) rồi đo lại; các việc chờ Hai như cũ.
+- Rủi ro: ở trạng thái hiện tại, bật hub cho Codex làm câu hỏi về code tốn token hơn là không bật.
