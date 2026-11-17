@@ -164,3 +164,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Ruling: repo có cache cũ khi hub tắt vẫn được xử lý bằng cấu hình cache cuối, ghi chú xếp hàng chờ (khác lời dặn "bỏ qua").
 - Còn dở: fix round 1 của Task 19 và re-review; review range mới (1ecf64b..); ghi danh lại `~/MedViet`; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: bản Task 19 chưa sửa (e8177cf) đang chạy trong Claude Code của Hai; ở thư mục cha, repo có sửa file có thể không được nhắc ghi chú cho tới khi fix round xong.
+
+### 2026-11-17 — Hai + Claude (Task 16–19 xong, review range mới đang chạy)
+- Task 19 fix round 1 (a70ddc0): mọi file ghi chú đã viết được thu ở mỗi lần dừng; giới hạn 5 chỉ áp cho số repo được nêu trong lời nhắc; chỉ repo có file sửa chưa ghi chú mới được xét, repo chưa từng nhắc xếp trước. 514 test pass, tsc sạch. Review lại: cả hai đã hết, không lỗi Critical/Important mới. Task 19 đã tick (7234c65). Task 16–19 đều xong và review sạch.
+- Đã giao một reviewer độc lập (model mạnh nhất) đọc range 1ecf64b..7234c65 (Task 16–19) theo REVIEW.md; chưa có kết quả.
+- Còn dở: kết quả review range mới → bổ sung review.md → một lượt sửa nếu cần; ghi danh lại `~/MedViet` (thư mục gốc và 4 repo không remote); Task 15 Step 2–5; #8; các Nit. `stage` vẫn build cho tới khi review range mới được ghi.
+- Rủi ro: plugin trên máy Hai đang chạy bản a70ddc0, đã qua review theo task nhưng chưa qua review cả range.
