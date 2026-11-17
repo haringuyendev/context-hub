@@ -73,22 +73,37 @@ function writeAtomic(file: string, content: string): void {
 }
 
 /**
- * `info/exclude` of the repo at `root` found from its `.git` without running git (this runs in every hook):
- * a `.git` folder, or a `.git` file naming the gitdir, whose `commondir` leads a worktree to the main repo. Null when unsure.
+ * The git directory shared by the repo at `root` and its linked worktrees, found from its `.git` without running git (this runs
+ * in every hook): a `.git` folder, or a `.git` file naming the gitdir, whose `commondir` leads a worktree to the main repo.
+ * `linked` is true for a linked worktree. Null when unsure.
  */
-function excludeFile(root: string): string | null {
+function commonGitDir(root: string): { dir: string; linked: boolean } | null {
   const dotGit = join(root, ".git");
   try {
-    if (statSync(dotGit).isDirectory()) return join(dotGit, "info", "exclude");
+    if (statSync(dotGit).isDirectory()) return { dir: dotGit, linked: false };
     const gitdir = readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
     if (!gitdir) return null;
     const dir = resolve(root, gitdir);
-    let common = dir;
-    try { common = resolve(dir, readFileSync(join(dir, "commondir"), "utf8").trim()); } catch { /* not a worktree */ }
-    return join(common, "info", "exclude");
+    try { return { dir: resolve(dir, readFileSync(join(dir, "commondir"), "utf8").trim()), linked: true }; } catch { return { dir, linked: false }; } // no commondir: a submodule, not a worktree
   } catch {
     return null;
   }
+}
+
+const excludeFile = (root: string): string | null => {
+  const common = commonGitDir(root);
+  return common ? join(common.dir, "info", "exclude") : null;
+};
+
+/**
+ * The root of the main worktree of the repo at `root` (its real path), which is every worktree's identity when the repo has no
+ * remote: the folder holding the shared `.git`, or the shared git directory itself for a bare repo. `root` itself when it is not a
+ * linked worktree. No process is started.
+ */
+export function mainWorktreeRoot(root: string): string {
+  const common = commonGitDir(root);
+  const main = common?.linked ? (basename(common.dir) === ".git" ? dirname(common.dir) : common.dir) : root;
+  try { return realpathSync.native(main); } catch { return root; } // the main repo moved away: this folder stands alone
 }
 
 /** Puts `.ctxhub/` into the repo's private exclude file (worktree-safe); skipped for a workdir outside the repo. */
@@ -168,9 +183,9 @@ async function resolveIn(cwd: string, verdict: { unknown: boolean }): Promise<Re
     ]) : [null, null, null]; // a folder has no git: no process is started
     // a user, password or token in the remote URL is dropped here, before anything sends, writes or prints it
     const origin = (originOut ?? "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, "$1");
-    // a repo without a remote is known to the hub by this path (symlinks resolved), never by anything the hub could send back
+    // a repo without a remote is known to the hub by the path of its main worktree (symlinks resolved), never by anything the hub could send back
     let real = root;
-    try { real = identityPath(root); } catch { /* keep the path git printed */ }
+    try { real = mainWorktreeRoot(identityPath(root)); } catch { /* keep the path git printed */ }
     const make = (cfg: RepoConfig): RepoContext => ({ root, workdir, git: isGit, branch: branch ?? "", head: head ?? "", cfg });
     // a folder is identified by the hub and its cache alone; a ctxhub.json inside it names nobody
     const ensureExcluded = isGit ? ensureGitExcluded : async () => {};

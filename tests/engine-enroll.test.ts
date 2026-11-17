@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createUser } from "../src/auth";
@@ -270,6 +270,38 @@ describe("ctxhub-index enroll without a remote", () => {
     const r = await enroll(["--project", "medviet", "--all", parent]);
     expect(r.code).toBe(0);
     expect(listRepos(db)).toHaveLength(3);
+  });
+
+  test("a linked worktree of a remoteless repo enrols as the same repo", async () => {
+    const root = makeRepo(join(tmp("scan"), "main"), null);
+    const wt = join(tmp("wt"), "feature");
+    git(root, "worktree", "add", "-q", "-b", "side", wt);
+    expect((await enroll(["--project", "medviet", "--repo", root, "--name", "billing"])).code).toBe(0);
+    // no --name and no --move: the worktree is the same identity, so this is a plain update of the enrolled repo
+    const r = await enroll(["--project", "medviet", "--repo", wt]);
+    expect([r.code, r.stdout]).toEqual([0, expect.stringContaining("cập nhật")]);
+    expect(listRepos(db).map((x) => [x.repo, x.local_path])).toEqual([["billing", realpathSync(root)]]);
+    const cached = JSON.parse(readFileSync(join(wt, ".ctxhub", "repo.json"), "utf8"));
+    expect(cached).toMatchObject({ repo: "billing", local_path: realpathSync(root) });
+    expect(git(wt, "status", "--porcelain", "-uall")).toBe("");
+  });
+
+  test("enroll --all with a remoteless repo and its worktree gives one repo and exit 0", async () => {
+    const parent = tmp("scan");
+    const root = makeRepo(join(parent, "main"), null);
+    git(root, "worktree", "add", "-q", "-b", "side", join(parent, "side"));
+    const r = await enroll(["--project", "medviet", "--all", parent]);
+    expect([r.code, r.stderr]).toEqual([0, ""]);
+    expect(listRepos(db).map((x) => [x.repo, x.local_path])).toEqual([["main", realpathSync(root)]]);
+  });
+
+  test("a copied folder of a remoteless repo is enrolled as a different repo", async () => {
+    const root = makeRepo(join(tmp("scan"), "main"), null);
+    const copy = join(tmp("scan"), "main-copy");
+    cpSync(root, copy, { recursive: true });
+    expect((await enroll(["--project", "medviet", "--repo", root])).code).toBe(0);
+    expect((await enroll(["--project", "medviet", "--repo", copy])).code).toBe(0);
+    expect(listRepos(db).map((x) => x.local_path).sort()).toEqual([realpathSync(copy), realpathSync(root)].sort());
   });
 
   test("a folder that is not a git repo keeps its clear error", async () => {

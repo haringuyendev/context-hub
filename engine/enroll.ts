@@ -60,6 +60,31 @@ async function gitTop(path: string): Promise<string | null> {
   }
 }
 
+/**
+ * The root of the main worktree of the repo at `root` (real path): `root` itself unless it is a linked worktree, then the folder
+ * holding the shared `.git`, or the shared git directory for a bare repo. Same rule as `mainWorktreeRoot` in plugin/core/repo.ts.
+ */
+async function mainWorktreeRoot(root: string): Promise<string> {
+  try {
+    const [gitDir, common] = (await git(root, ["rev-parse", "--git-dir", "--git-common-dir"])).trim().split("\n").map((p) => identityPath(resolve(root, p)));
+    if (gitDir === common) return identityPath(root);
+    return basename(common) === ".git" ? dirname(common) : common;
+  } catch {
+    return identityPath(root);
+  }
+}
+
+/** The name the hub already has for the repo at `path`; undefined when it has none or cannot be asked. */
+async function enrolledName(path: string, hub: { url: string; token: string }): Promise<string | undefined> {
+  try {
+    const res = await fetch(`${hub.url}/api/repo?path=${encodeURIComponent(path)}`, { headers: { authorization: `Bearer ${hub.token}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const repo = res.ok ? ((await res.json()) as { repo?: unknown }).repo : undefined;
+    return typeof repo === "string" && repo !== "" ? repo : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 type EnrolBody = { project: string; repo: string; origin: string; local_path?: string; conventions: Conventions; default_branch: string; exclude: string[]; feature_regex: string };
 
 /** Sends the config to the hub; true when the hub created the repo. */
@@ -127,10 +152,11 @@ async function enrollOne(path: string, opts: EnrollOptions, hub: { url: string; 
     origin = "";
   }
   origin = withoutUserinfo(origin); // a token in the remote URL never leaves this machine
-  // No remote: the hub knows this repo by its real path, on this machine and at this location only.
-  const localPath = origin ? undefined : identityPath(root);
-
-  const name = opts.name ?? await repoName(root);
+  // No remote: the hub knows this repo by the real path of its main worktree, on this machine and at this location only.
+  // A linked worktree is the same repo as its main worktree, so it takes the name already enrolled for it.
+  const localPath = origin ? undefined : await mainWorktreeRoot(root);
+  const linked = localPath !== undefined && localPath !== identityPath(root);
+  const name = opts.name ?? (linked ? (await enrolledName(localPath, hub)) ?? await repoName(localPath) : await repoName(root));
   const conventions = opts.conventions ?? (name === "his-server" ? "his-server" : "generic");
   const body = {
     project: opts.project, repo: name, origin, ...(localPath ? { local_path: localPath } : {}), conventions, default_branch: await defaultBranch(root),

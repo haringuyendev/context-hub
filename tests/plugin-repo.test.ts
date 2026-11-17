@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createUser } from "../src/auth";
@@ -11,7 +11,7 @@ import type * as SrcRepos from "../src/repos";
 import { createApp } from "../src/server";
 import { hub } from "../plugin/core/hub";
 import { loadJournal, outboxAdd, outboxFlush, saveJournal, startJournal } from "../plugin/core/journal";
-import { resolveRepo, type RepoContext } from "../plugin/core/repo";
+import { mainWorktreeRoot, resolveRepo, type RepoContext } from "../plugin/core/repo";
 import type * as Plugin from "../plugin/core/types";
 import { contextOf, startHarness, type Harness } from "./plugin-hook-harness";
 
@@ -430,6 +430,71 @@ describe("resolveRepo for a repo without a remote", () => {
     writeFileSync(file, JSON.stringify(cached));
     expect((await resolveRepo(root))?.cfg.repo).toBe("nogit");
   });
+
+  /** A linked worktree of `root`, in a folder of its own. */
+  const worktreeOf = (root: string, branch = "side") => {
+    const wt = join(realpathSync(tmp("wt")), branch);
+    git(root, "worktree", "add", "-q", "-b", branch, wt);
+    return wt;
+  };
+
+  test("a linked worktree resolves to the main repo and its cache names the main path", async () => {
+    const root = realpathSync(makeRepo());
+    await enrolByPath("nogit", root);
+    const wt = worktreeOf(root);
+    const ctx = await resolveRepo(wt);
+    expect(ctx).toMatchObject({ root: wt, branch: "side", cfg: { repo: "nogit", local_path: root } });
+    expect(JSON.parse(readFileSync(join(wt, ".ctxhub", "repo.json"), "utf8"))).toMatchObject({ repo: "nogit", local_path: root });
+    server!.stop(true);
+    expect((await resolveRepo(wt))?.cfg.repo).toBe("nogit"); // the fresh cache answers without the hub
+  });
+
+  test("a worktree whose main repo is not enrolled stays silent", async () => {
+    const root = realpathSync(makeRepo());
+    const wt = worktreeOf(root);
+    expect(await resolveRepo(wt)).toBeNull();
+    expect(existsSync(join(wt, ".ctxhub", "repo.json"))).toBe(false);
+  });
+
+  test("a copied folder of a remoteless repo is still a different repo", async () => {
+    const root = realpathSync(makeRepo());
+    await enrolByPath("nogit", root);
+    expect((await resolveRepo(root))?.cfg.repo).toBe("nogit");
+    const copy = join(realpathSync(tmp("copy")), "copy");
+    cpSync(root, copy, { recursive: true }); // its own .git folder, and the cache with it
+    expect(await resolveRepo(copy)).toBeNull();
+  });
+
+  test("a worktree enrolled under its own path before worktrees shared an identity does not disturb the main repo", async () => {
+    const root = realpathSync(makeRepo());
+    const wt = worktreeOf(root);
+    await enrolByPath("nogit", root);
+    await enrolByPath("old-worktree", wt);
+    expect((await resolveRepo(root))?.cfg.repo).toBe("nogit");
+    expect((await resolveRepo(wt))?.cfg.repo).toBe("nogit");
+  });
+
+  test("the main-worktree lookup starts no process on the hot path", () => {
+    const root = realpathSync(makeRepo());
+    const wt = worktreeOf(root);
+    const bare = join(realpathSync(tmp("bare")), "r.git");
+    git(root, "clone", "-q", "--bare", root, bare);
+    const bareWt = join(realpathSync(tmp("wt")), "b");
+    git(bare, "worktree", "add", "-q", bareWt, "main");
+    const { spawn, spawnSync } = Bun;
+    const started: string[] = [];
+    Bun.spawn = ((...a: unknown[]) => { started.push(String(a[0])); throw new Error("process started"); }) as unknown as typeof Bun.spawn;
+    Bun.spawnSync = ((...a: unknown[]) => { started.push(String(a[0])); throw new Error("process started"); }) as unknown as typeof Bun.spawnSync;
+    try {
+      expect(mainWorktreeRoot(wt)).toBe(root);
+      expect(mainWorktreeRoot(root)).toBe(root);
+      expect(mainWorktreeRoot(bareWt)).toBe(realpathSync(bare)); // the git directory of a bare repo is its identity
+    } finally {
+      Bun.spawn = spawn;
+      Bun.spawnSync = spawnSync;
+    }
+    expect(started).toEqual([]);
+  });
 });
 
 describe("hooks in a path-enrolled repo", () => {
@@ -457,6 +522,24 @@ describe("hooks in a path-enrolled repo", () => {
     const text = contextOf(run.stdout)!;
     expect(text).toContain("medviet/nogit");
     expect(text).toContain("Đang làm dở số 1");
+  });
+
+  test("a session in a linked worktree of a remoteless repo gets the main repo's notes", async () => {
+    const root = await enrolled();
+    const wt = join(realpathSync(h.tmp("wt")), "side");
+    git(root, "worktree", "add", "-q", "-b", "side", wt);
+    await h.postNote(note({ branch: "main" }));
+    await h.postNote(note({ ...h.noteInput(2), repo: "nogit", branch: "side" }));
+    const run = await h.runHook(h.sessionStart(wt, "sess-w"), { CTXHUB_WORKDIR: "" }); // the worktree keeps its own .ctxhub/
+    expect(run.code).toBe(0);
+    const text = contextOf(run.stdout)!;
+    expect(text).toContain("medviet/nogit");
+    // "- <date> <branch> @<commit>": the worktree's own branch first, then the main repo's
+    expect([...text.matchAll(/^- \S+ (\S+) @/gm)].map((m) => m[1])).toEqual(["side", "main"]);
+    // the pending-note file line names a file under the worktree's .ctxhub/ and is the one allowed path
+    const rest = text.split("\n").filter((l) => !l.includes(join(wt, ".ctxhub", "notes"))).join("\n");
+    expect(rest).not.toContain(root);
+    expect(rest).not.toContain(wt);
   });
 
   test("the absolute path is not in the state block, the recall block or a submitted note", async () => {

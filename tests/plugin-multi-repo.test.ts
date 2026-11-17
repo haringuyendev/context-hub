@@ -316,6 +316,33 @@ describe("work notes for every touched repo", () => {
     expect(order(await blockOf(kho, "sess-c"))).toEqual(["main", "feat-b"]);
   });
 
+  test("a parent-folder session that edits the main repo and its worktree files two notes on two branches of one repo", async () => {
+    withSecrets();
+    const solo = join(parent, "solo");
+    mkdirSync(solo, { recursive: true });
+    h.initRepo(solo, null); // no remote: the hub knows it by its path
+    const soloWt = join(parent, "solo-wt");
+    git(solo, "worktree", "add", "-q", "-b", "feat-w", soloWt);
+    for (const root of [solo, soloWt]) {
+      mkdirSync(join(root, ".ctxhub"), { recursive: true });
+      writeFileSync(join(root, ".ctxhub", "indexing.json"), JSON.stringify({ head: "x", at: Date.now() }));
+    }
+    await h.call("POST", "/api/repos", {
+      project: "medviet", repo: "solo", origin: "", local_path: solo, conventions: "generic", default_branch: "main", exclude: [], feature_regex: "",
+    });
+    await edit(parent, join(solo, "lib", "b.ts"));
+    await edit(parent, join(soloWt, "lib", "c.ts"));
+    expect(journalOf(solo).edited).toEqual(["lib/b.ts"]); // journals stay per worktree
+    expect(journalOf(soloWt).edited).toEqual(["lib/c.ts"]);
+    writeNote(solo, "xong tren main");
+    writeNote(soloWt, "xong tren feat-w");
+    expect((await stopIn(parent, true)).stdout).toBe("");
+    const notes = (await stateOf("solo")).notes;
+    expect(notes.map((n: any) => [n.branch, n.sections.done, n.refs.files]).sort()).toEqual([
+      ["feat-w", "xong tren feat-w", ["lib/c.ts"]], ["main", "xong tren main", ["lib/b.ts"]],
+    ]);
+  });
+
   test("a seventh touched repo waits: one stop handles five repos, newest first", async () => {
     const roots: string[] = [];
     for (let n = 1; n <= 7; n++) roots.push(await enrolledChild(`r${n}`));
