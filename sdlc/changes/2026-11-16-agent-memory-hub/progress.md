@@ -3,7 +3,7 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 21–28 (lớp knowledge, chuẩn dữ liệu, Codex, Antigravity); song song chờ Hai báo kết quả Task 15 Step 2–5 (Task 16–20 đã xong và review; hub, plugin và thư mục MedViet đã cài và ghi danh trên máy Hai, 23 repo). Còn chờ Hai: cho đổi khẳng định ở tests/plugin-server.test.ts:192 để sửa #8; quyết việc hỗ trợ repo không có remote và thư mục không phải git; các Nit trong review.md → sau đó ai-native-sdlc:finish
+next: chờ Hai — Task 15 Step 2–5 (4 kịch bản thử thật ở ~/MedViet, số đo index/hook trên his-server, 5 câu hỏi đo token) là phần duy nhất của plan chưa tick; Task 16–28 đã xong, đã review và sửa (review.md, phụ lục Task 20–28). Hai quyết: #24 (che secret ở cầu nối hay sửa R37), #8 (cho đổi khẳng định ở tests/plugin-server.test.ts:192), các Nit needs decision, có chạy `bun run admin log scrub` trên hub thật không, có cài gói Codex (`bun codex/install.ts install --codex-home ~/.codex`) và gói Antigravity (`antigravity/install.ts`) vào cấu hình thật không, và một phiên có đăng nhập cho mỗi agent → sau đó ai-native-sdlc:finish
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -531,3 +531,12 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao một lượt sửa (#22, #23, #29) cho subagent, test trước; đang chạy, chưa có kết quả.
 - Còn dở: kết quả lượt sửa → cập nhật Status trong `review.md`; khởi động lại hub thật; Task 15 Step 2–5; #8; #24; các Nit; Hai quyết có cài gói Codex và gói Antigravity thật không, có chạy `log scrub` trên hub thật không.
 - Rủi ro: reviewer nêu hai điều chỉ phiên thật mới trả lời: `executionNum` của agy có về 0 ở tin nhắn thứ hai không (nếu không, lời nhắc dừng lượt chỉ chạy một lần mỗi hội thoại), và Codex có bắn `PostToolUse` cho `apply_patch` thất bại không.
+
+
+### 2026-11-17 — Hai + Claude (lượt sửa sau review range xong; hub thật đã khởi động lại)
+- Lượt sửa (80d8638, `fix: supersedes from a non-active item activates it; admin log scrub for old tool-log rows`): #22 nộp kèm `supersedes` không ghi trạng thái thì thành active, kèm trạng thái không active thì từ chối `invalid_field:status`; #23 lệnh `bun run admin log scrub` (`src/toollog.ts`, có `--dry-run`, chỉ in số đếm, chạy lại không đổi gì), ghi trong README; #29 đổi tên user test. Bảy test mới RED→GREEN.
+- Controller tự chạy ở 80d8638: `bunx tsc --noEmit` sạch; `bun test` 666 pass / 0 fail trên 47 file (179 giây, tải máy khoảng 10). Lần chạy của implementer có một test hết hạn 5 giây dưới tải; lần của controller thì qua.
+- `review.md`: #22, #23, #29 `fixed 80d8638`; #24–#28 `needs decision`. Ledger có đủ Ruling và minor (deferred) của Task 20–28 và của lượt review cuối.
+- Hub thật trên 127.0.0.1:7777 đã được khởi động lại (tắt tiến trình cũ, hook đầu phiên tự bật lại) để chạy mã hiện tại; `/health` trả 200. Chưa chạy `log scrub` trên hub thật, chưa cài gì vào `~/.codex`, `~/.gemini`, `~/.antigravity`.
+- Còn dở: Task 15 Step 2–5 (6 ô chưa tick, chờ Hai); các quyết định của Hai ghi ở `next`; sau đó `ai-native-sdlc:finish`.
+- Rủi ro: bản Codex và Antigravity mới kiểm với model giả; `agy` tự cập nhật và tự gửi telemetry; ở lượt đầu Task 27 telemetry và kiểm tra cập nhật của `agy` rất có thể đã rời máy; `AGENTS.md` sẽ xung đột khi gộp với nhánh Rust.

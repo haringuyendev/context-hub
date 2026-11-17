@@ -82,14 +82,14 @@ Range: 671c747..82b897f · Reviewer: Claude Fable 5.2 (subagent, chỉ đọc) �
 ## Findings
 | # | Pass | Mức | File:line | Vấn đề và vì sao quan trọng | Status |
 |---|---|---|---|---|---|
-| 22 | Bugs | Important | `src/knowledge.ts:158-161` | Mục đã bị thay thế hoặc đã retire được nộp lại kèm `supersedes` vẫn giữ trạng thái cũ, trong khi mục đích bị đánh dấu superseded: cả hai biến mất khỏi mọi phiên, lệnh trả `{created:false}` không báo lỗi. | open |
-| 23 | Security | Important | `src/mcp.ts:41-43,65-73` | Log tool chỉ được sửa cho dòng mới; các dòng `tool_log` cũ còn giữ nguyên văn tham số (phần ghi chú, tóm tắt index, ghi chú tài liệu) chưa che secret, và bản sao lưu (`VACUUM INTO`) chép theo. | open |
+| 22 | Bugs | Important | `src/knowledge.ts:158-161` | Mục đã bị thay thế hoặc đã retire được nộp lại kèm `supersedes` vẫn giữ trạng thái cũ, trong khi mục đích bị đánh dấu superseded: cả hai biến mất khỏi mọi phiên, lệnh trả `{created:false}` không báo lỗi. | fixed 80d8638 |
+| 23 | Security | Important | `src/mcp.ts:41-43,65-73` | Log tool chỉ được sửa cho dòng mới; các dòng `tool_log` cũ còn giữ nguyên văn tham số (phần ghi chú, tóm tắt index, ghi chú tài liệu) chưa che secret, và bản sao lưu (`VACUUM INTO`) chép theo. | fixed 80d8638 (lệnh `bun run admin log scrub`; chủ repo tự chạy trên hub thật, chưa chạy) |
 | 24 | Compliance | Important | `plugin/bin/mcp-bridge.ts` | R37 yêu cầu che secret "ở máy người nộp và ở server"; knowledge chỉ được che ở server. Với hub ở xa, nội dung chưa che rời máy. Hub trên loopback thì không lộ. | needs decision |
 | 25 | Bugs | Nit | `plugin/core/render.ts:192-194` | Ba mục knowledge có tiêu đề tiếng Việt dài trên một file: gợi ý chỉ còn một mục (hoặc chỉ tiêu đề và "còn nữa"), trong khi file đã bị đánh dấu là đã gợi ý. | needs decision |
 | 26 | Compliance | Nit | `plugin/core/events/stop.ts:27` | Lời nhắc dừng lượt ghi "xem skill remember"; Codex và Antigravity mang skill tên `ctxhub`. Cùng loại với "skill note" trong `render.ts:128`. | needs decision |
 | 27 | Bugs | Nit | `src/notes.ts:38-47` | `agent` như `"Claude Code"` hoặc `""` làm cả ghi chú bị từ chối 422 dù trường chỉ để tham khảo; mô tả tool không nêu mẫu hợp lệ. | needs decision |
 | 28 | Bugs | Nit | `src/knowledge.ts:135-136` | Tiêu đề không có chữ Latin hay số và không kèm key bị báo `invalid_field:key` dù người gọi không gửi key. | needs decision |
-| 29 | Compliance | Nit | `tests/server-knowledge.test.ts:24,549,577` | Test mới tạo user tên trùng tên chủ repo. | open |
+| 29 | Compliance | Nit | `tests/server-knowledge.test.ts:24,549,577` | Test mới tạo user tên trùng tên chủ repo. | fixed 80d8638 |
 
 Còn 6 Nit không liệt kê thành hàng (vượt giới hạn của rubric).
 
