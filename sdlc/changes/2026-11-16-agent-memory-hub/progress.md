@@ -3,7 +3,7 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 9 fix round 1 (chờ implementer, rồi re-review từ dc38f3d), sau đó Task 10–15; chờ Hai quyết việc hỗ trợ thư mục không phải repo git
+next: chờ kết quả review cả nhánh (0769120..95d0a8b) → viết review.md → ai-native-sdlc:fix-review; Task 15 (chạy thật trên máy, đo token) cần Hai đồng ý trước khi chạy; chờ Hai quyết việc hỗ trợ repo không có remote và thư mục không phải git
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -66,3 +66,10 @@ Build Subagent-driven, ledger tại `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/le
 - Minor hoãn và điểm cần kiểm ở Task 10 ghi trong ledger (`.ai-sdlc/sdd/2026-11-16-agent-memory-hub/ledger.md`).
 - Còn dở: fix round 1 của Task 9 và re-review; Task 10–15; review cả nhánh.
 - Rủi ro: mục tiêu "thư mục không phải repo git" của Hai chưa có trong spec, chưa được quyết; implementer Task 9 viết code trước test (đã ghi minor).
+
+### 2026-11-17 — Hai + Claude (build, Task 10–14; review cả nhánh đang chạy)
+- Xong và review sạch: Task 9 (dc38f3d + sửa 83b43a6), Task 10 hook đầu phiên và hook prompt (7ebed9f), Task 11 hook đọc/sửa file (4dcd1ca + sửa c00c284: nhật ký phiên bị ghi đè khi nhiều hook chạy cùng lúc), Task 12 ghi chú khi dừng lượt và cuối phiên (a08dfc9 + sửa 4229d9e: khối đầu phiên ghi đường dẫn file ghi chú để skill `note` dùng được), Task 13 ghi danh, init, sao lưu, khôi phục (44c2d5d + sửa 63c5101: khôi phục từ chối symlink trong file sao lưu), Task 14 tự khởi động server, cầu nối MCP stdio, hooks.json, test độ trễ (237149a). Task 8–14 đã tick trong plan.md.
+- Số đo: `bun test` 438 pass / 0 fail, `bunx tsc --noEmit` sạch (tại 237149a). p95 của hook qua 30 lần chạy: đầu phiên 123–130 ms, prompt 122–136 ms, file 119–140 ms (ngưỡng 300 ms).
+- Ruling em tự quyết trong phiên này (đủ trong ledger `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/ledger.md`): khối đầu phiên có thêm dòng đường dẫn file ghi chú (tốn khoảng 150 byte); lệnh ghi danh vẫn từ chối repo không có origin vì server bắt buộc origin (R3 đạt 2/3 ở trường hợp này, gác lại chờ Hai); review cả nhánh chạy trước Task 15 vì Task 15 cài plugin vào Claude Code thật và ghi ngoài worktree.
+- Còn dở: kết quả review cả nhánh chưa có, review.md chưa viết, `stage` vẫn là build; Task 15 chưa bắt đầu và cần Hai (cài thật, ghi `~/.ctxhub` và `~/.config/ctxhub`, clone repo MedViet dùng một lần, chạy `claude -p` tốn token).
+- Rủi ro: mục tiêu "add vào bất cứ repo/folder nào" chưa đạt với repo không có remote và thư mục không phải git, cần sửa spec; `AGENTS.md` trên nhánh này khác bản đã viết lại trên nhánh `change/context-hub-rust`, hai nhánh sẽ đụng nhau ở file đó khi tích hợp; hai server của bản Rust vẫn chạy nền ở cổng 8080/8081 từ phiên này.
