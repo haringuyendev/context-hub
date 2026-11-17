@@ -641,3 +641,31 @@ Theo spec R27.
 - [x] **Step 3: Viết code và cập nhật `README.md`** (làm việc ở thư mục cha chứa nhiều repo).
 - [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
 - [x] **Step 5: Commit.** Run: `git add plugin tests README.md && git commit -m "feat(plugin): work notes for every repo a session touched"`.
+
+### Task 20: Các worktree của một repo không có remote dùng chung một định danh
+
+Thêm 2026-11-17 từ finding #16 của review bổ sung (R2 phải đúng cả với repo không có remote). Hai trình bày khuyến nghị "định danh theo worktree chính"; Hai nhắn "làm tiếp đi em".
+
+**Files:**
+- Modify: `engine/enroll.ts`, `plugin/core/repo.ts`, `README.md`, `tests/engine-enroll.test.ts`, `tests/plugin-repo.test.ts`, `tests/plugin-multi-repo.test.ts`
+
+**Interfaces:**
+- Consumes: Task 16 (`local_path`, `enrollOne`, `resolveRepo`), `excludeFile` trong `plugin/core/repo.ts` (đọc `.git` dạng file, `gitdir`, `commondir` mà không chạy git).
+- Produces:
+  - Định danh theo đường dẫn của một repo git không có remote là thư mục gốc của worktree chính: thư mục chứa thư mục git chung (`git rev-parse --git-common-dir` ở engine; đọc `.git`/`commondir` ở plugin, không chạy tiến trình). Repo bare có worktree: chính thư mục git chung. Repo không phải worktree: như cũ (gốc repo).
+  - `enroll --repo <worktree>` của một repo đã ghi danh theo đường dẫn: cập nhật cấu hình của repo đó (không tạo repo mới, không cần `--move`), và ghi `.ctxhub/repo.json` vào worktree đó với `local_path` là gốc worktree chính.
+  - `resolveRepo` ở một worktree của repo không có remote: hỏi hub bằng `path=<gốc worktree chính>`; cache `repo.json` dùng được khi `local_path` bằng gốc worktree chính của thư mục đó.
+  - Nhật ký phiên vẫn theo từng worktree (`<worktree>/.ctxhub/sessions/`); ghi chú mang nhánh của worktree đó.
+
+- [ ] **Step 1: Viết test thất bại**:
+  - "a linked worktree of a remoteless repo enrols as the same repo" (engine): ghi danh repo chính rồi ghi danh worktree → hub có đúng một repo; `repo.json` của worktree có `local_path` của repo chính.
+  - "enroll --all with a remoteless repo and its worktree gives one repo and exit 0".
+  - "a session in a linked worktree of a remoteless repo gets the main repo's notes" (plugin): ghi chú nộp ở repo chính hiện trong khối trạng thái của worktree, cùng nhánh xếp trước.
+  - "a worktree whose main repo is not enrolled stays silent".
+  - "a copied folder of a remoteless repo is still a different repo" (bản sao độc lập có `.git` riêng không dùng chung).
+  - "a parent-folder session that edits the main repo and its worktree files two notes on two branches of one repo" (multi-repo).
+  - "the main-worktree lookup starts no process on the hot path" (đọc file, không gọi git; test độ trễ hiện có vẫn pass).
+- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-enroll.test.ts tests/plugin-repo.test.ts tests/plugin-multi-repo.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Viết code và cập nhật `README.md`** (worktree của repo không có remote dùng chung trí nhớ; bản sao độc lập thì không).
+- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Commit.** Run: `git add engine plugin tests README.md && git commit -m "feat: worktrees of a repo without a remote share one identity"`.
