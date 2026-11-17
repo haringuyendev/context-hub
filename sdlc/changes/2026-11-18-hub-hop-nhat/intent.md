@@ -37,13 +37,16 @@ Giả định của Claude (chưa phải lời anh Hai):
 - Lần này hub vẫn chạy trên máy anh Hai. Máy chủ dùng chung là việc sau (anh Hai: "tạm thời hiện tại chưa làm"), nhưng thiết kế không được chặn đường đó: nhiều agent trên nhiều máy, dev và BA cùng đọc và ghi, "không bị lệch context hay conflict lẫn nhau".
 - Luật hiện có của repo vẫn giữ: token chỉ lưu dạng hash; log ghi kích thước, không ghi nội dung; che dòng có mật khẩu, API key, chuỗi kết nối; không lấy gì từ `.env`, chứng chỉ, dữ liệu bệnh nhân mẫu. Diễn biến phiên chứa gần như mọi thứ người dùng gõ và agent đọc, nên các luật này áp dụng cho nó trước khi lưu.
 - Hook không được làm chậm hay chặn phiên của agent (ngưỡng hiện có: p95 dưới 300 ms, hook thoát im lặng khi lỗi).
+- Context Hub hướng tới mã nguồn mở và có giấy phép riêng (anh Hai, 2026-11-18: "context-hub anh cũng hướng tới Opensource và cấp giấy phép"). Hệ quả: mã viết ra phải là của mình, không lẫn mã từ công cụ có giấy phép hạn chế; repo không được chứa dữ liệu riêng của MedViet hay của anh Hai.
+- gitnexus hiện được anh Hai dùng cho cá nhân, chưa đưa vào thương mại (anh Hai, 2026-11-18).
 - Chưa có deadline.
 
 ## Open questions
 - Repo gốc và giấy phép (tra ngày 2026-11-18 qua metadata công khai, chưa đọc mã):
   - deja đang cài trên máy anh Hai là bản 0.16.7 của `github.com/vshulcz/deja-vu` (Go, MIT; bản mới nhất v0.24.2). Repo anh Hai gửi, `github.com/acoyfellow/deja` (TypeScript, MIT), là một dự án khác trùng tên. Nghiên cứu repo nào, hay cả hai?
   - context-mode: `github.com/mksglu/context-mode`, giấy phép Elastic-2.0 (xem được mã, có điều kiện sử dụng).
-  - gitnexus: `github.com/abhigyanpatwari/GitNexus`, giấy phép PolyForm-Noncommercial-1.0.0 (chỉ cho dùng phi thương mại). Việc đang dùng gitnexus cho công việc ở MedViet có hợp giấy phép không là câu hỏi cho anh Hai; Claude không tư vấn pháp lý được.
+  - gitnexus: `github.com/abhigyanpatwari/GitNexus`, giấy phép PolyForm-Noncommercial-1.0.0 (chỉ cho dùng phi thương mại). Anh Hai đã trả lời: đang dùng cho cá nhân.
+- Context Hub sẽ dùng giấy phép nào khi mở mã nguồn, và trong repo hiện có gì phải gỡ trước khi công khai (quy ước riêng của `his-server` trong `engine/`, tên và ví dụ lấy từ MedViet trong test và tài liệu)?
   - Với hai giấy phép sau, "không chép mã" là ràng buộc bắt buộc, không chỉ là mong muốn.
 - Ba công cụ kia làm chính xác những gì, phần nào đáng mang sang, phần nào bỏ? Cần một lượt nghiên cứu từng công cụ trước khi viết spec.
 - "Diễn biến phiên" lưu ở mức nào: nguyên văn, hay bản rút gọn có cấu trúc (đã thử, vì sao bỏ, kết quả)? Nguyên văn thì đầy đủ nhưng nặng và nhạy cảm hơn.
