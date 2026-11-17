@@ -305,7 +305,7 @@
   - `loadJournal(ctx: RepoContext, sessionId: string): Journal | null`; `saveJournal(ctx: RepoContext, j: Journal): void` (ghi file tạm rồi đổi tên); `startJournal(ctx: RepoContext, sessionId: string): Promise<Journal>`; file tại `<workdir>/sessions/<session_id>.json`.
   - `outboxAdd(ctx: RepoContext, note: WorkNoteInput): void`; `outboxFlush(ctx: RepoContext): Promise<number>` (số ghi chú nộp được; ghi chú nộp lỗi ở lại).
 
-- [ ] **Step 1: Viết test thất bại** (hub tạm chạy trên cổng ngẫu nhiên bằng `Bun.serve`):
+- [x] **Step 1: Viết test thất bại** (hub tạm chạy trên cổng ngẫu nhiên bằng `Bun.serve`):
   - "recognises a repo by origin without ctxhub.json": repo có remote origin đã ghi danh, không có `ctxhub.json` → `resolveRepo` trả `cfg.project === "medviet"`, `<workdir>/repo.json` được tạo, `.git/info/exclude` có dòng `.ctxhub/`.
   - "unknown repo resolves to null and writes nothing".
   - "uses the cached repo.json when the hub is down".
@@ -315,10 +315,10 @@
   - "two sessions keep separate journals": `startJournal` cho `s1` và `s2` → hai file, sửa `s1` không đổi `s2`.
   - "session_id with path characters cannot escape the sessions dir": `../x` → file vẫn nằm trong `sessions/`.
   - "outbox keeps a note when the hub is down and sends it later".
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-repo.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): config, hub client, repo recognition, session journal"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-repo.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): config, hub client, repo recognition, session journal"`.
 
 ### Task 9: Dựng khối context và việc của phiên
 
