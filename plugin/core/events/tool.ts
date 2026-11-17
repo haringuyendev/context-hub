@@ -33,6 +33,7 @@ export async function onTool(a: AgentAdapter, input: any): Promise<string | null
     const r = await record(touched, cwd, sessionId, now, answers);
     if (r) recorded.push(r);
   }
+  if (a.toolContext === false) return null; // no way to hand context to the model from here: the edit and the touch are all this event does
   const parts: string[] = [];
   for (const [i, { ctx, root, rel, journal }] of recorded.entries()) {
     // later paths of one event add context only while it stays short; what is skipped is not marked, it comes next time

@@ -1,3 +1,5 @@
+import { isAbsolute } from "node:path";
+
 export type CanonicalEvent = "session_start" | "prompt" | "tool" | "stop" | "session_end";
 export type ToolTouch = { kind: "read" | "edit"; path: string };
 
@@ -18,6 +20,13 @@ export type AgentAdapter = {
   context(event: CanonicalEvent, text: string, input?: any): string;
   /** What the agent expects on stdout to keep going for `reason`. */
   block(reason: string): string;
+  /**
+   * For agents whose stop hook says by its own fields that this stop follows a forced continuation; when absent the
+   * stop hook reads `stop_hook_active`.
+   */
+  stopContinued?(input: any): boolean;
+  /** False for an agent whose tool hook has no way to hand context to the model: the tool event then only records. */
+  toolContext?: boolean;
 };
 
 const EVENTS: Record<string, CanonicalEvent> = {
@@ -106,4 +115,37 @@ const codex: AgentAdapter = {
   block: claudeCode.block,
 };
 
-export const ADAPTERS: Record<string, AgentAdapter> = { "claude-code": claudeCode, codex };
+// Antigravity CLI `agy` (docs/hook-contract.md, "Hợp đồng hook Antigravity CLI"): camelCase fields, no prompt or
+// session-end hook (the first `PreInvocation` of a user message stands for the prompt), and tool hooks cannot add context.
+// Only the three file tools whose `Path` was seen in a hook input are handled; a shell command is not journaled.
+const AGY_TOOLS: Record<string, "read" | "edit"> = { read_file: "read", edit_file: "edit", write_file: "edit" };
+
+const antigravity: AgentAdapter = {
+  id: "antigravity",
+  eventOf(input) {
+    switch (text(input?.hookEventName)) {
+      case "SessionStart": return "session_start";
+      case "PreInvocation": return input?.invocationNum === 0 ? "prompt" : null;
+      case "PostToolUse": return antigravity.tool(input) ? "tool" : null;
+      case "Stop": return "stop";
+      default: return null;
+    }
+  },
+  sessionId: (input) => text(input?.conversationId),
+  cwd: (input) => text(input?.cwd) || text(Array.isArray(input?.workspacePaths) ? input.workspacePaths[0] : ""),
+  prompt: (input) => text(input?.lastUserInput),
+  tool(input) {
+    if (input?.error) return null; // a failed tool changed nothing; `error` is "" when it worked
+    const kind = own(AGY_TOOLS, text(input?.toolCall?.name));
+    const path = text(input?.toolCall?.args?.Path);
+    return kind && isAbsolute(path) ? { kind, path } : null;
+  },
+  context(event, body) {
+    return event === "session_start" || event === "prompt" ? JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: body } }] }) : "";
+  },
+  block: (reason) => JSON.stringify({ decision: "continue", reason }),
+  stopContinued: (input) => typeof input?.executionNum === "number" && input.executionNum > 0,
+  toolContext: false,
+};
+
+export const ADAPTERS: Record<string, AgentAdapter> = { "claude-code": claudeCode, codex, antigravity };

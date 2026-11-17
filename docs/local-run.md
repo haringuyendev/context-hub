@@ -396,3 +396,67 @@ Sandbox của Codex và hook:
 - Môi trường: hook nhận nguyên biến môi trường của `codex` (`CTXHUB_CONFIG_DIR` tới được hook). Server MCP thì không: Codex lọc biến môi trường, chỉ chuyển biến có tên trong `env_vars` của mục MCP (đã thử: không có `env_vars` thì biến không tới server).
 
 Không có gì rời khỏi máy: mọi request model đi tới provider giả trên 127.0.0.1, mọi lệnh `codex` nằm trong sandbox chặn mạng ngoài, hub là hub tạm.
+
+## g. Antigravity
+
+### Cài và gỡ (dành cho chủ máy)
+
+```bash
+bun antigravity/install.ts install      # dựng plugin vào thư mục tạm, agy plugin validate --strict, agy plugin install; thư mục tạm bị xoá
+bun antigravity/install.ts uninstall    # agy plugin uninstall ctxhub
+agy plugin list                         # ctxhub (enabled, <version>)
+```
+
+Chạy lại lệnh `install` thì cài đè (nâng cấp). Cần hub đã chạy hoặc cấu hình hub ở `~/.config/ctxhub` (`bun src/admin.ts init`); không đặt biến môi trường nào và không sửa tay cấu hình của `agy`. Gói chép sẵn `plugin/hooks`, `plugin/core`, `plugin/bin`, `plugin/templates` vào plugin (vì `agy plugin install` chép thư mục), nên sửa `plugin/` thì phải cài lại. Chế độ `bun antigravity/install.ts build <thư mục tuyệt đối>` chỉ dựng thư mục plugin, không chạy `agy`; test chỉ dùng chế độ này. Lệnh `install` và `uninstall` chưa được chạy trong task này (xem "chưa kiểm" bên dưới): các bước tương đương đã chạy bằng tay trong sandbox.
+
+### Tự động và dặn bằng hướng dẫn
+
+| phần | trong Antigravity |
+|---|---|
+| khối trạng thái đầu phiên | tự động (`SessionStart`), chỉ ở hội thoại mới |
+| tra cứu theo prompt | tự động (`PreInvocation` có `invocationNum` 0, tức lần gọi model đầu của mỗi tin nhắn) |
+| nhật ký sửa file | tự động cho `edit_file`, `write_file` (lệnh thành công, `Path` tuyệt đối); `read_file` chỉ đánh dấu repo đã chạm |
+| nhắc viết ghi chú khi dừng lượt | tự động (`Stop` trả `decision: "continue"`; lần dừng sau lần ép tiếp, `executionNum` > 0, nộp file ghi chú và không chặn nữa) |
+| tool MCP của hub | cầu nối `plugin/bin/mcp-bridge.ts`, gọi qua `call_mcp_tool` (`ServerName` `ctxhub_context-hub`) |
+| gợi ý theo file | **không có**: hook sau tool không đưa được văn bản vào model. Bù bằng `rules/AGENTS.md` và skill `ctxhub` dặn gọi `hub_file` trước khi sửa file |
+| ghi chú tự động cuối phiên | **không có**: `agy` không có hook cuối phiên. Bù bằng rules/skill dặn viết ghi chú (file mà hook dừng lượt nêu, hoặc `hub_note` với `agent: "antigravity"`) trước khi kết thúc |
+
+Giới hạn: không có gợi ý theo file và ghi chú tự động cuối phiên (trên); file đổi bằng lệnh shell (`run_command`) không vào nhật ký, chỉ vào ghi chú qua so sánh file thay đổi của git ở repo git; chỉ ba tên tool `read_file`, `edit_file`, `write_file` được nhận (tên khác, như `view_file`, `multi_replace_file_content`, chưa từng thấy nên không xử lý); `SessionStart` không chạy khi tiếp tục hội thoại (`--continue`), khi đó khối trạng thái chỉ có nếu agent tự gọi `hub_state`; mọi hành vi hướng model (agent có theo rules, có gọi `hub_file`, `hub_note` hay không) chỉ kiểm với model giả.
+
+Phiên bản: đo trên `agy` **1.5.10** (macOS). `agy` tự cập nhật, nên bản đang cài có thể đã khác; gói chỉ được kiểm trên 1.5.10. Mỗi lần gọi `agy` (kể cả `--help`, `--version`) tự gửi telemetry tới nhà cung cấp và khởi chạy tiến trình cập nhật nền; hub không thêm gì vào đó và không gửi gì ra ngoài. Chi tiết đo ở `docs/hook-contract.md` (mục "Hợp đồng hook Antigravity CLI").
+
+### Chạy thử end-to-end (2026-11-17)
+
+**Mọi dòng dưới đây là quan sát với model giả cục bộ** (`scripts/hook-probe/antigravity/fake-gemini.ts`, kịch bản `scenarios/hub-e2e.json`), không phải model thật. Mọi lệnh `agy` chạy trong `scripts/hook-probe/antigravity/sbx.sh` (HOME và thư mục cấu hình tạm, chặn mạng ngoài trừ loopback, chặn thư mục cấu hình thật). Hub là hub tạm (`CTXHUB_DATA`, cấu hình trong HOME tạm, cổng 47392), repo git tạm ghi danh bằng `engine/cli.ts enroll`, một ghi chú `claude-code` đã nộp từ trước.
+
+```bash
+E=/tmp/agy-e2e; bun scripts/hook-probe/antigravity/make-fixture.ts $E       # thư mục tạm có dấu .agy-probe-root, repo git giả
+REAL_HOME=$HOME scripts/hook-probe/antigravity/sbx.sh $E/home bun scripts/hook-probe/antigravity/check-sandbox.ts
+scripts/hook-probe/antigravity/sbx.sh $E/home bun scripts/hook-probe/antigravity/check-dns.ts
+CTXHUB_CONFIG_DIR=$E/home/.config/ctxhub CTXHUB_DATA=$E/data bun src/admin.ts init --owner e2e --port 47392
+HOST=127.0.0.1 PORT=47392 CTXHUB_DATA=$E/data bun src/server.ts &                   # hub tạm
+CTXHUB_CONFIG_DIR=$E/home/.config/ctxhub bun engine/cli.ts enroll --project demo --repo $E/repo
+bun antigravity/install.ts build $E/ctxhub                                           # chỉ dựng, không chạy agy
+scripts/hook-probe/antigravity/sbx.sh $E/home agy plugin validate $E/ctxhub --strict
+scripts/hook-probe/antigravity/sbx.sh $E/home agy plugin install $E/ctxhub
+scripts/hook-probe/antigravity/run-scenario.sh $E scripts/hook-probe/antigravity/scenarios/hub-e2e.json "Sửa tiếp ABF12345 trong a.txt" --dangerously-skip-permissions
+scripts/hook-probe/antigravity/sbx.sh $E/home agy plugin uninstall ctxhub
+```
+
+| mục | quan sát (agy 1.5.10, model giả) |
+|---|---|
+| sandbox | `check-sandbox.ts`: địa chỉ ngoài bị chặn sau 14 ms (`FailedToOpenSocket`), loopback 200, sáu thư mục thật `EPERM`. `check-dns.ts`: `localhost` phân giải được, `example.com` và `dns.google` thất bại (`ENOTFOUND`) sau vài ms |
+| `agy plugin validate --strict` | đạt; một cảnh báo: plugin chưa có logo. In `skills 1 · rules 1 · hooks 1 · mcpServers 1` |
+| `agy plugin install` | `skills: 1 installed (ctxhub)`, `rules: 1`, `mcpServers: 1 (context-hub)`, `hooks: 1`; `plugin list`: `ctxhub (enabled, 0.1.0)`; thư mục đã cài có `hooks/`, `core/`, `bin/`, `templates/` |
+| khối trạng thái đầu phiên | request model đầu: message vai `user` bọc `<SYSTEM_MESSAGE> … injected by a SessionStart hook` ở vị trí 1, 625 byte (trần 4.096), có dòng `Đang làm dở: CLAUDE-E2E-NOTE: …` của ghi chú `claude-code` |
+| tra cứu theo prompt | cùng request: message `PreInvocation` ở vị trí 2, 528 byte (trần 2.048), có ghi chú `CLAUDE-E2E-NOTE`; chỉ chèn một lần (các lần gọi model sau không chèn thêm; văn bản đã chèn nằm trong lịch sử các request sau) |
+| MCP qua cầu nối | `call_mcp_tool` với `ServerName: "ctxhub_context-hub"`, `ToolName: "hub_state"` trả dữ liệu thật của hub tạm (có ghi chú `claude-code`). `args: ["./bin/mcp-bridge.ts"]` (đường dẫn tương đối, `command: "bun"`) chạy đúng trong plugin đã cài |
+| nhật ký sửa file | sau `read_file`, `edit_file` (a.txt), `run_command` (`echo shell-edit > shell.txt`): nhật ký phiên có `edited: ["a.txt"]`; lệnh shell không được ghi |
+| gợi ý theo file | không có (không có gì được in ở `PostToolUse`; không request nào chứa gợi ý) |
+| nhắc ghi chú khi dừng | lần `Stop` đầu (`executionNum` 0) chặn bằng `decision: "continue"`; request kế tiếp có message `Stop hook blocked termination: Phiên này có việc chưa ghi chú (2 file, 0 commit)…`, nêu đường dẫn file ghi chú của phiên và mẫu `work-note.md` nằm trong plugin đã cài. 2 file là `a.txt` (nhật ký) và `shell.txt` (so sánh file thay đổi của git) |
+| ghi chú nộp | model giả ghi file ghi chú bằng `write_file`; lần `Stop` thứ hai (`executionNum` 1) không chặn nữa và nộp ghi chú: bảng ghi chú của hub tạm có dòng mới `agent: "antigravity"`, `auto: false`, `refs.files: ["a.txt", "shell.txt"]`, `doing: "AGY-E2E-NOTE: đã sửa a.txt"`; ghi chú `claude-code` có từ trước vẫn còn; file ghi chú chờ và hộp thư đi (outbox) trống |
+| quyền công cụ khi chạy `-p` | lần chạy đầu không có `--dangerously-skip-permissions` dừng ngay ở lần gọi MCP đầu tiên: `a tool required the "mcp" permission that headless mode cannot prompt for, so it was auto-denied`. Lần chạy đo dùng `--dangerously-skip-permissions` (HOME tạm). Giao diện TUI, nơi `agy` có thể hỏi quyền, chưa chạy |
+| `agy plugin uninstall ctxhub` | `Uninstalled plugin "ctxhub"`; `plugin list`: `No plugins installed.` |
+| mạng | log của `agy` trong HOME tạm ghi các lần POST telemetry thất bại (`no such host`); không có request nào ngoài loopback |
+
+**Chưa kiểm:** model thật (agent có đọc rules, gọi `hub_file` trước khi sửa, viết ghi chú trước khi kết thúc hay không); giao diện TUI (hộp thoại quyền và tin cậy hook, hỏi quyền cho tool MCP); `--continue` (hook đầu phiên không chạy lại); nhiều lần ép tiếp liên tiếp ở `Stop`; tool sửa file mang tên khác; hai hội thoại song song trong một repo; `bun antigravity/install.ts install` và `uninstall` (chế độ gọi `agy`, chỉ dành cho chủ máy), cài đè bản gói đã cài và `PATH` của `bun` khi `agy` mở từ ứng dụng GUI; hub chưa chạy lúc đầu phiên (server local tự bật) trong `agy`; độ trễ hook trong `agy` (hook `PreInvocation` chạy ở mỗi lần gọi model, thoát sớm khi `invocationNum` khác 0); Windows và Linux.

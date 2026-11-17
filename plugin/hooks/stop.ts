@@ -6,7 +6,7 @@
  * Silent (exit 0, no output) outside a git repo, without ctxhub.json, and on any error.
  * For every repo the session touched (at most five per stop) it also submits the pending work note and, at most every
  * 30 minutes per repo, asks for a new one (core/events/stop.ts); all asks go into one block.
- * With `stop_hook_active` it only submits the pending notes.
+ * With `stop_hook_active` (or what the adapter's `stopContinued` says) it only submits the pending notes.
  * Imports only from plugin/; the engine's secret scan is loaded through install_dir.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -95,8 +95,8 @@ const NOTHING_TO_SEND = async () => {};
 async function main(): Promise<Outcome> {
   if (!ADAPTER) return { flush: NOTHING_TO_SEND }; // an agent this plugin does not know: stay silent
   const input = JSON.parse((await Bun.stdin.text()) || "{}");
-  const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
-  const active = input.stop_hook_active === true;
+  const cwd = typeof input.cwd === "string" ? input.cwd : ADAPTER.cwd(input) || process.cwd();
+  const active = ADAPTER.stopContinued ? ADAPTER.stopContinued(input) : input.stop_hook_active === true;
   let work: { due: DueNote[]; flush: () => Promise<void> } = { due: [], flush: NOTHING_TO_SEND };
   try {
     const sessionId = ADAPTER.sessionId(input) || NO_SESSION;

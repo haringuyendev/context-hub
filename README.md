@@ -92,7 +92,7 @@ Mở Claude Code ở thư mục cha (ví dụ chứa nhiều checkout) vẫn đ�
 - Khi dừng lượt, hook nộp file ghi chú đang chờ của từng repo và, nếu có repo có việc chưa ghi chú, chặn dừng một lần duy nhất với một yêu cầu: mỗi repo một dòng gồm `project/repo`, số file và đường dẫn file ghi chú của repo đó (`<repo>/.ctxhub/notes/<session_id>.md`).
 - File ghi chú đã viết của mọi repo được nộp ở mỗi lần dừng lượt, không giới hạn. Một yêu cầu nêu tối đa 5 repo, chỉ repo có file đã sửa chưa ghi chú và đã quá 30 phút từ lần hỏi trước; repo chưa hỏi lần nào trước, rồi repo hỏi lâu nhất. Repo còn lại tới lượt ở lần dừng sau; commit ở repo khác mà không sửa file qua tool thì vào ghi chú tự động cuối phiên.
 - Khi kết thúc phiên, mọi repo phiên đã chạm (không giới hạn 5) được nộp file ghi chú đang chờ, rồi ghi một ghi chú tự động cho việc chưa ghi chú.
-- Ghi chú do plugin nộp mang trường `agent` là id của adapter đang dùng (`claude-code`, `codex`); trường này chỉ để biết ai ghi, không dùng để lọc.
+- Ghi chú do plugin nộp mang trường `agent` là id của adapter đang dùng (`claude-code`, `codex`, `antigravity`); trường này chỉ để biết ai ghi, không dùng để lọc.
 
 ### Mục tri thức
 
@@ -122,15 +122,27 @@ Chạy lại lệnh cài không đổi gì; mục cấu hình, hook và skill kh
 
 | phần tự động | Claude Code | Codex | Antigravity |
 |---|---|---|---|
-| khối trạng thái đầu phiên | có | có | chưa có |
-| tra cứu theo prompt | có | có | chưa có |
-| gợi ý theo file | có (đọc và sửa) | chỉ khi chạm file bằng `apply_patch`; khi đọc: không có (Codex không có tool đọc file). Một patch chạm nhiều file: khi phần ngữ cảnh đã quá 2.048 byte thì file còn lại không có gợi ý lần này, chỉ có khi được chạm lại | chưa có |
-| nhật ký sửa file | có (`Edit`, `Write`) | chỉ `apply_patch` gọi như tool. `apply_patch <<EOF` chạy qua shell chỉ được ghi là đã chạm file (hook thấy lệnh trước khi chạy, lệnh có thể bị từ chối); file đó vào ghi chú qua so sánh file thay đổi của git, chỉ ở repo git. Sửa bằng lệnh shell khác không thấy được | chưa có |
-| nhắc ghi chú khi dừng | có | có | chưa có |
-| ghi chú tự động cuối phiên | có | có | chưa có |
-| tool MCP | có | có | chưa có |
+| khối trạng thái đầu phiên | có | có | có, ở hội thoại mới (không có khi tiếp tục hội thoại) |
+| tra cứu theo prompt | có | có | có, ở lần gọi model đầu tiên của mỗi tin nhắn |
+| gợi ý theo file | có (đọc và sửa) | chỉ khi chạm file bằng `apply_patch`; khi đọc: không có (Codex không có tool đọc file). Một patch chạm nhiều file: khi phần ngữ cảnh đã quá 2.048 byte thì file còn lại không có gợi ý lần này, chỉ có khi được chạm lại | không có (hook sau tool của `agy` không đưa được ngữ cảnh vào model); bù bằng rules và skill dặn gọi `hub_file` trước khi sửa file |
+| nhật ký sửa file | có (`Edit`, `Write`) | chỉ `apply_patch` gọi như tool. `apply_patch <<EOF` chạy qua shell chỉ được ghi là đã chạm file (hook thấy lệnh trước khi chạy, lệnh có thể bị từ chối); file đó vào ghi chú qua so sánh file thay đổi của git, chỉ ở repo git. Sửa bằng lệnh shell khác không thấy được | `edit_file`, `write_file` vào nhật ký; `read_file` chỉ đánh dấu repo đã chạm. Lệnh shell không được ghi: file đổi qua shell vào ghi chú nhờ so sánh file thay đổi của git, chỉ ở repo git |
+| nhắc ghi chú khi dừng | có | có | có |
+| ghi chú tự động cuối phiên | có | có | không có (`agy` không có hook cuối phiên); bù bằng rules và skill dặn viết ghi chú trước khi kết thúc |
+| tool MCP | có | có | có, gọi qua `call_mcp_tool` |
 
 Hành vi của Codex (Codex CLI 0.169.0) được đo bằng `codex exec` với một model giả chạy cục bộ (`scripts/hook-probe/codex/`), không phải với model thật và không qua giao diện TUI tương tác; xem `docs/hook-contract.md` (mục "Codex CLI") và `docs/local-run.md` (mục "Codex"). Bề mặt tool phụ thuộc model: model không có `apply_patch` sửa file bằng shell, khi đó nhật ký sửa file trống và hub chỉ thấy các file đó qua git (file thay đổi, commit của phiên).
+
+## Cài cho dev dùng Antigravity CLI (`agy`)
+
+Antigravity dùng chung hub và dữ liệu với Claude Code và Codex qua bộ chuyển `antigravity` (`plugin/core/adapters.ts`). Gói `antigravity/` dựng một plugin native của `agy` (`plugin.json`, `hooks.json`, `mcp_config.json`, `rules/AGENTS.md`, skill `ctxhub`) có **bản sao** của `plugin/hooks`, `plugin/core`, `plugin/bin`, `plugin/templates`, vì `agy plugin install` chép thư mục vào cấu hình của `agy`; lệnh hook và cầu nối MCP viết theo đường dẫn tương đối trong plugin đã cài nên không có đường dẫn máy nào trong cấu hình. Bản sao là ảnh chụp: đổi `plugin/` thì cài lại (cài đè). Ghi chú do Antigravity nộp mang `agent: "antigravity"`.
+
+```bash
+bun antigravity/install.ts install      # dựng vào thư mục tạm, agy plugin validate --strict, agy plugin install
+bun antigravity/install.ts uninstall    # agy plugin uninstall ctxhub
+bun antigravity/install.ts build <thư mục tuyệt đối>   # chỉ dựng thư mục plugin, không chạy agy
+```
+
+Không sửa tay cấu hình và không đặt biến môi trường: hook và cầu nối đọc địa chỉ hub và token từ `~/.config/ctxhub`. Hook không có ở `agy` được bù bằng hướng dẫn (rules, skill) và tool MCP; giới hạn và kết quả đo ở `docs/local-run.md` (mục "Antigravity") và `docs/hook-contract.md`. Đo trên `agy` 1.5.10 với model giả cục bộ; `agy` tự cập nhật và gói chỉ được kiểm trên bản đó.
 
 ## Cài cho BA (Claude Desktop)
 

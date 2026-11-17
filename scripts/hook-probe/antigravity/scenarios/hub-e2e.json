@@ -1,0 +1,11 @@
+{
+  "turns": [
+    { "call": { "name": "call_mcp_tool", "args": { "ServerName": "ctxhub_context-hub", "ToolName": "hub_state", "Arguments": { "project": "demo", "repo": "repo" } } } },
+    { "call": { "name": "read_file", "args": { "Path": "__T__/repo/a.txt" } } },
+    { "call": { "name": "edit_file", "args": { "Path": "__T__/repo/a.txt", "Target": "alpha", "Replacement": "alpha2" } } },
+    { "call": { "name": "run_command", "args": { "CommandLine": "echo shell-edit > shell.txt", "toolSummary": "Shell edit", "WaitMsBeforeAsync": 500 } } },
+    { "text": "FAKE-FINAL-1" },
+    { "call": { "name": "write_file", "args": { "Path": "__FROM_REQUEST__[^\\s\"\\\\]+/notes/[0-9a-f-]+\\.md", "Content": "## Đang làm dở\nAGY-E2E-NOTE: đã sửa a.txt\n\n## Đã xong\nsửa alpha thành alpha2\n\n## Quyết định và lý do\n\n## Đã thử rồi bỏ\n\n## Chỗ cần biết\n\n## Bước tiếp theo\n" } } },
+    { "text": "FAKE-FINAL-2" }
+  ]
+}

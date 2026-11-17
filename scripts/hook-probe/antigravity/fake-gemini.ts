@@ -37,8 +37,19 @@ const modelJson = (name: string) => ({
   supportedGenerationMethods: ["generateContent", "streamGenerateContent", "countTokens"],
 });
 
-function candidate(t: { text?: string; call?: { name: string; args: unknown } }) {
-  const parts = t.call ? [{ functionCall: { name: t.call.name, args: t.call.args } }] : [{ text: t.text ?? "DONE" }];
+// A string in a call's args that starts with `__FROM_REQUEST__` is a regular expression: it is replaced by its first
+// match in the body of the request being answered (used by the Task 28 end-to-end run to write a note file whose path
+// only appears in the reason a Stop hook gave). No match leaves the string unchanged.
+const FROM_REQUEST = "__FROM_REQUEST__";
+function fill(value: unknown, body: string): unknown {
+  if (typeof value === "string" && value.startsWith(FROM_REQUEST)) return new RegExp(value.slice(FROM_REQUEST.length)).exec(body)?.[0] ?? value;
+  if (Array.isArray(value)) return value.map((v) => fill(v, body));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v, body)]));
+  return value;
+}
+
+function candidate(t: { text?: string; call?: { name: string; args: unknown } }, body = "") {
+  const parts = t.call ? [{ functionCall: { name: t.call.name, args: fill(t.call.args, body) } }] : [{ text: t.text ?? "DONE" }];
   return {
     candidates: [{ content: { role: "model", parts }, finishReason: "STOP", index: 0 }],
     usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
@@ -62,7 +73,7 @@ const server = Bun.serve({
       const t = script.turns[Math.min(turn, script.turns.length - 1)] ?? { text: "DONE" };
       const isLast = turn >= script.turns.length;
       turn += 1;
-      const payload = candidate(isLast ? { text: "DONE" } : t);
+      const payload = candidate(isLast ? { text: "DONE" } : t, body);
       if (p.includes(":stream")) {
         return new Response(`data: ${JSON.stringify(payload)}\r\n\r\n`, { headers: { "content-type": "text/event-stream" } });
       }
