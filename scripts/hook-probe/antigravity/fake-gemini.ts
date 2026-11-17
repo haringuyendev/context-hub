@@ -6,7 +6,7 @@
 // Each model call consumes the next turn; when the script is exhausted the last turn's text "DONE" is repeated.
 // Refuses to start when HOME is the real home (the probes must run via sbx.sh with a temporary HOME).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { findMarkedTempRoot } from "./guard.ts";
 
 const [outDir, scriptPath, portArg] = process.argv.slice(2);
 if (!outDir || !scriptPath) {
@@ -15,6 +15,10 @@ if (!outDir || !scriptPath) {
 }
 if (!process.env.AGY_PROBE_TEMP_HOME) {
   console.error("refusing to run: AGY_PROBE_TEMP_HOME is not set (run the probes through sbx.sh with a temporary HOME)");
+  process.exit(2);
+}
+if (!findMarkedTempRoot(outDir)) {
+  console.error("refusing to run: the out dir is not inside a marked temporary probe directory (.agy-probe-root)");
   process.exit(2);
 }
 mkdirSync(outDir, { recursive: true });
@@ -69,4 +73,3 @@ const server = Bun.serve({
 });
 writeFileSync(`${outDir}/port.txt`, String(server.port));
 console.log(`fake-gemini listening on 127.0.0.1:${server.port}`);
-void homedir;

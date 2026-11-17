@@ -1,5 +1,7 @@
 ;; macOS sandbox profile for the Antigravity (`agy`) probes.
-;; 1. Network: nothing leaves the machine except loopback and unix sockets (same shape as the Codex profile).
+;; 1. Network: outbound connections are denied except to loopback and over unix sockets (same shape as the Codex profile),
+;;    with the resolver socket and its mach services denied on top. This describes what the profile denies and allows;
+;;    it is not a proof that no traffic left the machine.
 ;; 2. Files: the owner's real configuration and credential directories are neither readable nor writable,
 ;;    so even if `agy` ignored the temporary HOME it could not touch them. Paths come in as parameters
 ;;    (nothing is hard-coded here):

@@ -2,10 +2,12 @@
 // (with argv, cwd, selected env var names, timestamp) and prints the documented output shape for the event.
 // Usage in a hook command:  bun probe.ts <EventName>      (PROBE_OUT must point to a temporary directory)
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { findMarkedTempRoot } from "./guard.ts";
 
 const event = process.argv[2] ?? "Unknown";
 const out = process.env.PROBE_OUT;
-if (!out) process.exit(0);
+// a hook must never disturb the agent: not a marked temp probe directory means write nothing, exit 0, say nothing
+if (!out || !findMarkedTempRoot(out)) process.exit(0);
 mkdirSync(out, { recursive: true });
 
 const stdin = await Bun.stdin.text();

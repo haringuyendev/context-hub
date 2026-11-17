@@ -1,6 +1,11 @@
 // Reports which markers reached the model: bun check-instructions.ts <temp-dir>/llm/req-001.json
 import { readFileSync } from "node:fs";
+import { findMarkedTempRoot } from "./guard.ts";
 
+if (!findMarkedTempRoot(process.argv[2])) {
+  console.error("refusing: the path is not inside a marked temporary probe directory");
+  process.exit(2);
+}
 const req = JSON.parse(readFileSync(process.argv[2] ?? "", "utf8"));
 const body = JSON.parse(req.body);
 const sys: string = (body.systemInstruction?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("\n");

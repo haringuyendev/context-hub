@@ -2,9 +2,11 @@
 // newline-delimited JSON-RPC and logs every request into $PROBE_OUT/mcp.log (plus its cwd and argv).
 // Declare it in mcp_config.json with env { "PROBE_OUT": "<temp dir>" }.
 import { appendFileSync, mkdirSync } from "node:fs";
+import { findMarkedTempRoot } from "./guard.ts";
 
 const out = process.env.PROBE_OUT;
-if (!out) process.exit(2);
+// not a marked temp probe directory: write nothing, exit 0, say nothing (the server never starts)
+if (!out || !findMarkedTempRoot(out)) process.exit(0);
 mkdirSync(out, { recursive: true });
 const log = (o: unknown) => appendFileSync(`${out}/mcp.log`, JSON.stringify(o) + "\n");
 log({ started: true, cwd: process.cwd(), argv: process.argv.slice(2), envKeys: Object.keys(process.env).filter((k) => /^(PROBE|ANTIGRAVITY|AGY|PLUGIN)/.test(k)) });

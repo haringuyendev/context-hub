@@ -37,3 +37,21 @@ export function requireTempDir(arg: string | undefined, opts: { create?: boolean
   }
   return dir;
 }
+
+// Non-exiting variant for the scripts that run as a hook or as an MCP server (they must never disturb the agent):
+// returns the marked temp root that contains `path` (the path itself or one of its ancestors), or null.
+// Null means "not a probe directory": the caller writes nothing.
+export function findMarkedTempRoot(path: string | undefined): string | null {
+  if (!path) return null;
+  let dir = real(path);
+  const home = real(homedir());
+  for (let i = 0; i < 6; i++) {
+    const inTemp = TEMP_ROOTS.some((r) => dir.startsWith(r + "/"));
+    if (!inTemp || dir === home || dir.startsWith(home + "/")) return null;
+    if (existsSync(join(dir, MARKER))) return dir;
+    const up = resolve(dir, "..");
+    if (up === dir) return null;
+    dir = up;
+  }
+  return null;
+}
