@@ -268,3 +268,7 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Review lại: cả 5 điểm đã hết, nhưng phần sửa sinh 1 lỗi Important mới: bước kiểm bù quét toàn bộ bảng `chunks` một lần cho mỗi mục tri thức ở mỗi lần mở database (không có index trên `chunks.submission_id`); database của Hai có 23 index lớn nên sẽ chậm khi số mục tăng. Đã gửi lại implementer (fix round 2/5): dùng index (ưu tiên index riêng cho đoạn của mục tri thức để lần mở đầu trên database lớn vẫn rẻ) và đọc danh sách thiếu trong cùng transaction ghi. Đang chạy, chưa commit. Task 22 chưa tick.
 - Còn dở: fix round 2 của Task 22 và re-review; Task 23–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: hub thật trên máy Hai chưa khởi động lại nên chưa chạy bước bù này; khi khởi động lại phải là bản đã sửa.
+
+### 2026-11-17 — Hai + Claude (Task 22, implementer đang sửa vòng 2)
+- Implementer của Task 22 đang sửa file trong cây làm việc cho fix round 2 (`src/knowledge.ts`, `src/db.ts`, test), chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Còn dở, rủi ro và `next`: như mục trước. Checkbox Task 22 chưa tick vì chưa qua review lại.
