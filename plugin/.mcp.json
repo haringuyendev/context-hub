@@ -1,9 +1,5 @@
 {
   "mcpServers": {
-    "context-hub": {
-      "type": "http",
-      "url": "${CTXHUB_URL}/mcp",
-      "headers": { "Authorization": "Bearer ${CTXHUB_TOKEN}" }
-    }
+    "context-hub": { "command": "bun", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/mcp-bridge.ts"] }
   }
 }

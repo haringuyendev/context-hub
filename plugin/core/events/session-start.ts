@@ -6,6 +6,7 @@ import { hub } from "../hub.ts";
 import { outboxFlush, startJournal } from "../journal.ts";
 import { pendingNoteFile } from "./stop.ts";
 import { renderState } from "../render.ts";
+import { ensureServer } from "../server.ts";
 import { gitQuick, resolveRepo, type RepoContext } from "../repo.ts";
 import type { RepoStateView } from "../types.ts";
 
@@ -81,7 +82,12 @@ function indexNotice(ctx: RepoContext, state: RepoStateView): string | null {
   ].join("\n");
 }
 
+/** The wait for a local hub that is down; what is left of the hook's whole-run budget goes to the hub calls, so this never adds to it. */
+const SERVER_WAIT_MS = 1000;
+
 export async function onSessionStart(a: AgentAdapter, input: any): Promise<string | null> {
+  const hubConfig = readConfig();
+  if (hubConfig) await ensureServer(hubConfig, SERVER_WAIT_MS); // before resolveRepo, which asks the hub which repo this is
   const ctx = await resolveRepo(a.cwd(input));
   if (!ctx) return null;
   const sessionId = a.sessionId(input) || NO_SESSION;

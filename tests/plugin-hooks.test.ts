@@ -443,9 +443,7 @@ describe("plugin files", () => {
     const market = JSON.parse(readFileSync(join(ROOT, ".claude-plugin", "marketplace.json"), "utf8"));
     expect(market.plugins).toEqual([expect.objectContaining({ name: "medviet-context-hub", source: "./plugin", version: pkg.version })]);
     expect(JSON.parse(readFileSync(join(ROOT, "plugin", ".mcp.json"), "utf8"))).toEqual({
-      mcpServers: {
-        "context-hub": { type: "http", url: "${CTXHUB_URL}/mcp", headers: { Authorization: "Bearer ${CTXHUB_TOKEN}" } },
-      },
+      mcpServers: { "context-hub": { command: "bun", args: ["${CLAUDE_PLUGIN_ROOT}/bin/mcp-bridge.ts"] } },
     });
   });
 
