@@ -482,7 +482,7 @@
   - `plugin/.mcp.json`: `{ "mcpServers": { "context-hub": { "command": "bun", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/mcp-bridge.ts"] } } }`.
   - `plugin/hooks/hooks.json`: `SessionStart`, `UserPromptSubmit`, `PostToolUse` (matcher `Read|Edit|Write|NotebookEdit`, hoặc `PreToolUse` theo luật Task 1), `SessionEnd` gọi `bun "${CLAUDE_PLUGIN_ROOT}/hooks/hook.ts" --agent claude-code` với `timeout` 5; `Stop` giữ `stop.ts`, `timeout` 30.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "ensureServer starts a local server bound to 127.0.0.1": hub tạm đã `init`, server chưa chạy → trả `true`, `/health` trả lời; dọn tiến trình sau test.
   - "ensureServer never starts a server in remote mode".
   - "session start with the server down starts it, and the next prompt gets context" (R20).
@@ -491,10 +491,10 @@
   - "hooks.json wires five events to the right scripts".
   - Trong `tests/plugin-hooks.test.ts`, sửa đúng một khẳng định về `plugin/.mcp.json` thành dạng stdio ở trên; các khẳng định khác của test đó giữ nguyên.
   - "p95 of each hook is under 300 ms": với hub tạm đã có 35 repo ghi danh (nạp index `mini-his` 35 lần dưới 35 tên) và 100 ghi chú, chạy mỗi hook (đầu phiên, prompt, file) 30 lần → phân vị 95 dưới 300 ms.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-server.test.ts tests/plugin-bridge.test.ts tests/plugin-latency.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code; cập nhật `AGENTS.md`** (mục Architecture và Commands) theo cấu trúc mới.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin tests AGENTS.md && git commit -m "feat(plugin): server autostart, stdio MCP bridge, hook wiring"`. Thân commit ghi: khẳng định `.mcp.json` trong `tests/plugin-hooks.test.ts` đổi theo R21.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-server.test.ts tests/plugin-bridge.test.ts tests/plugin-latency.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code; cập nhật `AGENTS.md`** (mục Architecture và Commands) theo cấu trúc mới.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin tests AGENTS.md && git commit -m "feat(plugin): server autostart, stdio MCP bridge, hook wiring"`. Thân commit ghi: khẳng định `.mcp.json` trong `tests/plugin-hooks.test.ts` đổi theo R21.
 
 ### Task 15: Chạy thật trên máy và đo token
 
