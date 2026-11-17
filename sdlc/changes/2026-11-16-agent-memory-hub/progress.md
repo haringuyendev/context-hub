@@ -407,3 +407,8 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Task 26 (bộ chuyển và gói cài cho Codex) đã giao implementer bằng model mạnh, base 93309f2, chưa có kết quả.
 - Còn dở: Task 26 (chờ, rồi review), Task 27–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: Task 26 sửa `plugin/` (kiểu adapter, `onTool`, script dừng lượt), có hiệu lực ngay ở phiên Claude Code kế tiếp của Hai; chưa biết sandbox của Codex có cho hook gọi hub ở loopback và ghi nhật ký hay không.
+
+### 2026-11-17 — Hai + Claude (Task 26 đang làm dở)
+- Hai hỏi "xong chưa em nhỉ?": chưa. Implementer của Task 26 đã sửa trong cây làm việc `plugin/core/adapters.ts`, `plugin/core/events/tool.ts`, `plugin/hooks/stop.ts`, `tests/plugin-adapters.test.ts`, `README.md`, `docs/local-run.md` và thêm `codex/`, `tests/codex-adapter.test.ts`, hai kịch bản dưới `scripts/hook-probe/codex/scenarios/`; chưa commit, chưa báo kết quả. Controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Còn dở: Task 26 (chờ implementer, rồi review), Task 27–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi. Task 26 chưa tick.
+- Rủi ro: bản đang sửa của `plugin/` là mã chạy trong phiên Claude Code mới của Hai cho tới khi Task 26 commit và qua review.
