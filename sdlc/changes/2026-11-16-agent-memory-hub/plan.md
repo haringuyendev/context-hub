@@ -512,3 +512,132 @@
 - [ ] **Step 4: Viết `scripts/measure-tokens.ts`** và chạy thử với một câu hỏi mẫu trên bản clone. Expected: `docs/token-measure.md` có một dòng với hai con số token khác 0.
 - [ ] **Step 5: Dừng và chờ anh Hai.** Đặt `blocked_by: Hai làm việc thật với plugin bật, rồi chọn 5 câu hỏi "quay lại làm tiếp"` trong progress.md. Sau khi có 5 câu: chạy bộ đo, anh Hai chấm từng câu, ghi kết luận đạt hay không theo R24 vào `docs/token-measure.md`. Không đạt thì báo anh Hai kèm số liệu; không tự chỉnh ngưỡng.
 - [ ] **Step 6: Commit.** Run: `git add scripts docs && git commit -m "docs: local run results and token measurement"`.
+
+### Task 16: Định danh theo đường dẫn cho repo git không có remote
+
+Bổ sung 2026-11-17 theo spec R29, R31 (anh Hai duyệt đoạn bổ sung spec ngày 2026-11-17). Task 16–19 làm trước các bước còn lại của Task 15.
+
+**Files:**
+- Modify: `src/repos.ts`, `src/api.ts`, `engine/enroll.ts`, `engine/cli.ts`, `plugin/core/repo.ts`, `plugin/core/types.ts`, `README.md`, `docs/local-run.md`, `tests/server-repos.test.ts`, `tests/engine-enroll.test.ts`, `tests/plugin-repo.test.ts`
+
+**Interfaces:**
+- Consumes: `enrollRepo`, `findRepoByOrigin`, `normalizeOrigin` (Task 4); `enrollOne`, `enrollAll` (Task 13); `resolveRepo` (Task 8).
+- Produces:
+  - `RepoConfig` có thêm `local_path?: string`. Repo định danh theo đường dẫn: `origin` trả về rỗng, `local_path` là đường dẫn tuyệt đối đã giải symlink. Trong bảng `repos`, cột `origin` của loại này lưu `local:<local_path>`; không đổi schema.
+  - `enrollRepo(db, user, cfg, opts?: { move?: boolean })`: `cfg.origin` rỗng thì bắt buộc `cfg.local_path` (đường dẫn tuyệt đối), thiếu → 422 `missing_field:origin_or_local_path`; có cả hai → 422 `invalid_field:local_path`. Với repo theo đường dẫn: cùng đường dẫn → cập nhật cấu hình; đường dẫn mới mà `(project, repo)` đã có → 409 `repo_name_taken`, trừ khi `opts.move` và repo hiện có cũng là loại theo đường dẫn, khi đó đổi đường dẫn của repo đó; `move` trên repo có origin → 409 `repo_has_origin`.
+  - `findRepoByPath(db: Database, path: string): RepoConfig | null`.
+  - `GET /api/repo?origin=<url>` hoặc `GET /api/repo?path=<abs>`; có đúng một trong hai, không thì 422. `POST /api/repos` nhận thêm `local_path` và `move`.
+  - `ctxhub-index enroll … [--name <tên>] [--move]`. Repo git không có `remote.origin.url` được ghi danh theo đường dẫn, tên mặc định là tên thư mục. `--name` và `--move` chỉ dùng với `--repo`. `--all <dir>` xét cả chính `<dir>` nếu `<dir>` có `.git`, rồi mới tới các thư mục con.
+  - `resolveRepo`: repo git không có origin thì hỏi hub bằng `path=<gốc repo đã giải symlink>`; `repo.json` ghi thêm `local_path`.
+
+- [ ] **Step 1: Viết test thất bại**:
+  - "a repo without an origin enrols by its path and is found by that path" (server).
+  - "a second folder with a taken name is refused; --move rebinds a path repo and keeps its notes": ghi danh, nộp một ghi chú, ghi danh đường dẫn khác cùng tên → 409 `repo_name_taken`; với `move` → `GET /api/repo?path=<mới>` trả repo đó, `path=<cũ>` trả 404, ghi chú cũ vẫn đọc được qua `/api/state`.
+  - "move is refused for a repo that has an origin".
+  - "GET /api/repo needs exactly one of origin and path".
+  - "an origin repo answers with no local_path and a path repo with an empty origin".
+  - "enroll registers a git repo that has no remote under its folder name" và "--name overrides the folder name" (engine CLI).
+  - "enroll --all also enrols the directory itself when it is a repo".
+  - "enroll --all on the three-repo folder now enrols all three": sửa đúng khẳng định cũ của test "enroll --all registers three repos" (repo không có origin giờ được ghi danh, mã thoát 0) vì R29 đổi hành vi; các khẳng định khác của test đó giữ nguyên.
+  - "session start in a path-enrolled repo injects the state block" và "a symlinked path to the repo resolves to the same repo" (plugin).
+  - "the absolute path is not in the state block, the recall block or a submitted note" (R31).
+- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-repos.test.ts tests/engine-enroll.test.ts tests/plugin-repo.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Viết code và cập nhật `README.md`, `docs/local-run.md`**: repo không có remote, `--name`, `--move`, và việc phải chạy `--move` sau khi dời thư mục hoặc sang máy mới.
+- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Commit.** Run: `git add src engine plugin tests README.md docs && git commit -m "feat: enrol repos without a remote by their path"`. Thân commit ghi: khẳng định về repo không có origin trong `tests/engine-enroll.test.ts` đổi theo R29.
+
+### Task 17: Thư mục không phải repo git
+
+Theo spec R30, R31.
+
+**Files:**
+- Create: `engine/folder.ts`, `tests/engine-folder.test.ts`, `tests/plugin-folder.test.ts`
+- Modify: `engine/config.ts`, `engine/build.ts`, `engine/enroll.ts`, `engine/run.ts`, `src/repos.ts`, `plugin/core/repo.ts`, `plugin/core/work.ts`, `plugin/core/render.ts`, `plugin/core/journal.ts`, `plugin/core/types.ts`, `plugin/core/events/session-start.ts`, `README.md`
+
+**Interfaces:**
+- Consumes: Task 16 (định danh theo đường dẫn); `collectGeneric`, `listTracked` (Task 2); `RepoContext`, `Journal`, `sessionWork`, `localStale` (Task 8, 9).
+- Produces:
+  - `type Conventions = "his-server" | "generic" | "folder"`; server chấp nhận `folder`.
+  - `listFolderFiles(root: string, exclude: string[], max = 20000): string[]`: quét thư mục, bỏ qua mục khớp danh sách loại trừ và mọi thư mục có `.git` bên trong (repo con), đường dẫn tương đối dùng `/`, sắp xếp; vượt `max` thì dừng ở `max` file.
+  - Index của quy ước `folder`: danh sách file và tài liệu `.md` như `generic`, `commits` rỗng, `commit` của index là chuỗi rỗng, `branch` rỗng.
+  - `ctxhub-index enroll --repo <dir>` với `<dir>` không nằm trong repo git nào: ghi danh theo đường dẫn với quy ước `folder`. `<dir>` nằm trong một repo git → lỗi "thư mục nằm trong repo git <gốc>", không ghi gì. `--all` không tự ghi danh thư mục không có git.
+  - `RepoContext` có thêm `git: boolean`. Với `git: false`: `branch` và `head` rỗng; `sessionWork` chỉ trả file trong `Journal.edited`, `commits` rỗng, `dirty` false; không gọi `git` ở bất kỳ hook nào.
+  - `localStale` với `git: false`: `"<n> file đã đổi sau khi ghi chú"` khi có file của ghi chú có thời điểm sửa sau `created_at` của ghi chú, `"chưa file nào đổi sau khi ghi chú"` khi không có, `"không kiểm được ghi chú còn đúng không"` khi ghi chú không có file hoặc mọi file đã bị xoá.
+  - Hook đầu phiên ở thư mục `folder`: index lại nền khi chưa có index hoặc lần index gần nhất đã quá 24 giờ.
+
+- [ ] **Step 1: Viết test thất bại**:
+  - "listFolderFiles skips excluded entries, nested repos and stops at the cap".
+  - "a folder index has files and markdown docs and no commits".
+  - "enroll registers a non-git folder with the folder convention"; "a folder inside a git repo is refused and nothing is written".
+  - "session start in an enrolled folder injects the state block and runs no git" (PATH giả có một `git` ghi lại mỗi lần bị gọi; file ghi lại phải rỗng).
+  - "two files edited through the tool end up in the work-note of a folder": sửa 2 file, dừng lượt, viết ghi chú, dừng lượt → hub có ghi chú với đúng 2 file, `commit` rỗng.
+  - "a new session in the folder shows the note, and a file changed after the note is reported": sửa một file sau khi ghi chú → khối trạng thái có `1 file đã đổi sau khi ghi chú`.
+  - "the file hint in a folder shows the note once".
+  - "session end in a folder submits an auto note for un-noted edits".
+- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-folder.test.ts tests/plugin-folder.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Viết code và cập nhật `README.md`** (thư mục không có git: có gì, không có gì).
+- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Commit.** Run: `git add engine src plugin tests README.md && git commit -m "feat: memory for folders that are not git repos"`.
+
+### Task 18: Repo đi theo file được chạm
+
+Theo spec R25, R26, R28.
+
+**Files:**
+- Create: `plugin/core/session-index.ts`, `tests/plugin-multi-repo.test.ts`
+- Modify: `plugin/core/repo.ts`, `plugin/core/events/tool.ts`, `plugin/core/events/prompt.ts`, `plugin/core/events/session-start.ts`, `tests/plugin-latency.test.ts`
+
+**Interfaces:**
+- Consumes: Task 16, 17; `resolveRepo`, `renderState`, `renderFileHint`, `updateJournal`, `ensureIndexJob` (Task 8–11).
+- Produces:
+  - `repoRootOf(file: string): string | null`: đi ngược từ thư mục chứa `file` (đã giải symlink) lên trên, trả thư mục đầu tiên có mục `.git` (file hoặc thư mục) hoặc có `.ctxhub/repo.json`; không chạy `git`; null khi tới gốc ổ đĩa.
+  - `resolveRepo(dir)` nhận được cả gốc của thư mục `folder`.
+  - Chỉ mục phiên: file `<config dir>/sessions/<session_id>.json` dạng `{ roots: { [root: string]: { touched_at: string; state_shown: boolean } } }`; `touchRepo(sessionId: string, root: string, now: Date): { first: boolean }`; `sessionRoots(sessionId: string): { root: string; touched_at: string }[]` (mới nhất trước); `markStateShown(sessionId, root)`. Ghi theo kiểu đọc lại rồi ghi nguyên tử, không `await` giữa đọc và ghi.
+  - `onTool`: repo là `resolveRepo(repoRootOf(<file>))`, không phải thư mục mở phiên; nhật ký ghi ở repo đó. Lần đầu phiên chạm một repo khác repo của thư mục mở phiên: context trả về gồm khối trạng thái của repo đó (tối đa 4.096 byte, như đầu phiên, có dòng đường dẫn file ghi chú của repo đó) rồi tới gợi ý theo file nếu có; đồng thời gọi kiểm tra index nền của repo đó. Repo của thư mục mở phiên không nhận lại khối trạng thái.
+  - `onPrompt`: khi thư mục mở phiên là repo hub biết thì như cũ; khi không thì tra `/api/recall` cho repo được chạm gần nhất trong `sessionRoots` (một lần gọi hub), dùng nhật ký của repo đó; chưa chạm repo nào thì trả null.
+  - `onSessionStart`: ghi repo của thư mục mở phiên vào chỉ mục phiên với `state_shown: true`.
+
+- [ ] **Step 1: Viết test thất bại**:
+  - "repoRootOf finds the nearest root: nested repo, folder root, none".
+  - "a session in the parent folder journals each edit in the repo that holds the file": 2 repo con, sửa một file ở mỗi repo → mỗi nhật ký có đúng file của mình với đường dẫn tương đối theo gốc repo đó.
+  - "the first touch of another repo injects its state block once": đọc file đầu trong repo con → context có khối trạng thái ≤ 4.096 byte; đọc file thứ hai cùng repo → không có khối trạng thái.
+  - "the state block and the file hint come together on a first touch, each within its cap".
+  - "a file in a nested repo belongs to the nested repo, not to the enrolled parent".
+  - "a file outside every known root prints nothing and writes nothing".
+  - "prompt recall in the parent folder searches the last touched repo, and nothing before any touch".
+  - "a session opened inside a repo behaves as before" (không có khối trạng thái thứ hai cho chính repo đó).
+  - Trong `tests/plugin-latency.test.ts` thêm: "p95 of the file hook from a parent folder is under 300 ms" (phiên ở thư mục cha, 30 lần chạm file ở repo đã chạm).
+- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-multi-repo.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Viết code.**
+- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): the repo of a touched file, not of the session folder"`.
+
+### Task 19: Ghi chú cho mọi repo phiên đã chạm
+
+Theo spec R27.
+
+**Files:**
+- Modify: `plugin/core/events/stop.ts`, `plugin/core/events/session-end.ts`, `plugin/hooks/stop.ts`, `plugin/skills/note/SKILL.md`, `tests/plugin-multi-repo.test.ts`, `README.md`
+
+**Interfaces:**
+- Consumes: Task 18 (`sessionRoots`); `collectPendingNote`, `workNoteAsk`, `pendingNoteFile`, `runSessionEndJob` (Task 12).
+- Produces:
+  - `MAX_REPOS_PER_STOP = 5`.
+  - `sessionRepos(cwd: string, sessionId: string): Promise<RepoContext[]>`: repo của thư mục mở phiên (nếu hub biết) rồi các repo trong `sessionRoots`, không trùng, mới nhất trước, tối đa `MAX_REPOS_PER_STOP`.
+  - Hook dừng lượt: với mỗi repo của `sessionRepos` gọi `collectPendingNote`; khi `stop_hook_active` là false, gộp mọi repo có việc chưa ghi chú và tới hạn vào MỘT yêu cầu: mỗi repo một dòng gồm tên repo, số file, đường dẫn file ghi chú của repo đó; yêu cầu cho BA (logic cũ, theo thư mục mở phiên) vẫn gộp chung một `{"decision":"block"}`. `last_note_at` đặt riêng cho từng repo được nêu.
+  - `runSessionEndJob(cwd, sessionId)`: chạy cho mọi repo trong `sessionRoots` và repo của thư mục mở phiên, không giới hạn 5.
+  - Skill `note`: phiên chạm nhiều repo thì viết một file ghi chú cho mỗi repo, theo đường dẫn nêu trong khối trạng thái của repo đó hoặc trong yêu cầu của hook.
+
+- [ ] **Step 1: Viết test thất bại** (trong `tests/plugin-multi-repo.test.ts`):
+  - "one stop asks once for two repos and names both note files".
+  - "both notes are submitted on the next stop, each with its own files only".
+  - "a seventh touched repo waits: one stop handles five repos, newest first".
+  - "session end submits one auto note per touched repo".
+  - "a stop in a session that touched nothing asks nothing".
+  - "the work-note ask for two repos and the BA ask give one block".
+  - "hub down: the stop hook exits 0 with empty stdout in under 2 s with five touched repos".
+  - "existing stop tests still pass": Run `bun test tests/plugin-stop.test.ts tests/plugin-hooks.test.ts`.
+- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-multi-repo.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Viết code và cập nhật `README.md`** (làm việc ở thư mục cha chứa nhiều repo).
+- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Commit.** Run: `git add plugin tests README.md && git commit -m "feat(plugin): work notes for every repo a session touched"`.

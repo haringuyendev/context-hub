@@ -2,14 +2,14 @@
 change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
-stage: review
-next: Task 15 đang làm: hub và plugin đã cài trên máy Hai; tiếp theo Hai chọn repo để ghi danh rồi thử 4 tình huống (Step 1–3). Còn chờ Hai: cho đổi khẳng định ở tests/plugin-server.test.ts:192 để sửa #8; quyết việc hỗ trợ repo không có remote và thư mục không phải git; các Nit trong review.md → sau đó ai-native-sdlc:finish
-blocked_by: Hai duyệt đoạn bổ sung spec R25–R31 (phiên ở thư mục cha, repo không remote, thư mục không phải git)
+stage: build
+next: ai-native-sdlc:build — Task 16–19 (bổ sung R25–R31), rồi review range mới, rồi Task 15 Step 2–5 (hub, plugin và thư mục MedViet đã cài và ghi danh trên máy Hai). Còn chờ Hai: cho đổi khẳng định ở tests/plugin-server.test.ts:192 để sửa #8; quyết việc hỗ trợ repo không có remote và thư mục không phải git; các Nit trong review.md → sau đó ai-native-sdlc:finish
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
   spec: { by: Hai, at: 2026-11-16 }
   plan: { by: Hai, at: 2026-11-16, method: subagent-driven }
+  spec_amendment: { by: Hai, at: 2026-11-17, scope: "R25–R31; Task 16–19" }
 links: {}
 ---
 ## Log
@@ -103,3 +103,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã viết bản nháp bổ sung trong spec.md: mục "Bổ sung 2026-11-17" (R25–R31) và mục "Quyết định cho phần bổ sung 2026-11-17" trong Design. Mọi quyết định trong đó là Claude quyết, ghi nhãn rõ. Chưa có code, chưa có task trong plan.md.
 - Còn dở: Hai duyệt đoạn bổ sung → viết Task 16 trở đi trong plan.md → build; Task 15 Step 2–5; #8; các Nit. `stage` giữ `review` (review cả nhánh cho Task 1–14 đã xong); phần bổ sung sẽ có review riêng theo task và một lượt review phạm vi mới trước khi finish.
 - Rủi ro: phần bổ sung đổi schema server (cột `local_path`) và ba hook đã review; plugin đang cài trên máy Hai đọc thẳng từ worktree này nên mỗi commit vào `plugin/` có hiệu lực ngay ở phiên Claude Code kế tiếp của Hai.
+
+### 2026-11-17 — Hai + Claude (bổ sung spec được duyệt, build Task 16–19)
+- Hai duyệt đoạn bổ sung R25–R31: "Duyệt em nhé, làm tiếp đi". Ghi `approvals.spec_amendment`; `stage` về `build` cho Task 16–19 (review cả nhánh của Task 1–14 đã xong, review.md giữ nguyên; phần mới sẽ có review theo task và một lượt review cho range mới trước khi finish).
+- Viết Task 16–19 vào plan.md (định danh theo đường dẫn; thư mục không phải git; repo đi theo file được chạm; ghi chú cho mọi repo phiên đã chạm). Hai bảo làm tiếp sau khi em nêu bốn task trong tin nhắn; nội dung chi tiết của bốn task chưa được Hai đọc từng dòng.
+- Đổi một quyết định thiết kế khi lập plan: không thêm cột `local_path`; cột `origin` lưu `local:<đường dẫn>` cho repo định danh theo đường dẫn (SQLite không bỏ được `NOT NULL UNIQUE` bằng `ALTER TABLE`). Đã sửa dòng tương ứng trong spec.
+- Còn dở: build Task 16–19 (subagent-driven); Task 15 Step 2–5; #8; các Nit.
+- Rủi ro: plugin trên máy Hai vẫn bật và đọc thẳng từ worktree này trong lúc build.
