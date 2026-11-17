@@ -105,6 +105,25 @@ Trạng thái: anh Hai duyệt ngày 2026-11-17 ("Duyệt em nhé, làm tiếp �
   - Kiểm: ghi danh một thư mục không có git, sửa 2 file qua tool, dừng lượt, viết ghi chú; phiên mới ở thư mục đó thấy ghi chú với 2 file; sửa một file rồi mở phiên mới → ghi chú báo "1 file đã đổi sau khi ghi chú".
 - **R31** Đường dẫn tuyệt đối dùng để định danh chỉ lưu trong hub và trong `.ctxhub/repo.json`; không đưa vào nội dung ghi chú, không in ra context cho agent ngoài dạng đường dẫn tương đối với gốc repo. (Claude quyết. Lý do: đường dẫn có tên người dùng của máy; khi hub lên VPS thì đây là dữ liệu về máy cá nhân.)
 
+### Bổ sung 2026-11-17 (2): lớp knowledge
+Trạng thái: bản nháp, chờ anh Hai duyệt. Nguồn: anh Hai, 2026-11-17: "Thế còn code thì sao? Rồi knowledge thì lưu thế nào?", "Anh muốn bỏ vụ approve và phân quyền", "Làm tiếp trên change cũ, thêm lớp knowledge vào bản Bun được không em?". Ghi chú công việc (R5–R9) gắn với một phiên và trôi đi theo thời gian; quyết định, quy ước và sự thật về hệ thống cần một chỗ ở lâu dài, không gắn với phiên, không qua duyệt.
+
+- **R32** Hub lưu thêm một loại mục, gọi là mục tri thức, gồm bốn loại: `decision` (quyết định và lý do), `convention` (quy ước phải theo), `fact` (sự thật về hệ thống: thứ gì nằm ở đâu, chạy thế nào), `guide` (cách làm một việc). Mỗi mục có: khoá ngắn duy nhất trong phạm vi của nó, tiêu đề, nội dung tối đa 2.000 ký tự, phạm vi (cả project, hoặc một repo), và tham chiếu tuỳ chọn tới file, mã chức năng, mã ticket. Mục tri thức không gắn với phiên, nhánh hay commit nào. (anh Hai nêu nhu cầu; Claude quyết bốn loại và các trường)
+  - Kiểm: ghi một mục `decision` cho một repo, đọc lại thấy đủ tiêu đề, nội dung, phạm vi, tham chiếu.
+- **R33** Ghi thẳng, không qua duyệt, không phân quyền theo nội dung: ai nộp được ghi chú công việc thì ghi được mục tri thức. Ghi lại cùng khoá tạo một phiên bản mới; phiên bản cũ còn nguyên và đọc lại được. Một mục có thể khai báo thay thế một mục khác (`supersedes`); mục bị thay thế và mục bị cho nghỉ (`retired`) không còn được đưa vào phiên nhưng vẫn tìm được và xem được lịch sử. (anh Hai: "bỏ vụ approve và phân quyền"; Claude quyết cách giữ phiên bản)
+  - Kiểm: ghi một mục hai lần cùng khoá → mục hiện hành là bản sau, lịch sử có hai bản. Ghi mục B thay thế mục A → khối trạng thái có B, không có A; tìm kiếm vẫn ra A kèm nhãn đã bị thay thế.
+- **R34** Agent ghi mục tri thức trong ba tình huống: người dùng bảo ghi lại (skill `remember`, ví dụ "ghi lại quyết định này"); agent chốt một quyết định hoặc quy ước trong phiên; lời nhắc ghi chú khi dừng lượt (R8) có thêm một dòng nhắc rằng quyết định và quy ước dùng lâu dài thì ghi thành mục tri thức, không chỉ ghi vào ghi chú công việc. Không thêm tool MCP mới: ghi qua tool `hub_submit` với một loại gói nộp mới. (Claude quyết. Lý do không thêm tool: số tool là 13 đã được ghim trong nhiều test và trong hướng dẫn theo vai.)
+  - Kiểm: gọi `hub_submit` với loại mới, hub có mục; danh sách tool vẫn là 13.
+- **R35** Đọc tự động, ba chỗ, đều trong các giới hạn byte sẵn có:
+  - Khối trạng thái của một repo (R13, R26) có thêm tối đa 5 dòng mục tri thức đang hiệu lực của repo đó và của project, mỗi mục một dòng gồm loại, tiêu đề và `source`; mục của repo xếp trước mục của project, mới cập nhật xếp trước. Nội dung đầy đủ không nằm trong khối này. Ghi chú công việc được xếp trước; khi vượt 4.096 byte thì dòng mục tri thức bị bỏ trước.
+  - Tra cứu theo prompt (R14, R28) xét cả mục tri thức; khi khớp rõ thì mục tri thức đứng trước ghi chú công việc và được đưa kèm nội dung, trong giới hạn 3 mục và 2.048 byte.
+  - Gợi ý theo file (R15): mục tri thức có tham chiếu tới file đó được đưa kèm (loại, tiêu đề, dòng đầu của nội dung, `source`), đứng trước ghi chú, trong giới hạn 1.024 byte. Gợi ý bật khi file có ghi chú công việc hoặc có mục tri thức tham chiếu nó.
+  (Claude quyết. Lý do chỉ đưa tiêu đề ở khối trạng thái: khối này hiện ở mọi lần chạm đầu một repo, đưa cả nội dung là tốn token cho thứ có thể không dùng.)
+  - Kiểm: repo có 7 mục → khối trạng thái có 5 dòng tiêu đề, không có nội dung, tổng tối đa 4.096 byte. Prompt nhắc đúng tiêu đề một mục → context có nội dung mục đó, một lần trong phiên. Đọc file được một mục tham chiếu → gợi ý có mục đó.
+- **R36** Mục tri thức có tham chiếu file mang dấu cũ/mới như ghi chú (R16): số commit đã đổi các file đó từ lúc mục được ghi lần gần nhất; ở thư mục không phải git thì theo thời điểm sửa file (R30). Mục không có tham chiếu file không có dấu này. (Claude quyết)
+- **R37** Quy định dữ liệu nhạy cảm (R10) áp dụng đủ: dòng chứa mật khẩu, khoá API, chuỗi kết nối bị che ở máy người nộp và ở server; mục tri thức không trích nguyên văn hội thoại. Mục tri thức nằm trong file sao lưu (R22) và đi theo `--move` (R29) như ghi chú.
+- **R38** Tool sẵn có trả mục tri thức: `hub_state` có danh sách mục đang hiệu lực; `hub_file` có mục tham chiếu file; `hub_search` tìm được mục tri thức (kể cả mục đã bị thay thế hoặc cho nghỉ, có nhãn); `hub_get` trả nội dung đầy đủ và lịch sử phiên bản của một mục. (Claude quyết)
+
 ## Design
 
 ### Tổng thể
@@ -140,6 +159,13 @@ Trạng thái: anh Hai duyệt ngày 2026-11-17 ("Duyệt em nhé, làm tiếp �
 - **Repo git lồng nhau** (như `~/MedViet` chứa các repo con): mỗi repo là một repo riêng; file thuộc repo gốc gần nhất. Repo cha chỉ sở hữu file không nằm trong repo con nào.
 - **Thư mục không phải git**: engine có thêm quy ước `folder` (không commit, không nhánh; quét thư mục thay cho `git ls-files`). "Commit" của ghi chú ở thư mục này để trống.
 - **Không đổi**: quy tắc R4 (thư mục hub không biết thì im lặng ở đầu phiên), giới hạn byte, ngân sách thời gian của hook, quy định dữ liệu nhạy cảm.
+
+### Quyết định cho lớp knowledge (R32–R38; tất cả là Claude quyết, chờ anh Hai duyệt)
+- **Lưu trữ**: bảng mới trong cùng `hub.sqlite` (thêm bằng `CREATE TABLE IF NOT EXISTS`, hub đang chạy dùng tiếp được): mỗi phiên bản một dòng, gắn với một gói nộp loại `knowledge` trong `submissions` như các loại khác; mục hiện hành là phiên bản mới nhất của khoá. Tham chiếu dùng lại bảng `note_refs`. Tìm kiếm toàn văn dùng cùng cơ chế FTS với tài liệu.
+- **Khoá**: do người ghi đặt (chữ thường, số, gạch ngang; ví dụ `dung-postgres-cho-bao-cao`); không đặt thì sinh từ tiêu đề. Khoá duy nhất trong (project, repo) với mục của repo, trong (project) với mục của project.
+- **Phạm vi project so với repo**: mục của project hiện ở khối trạng thái của mọi repo trong project; mục của repo chỉ hiện ở repo đó. Các checkout và worktree của một repo dùng chung mục (không theo nhánh).
+- **Không có**: duyệt, phân quyền theo nội dung, mức bảo mật, embedding, quan hệ giữa các mục ngoài `supersedes`, tự động rút tri thức từ ghi chú cũ, giao diện xem. Lớp này không thay bản Rust; bản Rust vẫn là nơi dành cho tri thức cần duyệt và nhiều người dùng.
+- **Rủi ro chấp nhận**: mục sai do agent ghi sẽ được đưa lại cho phiên sau. Giảm nhẹ bằng: chỉ đưa tiêu đề ở khối trạng thái, dấu cũ/mới (R36), và việc cho nghỉ một mục bằng một lệnh.
 
 ### Để người build tự quyết
 Tên lệnh CLI và tên endpoint REST; lược đồ bảng mới; cách đóng gói phụ thuộc của plugin; cách tách từ có nghĩa ở R14; định dạng file sao lưu; cách khởi động server nền.

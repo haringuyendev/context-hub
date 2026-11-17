@@ -3,7 +3,7 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: build
-blocked_by: Hai dùng thật plugin trong Claude Code (Task 15 Step 2–5) và báo kết quả
+blocked_by: Hai duyệt đoạn bổ sung spec R32–R38 (lớp knowledge); Hai dùng thật plugin trong Claude Code (Task 15 Step 2–5) và báo kết quả
 next: Task 15 Step 2–5 với Hai (Task 16–20 đã xong và review; hub, plugin và thư mục MedViet đã cài và ghi danh trên máy Hai, 23 repo). Còn chờ Hai: cho đổi khẳng định ở tests/plugin-server.test.ts:192 để sửa #8; quyết việc hỗ trợ repo không có remote và thư mục không phải git; các Nit trong review.md → sau đó ai-native-sdlc:finish
 test_lock: false
 approvals:
@@ -201,3 +201,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Ghi danh lại `~/MedViet` (`enroll --project medviet --all`): lần đầu 4 repo không có remote vẫn bị từ chối (422 `missing_field:origin`) vì tiến trình hub đang chạy khởi động từ trước Task 16 và còn giữ code cũ. Đã dừng tiến trình đó và để hook đầu phiên tự khởi động lại (cổng 127.0.0.1:7777, `/health` trả 200), rồi ghi danh lại: 34 checkout ghi danh được, hub có 23 repo; `audit-server`, `auth-server`, `medviet-platform`, `patient-server` vào hub theo đường dẫn. Chính `~/MedViet` báo "chưa có commit" nên lệnh thoát mã 1. `.ctxhub/` được loại khỏi git ở repo mới ghi danh (kiểm ở `auth-server`).
 - Còn dở: Task 15 Step 2–5 cần Hai dùng thật trong Claude Code (đo index và hook trên `his-server`, 4 tình huống thử tay, 5 câu hỏi để đo token); #8 chờ Hai cho đổi một khẳng định test; các Nit; chưa merge.
 - Rủi ro: hub đang chạy giữ code của lúc nó khởi động; sau mỗi lần cập nhật checkout phải khởi động lại hub mới có hành vi mới (ghi ledger thành minor).
+
+### 2026-11-17 — Hai + Claude (bổ sung spec R32–R38: lớp knowledge, chờ duyệt)
+- Một phiên Claude Code khác của Hai đã index và nộp cả 34 checkout lên hub local (23 repo, project `medviet`); em kiểm qua cầu nối MCP: `hub_projects` trả đủ repo kèm commit đã nộp. Hai chưa báo kết quả 4 bước thử plugin ở `~/MedViet`.
+- Hai hỏi hub lưu gì, so sánh với bản Rust, rồi quyết: bỏ approve và phân quyền, "Làm tiếp trên change cũ, thêm lớp knowledge vào bản Bun". Đã viết bản nháp trong spec.md: mục "Bổ sung 2026-11-17 (2): lớp knowledge" (R32–R38) và mục "Quyết định cho lớp knowledge" trong Design. Mọi quyết định là Claude quyết, ghi nhãn rõ. Chưa có code, chưa có task trong plan.md.
+- Còn dở: Hai duyệt R32–R38 → viết task trong plan.md → build; Task 15 Step 2–5; #8; các Nit; nhánh Rust chờ quyết merge hay giữ.
+- Rủi ro: change này đã có 20 task chưa merge, thêm lớp knowledge làm nhánh lớn hơn nữa; lớp này không có duyệt nên mục sai do agent ghi sẽ được đưa lại cho phiên sau.
