@@ -530,7 +530,7 @@ Bổ sung 2026-11-17 theo spec R29, R31 (anh Hai duyệt đoạn bổ sung spec 
   - `ctxhub-index enroll … [--name <tên>] [--move]`. Repo git không có `remote.origin.url` được ghi danh theo đường dẫn, tên mặc định là tên thư mục. `--name` và `--move` chỉ dùng với `--repo`. `--all <dir>` xét cả chính `<dir>` nếu `<dir>` có `.git`, rồi mới tới các thư mục con.
   - `resolveRepo`: repo git không có origin thì hỏi hub bằng `path=<gốc repo đã giải symlink>`; `repo.json` ghi thêm `local_path`.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "a repo without an origin enrols by its path and is found by that path" (server).
   - "a second folder with a taken name is refused; --move rebinds a path repo and keeps its notes": ghi danh, nộp một ghi chú, ghi danh đường dẫn khác cùng tên → 409 `repo_name_taken`; với `move` → `GET /api/repo?path=<mới>` trả repo đó, `path=<cũ>` trả 404, ghi chú cũ vẫn đọc được qua `/api/state`.
   - "move is refused for a repo that has an origin".
@@ -541,10 +541,10 @@ Bổ sung 2026-11-17 theo spec R29, R31 (anh Hai duyệt đoạn bổ sung spec 
   - "enroll --all on the three-repo folder now enrols all three": sửa đúng khẳng định cũ của test "enroll --all registers three repos" (repo không có origin giờ được ghi danh, mã thoát 0) vì R29 đổi hành vi; các khẳng định khác của test đó giữ nguyên.
   - "session start in a path-enrolled repo injects the state block" và "a symlinked path to the repo resolves to the same repo" (plugin).
   - "the absolute path is not in the state block, the recall block or a submitted note" (R31).
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-repos.test.ts tests/engine-enroll.test.ts tests/plugin-repo.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code và cập nhật `README.md`, `docs/local-run.md`**: repo không có remote, `--name`, `--move`, và việc phải chạy `--move` sau khi dời thư mục hoặc sang máy mới.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src engine plugin tests README.md docs && git commit -m "feat: enrol repos without a remote by their path"`. Thân commit ghi: khẳng định về repo không có origin trong `tests/engine-enroll.test.ts` đổi theo R29.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-repos.test.ts tests/engine-enroll.test.ts tests/plugin-repo.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code và cập nhật `README.md`, `docs/local-run.md`**: repo không có remote, `--name`, `--move`, và việc phải chạy `--move` sau khi dời thư mục hoặc sang máy mới.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src engine plugin tests README.md docs && git commit -m "feat: enrol repos without a remote by their path"`. Thân commit ghi: khẳng định về repo không có origin trong `tests/engine-enroll.test.ts` đổi theo R29.
 
 ### Task 17: Thư mục không phải repo git
 
