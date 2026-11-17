@@ -420,7 +420,7 @@
   - `plugin/hooks/stop.ts`: khi `stop_hook_active` là true chỉ gọi `collectPendingNote` rồi thoát; ngược lại gọi `collectPendingNote`, rồi gộp yêu cầu của `workNoteAsk` và yêu cầu `session-note` cho BA (logic cũ) vào một `{"decision":"block","reason":...}` duy nhất.
   - `onSessionEnd(a: AgentAdapter, input: any): Promise<null>`: khởi một tiến trình tách rời chạy `collectPendingNote`; nếu sau đó còn việc chưa ghi chú thì nộp ghi chú `auto: true` không có `sections`.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "no work, no block".
   - "edited file without a commit asks for a work-note once": lượt một có sửa file → stdout có `decision: "block"` và `reason` chứa đường dẫn `<workdir>/notes/<session_id>.md`; lượt hai trong vòng 30 phút, sửa thêm file → không chặn.
   - "asks again after 30 minutes of new work": đặt `last_note_at` lùi 31 phút, có file mới → chặn.
@@ -431,10 +431,10 @@
   - "session end submits an auto note for un-noted work": phiên chỉ sửa file, không commit, kết thúc → hub có ghi chú `auto: true` với đúng file đó.
   - "session end with nothing un-noted submits nothing".
   - "existing BA note tests still pass": Run `bun test tests/plugin-hooks.test.ts`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-stop.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.** Skill `note` chỉ dẫn agent viết file chờ nộp theo mẫu, tối đa 2.000 ký tự, không trích nguyên văn hội thoại, không chép secret; file được nộp ở lần dừng lượt kế tiếp.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): work-note capture on stop and session end"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-stop.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.** Skill `note` chỉ dẫn agent viết file chờ nộp theo mẫu, tối đa 2.000 ký tự, không trích nguyên văn hội thoại, không chép secret; file được nộp ở lần dừng lượt kế tiếp.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): work-note capture on stop and session end"`.
 
 ### Task 13: Ghi danh, hub chạy trên máy, sao lưu và khôi phục
 
