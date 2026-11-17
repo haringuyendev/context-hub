@@ -1,0 +1,36 @@
+import { ADAPTERS, type AgentAdapter, type CanonicalEvent } from "../core/adapters.ts";
+import { onPrompt } from "../core/events/prompt.ts";
+import { onSessionStart, runIndexJob } from "../core/events/session-start.ts";
+
+/** Whole-run budget: the hub is down or slow, the hook still ends before the 2 seconds R17 allows. */
+const BUDGET_MS = 1700;
+
+const HANDLERS: Partial<Record<CanonicalEvent, (a: AgentAdapter, input: any) => Promise<string | null>>> = {
+  session_start: onSessionStart,
+  prompt: onPrompt,
+};
+
+async function main(): Promise<string | null> {
+  const args = process.argv.slice(2);
+  const job = args.indexOf("--index-job");
+  if (job >= 0) { // the detached process the session-start hook starts
+    await runIndexJob(args[job + 1] ?? "", args[job + 2] ?? "");
+    return null;
+  }
+  const agent = args[args.indexOf("--agent") + 1];
+  const adapter = agent ? ADAPTERS[agent] : undefined;
+  if (!adapter) return null;
+  const input = JSON.parse((await Bun.stdin.text()) || "{}");
+  const event = adapter.eventOf(input);
+  const handler = event ? HANDLERS[event] : undefined;
+  return handler ? handler(adapter, input) : null;
+}
+
+const isJob = process.argv.includes("--index-job");
+try {
+  const out = isJob ? await main() : await Promise.race([main(), new Promise<null>((r) => setTimeout(() => r(null), BUDGET_MS))]);
+  if (out) await Bun.write(Bun.stdout, out + "\n");
+} catch {
+  // a hook must never break the session
+}
+process.exit(0);

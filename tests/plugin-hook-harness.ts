@@ -1,0 +1,122 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createUser } from "../src/auth";
+import { openDb } from "../src/db";
+import { createApp } from "../src/server";
+import type { WorkNoteInput } from "../plugin/core/types";
+
+/** Shared by the hook tests: a real temporary hub, temporary repos and the hook run as a real process. */
+export const INSTALL_DIR = resolve(import.meta.dir, "..");
+const HOOK = join(INSTALL_DIR, "plugin", "hooks", "hook.ts");
+export const ORIGIN = "git@example.com:org/his.git";
+export const FEATURE = "ABF12345";
+
+export type HookRun = { stdout: string; code: number; ms: number };
+
+export const git = (cwd: string, ...args: string[]) => {
+  const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+  return r.stdout.toString().trim();
+};
+
+export type Harness = Awaited<ReturnType<typeof startHarness>>;
+
+export async function startHarness(opts: { conventions?: "his-server" | "generic"; installDir?: string } = {}) {
+  const dirs: string[] = [];
+  const tmp = (prefix: string) => {
+    const d = mkdtempSync(join(tmpdir(), `ctxhub-${prefix}-`));
+    dirs.push(d);
+    return d;
+  };
+  const configDir = tmp("cfg");
+  const workdir = tmp("work");
+  const db = openDb(":memory:");
+  db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('medviet', 'M', 'main')");
+  const token = createUser(db, "hai", "dev").token;
+  const app = createApp({ db, dataDir: tmp("data") });
+  const server = Bun.serve({ port: 0, fetch: app.fetch });
+  const url = `http://localhost:${server.port}`;
+
+  const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+    const res = await fetch(url + path, {
+      method,
+      headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`${method} ${path}: ${res.status}`);
+    return (await res.json()) as T;
+  };
+
+  const writeConfig = (serverUrl = url) => {
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(join(configDir, "config.json"), JSON.stringify({ server_url: serverUrl, mode: "local", install_dir: opts.installDir ?? INSTALL_DIR }));
+    writeFileSync(join(configDir, "token"), token);
+  };
+  writeConfig();
+  await call("POST", "/api/repos", {
+    project: "medviet", repo: "his", origin: ORIGIN, conventions: opts.conventions ?? "his-server",
+    default_branch: "main", exclude: [], feature_regex: "",
+  });
+
+  const commit = (root: string, rel: string, message: string) => {
+    mkdirSync(join(root, rel, ".."), { recursive: true });
+    writeFileSync(join(root, rel), message);
+    git(root, "add", "--", rel);
+    git(root, "commit", "-q", "-m", message);
+  };
+  const initRepo = (root: string, origin: string | null = ORIGIN) => {
+    git(root, "init", "-q", "-b", "main");
+    git(root, "config", "user.email", "t@example.com");
+    git(root, "config", "user.name", "T");
+    commit(root, "a.txt", "init");
+    if (origin) git(root, "remote", "add", "origin", origin);
+    return root;
+  };
+  const makeRepo = (origin: string | null = ORIGIN) => initRepo(tmp("repo"), origin);
+
+  const noteInput = (n: number, over: Partial<WorkNoteInput> = {}): WorkNoteInput => ({
+    project: "medviet", repo: "his", branch: "main", commit: "c1", session_id: `sess-${n}`, auto: false, dirty: false,
+    refs: { files: [`F${n}.cs`], symbols: [], features: [], tickets: [] },
+    sections: {
+      doing: `Đang làm dở số ${n}`, done: "xong", decisions: `Quyết định số ${n}`, abandoned: "", pointers: "", next: `Bước tiếp theo số ${n}`,
+    },
+    ...over,
+  });
+  const postNote = (note: WorkNoteInput) => call("POST", "/api/note", note);
+  const state = () => call<{ index: { commit: string } | null; notes: unknown[] }>("GET", "/api/state?project=medviet&repo=his&branch=main");
+
+  /** Runs `hook.ts --agent claude-code` with `input` on stdin. Asynchronous, so the hub in this process keeps answering. */
+  const runHook = async (input: unknown, extraEnv: Record<string, string> = {}, raw?: string): Promise<HookRun> => {
+    const env: Record<string, string | undefined> = {
+      ...process.env, CTXHUB_CONFIG_DIR: configDir, CTXHUB_WORKDIR: workdir, ...extraEnv,
+    };
+    delete env.CTXHUB_TOKEN;
+    const started = performance.now();
+    const proc = Bun.spawn(["bun", HOOK, "--agent", "claude-code"], {
+      env: env as Record<string, string>, stdin: new TextEncoder().encode(raw ?? JSON.stringify(input)), stdout: "pipe", stderr: "pipe",
+    });
+    const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    return { stdout, code, ms: performance.now() - started };
+  };
+
+  const sessionStart = (cwd: string, sessionId = "sess-a", source = "startup") =>
+    ({ session_id: sessionId, cwd, hook_event_name: "SessionStart", source });
+  const prompt = (cwd: string, text: string, sessionId = "sess-a") =>
+    ({ session_id: sessionId, cwd, hook_event_name: "UserPromptSubmit", prompt: text });
+
+  return {
+    url, token, configDir, workdir, call, tmp, makeRepo, initRepo, commit, noteInput, postNote, state, runHook, writeConfig,
+    sessionStart, prompt,
+    stop() {
+      server.stop(true);
+      for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+    },
+  };
+}
+
+/** The `additionalContext` of a hook's stdout, or null when it printed nothing. */
+export function contextOf(stdout: string): string | null {
+  if (stdout.trim() === "") return null;
+  return JSON.parse(stdout).hookSpecificOutput.additionalContext as string;
+}

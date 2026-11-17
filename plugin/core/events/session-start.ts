@@ -1,0 +1,92 @@
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { AgentAdapter } from "../adapters.ts";
+import { readConfig } from "../config.ts";
+import { hub } from "../hub.ts";
+import { outboxFlush, startJournal } from "../journal.ts";
+import { renderState } from "../render.ts";
+import { gitQuick, resolveRepo, type RepoContext } from "../repo.ts";
+import type { RepoStateView } from "../types.ts";
+
+export const NO_SESSION = "no-session";
+const HOOK_FILE = resolve(import.meta.dir, "..", "..", "hooks", "hook.ts");
+const JOB_MS = 5 * 60 * 1000; // an index job running longer than this is taken for dead
+const lockFile = (workdir: string) => join(workdir, "indexing.json");
+const lastIndexFile = (workdir: string) => join(workdir, "last-index.json");
+
+function readJson<T>(file: string): T | null {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** Starts the detached index job for `ctx.head` unless one for the same commit is already running. */
+function ensureIndexJob(ctx: RepoContext): void {
+  const lock = readJson<{ head: string; at: number }>(lockFile(ctx.workdir));
+  if (lock && lock.head === ctx.head && Date.now() - lock.at < JOB_MS) return;
+  try {
+    mkdirSync(ctx.workdir, { recursive: true });
+    writeFileSync(lockFile(ctx.workdir), JSON.stringify({ head: ctx.head, at: Date.now() }));
+    const job = Bun.spawn([process.execPath, HOOK_FILE, "--index-job", ctx.root, ctx.head], {
+      cwd: ctx.root, detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore",
+    });
+    job.unref();
+  } catch { /* no index job is no reason to fail a hook */ }
+}
+
+/** The body of the detached process: index, submit, then say how it went in `last-index.json`. */
+export async function runIndexJob(root: string, head: string): Promise<void> {
+  const workdir = process.env.CTXHUB_WORKDIR || join(root, ".ctxhub");
+  const cfg = readConfig();
+  let ok = false;
+  try {
+    const gitDir = await gitQuick(root, ["rev-parse", "--absolute-git-dir"]);
+    const log = openSync(join(gitDir ?? workdir, "ctxhub.log"), "a");
+    try {
+      appendFileSync(log, `\n[${new Date().toISOString()}] index ${head}\n`);
+      if (cfg?.install_dir) {
+        const cli = join(cfg.install_dir, "engine", "cli.ts");
+        const step = async (cmd: string) => {
+          const proc = Bun.spawn([process.execPath, cli, cmd, "--repo", root], {
+            env: { ...process.env, CTXHUB_URL: cfg.server_url }, stdin: "ignore", stdout: log, stderr: log, timeout: JOB_MS,
+          });
+          return (await proc.exited) === 0;
+        };
+        ok = (await step("run")) && (await step("submit"));
+      } else {
+        appendFileSync(log, "no install_dir in the plugin config\n");
+      }
+    } finally {
+      closeSync(log);
+    }
+  } catch { /* reported as ok: false */ }
+  try {
+    mkdirSync(workdir, { recursive: true });
+    writeFileSync(lastIndexFile(workdir), JSON.stringify({ commit: head, ok, at: new Date().toISOString() }));
+    rmSync(lockFile(workdir), { force: true });
+  } catch { /* nothing left to report to */ }
+}
+
+/** The index lines of the state block, and the job started when the hub holds an older commit than this checkout. */
+function indexNotice(ctx: RepoContext, state: RepoStateView): string | null {
+  if (!ctx.head || state.index?.commit === ctx.head) return null;
+  const last = readJson<{ commit: string; ok: boolean }>(lastIndexFile(ctx.workdir));
+  ensureIndexJob(ctx);
+  return [
+    `index: đang cập nhật index cho commit ${ctx.head.slice(0, 8)}`,
+    ...(last?.ok === false ? [`index: cập nhật lần gần nhất thất bại (commit ${String(last.commit).slice(0, 8)}, xem ctxhub.log trong thư mục git)`] : []),
+  ].join("\n");
+}
+
+export async function onSessionStart(a: AgentAdapter, input: any): Promise<string | null> {
+  const ctx = await resolveRepo(a.cwd(input));
+  if (!ctx) return null;
+  await startJournal(ctx, a.sessionId(input) || NO_SESSION);
+  await outboxFlush(ctx);
+  const query = new URLSearchParams({ project: ctx.cfg.project, repo: ctx.cfg.repo, branch: ctx.branch });
+  const state = await hub<RepoStateView>("GET", `/api/state?${query}`);
+  if (!state) return null;
+  return a.context("session_start", await renderState(ctx, state, indexNotice(ctx, state)));
+}
