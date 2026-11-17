@@ -1,0 +1,129 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { contextOf, startHarness, type Harness } from "./plugin-hook-harness";
+
+let h: Harness;
+beforeEach(async () => { h = await startHarness({ installDir: "/nonexistent" }); });
+afterEach(() => h.stop());
+
+const tool = (cwd: string, name: string, file_path: string, sessionId = "sess-a") =>
+  ({ session_id: sessionId, cwd, hook_event_name: "PostToolUse", tool_name: name, tool_input: { file_path } });
+const journalOf = (sessionId = "sess-a") => JSON.parse(readFileSync(join(h.workdir, "sessions", `${sessionId}.json`), "utf8"));
+const notedFile = (file: string, decisions = "Giữ nguyên chữ ký hàm vì client cũ còn gọi") =>
+  h.noteInput(1, {
+    refs: { files: [file], symbols: [], features: [], tickets: [] },
+    sections: { doing: "đang làm", done: "", decisions, abandoned: "", pointers: "", next: "" },
+  });
+
+describe("tool hook", () => {
+  test("first read of a noted file injects the hint once", async () => {
+    await h.postNote(notedFile("a.cs"));
+    const root = h.makeRepo();
+    const first = await h.runHook(tool(root, "Read", join(root, "a.cs")));
+    expect(first.code).toBe(0);
+    expect(JSON.parse(first.stdout).hookSpecificOutput.hookEventName).toBe("PostToolUse");
+    const text = contextOf(first.stdout)!;
+    expect(text).toContain("Quyết định và lý do");
+    expect(text).toContain("source:");
+    expect((await h.runHook(tool(root, "Read", join(root, "a.cs")))).stdout).toBe("");
+    expect(journalOf().file_hinted).toEqual(["a.cs"]);
+  });
+
+  test("edit records the path in the journal", async () => {
+    const root = h.makeRepo();
+    const run = await h.runHook(tool(root, "Edit", join(root, "src", "b.cs")));
+    expect(run.code).toBe(0);
+    expect(run.stdout).toBe("");
+    await h.runHook(tool(root, "Write", join(root, "src", "b.cs")));
+    await h.runHook(tool(root, "Read", join(root, "c.cs")));
+    expect(journalOf().edited).toEqual(["src/b.cs"]);
+  });
+
+  test("file with no notes prints nothing", async () => {
+    await h.postNote(notedFile("a.cs"));
+    const root = h.makeRepo();
+    const run = await h.runHook(tool(root, "Read", join(root, "other.cs")));
+    expect(run.code).toBe(0);
+    expect(run.stdout).toBe("");
+  });
+
+  test("file outside the repo prints nothing", async () => {
+    await h.postNote(notedFile("a.cs"));
+    const root = h.makeRepo();
+    const outside = h.tmp("outside");
+    const run = await h.runHook(tool(root, "Edit", join(outside, "a.cs")));
+    expect(run.stdout).toBe("");
+    expect(existsSync(join(h.workdir, "sessions", "sess-a.json"))).toBe(false);
+  });
+
+  test("path under the workdir is not journaled", async () => {
+    const root = h.makeRepo();
+    await h.runHook(tool(root, "Edit", join(h.workdir, "sessions", "x.json")));
+    await h.runHook(tool(root, "Edit", join(root, "real.cs")));
+    expect(journalOf().edited).toEqual(["real.cs"]);
+  });
+
+  test("hint is at most 1024 bytes", async () => {
+    for (const n of [1, 2, 3, 4]) {
+      await h.postNote(h.noteInput(n, {
+        session_id: `big-${n}`,
+        refs: { files: ["a.cs"], symbols: [], features: [], tickets: [] },
+        sections: { doing: "x", done: "", decisions: `ệệệệệệệệ `.repeat(80), abandoned: "", pointers: "", next: "" },
+      }));
+    }
+    const root = h.makeRepo();
+    const text = contextOf((await h.runHook(tool(root, "Read", join(root, "a.cs")))).stdout)!;
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(1024);
+  });
+
+  test("absolute and relative tool paths map to the same repo-relative path", async () => {
+    const root = h.makeRepo();
+    mkdirSync(join(root, "src"));
+    await h.runHook(tool(root, "Edit", join(root, "src", "m.cs")));
+    await h.runHook(tool(root, "Edit", "src/m.cs"));
+    await h.runHook(tool(join(root, "src"), "Edit", "m.cs"));
+    await h.runHook(tool(join(root, "src"), "Edit", "../src/m.cs"));
+    expect(journalOf().edited).toEqual(["src/m.cs"]);
+  });
+
+  test("a symlinked repo path and a name with spaces and accents map to the real path", async () => {
+    await h.postNote(notedFile("thư mục/tệp 1.cs"));
+    const root = h.makeRepo();
+    mkdirSync(join(root, "thư mục"));
+    writeFileSync(join(root, "thư mục", "tệp 1.cs"), "x");
+    const link = join(h.tmp("link"), "repo-link");
+    symlinkSync(root, link);
+    const run = await h.runHook(tool(root, "Edit", join(link, "thư mục", "tệp 1.cs")));
+    expect(contextOf(run.stdout)).toContain("Quyết định và lý do");
+    expect(journalOf().edited).toEqual(["thư mục/tệp 1.cs"]);
+  });
+
+  test("hub down: exit 0, empty stdout, edit still journaled", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    h.writeConfig("http://127.0.0.1:1");
+    const run = await h.runHook(tool(root, "Edit", join(root, "gone.cs")));
+    expect(run.code).toBe(0);
+    expect(run.stdout).toBe("");
+    expect(run.ms).toBeLessThan(2000);
+    expect(journalOf().edited).toEqual(["gone.cs"]);
+  });
+
+  test("a journal written before file_hinted existed still works", async () => {
+    await h.postNote(notedFile("a.cs"));
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    const old = journalOf();
+    delete old.file_hinted;
+    writeFileSync(join(h.workdir, "sessions", "sess-a.json"), JSON.stringify(old));
+    expect(contextOf((await h.runHook(tool(root, "Read", join(root, "a.cs")))).stdout)).not.toBeNull();
+    expect(journalOf().file_hinted).toEqual(["a.cs"]);
+  });
+
+  test("a tool with no path or a tool the agent does not know prints nothing", async () => {
+    const root = h.makeRepo();
+    expect((await h.runHook({ session_id: "sess-a", cwd: root, hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {} })).stdout).toBe("");
+    expect((await h.runHook(tool(root, "Bash", join(root, "a.cs")))).stdout).toBe("");
+  });
+});

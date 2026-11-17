@@ -1,0 +1,49 @@
+import { realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { AgentAdapter } from "../adapters.ts";
+import { hub } from "../hub.ts";
+import { loadJournal, saveJournal, startJournal } from "../journal.ts";
+import { renderFileHint } from "../render.ts";
+import { resolveRepo } from "../repo.ts";
+import type { FileView } from "../types.ts";
+import { NO_SESSION } from "./session-start.ts";
+
+/** The real path of `p`; for a file or directories that are gone, the real path of the nearest existing parent plus the rest. */
+function realPath(p: string): string {
+  try { return realpathSync(p); } catch { /* deleted, or not there yet */ }
+  const parent = dirname(p);
+  return parent === p ? p : join(realPath(parent), basename(p));
+}
+
+/** `path` relative to `base` with `/` separators; null when it is `base` itself or lies outside it. */
+function inside(base: string, path: string): string | null {
+  const rel = relative(base, path);
+  if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
+  return rel.split(sep).join("/");
+}
+
+/** Records edits in the journal and, the first time a file is touched in the session, shows what the hub knows about it. */
+export async function onTool(a: AgentAdapter, input: any): Promise<string | null> {
+  const touched = a.tool(input);
+  if (!touched) return null;
+  const cwd = a.cwd(input);
+  const ctx = await resolveRepo(cwd);
+  if (!ctx) return null;
+  const real = realPath(resolve(cwd, touched.path));
+  const rel = inside(ctx.root, real);
+  if (!rel || inside(realPath(ctx.workdir), real)) return null;
+
+  const sessionId = a.sessionId(input) || NO_SESSION;
+  const journal = loadJournal(ctx, sessionId) ?? (await startJournal(ctx, sessionId));
+  journal.file_hinted ??= []; // a journal written before this field existed
+  if (touched.kind === "edit" && !journal.edited.includes(rel)) journal.edited.push(rel);
+  saveJournal(ctx, journal); // before any hub call: an edit counts even when the hub is down
+  if (journal.file_hinted.includes(rel)) return null;
+
+  const query = `project=${encodeURIComponent(ctx.cfg.project)}&repo=${encodeURIComponent(ctx.cfg.repo)}&path=${encodeURIComponent(rel)}`;
+  const file = await hub<FileView>("GET", `/api/file?${query}`);
+  if (!file?.notes?.length && !file?.commits?.length) return null;
+  journal.file_hinted.push(rel);
+  saveJournal(ctx, journal);
+  return a.context("tool", await renderFileHint(ctx, file));
+}
