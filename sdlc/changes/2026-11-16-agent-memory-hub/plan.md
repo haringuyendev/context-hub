@@ -830,12 +830,12 @@ Theo spec R40 và kết quả Task 25.
   - `codex/`: khai báo MCP trỏ tới cầu nối stdio dùng chung (đọc địa chỉ và token từ thư mục cấu hình, R21); đăng ký hook gọi `hook.ts --agent codex` cho các sự kiện có; một đoạn hướng dẫn cho file hướng dẫn của Codex (gọi `hub_state` đầu phiên, nộp ghi chú bằng `hub_note` trước khi kết thúc, ghi mục tri thức bằng `hub_submit`) bù cho phần tự động Codex không có; lệnh cài và gỡ không ghi đè cấu hình sẵn có của người dùng.
   - README có bảng: Claude Code, Codex, Antigravity × (khối trạng thái đầu phiên, tra cứu theo prompt, gợi ý theo file, nhật ký sửa file, nhắc ghi chú khi dừng, ghi chú tự động cuối phiên, tool MCP).
 
-- [ ] **Step 1: Viết test thất bại**: mỗi sự kiện Task 25 xác nhận có một test chạy `hook.ts --agent codex` với stdin theo đúng mẫu đã ghi và kiểm đầu ra đúng định dạng Codex; "a note written through the codex adapter carries agent codex and is shown to a claude-code session"; "core/events still contain no agent event or tool names" (thêm tên sự kiện của Codex vào danh sách cấm); "installing the codex package into a temp config dir keeps an existing config entry"; "hub down: every codex hook exits 0 with empty stdout in under 2 s".
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/codex-adapter.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code, gói cài và tài liệu.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Thử một phiên Codex thật trên repo tạm đã ghi danh vào hub tạm** (không dùng hub thật): đọc được ghi chú do Claude Code viết; ghi chú nó viết hiện ở phiên Claude Code. Ghi kết quả vào `docs/local-run.md`.
-- [ ] **Step 6: Commit.** Run: `git add codex plugin tests README.md docs && git commit -m "feat: Codex adapter and install package"`.
+- [x] **Step 1: Viết test thất bại**: mỗi sự kiện Task 25 xác nhận có một test chạy `hook.ts --agent codex` với stdin theo đúng mẫu đã ghi và kiểm đầu ra đúng định dạng Codex; "a note written through the codex adapter carries agent codex and is shown to a claude-code session"; "core/events still contain no agent event or tool names" (thêm tên sự kiện của Codex vào danh sách cấm); "installing the codex package into a temp config dir keeps an existing config entry"; "hub down: every codex hook exits 0 with empty stdout in under 2 s".
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/codex-adapter.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code, gói cài và tài liệu.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Thử một phiên Codex thật trên repo tạm đã ghi danh vào hub tạm** (không dùng hub thật): đọc được ghi chú do Claude Code viết; ghi chú nó viết hiện ở phiên Claude Code. Ghi kết quả vào `docs/local-run.md`.
+- [x] **Step 6: Commit.** Run: `git add codex plugin tests README.md docs && git commit -m "feat: Codex adapter and install package"`.
 
 ### Task 27: Kiểm chứng hook và cấu hình của Antigravity (`agy`)
 
