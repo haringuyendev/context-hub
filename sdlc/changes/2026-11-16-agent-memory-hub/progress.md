@@ -473,3 +473,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer kiểm lại (6da1694..615a9cb), chỉ đọc; chưa có kết quả. Task 27 chưa tick. Cây làm việc sạch.
 - Còn dở: review lại Task 27; Task 28; review range mới (Task 21–28); Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex thật không; Hai chưa trả lời câu hỏi cái gì trên máy gọi `agy` đều đặn. `next` không đổi.
 - Rủi ro: có thể đã có lưu lượng kiểm tra cập nhật và tra cứu tên miền của hãng rời máy trong Task 27 (suy luận, không đo được); không biết có prompt, dữ liệu dự án hay credential nào bị gửi. Cần một phiên có đăng nhập của Hai để xác nhận hành vi model thật, hộp thoại tin cậy của TUI và `agy --continue`.
+
+### 2026-11-17 — Hai + Claude (Task 27, fix round 2 đang chạy)
+- Review lại vòng 1 (6da1694..615a9cb): 5 finding và các mục (a)–(f) đã xong; còn mở mục (g): `probe.ts`, `echo-mcp.ts`, `fake-gemini.ts`, `sbx.sh` chưa từ chối khi đích không phải thư mục tạm có dấu. Không có lỗi Critical/Important mới; vài chỗ chữ nghĩa Minor trong hợp đồng. Không thấy secret, tên, email hay đường dẫn nhà trong diff; mục Claude Code và Codex không đổi dòng nào.
+- Reviewer ghi nhận (chỉ tên và thời điểm): file chạy `agy` đã cài có thời điểm sửa 21:35 ngày 2026-11-17, trong lúc Task 27 chạy và trùng lúc file trạng thái cập nhật được ghi lại; CLI có thể đã tự cập nhật sau các phép đo trên bản 1.5.9.
+- Đã gửi lại subagent (fix round 2/5): thêm kiểm tra thư mục tạm cho bốn script, sửa chữ nghĩa, chạy `agy --version` một lần trong sandbox với HOME tạm để ghi phiên bản hiện tại; không đo lại. Đang chạy; Task 27 chưa tick.
+- Còn dở và `next`: không đổi.
+- Rủi ro: nếu `agy` đã tự lên bản mới, hợp đồng mô tả bản 1.5.9 chứ không phải bản đang cài.
