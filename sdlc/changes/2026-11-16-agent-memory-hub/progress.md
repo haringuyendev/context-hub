@@ -300,3 +300,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer độc lập (a621027..c599bc6); chưa có kết quả. Task 23 chưa tick.
 - Còn dở: review Task 23; Task 24–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: test độ trễ nhạy với tải của máy, có thể đỏ giả; từ thư mục cha, tra cứu giờ đưa cả mục tri thức cấp project, chưa có test riêng cho trường hợp này.
+
+### 2026-11-17 — Hai + Claude (Task 23, fix round 1)
+- Review Task 23: Needs fixes, 3 Important: tra cứu theo prompt dùng dấu cũ/mới của hub cho mục tri thức cả ở thư mục không phải git (R36 nói ở đó tính theo thời điểm sửa file, gợi ý theo file đã làm đúng); đường tra cứu mục cấp project từ thư mục cha chưa có test; thiếu test cho ba trường hợp biên. Ba đường hiển thị, dòng nhắc, trường `agent` và skill `remember` được xác nhận đúng và tương thích với hub cũ.
+- Controller tự kiểm: code hub đang chạy trên máy Hai (b5f35b2) dựng lại đối tượng ghi chú trong `validate()` và bỏ qua trường lạ, nên ghi chú mang `agent` vẫn được nhận.
+- Đã gửi lại implementer (fix round 1/5), kèm ba chỉnh nhỏ (dấu cách thừa, ví dụ `agent` trong skill). Đang chạy, chưa commit. Task 23 chưa tick.
+- Còn dở: fix round 1 của Task 23 và re-review; Task 24–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: như mục trước.
