@@ -95,11 +95,16 @@ export async function setup(opts: SetupOptions): Promise<number> {
     console.log(`đã cài hook ${hook}`);
   }
 
+  await excludeWorkdir(root);
+  return 0;
+}
+
+/** Puts `.ctxhub/` into the repo's private exclude file (worktree-safe), once. */
+export async function excludeWorkdir(root: string): Promise<void> {
   const exclude = await gitPath(root, "info/exclude");
   const current = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
   if (!current.split("\n").some((l) => l.trim() === EXCLUDE_LINE)) {
     mkdirSync(dirname(exclude), { recursive: true });
     writeFileSync(exclude, current + (current && !current.endsWith("\n") ? "\n" : "") + EXCLUDE_LINE + "\n");
   }
-  return 0;
 }

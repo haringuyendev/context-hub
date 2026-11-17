@@ -1,9 +1,9 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { workdirOf } from "./cache.ts";
 import { DEFAULT_EXCLUDE, DEFAULT_FEATURE_REGEX, GENERIC_EXCLUDE, type Conventions } from "./config.ts";
 import { git, repoName } from "./git.ts";
-import { defaultBranch, gitPath, hookText } from "./setup.ts";
+import { defaultBranch, excludeWorkdir, gitPath, hookText } from "./setup.ts";
 import { configDir, readToken } from "./submit.ts";
 
 const TIMEOUT_MS = 30_000;
@@ -31,6 +31,11 @@ export function findRepos(dir: string): string[] {
   };
   walk(dir, 1);
   return found;
+}
+
+/** `url` without the user, password or token of a `scheme://userinfo@host/…` remote; other forms are returned as they are. */
+export function withoutUserinfo(url: string): string {
+  return url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, "$1");
 }
 
 function hubUrl(): string | undefined {
@@ -62,6 +67,7 @@ async function enrollOne(path: string, opts: EnrollOptions, hub: { url: string; 
     origin = "";
   }
   if (!origin) throw new Error("chưa có remote origin");
+  origin = withoutUserinfo(origin); // a token in the remote URL never leaves this machine
 
   const name = await repoName(root);
   const conventions = opts.conventions ?? (name === "his-server" ? "his-server" : "generic");
@@ -91,6 +97,8 @@ async function enrollOne(path: string, opts: EnrollOptions, hub: { url: string; 
   const partial = `${file}.${process.pid}.tmp`;
   writeFileSync(partial, JSON.stringify({ ...cached, server_url: hub.url, fetched_at: new Date().toISOString() }, null, 2));
   renameSync(partial, file);
+  const rel = relative(root, workdir);
+  if (!rel.startsWith("..") && !isAbsolute(rel)) await excludeWorkdir(root); // a workdir outside the repo needs no exclude
 
   const parts = [`đã ghi danh ${root} -> ${opts.project}/${name} (${answer?.created ? "mới" : "cập nhật"}, ${conventions})`];
   if (opts.gitHooks) parts.push(await installHooks(root));

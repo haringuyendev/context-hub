@@ -95,6 +95,37 @@ describe("ctxhub-index enroll", () => {
     expect(listRepos(db)[0]).toMatchObject({ project: "medviet", repo: "his-server", conventions: "generic" });
   });
 
+  test("after enroll, git status does not show .ctxhub/", async () => {
+    const root = makeRepo(tmp("repo"), HIS);
+    const r = await enroll(["--project", "medviet", "--repo", root]);
+    expect(r.code).toBe(0);
+    expect(existsSync(join(root, ".ctxhub", "repo.json"))).toBe(true);
+    expect(git(root, "status", "--porcelain", "-uall")).toBe("");
+  });
+
+  test("credentials in the origin URL are not sent to the hub, written or printed", async () => {
+    const seen: string[] = [];
+    const fake = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        seen.push(req.url, await req.text());
+        return Response.json({ created: true });
+      },
+    });
+    try {
+      writeFileSync(join(configDir, "config.json"), JSON.stringify({ server_url: `http://127.0.0.1:${fake.port}`, mode: "remote" }));
+      const root = makeRepo(tmp("repo"), "https://user:made-up-secret@example.test/group/repo.git");
+      const r = await enroll(["--project", "medviet", "--repo", root]);
+      expect(r.code).toBe(0);
+      expect(seen.join("\n")).not.toContain("made-up-secret");
+      expect(JSON.parse(seen[1]!).origin).toBe("https://example.test/group/repo.git");
+      expect(readFileSync(join(root, ".ctxhub", "repo.json"), "utf8")).not.toContain("made-up-secret");
+      expect(r.stdout + r.stderr).not.toContain("made-up-secret");
+    } finally {
+      fake.stop(true);
+    }
+  });
+
   test("two checkouts of one origin enrol as one repo", async () => {
     const a = makeRepo(tmp("a"), HIS);
     const b = makeRepo(tmp("b"), "https://Example.com/org/his-server");

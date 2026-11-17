@@ -26,6 +26,16 @@ export function readToken(): string | undefined {
   }
 }
 
+/** `server_url` from `config.json` in the config dir, or undefined. */
+function configServerUrl(): string | undefined {
+  try {
+    const url = JSON.parse(readFileSync(join(configDir(), "config.json"), "utf8")).server_url;
+    return typeof url === "string" && url !== "" ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** True when the workdir holds an index built from `head`. */
 function isFresh(workdir: string, head: string): boolean {
   const meta = join(workdir, "index.meta.json");
@@ -53,7 +63,8 @@ export async function submit(opts: { repo: string; summary?: string }): Promise<
     console.error(`thiếu token: đặt CTXHUB_TOKEN hoặc chạy "ctxhub-index setup --token <token>" (lưu ở ${tokenFile()})`);
     return 1;
   }
-  const url = (process.env.CTXHUB_URL || cfg.server_url)?.replace(/\/+$/, "");
+  // The token goes where the user configured; a repository picks the hub only when the user named none.
+  const url = (process.env.CTXHUB_URL || configServerUrl() || cfg.server_url)?.replace(/\/+$/, "");
   if (!url) {
     console.error(`thiếu địa chỉ server: đặt CTXHUB_URL hoặc "server_url" trong ctxhub.json`);
     return 1;

@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { readConfig } from "./config.ts";
 import { hub } from "./hub.ts";
@@ -66,11 +66,30 @@ function writeAtomic(file: string, content: string): void {
   renameSync(tmp, file);
 }
 
+/**
+ * `info/exclude` of the repo at `root` found from its `.git` without running git (this runs in every hook):
+ * a `.git` folder, or a `.git` file naming the gitdir, whose `commondir` leads a worktree to the main repo. Null when unsure.
+ */
+function excludeFile(root: string): string | null {
+  const dotGit = join(root, ".git");
+  try {
+    if (statSync(dotGit).isDirectory()) return join(dotGit, "info", "exclude");
+    const gitdir = readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
+    if (!gitdir) return null;
+    const dir = resolve(root, gitdir);
+    let common = dir;
+    try { common = resolve(dir, readFileSync(join(dir, "commondir"), "utf8").trim()); } catch { /* not a worktree */ }
+    return join(common, "info", "exclude");
+  } catch {
+    return null;
+  }
+}
+
 /** Puts `.ctxhub/` into the repo's private exclude file (worktree-safe); skipped for a workdir outside the repo. */
 async function ensureExcluded(root: string, workdir: string): Promise<void> {
   const rel = relative(root, workdir);
   if (rel.startsWith("..") || isAbsolute(rel)) return;
-  const path = await gitQuick(root, ["rev-parse", "--git-path", "info/exclude"]);
+  const path = excludeFile(root) ?? await gitQuick(root, ["rev-parse", "--git-path", "info/exclude"]);
   if (!path) return;
   const file = resolve(root, path);
   const line = ".ctxhub/";
@@ -92,7 +111,8 @@ export async function resolveRepo(cwd: string): Promise<RepoContext | null> {
       gitQuick(root, ["rev-parse", "HEAD"]),
       gitQuick(root, ["config", "--get", "remote.origin.url"]),
     ]);
-    const origin = originOut ?? "";
+    // a user, password or token in the remote URL is dropped here, before anything sends, writes or prints it
+    const origin = (originOut ?? "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, "$1");
     const make = (cfg: RepoConfig): RepoContext => ({ root, workdir, branch: branch ?? "", head: head ?? "", cfg });
 
     const own = readJson(join(root, "ctxhub.json"));
@@ -105,7 +125,10 @@ export async function resolveRepo(cwd: string): Promise<RepoContext | null> {
     const cached = readJson(cacheFile);
     const usable = cached !== null && str(cached.project) && str(cached.repo);
     const cachedAt = cached && typeof cached.fetched_at === "string" ? Date.parse(cached.fetched_at) : NaN;
-    if (usable && Date.now() - cachedAt < FRESH_MS) return make(toConfig(cached, root, origin));
+    if (usable && Date.now() - cachedAt < FRESH_MS) {
+      await ensureExcluded(root, workdir); // enrol wrote this cache; the first session start makes sure git ignores it
+      return make(toConfig(cached, root, origin));
+    }
 
     const found = origin ? await hub<RepoConfig>("GET", `/api/repo?origin=${encodeURIComponent(origin)}`) : null;
     if (found && str(found.project) && str(found.repo)) {
@@ -118,7 +141,9 @@ export async function resolveRepo(cwd: string): Promise<RepoContext | null> {
       await ensureExcluded(root, workdir);
       return make(cfg);
     }
-    return usable ? make(toConfig(cached, root, origin)) : null;
+    if (!usable) return null;
+    await ensureExcluded(root, workdir);
+    return make(toConfig(cached, root, origin));
   } catch {
     return null;
   }

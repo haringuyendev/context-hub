@@ -18,7 +18,8 @@ const stripTail = (path: string) => path.replace(/\/+$/, "").replace(/\.git$/, "
 /** `host[:port]/path` for any common git remote form; host lower-cased, path case kept. */
 export function normalizeOrigin(url: string): string {
   const s = url.trim();
-  const scheme = s.match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/]+)(\/.*)?$/i);
+  // userinfo (a user, a password or a token) runs to the last @ before the path and is dropped
+  const scheme = s.match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^/]*@)?([^/@]+)(\/.*)?$/i);
   if (scheme) return scheme[1].toLowerCase() + stripTail(scheme[2] ?? "");
   const scp = s.match(/^(?:[^@/:]+@)?([^:/]+):(?!\/)(.+)$/);
   if (scp) return scp[1].toLowerCase() + "/" + stripTail(scp[2]);

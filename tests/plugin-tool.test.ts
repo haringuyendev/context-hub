@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildIndex } from "../engine/build";
 import { contextOf, startHarness, type Harness } from "./plugin-hook-harness";
 
 let h: Harness;
@@ -44,6 +45,24 @@ describe("tool hook", () => {
     await h.postNote(notedFile("a.cs"));
     const root = h.makeRepo();
     const run = await h.runHook(tool(root, "Read", join(root, "other.cs")));
+    expect(run.code).toBe(0);
+    expect(run.stdout).toBe("");
+  });
+
+  test("an indexed, committed file with no work-note prints nothing", async () => {
+    const root = h.makeRepo();
+    const { index } = await buildIndex(root, {});
+    const form = new FormData();
+    form.set("kind", "code-index");
+    form.set("project", "medviet");
+    form.set("summary", "init");
+    form.set("index", new Blob([Bun.gzipSync(new TextEncoder().encode(JSON.stringify(index)))]), "index.json.gz");
+    const res = await fetch(`${h.url}/api/submit`, { method: "POST", headers: { authorization: `Bearer ${h.token}` }, body: form });
+    expect(res.status).toBe(200);
+    const file = await (await fetch(`${h.url}/api/file?project=medviet&repo=his&path=a.txt`, { headers: { authorization: `Bearer ${h.token}` } })).json();
+    expect(file.commits.length).toBeGreaterThan(0); // the hub knows the file through its commits only
+    expect(file.notes).toEqual([]);
+    const run = await h.runHook(tool(root, "Read", join(root, "a.txt")));
     expect(run.code).toBe(0);
     expect(run.stdout).toBe("");
   });

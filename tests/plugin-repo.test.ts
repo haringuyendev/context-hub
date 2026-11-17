@@ -156,6 +156,43 @@ describe("resolveRepo", () => {
     expect((await resolveRepo(root))?.cfg.repo).toBe("his");
   });
 
+  test("a fresh repo.json written by enrol is git-excluded on the next resolve", async () => {
+    const root = makeRepo("https://example.com/org/his.git");
+    mkdirSync(join(root, ".ctxhub"), { recursive: true });
+    writeFileSync(join(root, ".ctxhub", "repo.json"), JSON.stringify({ project: "medviet", repo: "his", fetched_at: new Date().toISOString() }));
+    server!.stop(true);
+    expect((await resolveRepo(root))?.cfg.repo).toBe("his");
+    expect(git(root, "status", "--porcelain", "-uall")).toBe("");
+  });
+
+  test("a fresh repo.json in a worktree is git-excluded too", async () => {
+    const root = makeRepo("https://example.com/org/his.git");
+    const wt = join(tmp("wt"), "tree");
+    git(root, "worktree", "add", "-q", "-b", "side", wt);
+    mkdirSync(join(wt, ".ctxhub"), { recursive: true });
+    writeFileSync(join(wt, ".ctxhub", "repo.json"), JSON.stringify({ project: "medviet", repo: "his", fetched_at: new Date().toISOString() }));
+    expect((await resolveRepo(wt))?.cfg.repo).toBe("his");
+    expect(git(wt, "status", "--porcelain", "-uall")).toBe("");
+  });
+
+  test("credentials in the origin URL are not sent to the hub or kept", async () => {
+    const seen: string[] = [];
+    const real = `http://localhost:${server!.port}`;
+    const spy = Bun.serve({ port: 0, fetch: (req) => { seen.push(req.url); const u = new URL(req.url); return fetch(real + u.pathname + u.search, { headers: req.headers }); } });
+    try {
+      writeConfig(`http://localhost:${spy.port}`);
+      const root = makeRepo("https://user:made-up-secret@example.com/org/his.git");
+      const ctx = await resolveRepo(root);
+      expect(ctx?.cfg.repo).toBe("his");
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.join("\n")).not.toContain("made-up-secret");
+      expect(ctx!.cfg.origin).toBe("https://example.com/org/his.git");
+      expect(readFileSync(join(root, ".ctxhub", "repo.json"), "utf8")).not.toContain("made-up-secret");
+    } finally {
+      spy.stop(true);
+    }
+  });
+
   test("not a git repo resolves to null", async () => {
     expect(await resolveRepo(tmp("plain"))).toBeNull();
   });

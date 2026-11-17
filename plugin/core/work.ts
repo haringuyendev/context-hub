@@ -19,12 +19,17 @@ function repoRelative(ctx: RepoContext, path: string): string | null {
   return rel;
 }
 
-/** Commits in `start_head..HEAD` made by this user (committer email) since the session began, newest first, with their files. */
+/**
+ * Commits in `start_head..HEAD` made by this user (committer email) and authored since the session began, newest first,
+ * with their files. Merges are a pull's, not work; the author date survives a rebase, so a replayed older commit stays out.
+ */
 async function ownCommits(ctx: RepoContext, j: Journal): Promise<{ hashes: string[]; files: string[] }> {
   const none = { hashes: [], files: [] };
   const email = await gitQuick(ctx.root, ["config", "user.email"]);
   if (!email) return none;
-  const log = await gitQuick(ctx.root, ["log", `${j.start_head}..HEAD`, "--name-only", `--format=${COMMIT_MARK}%H\t%ce\t%cI`]);
+  // quotePath off: a non-ASCII path comes back as itself, not as a C-quoted string
+  const log = await gitQuick(ctx.root, ["-c", "core.quotePath=false", "log", "--no-merges", `${j.start_head}..HEAD`,
+    "--name-only", `--format=${COMMIT_MARK}%H\t%ce\t%aI`]);
   if (!log) return none;
   const since = Math.floor(Date.parse(j.started_at) / 1000) * 1000; // commit dates have whole seconds
   const hashes: string[] = [];

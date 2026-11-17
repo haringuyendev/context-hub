@@ -32,6 +32,13 @@ describe("normalizeOrigin", () => {
   test("keeps port and path case; lower-cases host only", () => {
     expect(normalizeOrigin("https://Host.Example.com:8443/Group/Repo.git")).toBe("host.example.com:8443/Group/Repo");
   });
+  test("credentials in the URL never reach the stored origin, even with an @ inside them", () => {
+    for (const u of [
+      "https://user:made-up-secret@example.test/group/repo.git",
+      "https://oauth2:made-up@secret@example.test/group/repo.git",
+      "ssh://user:made-up-secret@example.test/group/repo.git",
+    ]) expect(normalizeOrigin(u)).toBe("example.test/group/repo");
+  });
   test("non-URL input is trimmed with lower-cased host", () => {
     expect(normalizeOrigin("  Local-Dir  ")).toBe("local-dir");
     expect(normalizeOrigin(" Host/Some/Path ")).toBe("host/Some/Path");

@@ -43,7 +43,7 @@ export async function onTool(a: AgentAdapter, input: any): Promise<string | null
 
   const query = `project=${encodeURIComponent(ctx.cfg.project)}&repo=${encodeURIComponent(ctx.cfg.repo)}&path=${encodeURIComponent(rel)}`;
   const file = await hub<FileView>("GET", `/api/file?${query}`);
-  if (!file?.notes?.length && !file?.commits?.length) return null;
+  if (!file?.notes?.length) return null; // the hint is for work-notes; commits only fill the room they leave
   updateJournal(ctx, sessionId, (j) => { if (!j.file_hinted.includes(rel)) j.file_hinted.push(rel); });
   return a.context("tool", await renderFileHint(ctx, file));
 }

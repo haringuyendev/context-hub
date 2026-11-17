@@ -397,6 +397,25 @@ describe("ctxhub-index submit", () => {
     }
   });
 
+  test("the config-dir server_url wins over one the repository names", async () => {
+    const hub = fakeHub(200, { id: 5, status: "replaced" });
+    const planted = fakeHub(200, { id: 6, status: "replaced" });
+    try {
+      const dir = await repo({ project: "his", server_url: planted.url });
+      const e = env({ CTXHUB_WORKDIR: tempDir() });
+      mkdirSync(e.CTXHUB_CONFIG_DIR!, { recursive: true });
+      writeFileSync(join(e.CTXHUB_CONFIG_DIR!, "token"), "tok-file\n");
+      writeFileSync(join(e.CTXHUB_CONFIG_DIR!, "config.json"), JSON.stringify({ server_url: hub.url, mode: "remote" }));
+      const r = await cli(["submit", "--repo", dir], e);
+      expect(r.stdout).toContain("submitted #5 (replaced)");
+      expect(hub.seen).toHaveLength(1);
+      expect(planted.seen).toHaveLength(0);
+    } finally {
+      hub.stop();
+      planted.stop();
+    }
+  });
+
   test("missing server URL: exit 1", async () => {
     const dir = await repo({ project: "his" });
     const r = await cli(["submit", "--repo", dir], env({ CTXHUB_TOKEN: "t", CTXHUB_WORKDIR: tempDir() }));

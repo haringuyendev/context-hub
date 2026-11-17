@@ -84,6 +84,46 @@ describe("session work", () => {
     const work = await sessionWork(ctx, j);
     expect(work.files).toEqual(["real.cs"]);
   });
+
+  test("a merge pull made in the session is not session work", async () => {
+    const ctx = makeRepo();
+    git(ctx.root, "checkout", "-q", "-b", "upstream");
+    commit(ctx.root, "theirs.cs", "theirs", "other@example.com");
+    git(ctx.root, "checkout", "-q", "main");
+    commit(ctx.root, "local.cs", "local before the session");
+    ctx.head = git(ctx.root, "rev-parse", "HEAD"); // the session starts here
+    const j = await startJournal(ctx, "s1");
+    git(ctx.root, "merge", "-q", "--no-ff", "--no-edit", "upstream"); // what `git pull` does without --rebase
+    const work = await sessionWork(ctx, j);
+    expect(work.commits).toEqual([]);
+    expect(work.files).toEqual([]);
+  });
+
+  test("pull --rebase: an older local commit replayed in the session is not session work", async () => {
+    const ctx = makeRepo();
+    git(ctx.root, "checkout", "-q", "-b", "upstream");
+    commit(ctx.root, "theirs.cs", "theirs", "other@example.com");
+    git(ctx.root, "checkout", "-q", "main");
+    put(ctx.root, "old-local.cs");
+    git(ctx.root, "add", "old-local.cs");
+    const past = { ...process.env, GIT_AUTHOR_DATE: "2020-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z" };
+    const r = Bun.spawnSync(["git", "commit", "-q", "-m", "unpushed, older"], { cwd: ctx.root, env: past, stderr: "pipe" });
+    expect(r.exitCode).toBe(0);
+    const j = await startJournal(ctx, "s1");
+    git(ctx.root, "rebase", "-q", "upstream"); // replays old-local.cs with a new committer date
+    const work = await sessionWork(ctx, j);
+    expect(work.files).toEqual([]);
+    expect(work.commits).toEqual([]);
+  });
+
+  test("a committed file with a non-ASCII name is listed by its real path", async () => {
+    const ctx = makeRepo();
+    const j = await startJournal(ctx, "s1");
+    commit(ctx.root, "tài-liệu.md", "thêm tài liệu");
+    const work = await sessionWork(ctx, j);
+    expect(work.files).toEqual(["tài-liệu.md"]);
+    expect(work.commits).toHaveLength(1);
+  });
 });
 
 describe("unnoted", () => {
