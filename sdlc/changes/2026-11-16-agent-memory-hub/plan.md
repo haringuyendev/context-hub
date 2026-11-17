@@ -565,7 +565,7 @@ Theo spec R30, R31.
   - `localStale` với `git: false`: `"<n> file đã đổi sau khi ghi chú"` khi có file của ghi chú có thời điểm sửa sau `created_at` của ghi chú, `"chưa file nào đổi sau khi ghi chú"` khi không có, `"không kiểm được ghi chú còn đúng không"` khi ghi chú không có file hoặc mọi file đã bị xoá.
   - Hook đầu phiên ở thư mục `folder`: index lại nền khi chưa có index hoặc lần index gần nhất đã quá 24 giờ.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "listFolderFiles skips excluded entries, nested repos and stops at the cap".
   - "a folder index has files and markdown docs and no commits".
   - "enroll registers a non-git folder with the folder convention"; "a folder inside a git repo is refused and nothing is written".
@@ -574,10 +574,10 @@ Theo spec R30, R31.
   - "a new session in the folder shows the note, and a file changed after the note is reported": sửa một file sau khi ghi chú → khối trạng thái có `1 file đã đổi sau khi ghi chú`.
   - "the file hint in a folder shows the note once".
   - "session end in a folder submits an auto note for un-noted edits".
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-folder.test.ts tests/plugin-folder.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code và cập nhật `README.md`** (thư mục không có git: có gì, không có gì).
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine src plugin tests README.md && git commit -m "feat: memory for folders that are not git repos"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-folder.test.ts tests/plugin-folder.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code và cập nhật `README.md`** (thư mục không có git: có gì, không có gì).
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine src plugin tests README.md && git commit -m "feat: memory for folders that are not git repos"`.
 
 ### Task 18: Repo đi theo file được chạm
 
