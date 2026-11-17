@@ -1,0 +1,9 @@
+;; macOS sandbox profile: everything allowed except outbound network to anything but loopback.
+;; Use:  sandbox-exec -f no-external-network.sb codex exec ...
+;; Verified: connecting to a reserved TEST-NET address (192.0.2.1:443) fails with "Operation not permitted",
+;; while loopback stays reachable. (A variant using `(deny network*)` did NOT block on this machine.)
+(version 1)
+(allow default)
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*"))
+(allow network-outbound (remote unix-socket))

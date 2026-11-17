@@ -3,15 +3,19 @@
 //   <script.json> = array; element n is the list of output items returned for the n-th POST .../responses.
 //   After the script runs out, every further request gets a short assistant message.
 // Writes <out-dir>/port, <out-dir>/requests/req-<n>.json (raw request bodies) and <out-dir>/server.log.
+// Optional 3rd argument <repo-dir>: replaces the token __REPO__ in the script (for absolute-path cases).
+// Refuses to run unless CODEX_HOME is set to a temporary directory (not the real ~/.codex).
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { requireTempCodexHome } from "./guard";
 
-const [out, scriptPath] = process.argv.slice(2);
+requireTempCodexHome();
+const [out, scriptPath, repoDir] = process.argv.slice(2);
 if (!out || !scriptPath) {
-  console.error("usage: bun fake-provider.ts <out-dir> <script.json>");
+  console.error("usage: CODEX_HOME=<tmp> bun fake-provider.ts <out-dir> <script.json> [<repo-dir>]");
   process.exit(2);
 }
 mkdirSync(`${out}/requests`, { recursive: true });
-const script: unknown[][] = JSON.parse(readFileSync(scriptPath, "utf8"));
+const script: unknown[][] = JSON.parse(readFileSync(scriptPath, "utf8").replaceAll("__REPO__", repoDir ?? "__REPO__"));
 const log = (m: string) => appendFileSync(`${out}/server.log`, `${new Date().toISOString()} ${m}\n`);
 let n = 0;
 

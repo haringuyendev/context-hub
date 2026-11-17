@@ -1,0 +1,5 @@
+[
+  [{"type":"function_call","call_id":"f_read","name":"exec_command","arguments":"{\"cmd\":\"cat notes.txt\"}"}],
+  [{"type":"custom_tool_call","call_id":"f_edit","name":"apply_patch","input":"*** Begin Patch\n*** Update File: notes.txt\n@@\n-dummy\n+dummy plain\n*** End Patch\n"}],
+  [{"type":"message","role":"assistant","content":[{"type":"output_text","text":"FAKE-DONE"}]}]
+]

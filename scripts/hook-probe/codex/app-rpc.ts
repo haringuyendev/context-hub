@@ -2,6 +2,9 @@
 // print the raw JSON-RPC response. Used for `hooks/list`, `mcpServerStatus/list`, `config/read`.
 // Usage: CODEX_HOME=<tmp dir> bun app-rpc.ts <dummy-repo-dir> <method> '<params-json>'
 import { spawn } from "node:child_process";
+import { requireTempCodexHome } from "./guard";
+
+requireTempCodexHome();
 
 const [cwd, method, paramsJson = "{}"] = process.argv.slice(2);
 if (!cwd || !method || !process.env.CODEX_HOME) {
