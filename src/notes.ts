@@ -58,6 +58,11 @@ function stringList(o: Record<string, unknown>, name: keyof NoteRefs): string[] 
   return v as string[];
 }
 
+/** Every top-level field `validate` reads; kept next to it and checked against it by tests/data-format.test.ts. */
+export const WORK_NOTE_FIELD_NAMES = [
+  "project", "repo", "branch", "commit", "session_id", "auto", "dirty", "refs", "sections", "agent",
+] as const;
+
 /** Checks the shape of `raw` (it comes from HTTP JSON); `refs` arrays default to empty. */
 function validate(raw: unknown): WorkNoteInput {
   const n = (raw ?? {}) as Record<string, unknown>;

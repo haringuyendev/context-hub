@@ -76,6 +76,15 @@ export const TABLES: TableSpec[] = [
   },
 ];
 
+/**
+ * Every top-level field of an index the server reads: `isValidIndex` checks the first ones and the lists in `TABLES`;
+ * the ingest reads `indexed_at` and `conventions` into the submission's meta. Checked by tests/data-format.test.ts.
+ */
+export const INDEX_FIELD_NAMES: readonly string[] = [
+  "engine_version", "repo", "branch", "commit", "ancestors", "indexed_at", "conventions", "files",
+  ...TABLES.map((spec) => spec.key as string), "docs", "warnings",
+];
+
 const isObj = (x: unknown): x is Row => !!x && typeof x === "object" && !Array.isArray(x);
 const isLoc = (l: unknown) => isObj(l) && typeof l.file === "string" && typeof l.line === "number";
 

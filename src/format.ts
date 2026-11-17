@@ -25,6 +25,8 @@ export const FIELDS: Record<string, Field[]> = {
     ...required("project", "repo", "branch", "commit", "session_id", "auto", "dirty"),
     ...optional("refs", "sections", "agent"),
   ],
+  /** The plain-text note of `hub_submit` with `kind: "session-note"`; text with a secret is refused, not redacted. */
+  "session-note": required("project", "repo", "branch", "commit", "text"),
   /** `KnowledgeInput` (src/knowledge.ts). */
   knowledge: [
     ...required("project", "kind", "title", "body"),

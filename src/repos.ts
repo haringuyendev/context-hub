@@ -17,6 +17,11 @@ export type RepoConfig = {
   feature_regex: string;
 };
 
+/** Every `RepoConfig` field `enrollRepo` reads; kept next to the type and checked against the validator by tests/data-format.test.ts. */
+export const REPO_FIELD_NAMES = ["project", "repo", "origin", "local_path", "conventions", "default_branch", "exclude", "feature_regex"] as const;
+/** Request fields beside the config: `move` is read by `POST /api/repos` and passed to `enrollRepo` as an option. */
+export const REPO_OPTION_NAMES = ["move"] as const;
+
 const stripTail = (path: string) => path.replace(/\/+$/, "").replace(/\.git$/, "").replace(/\/+$/, "");
 
 /** `host[:port]/path` for any common git remote form; host lower-cased, path case kept. */

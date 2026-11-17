@@ -70,6 +70,11 @@ function refList(refs: Record<string, unknown>, name: keyof KnowledgeRefs): stri
 type Checked = Required<Pick<KnowledgeInput, "project" | "kind" | "title" | "body">>
   & Pick<KnowledgeInput, "repo" | "key" | "supersedes" | "agent" | "status"> & { refs: KnowledgeRefs };
 
+/** Every top-level field `validate` reads; kept next to it and checked against it by tests/data-format.test.ts. */
+export const KNOWLEDGE_FIELD_NAMES = [
+  "project", "kind", "title", "body", "repo", "key", "refs", "supersedes", "status", "agent",
+] as const;
+
 /** Checks the shape of `raw` (it comes from HTTP or MCP JSON); nothing here reads the database. */
 function validate(raw: unknown): Checked {
   const n = (raw ?? {}) as Record<string, unknown>;

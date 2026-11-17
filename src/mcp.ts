@@ -73,6 +73,11 @@ function loggedArgs(args: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
+/** Arguments of `hub_submit_document`; kept next to the tool and checked against its schema by tests/data-format.test.ts. */
+export const DOCUMENT_FIELD_NAMES = ["project", "filename", "content", "encoding", "note"] as const;
+/** What `hub_submit` with `kind: "session-note"` needs; every one is required. */
+export const SESSION_NOTE_FIELD_NAMES = ["project", "repo", "branch", "commit", "text"] as const;
+
 function requireField<T>(args: Record<string, unknown>, name: string): T {
   const v = args[name];
   if (v === undefined || v === "") throw new HttpError(422, `missing_field:${name}`);
@@ -301,7 +306,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
         const indexGz = new Uint8Array(Buffer.from(indexB64, "base64"));
         return ingestCodeIndex(db, dataDir, { user, project: args.project, indexGz, summary });
       }
-      const [repo, b, commit, text] = ["repo", "branch", "commit", "text"].map((f) => requireField<string>(a, f));
+      const [repo, b, commit, text] = SESSION_NOTE_FIELD_NAMES.filter((f) => f !== "project").map((f) => requireField<string>(a, f));
       return ingestSessionNote(db, dataDir, { user, project: args.project, repo, branch: b, commit, text });
     },
   );

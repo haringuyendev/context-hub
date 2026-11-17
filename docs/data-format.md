@@ -6,7 +6,7 @@ Hub lưu dữ liệu theo một chuẩn duy nhất, không phụ thuộc agent n
 
 phiên bản định dạng: 1
 
-Hub báo phiên bản qua `GET /api/format` (cần token như các route `/api` khác), trả `{ "format_version": "1", "kinds": [...] }`. Hằng số nằm ở `FORMAT_VERSION` trong `src/format.ts`.
+Hub báo phiên bản qua `GET /api/format` (cần token như các route `/api` khác), trả `{ "format_version": "1", "kinds": [...] }`; `kinds` chỉ liệt kê các loại dữ liệu hub nhận (các mục `##` dưới đây, đến "Nơi gửi"), không có dạng dữ liệu hub trả về. Hằng số nằm ở `FORMAT_VERSION` trong `src/format.ts`.
 
 - Thêm trường tùy chọn, hoặc thêm loại dữ liệu mới: không đổi số phiên bản.
 - Đổi tên, bỏ một trường, đổi kiểu, hoặc biến trường tùy chọn thành bắt buộc: tăng số phiên bản. Adapter so số này với số nó được viết cho.
@@ -31,8 +31,8 @@ Gửi: tool MCP `hub_submit` với `kind: "code-index"` (`index_gz_base64` là `
 | `branch` | string | có | rỗng chỉ khi index của một thư mục không có git (khi đó `commit` cũng rỗng và không có `commits`) |
 | `commit` | string | có | như `branch` |
 | `ancestors` | string[] | có | commit tổ tiên (engine ghi tối đa 50; server không kiểm số lượng), có thể rỗng |
-| `indexed_at` | string | không | thời điểm index, ISO 8601; server không đọc |
-| `conventions` | string | không | quy ước của repo (`his-server`, `generic`, `folder`); server không đọc |
+| `indexed_at` | string | không | thời điểm index, ISO 8601; server lưu vào thông tin kèm lần nộp |
+| `conventions` | string | không | quy ước của repo (`his-server`, `generic`, `folder`); server lưu vào thông tin kèm lần nộp |
 | `files` | string[] | không | file đã commit, không bị loại trừ; thiếu thì coi là rỗng |
 | `features` | object[] | không | mỗi phần tử bắt buộc `code` (string) |
 | `endpoints` | object[] | không | mỗi phần tử bắt buộc `loc` |
@@ -40,13 +40,13 @@ Gửi: tool MCP `hub_submit` với `kind: "code-index"` (`index_gz_base64` là `
 | `services` | object[] | không | mỗi phần tử bắt buộc `loc` |
 | `entities` | object[] | không | mỗi phần tử bắt buộc `loc` |
 | `migrations` | object[] | không | mỗi phần tử bắt buộc `loc` |
-| `reports` | object[] | không | |
-| `tests` | object[] | không | |
+| `reports` | object[] | không | mỗi phần tử có thể có `code`, `file` (string) |
+| `tests` | object[] | không | mỗi phần tử có thể có `file`, `module`, `feature` (string) |
 | `symbols` | object[] | không | mỗi phần tử bắt buộc `id`, `kind`, `name` (string) và `loc` |
 | `calls` | object[] | không | mỗi phần tử bắt buộc `from`, `to` (string) |
 | `commits` | object[] | không | mỗi phần tử bắt buộc `hash` (string) |
 | `docs` | object[] | không | mỗi phần tử bắt buộc `text` (string) và `loc` |
-| `warnings` | object[] | không | |
+| `warnings` | object[] | không | mỗi phần tử có thể có `file`, `reason` (string) |
 
 `loc` là `{ "file": string, "line": number, "end_line"?: number }`. Hình dạng đầy đủ của từng phần tử trong các danh sách nằm ở `engine/types.ts` (`IndexJson` và các kiểu nó dùng); tài liệu này không chép lại.
 
@@ -66,6 +66,18 @@ Gửi: tool MCP `hub_note`; REST `POST /api/note`. Vai dev hoặc admin. Qua MCP
 | `refs` | object | không | `files`, `symbols`, `features`, `tickets`: mỗi khóa là string[], thiếu thì rỗng; giá trị chứa bí mật bị bỏ |
 | `sections` | object | không | bắt buộc khi `auto` là `false`; sáu khóa string `doing`, `done`, `decisions`, `abandoned`, `pointers`, `next`; tổng độ dài sáu mục tối đa 2000 ký tự; dòng chứa bí mật bị che |
 | `agent` | string | không | xem "Quy tắc chung" |
+
+## Ghi chú phiên dạng văn bản (`session-note`)
+
+Ghi chú tự do cuối phiên, không có cấu trúc sáu mục. Gửi: tool MCP `hub_submit` với `kind: "session-note"` (chưa có route REST). Vai dev hoặc admin. Văn bản chứa bí mật bị từ chối (`secret_found`), không được che như ghi chú công việc. Loại này không có `agent`.
+
+| Trường | Kiểu | Bắt buộc | Giới hạn và ghi chú |
+|---|---|---|---|
+| `project` | string | có | slug của project đã có |
+| `repo` | string | có | không rỗng |
+| `branch` | string | có | không rỗng |
+| `commit` | string | có | không rỗng |
+| `text` | string | có | nội dung ghi chú, không rỗng |
 
 ## Mục tri thức (`knowledge`)
 
@@ -118,6 +130,156 @@ Tài liệu đặc tả `.md`, `.txt`, `.docx`, `.pdf`. Gửi: tool MCP `hub_sub
 |---|---|---|
 | `index` | `hub_submit` (`code-index`) | `POST /api/submit` |
 | `work-note` | `hub_note` | `POST /api/note` |
+| `session-note` | `hub_submit` (`session-note`) | chưa có |
 | `knowledge` | `hub_submit` (`knowledge`) | chưa có |
 | `repo` | chưa có | `POST /api/repos` |
 | `document` | `hub_submit_document` | chưa có |
+
+## Dữ liệu hub trả về
+
+Phần này mô tả những gì adapter nhận lại. Cột "Có mặt": `luôn có` là khóa luôn nằm trong đối tượng; `tùy chọn` là khóa có thể vắng. Server có thể thêm khóa mới (không đổi số phiên bản); client bỏ qua khóa nó không biết. Mọi route và tool đọc trả cùng một dạng: `/api/state` và `hub_state`, `/api/file` và `hub_file`. Khi hub không có dữ liệu, tool trả `{ "items": [], "reason": "..." }` còn REST trả 404 với `reason` đó.
+
+`agent` xuất hiện ở `note-view` và `knowledge-version`. Dữ liệu cũ, hoặc nộp mà không đặt `agent`, không có khóa `agent` trong kết quả; client hiển thị là "không rõ".
+
+### Trạng thái repo (`state`)
+
+`GET /api/state?project&repo&branch`, tool `hub_state`.
+
+| Trường | Kiểu | Có mặt | Ghi chú |
+|---|---|---|---|
+| `project` | string | luôn có | |
+| `repo` | string | luôn có | |
+| `branch` | string | luôn có | |
+| `index` | object hoặc null | luôn có | `{ commit, submitted_at }` của index đang dùng; null khi repo chưa có index |
+| `notes` | note-view[] | luôn có | ghi chú làm dở gần nhất, tối đa ba |
+| `knowledge` | knowledge-line[] | tùy chọn | mục tri thức đang hiệu lực của repo và project, tối đa năm, chỉ tiêu đề |
+| `unwritten` | object[] | luôn có | phiên chỉ có ghi chú tự động: `{ session_id, created_at, files: string[], source }` |
+
+### Ghi chú (`note-view`)
+
+Phần tử của `state.notes`, `file.notes` và `recall-item.note`.
+
+| Trường | Kiểu | Có mặt | Ghi chú |
+|---|---|---|---|
+| `id` | number | luôn có | |
+| `session_id` | string | luôn có | |
+| `created_at` | string | luôn có | ISO 8601 |
+| `branch` | string | luôn có | |
+| `commit` | string | luôn có | commit lúc ghi |
+| `auto` | boolean | luôn có | |
+| `dirty` | boolean | luôn có | |
+| `refs` | object | luôn có | `{ files, symbols, features, tickets }`, mỗi khóa là string[] |
+| `sections` | object | tùy chọn | sáu mục như `work-note`; vắng ở ghi chú tự động |
+| `later_files` | string[] | luôn có | file của ghi chú đã đổi ở các commit sau |
+| `stale` | object | luôn có | `{ commits, index_commit }` (số commit của index hiện tại đã sửa file của ghi chú sau khi ghi) hoặc `{ unknown: true }` |
+| `source` | source | luôn có | |
+| `agent` | string | tùy chọn | agent đã ghi |
+
+### Nguồn (`source`)
+
+Nơi một câu trả lời đến từ; tool `hub_get` nhận nguyên đối tượng này.
+
+| Trường | Kiểu | Có mặt | Ghi chú |
+|---|---|---|---|
+| `submission_id` | number | luôn có | |
+| `file` | string | luôn có | file trong lần nộp; với mục tri thức là `key` |
+| `kind` | string | luôn có | `code`, `doc`, `note`, `commit` hoặc `knowledge` |
+| `repo` | string | tùy chọn | |
+| `branch` | string | tùy chọn | |
+| `commit` | string | tùy chọn | |
+| `line` | number | tùy chọn | |
+| `end_line` | number | tùy chọn | |
+
+### Nội dung sau một nguồn (`source-text`)
+
+Kết quả của `hub_get`.
+
+| Trường | Kiểu | Có mặt | Ghi chú |
+|---|---|---|---|
+| `text` | string | luôn có | |
+| `meta` | object | luôn có | các khóa của `source` cộng `current` (boolean, lần nộp còn là bản hiện hành) và `row` (object, chỉ với report hoặc test) |
+| `status` | string | tùy chọn | chỉ mục tri thức: `active`, `superseded` hoặc `retired` |
+| `superseded_by` | string | tùy chọn | chỉ mục tri thức đã bị thay thế: `key` của mục thay nó |
+| `versions` | knowledge-version[] | tùy chọn | chỉ mục tri thức, từ cũ đến mới |
+
+### Phiên bản mục tri thức (`knowledge-version`)
+
+| Trường | Kiểu | Có mặt | Ghi chú |
+|---|---|---|---|
+| `version` | number | luôn có | |
+| `updated_at` | string | luôn có | ISO 8601 |
+| `title` | string | luôn có | |
+| `body` | string | luôn có | |
+| `agent` | string | tùy chọn | agent đã ghi phiên bản này |
+
+### Dòng mục tri thức (`knowledge-line`)
+
+Phần tử của `state.knowledge`: tên mục và nơi đọc, không có nội dung.
+
+| Trường | Kiểu | Có mặt | Ghi chú |
+|---|---|---|---|
+| `key` | string | luôn có | |
+| `kind` | string | luôn có | `decision`, `convention`, `fact` hoặc `guide` |
+| `title` | string | luôn có | |
+| `updated_at` | string | luôn có | |
+| `source` | source | luôn có | |
+| `repo` | string | tùy chọn | vắng ở mục của cả project |
+
+### Hub biết gì về một file (`file`)
+
+`GET /api/file?project&repo&path`, tool `hub_file`.
+
+| Trường | Kiểu | Có mặt | Ghi chú |
+|---|---|---|---|
+| `path` | string | luôn có | |
+| `notes` | note-view[] | luôn có | ghi chú nhắc tới file |
+| `knowledge` | file-knowledge-line[] | tùy chọn | mục tri thức đang hiệu lực có `refs.files` chứa file |
+| `commits` | object[] | luôn có | `{ hash, date, author, message, source }` |
+| `features` | string[] | luôn có | mã tính năng của file |
+| `symbols` | object[] | luôn có | `{ name, kind, line }` |
+
+### Dòng mục tri thức theo file (`file-knowledge-line`)
+
+Như `knowledge-line`, thêm hai trường:
+
+| Trường | Kiểu | Có mặt | Ghi chú |
+|---|---|---|---|
+| `key` | string | luôn có | |
+| `kind` | string | luôn có | |
+| `title` | string | luôn có | |
+| `updated_at` | string | luôn có | |
+| `source` | source | luôn có | |
+| `first_line` | string | luôn có | dòng đầu của nội dung |
+| `repo` | string | tùy chọn | vắng ở mục của cả project |
+| `stale` | object | tùy chọn | như `note-view.stale`: file đã đổi sau khi mục được ghi |
+
+### Mục nhớ lại (`recall-item`)
+
+`POST /api/recall` trả `{ "items": recall-item[] }`.
+
+| Trường | Kiểu | Có mặt | Ghi chú |
+|---|---|---|---|
+| `key` | string | luôn có | định danh để khỏi nhắc lại (`exclude` của request) |
+| `kind` | string | luôn có | loại kết quả như `search-hit.kind` |
+| `title` | string | luôn có | |
+| `snippet` | string | luôn có | |
+| `source` | source | luôn có | |
+| `note` | note-view | tùy chọn | khi mục là một ghi chú |
+| `body` | string | tùy chọn | chỉ mục tri thức |
+| `item_kind` | string | tùy chọn | chỉ mục tri thức: `decision`, `convention`, `fact`, `guide` |
+| `refs` | object | tùy chọn | chỉ mục tri thức: `{ files: string[] }` |
+| `stale` | object | tùy chọn | chỉ mục tri thức có file tham chiếu |
+| `updated_at` | string | tùy chọn | chỉ mục tri thức |
+
+### Kết quả tìm kiếm (`search-hit`)
+
+Phần tử của kết quả `hub_search` (mảng).
+
+| Trường | Kiểu | Có mặt | Ghi chú |
+|---|---|---|---|
+| `kind` | string | luôn có | `doc`, `feature`, `symbol`, `commit`, `note`, `file` hoặc `knowledge` |
+| `title` | string | luôn có | |
+| `snippet` | string | luôn có | |
+| `score` | number | luôn có | càng cao càng khớp |
+| `source` | source | luôn có | |
+| `status` | string | tùy chọn | chỉ mục tri thức: `active`, `superseded` hoặc `retired` |
