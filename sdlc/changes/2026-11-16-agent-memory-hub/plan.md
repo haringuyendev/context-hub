@@ -392,17 +392,17 @@
 - Consumes: Task 8, Task 9, Task 10 (`AgentAdapter.tool`); route `/api/file`; luật ở `docs/hook-contract.md` mục 3–5.
 - Produces: `onTool(a: AgentAdapter, input: any): Promise<string | null>`; với tool sửa file thì thêm đường dẫn (tương đối với gốc repo) vào `Journal.edited`; lần đầu một file được đọc hoặc sửa trong phiên thì tra `/api/file` và trả khối ≤ 1.024 byte, ghi đường dẫn vào `Journal.file_hinted`.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "first read of a noted file injects the hint once": đọc `a.cs` hai lần → lần một có context chứa `Quyết định và lý do` và `source:`, lần hai stdout rỗng.
   - "edit records the path in the journal".
   - "file with no notes prints nothing"; "file outside the repo prints nothing"; "path under the workdir is not journaled".
   - "hint is at most 1024 bytes".
   - "absolute and relative tool paths map to the same repo-relative path".
   - "hub down: exit 0, empty stdout, edit still journaled".
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-tool.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): file-touch hint and edit journal"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-tool.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): file-touch hint and edit journal"`.
 
 ### Task 12: Ghi chú khi dừng lượt và khi kết thúc phiên
 
