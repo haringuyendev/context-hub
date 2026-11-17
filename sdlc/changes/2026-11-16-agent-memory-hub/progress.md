@@ -343,3 +343,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer độc lập (76b0cc5..9742929); chưa có kết quả. Task 24 chưa tick.
 - Còn dở: review Task 24; Task 25–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: tài liệu chuẩn chưa mô tả những gì hub trả về, reviewer đang xét so với R39.
+
+### 2026-11-17 — Hai + Claude (Task 24, fix round 1)
+- Review Task 24: Needs fixes, 3 Important: một chú thích `//` giữa dòng trong test nuốt mất `status` và `agent` của mẫu mục tri thức nên phần kiểm trường tuỳ chọn không chứng minh gì; `FIELDS` chỉ được ràng với bộ kiểm tra của server ở trường bắt buộc, thêm trường tuỳ chọn vào bộ kiểm tra thì không test nào đỏ; tài liệu chỉ mô tả dữ liệu hub nhận, chưa mô tả dữ liệu hub trả (R39 nói "nhận và trả") và thiếu loại `session-note`. Phần đã viết được xác nhận khớp code ở mọi giới hạn reviewer so.
+- Ruling: mỗi bộ kiểm tra export danh sách trường nó đọc (không đổi hành vi) và test so hai chiều với `FIELDS`; tài liệu thêm phần "Dữ liệu hub trả về", ràng bằng test gọi các đường đọc thật trên hub tạm.
+- Đã gửi lại implementer (fix round 1/5). Đang chạy, chưa commit. Task 24 chưa tick.
+- Còn dở: fix round 1 của Task 24 và re-review; Task 25–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: Task 24 lớn hơn dự kiến của plan (thêm phần dữ liệu trả về và test tương ứng).
