@@ -382,3 +382,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer đọc hợp đồng và script thăm dò (7335376..51980c0), chỉ đọc, không chạy Codex; chưa có kết quả. Task 25 chưa tick.
 - Còn dở: review Task 25; Task 26–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: toàn bộ kết luận về Codex mới đo với model giả; bản cho Codex sẽ không có gợi ý theo file.
+
+### 2026-11-17 — Hai + Claude (Task 25, fix round 1)
+- Review Task 25: Needs fixes, 3 Important, đều là chỗ hợp đồng nói chưa đủ hoặc nói quá: chưa liệt kê là "chưa thử" các dạng `apply_patch` nhiều file, đường dẫn tuyệt đối và `apply_patch` chạy qua shell (trong khi adapter hiện chỉ trả một đường dẫn mỗi sự kiện); bố cục tool và tên tool được ghi như sự thật chung dù chỉ đo với một model giả; đường cài qua gói được khuyên dùng dù hook của gói chưa hề chạy. Không thấy secret hay dữ liệu cá nhân trong file đã commit; phần Claude Code không đổi.
+- Đã gửi lại subagent (fix round 1/5): sửa câu chữ; đổi khuyến nghị sang đường đã thật sự chạy (`hooks.json` cấp người dùng + `config/batchWrite`); thử thêm các dạng patch bằng nhà cung cấp giả trong sandbox (không gì rời máy); commit hồ sơ sandbox và kịch bản trả lời; script từ chối chạy với `CODEX_HOME` thật. Đang chạy.
+- Còn dở: fix round 1 của Task 25 và re-review; Task 26–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi. Task 25 chưa tick.
+- Rủi ro: một sự kiện sửa file của Codex có thể mang nhiều đường dẫn, Task 26 phải xử lý điều adapter hiện chưa có.
