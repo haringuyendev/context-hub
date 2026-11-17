@@ -170,3 +170,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao một reviewer độc lập (model mạnh nhất) đọc range 1ecf64b..7234c65 (Task 16–19) theo REVIEW.md; chưa có kết quả.
 - Còn dở: kết quả review range mới → bổ sung review.md → một lượt sửa nếu cần; ghi danh lại `~/MedViet` (thư mục gốc và 4 repo không remote); Task 15 Step 2–5; #8; các Nit. `stage` vẫn build cho tới khi review range mới được ghi.
 - Rủi ro: plugin trên máy Hai đang chạy bản a70ddc0, đã qua review theo task nhưng chưa qua review cả range.
+
+### 2026-11-17 — Hai + Claude (review Task 16–19 written, lượt sửa đang chạy)
+- Reviewer độc lập trả kết quả cho range 1ecf64b..7234c65: With fixes. 4 Important: #13 index của repo git mang tên lấy từ git chứ không phải tên đã ghi danh (`--name`/`--move` tạo repo ma, job index chạy lại mãi); #14 repo theo đường dẫn có thêm remote thì không chuyển được, trí nhớ kẹt khi mất `repo.json`; #15 hai checkout của một origin trong một phiên che ghi chú của nhau trong khối trạng thái; #16 worktree của repo không có remote nhận định danh riêng (R2 không đúng với loại này, cần Hai quyết). 5 Nit ghi dòng, 2 ghi số đếm. Đã thêm mục "Review bổ sung: Task 16–19" vào review.md (4b969f7), mọi dòng `open`. Không khẳng định test cũ nào bị đổi ngoài các chỗ đã có ruling.
+- Ruling cho #14: `--move` gắn lại repo theo định danh hiện có của checkout, cả bốn chiều (đường dẫn↔origin, đường dẫn→đường dẫn, origin→origin); được đổi đúng một test cũ "move is refused for a repo that has an origin".
+- Đã giao một subagent sửa #13–#15 trong một lượt (base 4b969f7); chưa có kết quả. Sau đó một lần review lại.
+- Còn dở: lượt sửa và review lại; #16 chờ Hai; ghi danh lại `~/MedViet`; Task 15 Step 2–5; #8; các Nit. `stage` vẫn build.
+- Rủi ro: #13–#15 đang có trong bản plugin chạy trên máy Hai (không phá dữ liệu); chính thư mục `~/MedViet` không ghi danh được vì chưa có commit, nên file nằm trực tiếp ở thư mục gốc đó không thuộc repo nào.
