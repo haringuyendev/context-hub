@@ -104,6 +104,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
   function tool<S extends z.ZodRawShape>(
     name: string, description: string, inputSchema: S,
     run: (args: z.objectOutputType<S, z.ZodTypeAny>) => unknown,
+    readOnly = false,
   ): void {
     const handler = async (args: z.objectOutputType<S, z.ZodTypeAny>): Promise<ToolOutput> => {
       const logged = loggedArgs(args as Record<string, unknown>);
@@ -121,11 +122,13 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
         return json(body, true);
       }
     };
-    server.registerTool(name, { description, inputSchema }, handler as never);
+    // An agent with nobody at the keyboard refuses a tool that needs approval and lets a read-only one through.
+    const annotations = { readOnlyHint: readOnly, destructiveHint: false, openWorldHint: false };
+    server.registerTool(name, { description, inputSchema, annotations }, handler as never);
   }
 
   /** A read tool: its description also says how to answer an empty result. */
-  const readTool: typeof tool = (name, description, inputSchema, run) => tool(name, description + EMPTY_HINT, inputSchema, run);
+  const readTool: typeof tool = (name, description, inputSchema, run) => tool(name, description + EMPTY_HINT, inputSchema, run, true);
 
   readTool(
     "hub_projects",
