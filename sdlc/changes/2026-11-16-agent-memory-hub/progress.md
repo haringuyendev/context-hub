@@ -318,3 +318,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Implementer của Task 23 đang sửa file trong cây làm việc cho fix round 2 (server `src/queries/memory.ts`, `plugin/core/types.ts`, `plugin/core/render.ts`, test), chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
 - Còn dở và `next`: không đổi. Task 23 chưa tick vì chưa qua review lại.
 - Rủi ro: bản đang sửa của `plugin/` là mã chạy trong phiên Claude Code mới của Hai cho tới khi vòng sửa commit.
+
+### 2026-11-17 — Hai + Claude (Task 23 fix round 2 xong, đang review lại)
+- Fix round 2 (a3b064c): mục tri thức trong kết quả tra cứu mang thêm `updated_at` và `refs.files` (đọc từ dòng đã tải, chỉ cho tối đa 3 mục trả về); `knowledgeStale` là hàm duy nhất viết dòng cũ/mới của mục tri thức cho cả gợi ý theo file lẫn tra cứu; ở thư mục thường tính theo thời điểm sửa file. Implementer báo `bun test` 590 pass / 0 fail, tsc sạch; p95 với 50 mục: đầu phiên 102 ms, prompt 98 ms, file 107 ms. Cây làm việc sạch.
+- Đã giao reviewer kiểm lại cả hai vòng sửa (c599bc6..a3b064c); chưa có kết quả. Task 23 chưa tick.
+- Còn dở: review lại Task 23; Task 24–28; khởi động lại hub thật sau khi Task 23 qua review; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: commit 44b7bb0 có tiêu đề nhắc một bản sửa nó không chứa (bản sửa nằm ở a3b064c), không sửa lịch sử.
