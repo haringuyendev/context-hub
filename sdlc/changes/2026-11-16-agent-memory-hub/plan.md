@@ -597,7 +597,7 @@ Theo spec R25, R26, R28.
   - `onPrompt`: khi thư mục mở phiên là repo hub biết thì như cũ; khi không thì tra `/api/recall` cho repo được chạm gần nhất trong `sessionRoots` (một lần gọi hub), dùng nhật ký của repo đó; chưa chạm repo nào thì trả null.
   - `onSessionStart`: ghi repo của thư mục mở phiên vào chỉ mục phiên với `state_shown: true`.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "repoRootOf finds the nearest root: nested repo, folder root, none".
   - "a session in the parent folder journals each edit in the repo that holds the file": 2 repo con, sửa một file ở mỗi repo → mỗi nhật ký có đúng file của mình với đường dẫn tương đối theo gốc repo đó.
   - "the first touch of another repo injects its state block once": đọc file đầu trong repo con → context có khối trạng thái ≤ 4.096 byte; đọc file thứ hai cùng repo → không có khối trạng thái.
@@ -607,10 +607,10 @@ Theo spec R25, R26, R28.
   - "prompt recall in the parent folder searches the last touched repo, and nothing before any touch".
   - "a session opened inside a repo behaves as before" (không có khối trạng thái thứ hai cho chính repo đó).
   - Trong `tests/plugin-latency.test.ts` thêm: "p95 of the file hook from a parent folder is under 300 ms" (phiên ở thư mục cha, 30 lần chạm file ở repo đã chạm).
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-multi-repo.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): the repo of a touched file, not of the session folder"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-multi-repo.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): the repo of a touched file, not of the session folder"`.
 
 ### Task 19: Ghi chú cho mọi repo phiên đã chạm
 
