@@ -36,7 +36,7 @@
 - Tắt một plugin hub đã cài toàn cục (ngoài việc bỏ `--plugin-dir`).
 - Giá trị `source` của SessionStart ngoài `startup`.
 
-# Hợp đồng hook Codex CLI 0.169.0 (đã kiểm chứng một phần)
+# Hợp đồng hook Codex CLI 0.169.0 (đã kiểm chứng với provider giả cục bộ)
 
 - `codex --version`: codex-cli 0.169.0 (cài qua nvm, gói npm `@openai/codex`, binary Rust `darwin-x64`)
 - `bun --version`: 1.3.11
@@ -46,38 +46,53 @@
   - **[schema]** JSON Schema nhúng trong binary (`codex app-server generate-json-schema`, và các schema `*.command.input/output` của hook lấy bằng `strings` trên binary). Nói binary "khai báo", chưa chứng minh hook chạy đúng như vậy.
   - **[chưa xác định]** không đo được.
 - `CODEX_HOME` có hiệu lực: `codex doctor`, `codex app-server` (trường `codexHome` trong phản hồi `initialize`) và `codex exec` đều đọc/ghi thư mục tạm. Mọi thử nghiệm dưới đây dùng `CODEX_HOME=<thư mục tạm>`, repo git tạm chỉ có file giả, và probe ở `scripts/hook-probe/codex/` (`probe.ts` ghi stdin vào `$PROBE_OUT/<event>-<n>.json`, `echo-mcp.ts` là MCP stdio giả, `app-rpc.ts` gọi một request JSON-RPC tới `codex app-server` không cần model).
-- **Không đăng nhập được trong thư mục tạm** (`codex login status`: "Not logged in"), và theo luật của task không dùng đăng nhập thật. Hai lần `codex exec` (prompt giả một dòng) đều bị `401 Unauthorized` trước khi model trả lời gì. Vì vậy không đo được bất cứ thứ gì cần phản hồi của model: hook `Stop`, `PostToolUse`, `PreToolUse`, và việc văn bản hook có tới model hay không. Hook `SessionStart`, `UserPromptSubmit`, `SessionEnd` thì chạy thật trước khi lỗi xảy ra nên có stdin thật.
+- **Không đăng nhập được trong thư mục tạm** (`codex login status`: "Not logged in"), và theo luật của task không dùng đăng nhập thật. Vòng 1 có hai lần `codex exec` tới dịch vụ thật bị `401`; vòng 2 không gửi gì ra ngoài: mọi phép đo cần phản hồi model dùng **provider giả cục bộ** (`scripts/hook-probe/codex/fake-provider.ts`, nghe `127.0.0.1`, nói Responses API qua SSE, ghi mỗi body request vào file) khai báo bằng `model_provider` trong `config.toml` tạm, và Codex chạy trong `sandbox-exec` chặn mọi kết nối ra ngoài trừ loopback (kiểm: kết nối tới địa chỉ ngoài báo `Operation not permitted`). Nhật ký của server giả chỉ có `POST /v1/responses`. Kết quả vì thế đúng với **model giả**, không phải model thật.
 - `codex` còn đọc một số thư mục ngoài `CODEX_HOME` (ví dụ `~/.agents/` cho skill và marketplace của người dùng), nên `CODEX_HOME` không cô lập hoàn toàn.
 
 | mục | kết quả | bằng chứng | hệ quả cho Task 26 |
 |---|---|---|---|
-| 1. Hook đầu phiên / mỗi prompt / sau tool đọc-sửa file / dừng lượt / kết thúc phiên; cấu hình ở đâu; định dạng stdin | **có đủ năm**; thấy chạy thật: `SessionStart`, `UserPromptSubmit`, `SessionEnd`. `PostToolUse`, `Stop` chỉ ở mức schema. Tên tool trong `tool_name` [chưa xác định] | [quan sát] `hooks/list` (app-server) đọc được 5 hook trong `<CODEX_HOME>/hooks.json`; `codex exec --dangerously-bypass-hook-trust` chạy `SessionStart`, `UserPromptSubmit`, `SessionEnd` và ghi stdin (xem "Hình dạng stdin"). [schema] `HookEventName` = `preModelRequest, postModelRequest, preToolUse, permissionRequest, postToolUse, preCompact, postCompact, sessionStart, sessionEnd, userPromptSubmit, subagentStart, subagentStop, stop, interrupt`. Cấu hình đọc từ 4 nơi, [quan sát] qua `hooks/list`: `<CODEX_HOME>/hooks.json` (nguồn `user`), bảng `[[hooks.<Sự kiện>]]` trong `<CODEX_HOME>/config.toml` (nguồn `user`), `hooks/hooks.json` của plugin (nguồn `plugin`), `<repo>/.codex/hooks.json` (bị tắt tới khi repo được tin cậy). Nạp cùng lúc `hooks.json` và `config.toml` của một lớp thì có cảnh báo "prefer a single representation". **Hook chưa được tin cậy bị bỏ qua**: lần `exec` không bypass chỉ có hook đã `trusted` chạy (`SessionStart-1.json` duy nhất), hook `untrusted` thì không. Bypass bằng cờ `--dangerously-bypass-hook-trust` (chỉ cho `exec`/phiên, "DANGEROUS"). Với Codex, cuộc gọi tool sửa file là `apply_patch` còn đọc file đi qua shell/`exec` (tool trong `prompt-input` chỉ có `exec`, `wait`, `request_user_input*`, `sleep`, và nhóm `collaboration`), nên hook gợi ý file và nhật ký sửa của Claude Code (`Read\|Edit\|Write`) khó ánh xạ: phải đo tên tool thật khi có đăng nhập. | `AgentAdapter` cho Codex: `eventOf` ánh xạ `hook_event_name` 1-1 cho `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SessionEnd`. Phải có bước cài hook + cấp tin cậy (mục 8). Phần `tool` (gợi ý khi đọc, nhật ký sửa) để lại tới khi biết `tool_name`/`tool_input` của `apply_patch` và shell. |
-| 2. Hook nào đưa văn bản vào ngữ cảnh model, định dạng stdout | **chưa xác định** (chỉ có schema) | [schema] stdout JSON `{"hookSpecificOutput":{"hookEventName":"<SessionStart\|UserPromptSubmit\|PostToolUse\|PreToolUse>","additionalContext":"<chuỗi>"}}` hợp lệ cho `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PreToolUse`, `SubagentStart`; `Stop`, `SessionEnd`, `PreCompact`, `PostCompact` không có `hookSpecificOutput` (binary có chuỗi "this event cannot emit additionalContext"). Có ngưỡng `additionalContextLimit` (mặc định 2.500 token, `0` tắt): quá ngưỡng thì văn bản được ghi ra đĩa và model chỉ thấy bản xem trước kèm hướng dẫn lấy lại. Không có phiên model nên chưa thấy được model đọc `PROBE-*-7391`. | Dùng cùng dạng stdout như bản Claude Code cho 4 sự kiện trên; nhưng **chưa được coi là đã kiểm chứng**. Khối trạng thái đầu phiên nên ngắn hơn 2.500 token hoặc chấp nhận bị cắt. Phải đo lại khi có đăng nhập. |
-| 3. Hook dừng lượt có giữ agent làm tiếp được không | **chưa xác định** (chỉ có schema) | [schema] `stop.command.input` có `stop_hook_active` (bắt buộc) và `last_assistant_message`; `stop.command.output` nhận `{"decision":"block","reason":"..."}` ("reason" bắt buộc khi `block`, ghi trong mô tả schema), ngoài ra `continue`, `stopReason`, `suppressOutput`, `systemMessage`. Chưa thấy model làm tiếp. Dự phòng đã khai báo: khoá cấu hình `notify` (có trong danh sách khoá của binary) gọi chương trình ngoài khi hết lượt, payload kebab-case (theo chuỗi trong binary): `type:"agent-turn-complete"`, `thread-id`, `turn-id`, `cwd`, `client`, `input-messages`, `last-assistant-message`; `notify` không giữ được agent. | Giả định hợp đồng giống Claude Code (chặn khi `stop_hook_active` false). Phải kiểm bằng một phiên thật trước khi dựa vào. |
-| 4. Thời gian tối đa mỗi hook | **đạt** (đã đo ở mức cấu hình; một phần ở mức hành vi) | [quan sát] `hooks/list`: không đặt `timeout` thì `timeoutSec` = 600 cho mọi sự kiện trừ `SessionEnd` = **1**. Đặt `"timeout": 7` thì `timeoutSec` = 7. Đặt `"timeout": 5` cho `SessionEnd` thì `timeoutSec` = 3 kèm cảnh báo `clamping SessionEnd hook timeout to 3s` (cũng hiện trong dòng JSONL của `exec`). Hành vi: ở lần `exec` đầu, probe `SessionEnd` (mặc định 1 s) ghi được tick 500 ms và không ghi được tick 1000 ms, tức bị cắt khoảng 1 s như bản Claude Code. Giới hạn 3 s đo ở mức cấu hình, không đo hành vi (hook bị bỏ qua vì chưa tin cậy ở lần chạy sau). | Giữ thiết kế Task 12: nộp ghi chú cuối phiên ở tiến trình tách rời, thoát ngay; có thể đặt `timeout` tối đa 3 cho `SessionEnd`. Các hook khác 600 s là dư, tự đặt `timeout` ngắn (vài giây) để không treo lượt. |
-| 5. Khai báo MCP server stdio | **đạt** | [quan sát] `codex mcp add hubprobe --env PROBE_OUT=<dir> -- bun <script>` ghi vào `<CODEX_HOME>/config.toml` bảng `[mcp_servers.hubprobe]` (`command`, `args`, bảng con `env`). `codex mcp list/get` đọc lại được. `mcpServerStatus/list` (app-server): `serverInfo.name:"probe-echo"`, `tools.probe_echo`; `mcp.log` của server giả ghi `initialize`, `notifications/initialized`, `tools/list`, `resources/templates/list`, `resources/list`. Thư mục làm việc của server = thư mục làm việc của phiên. Tool gọi `mcpServer/tool/call` có trong schema, chưa gọi. Phía model có thấy và gọi được tool hay không: [chưa xác định]. Server MCP của plugin khai báo ở `.mcp.json` trong gốc plugin: `${PLUGIN_ROOT}` KHÔNG được thay trong `args` của MCP (server thoát ngay: "connection closed: initialize response"); đường dẫn tuyệt đối chạy; đặt `"cwd":"."` thì cwd là gốc plugin và `./echo-mcp.ts` chạy. | `plugin/bin/mcp-bridge.ts` đã đọc địa chỉ/token từ thư mục cấu hình nên chỉ cần `command="bun"`, `args=["<đường dẫn tuyệt đối tới mcp-bridge.ts>"]`. Gói plugin cho Codex dùng `.mcp.json` với `"cwd":"."` (hoặc `[mcp_servers.<tên>]` do trình cài ghi đường dẫn tuyệt đối). Tên tool model thấy (có tiền tố `mcp__...` hay không) [chưa xác định]. |
+| 1. Hook đầu phiên / mỗi prompt / sau tool đọc-sửa file / dừng lượt / kết thúc phiên; cấu hình ở đâu; định dạng stdin | **đạt**, đủ năm sự kiện, cả năm đã thấy chạy thật (với model giả cục bộ) | [quan sát] `hooks/list` (app-server) đọc được hook trong `<CODEX_HOME>/hooks.json`; `codex exec` với model giả cục bộ chạy `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SessionEnd` và ghi stdin (xem "Hình dạng stdin"). [schema] `HookEventName` còn có `preModelRequest, postModelRequest, permissionRequest, preCompact, postCompact, subagentStart, subagentStop, interrupt`. Cấu hình đọc từ 4 nơi, [quan sát] qua `hooks/list`: `<CODEX_HOME>/hooks.json` (nguồn `user`), bảng `[[hooks.<Sự kiện>]]` trong `<CODEX_HOME>/config.toml` (nguồn `user`), `hooks/hooks.json` của plugin (nguồn `plugin`), `<repo>/.codex/hooks.json` (bị tắt tới khi repo được tin cậy). Nạp cùng lúc `hooks.json` và `config.toml` của một lớp thì có cảnh báo "prefer a single representation". **Hook chưa được tin cậy bị bỏ qua** im lặng (lần `exec` không bypass chỉ có hook `trusted` chạy); bypass bằng `--dangerously-bypass-hook-trust`. Matcher khớp theo `tool_name` bằng regex: `^Bash$` khớp shell; `Edit\|Write` khớp cả `apply_patch` (có bí danh, nhưng `tool_name` gửi vào hook vẫn là `apply_patch`). | `eventOf` ánh xạ `hook_event_name` 1-1 cho cả năm sự kiện chuẩn. Cần bước cài hook + cấp tin cậy (mục 8). Tên và hình dạng tool xem mục "Tên tool" dưới bảng. |
+| 2. Hook nào đưa văn bản vào ngữ cảnh model, định dạng stdout | **đạt** cho `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse` (với model giả cục bộ: thấy trong request mà model sẽ nhận, chưa thấy model thật đọc) | [quan sát, provider giả] Mỗi hook in `{"hookSpecificOutput":{"hookEventName":"<Sự kiện>","additionalContext":"PROBE-<SỰ KIỆN>-7391"}}`. Trong body request `POST /v1/responses` (mảng `input`), mỗi chuỗi là một message vai **`developer`**, kiểu `input_text`, nguyên văn không bọc: `SessionStart` ở vị trí 6 (sau message vai `user` chứa AGENTS.md + `<environment_context>` ở vị trí 5, trước prompt người dùng ở vị trí 7); `UserPromptSubmit` ở vị trí 8 (ngay sau prompt); `PreToolUse` nằm ngay sau `custom_tool_call` của lượt gọi tool, `PostToolUse` ngay sau đó và trước `custom_tool_call_output`. Cả ba lượt gọi tool (đọc, sửa, thêm file) đều có cả hai. [schema] ngưỡng `additionalContextLimit` (mặc định 2.500 token, `0` tắt): quá ngưỡng thì văn bản ghi ra đĩa và model chỉ thấy bản xem trước kèm hướng dẫn lấy lại (chưa thử). | Dùng cùng dạng stdout như bản Claude Code cho 4 sự kiện này. Khối trạng thái đầu phiên là message `developer` đứng trước prompt đầu tiên; recall mỗi prompt là message `developer` sau prompt. Giữ khối ngắn hơn 2.500 token. Hành vi với model thật vẫn nên kiểm một lần (mục "Chưa kiểm được"). |
+| 3. Hook dừng lượt có giữ agent làm tiếp được không | **đạt** (với model giả cục bộ) | [quan sát, provider giả] Lần 1 hook `Stop` in `{"decision":"block","reason":"PROBE-STOP-7391"}`: Codex gửi thêm request thứ hai tới provider; request đó chứa toàn bộ lịch sử cộng một message vai **`user`** ở cuối: `<hook_prompt hook_run_id="stop:5:<đường dẫn hooks.json>">PROBE-STOP-7391</hook_prompt>`. Stdin lần 1: `stop_hook_active:false`, `last_assistant_message:"FAKE-HELLO"`; lần 2 (sau khi model trả lời tiếp): `stop_hook_active:true`, `last_assistant_message:"FAKE-FINAL"`. Lần 2 probe không chặn nên phiên kết thúc (JSONL: hai `agent_message`, rồi `turn.completed`). Dự phòng khai báo, không cần nữa: khoá `notify` (payload kebab-case trong binary: `agent-turn-complete`, `thread-id`, `turn-id`, `cwd`, `client`, `input-messages`, `last-assistant-message`), không giữ được agent. | Hợp đồng giống Claude Code: chặn chỉ khi `stop_hook_active` là false để tránh vòng lặp; `reason` tới model như một message `user` bọc trong thẻ `<hook_prompt>`. |
+| 4. Thời gian tối đa mỗi hook | **đạt** (đã đo ở mức cấu hình; một phần ở mức hành vi) | [quan sát] `hooks/list`: không đặt `timeout` thì `timeoutSec` = 600 cho mọi sự kiện trừ `SessionEnd` = **1**. Đặt `"timeout": 7` thì `timeoutSec` = 7. Đặt `"timeout": 5` cho `SessionEnd` thì `timeoutSec` = 3 kèm cảnh báo `clamping SessionEnd hook timeout to 3s` (cũng hiện trong dòng JSONL của `exec`). Hành vi: ở lần `exec` đầu, probe `SessionEnd` (mặc định 1 s) ghi được tick 500 ms và không ghi được tick 1000 ms, tức bị cắt khoảng 1 s như bản Claude Code. Giới hạn 3 s đo cả hành vi (model giả): với `timeout` 3, probe ghi tick 0,5 … 2,5 s và không ghi tick 3,0 s. | Giữ thiết kế Task 12: nộp ghi chú cuối phiên ở tiến trình tách rời, thoát ngay; có thể đặt `timeout` tối đa 3 cho `SessionEnd`. Các hook khác 600 s là dư, tự đặt `timeout` ngắn (vài giây) để không treo lượt. |
+| 5. Khai báo MCP server stdio | **đạt** | [quan sát] `codex mcp add hubprobe --env PROBE_OUT=<dir> -- bun <script>` ghi vào `<CODEX_HOME>/config.toml` bảng `[mcp_servers.hubprobe]` (`command`, `args`, bảng con `env`). `codex mcp list/get` đọc lại được. `mcpServerStatus/list` (app-server): `serverInfo.name:"probe-echo"`, `tools.probe_echo`; `mcp.log` của server giả ghi `initialize`, `notifications/initialized`, `tools/list`, `resources/templates/list`, `resources/list`. Thư mục làm việc của server = thư mục làm việc của phiên. Tool gọi `mcpServer/tool/call` có trong schema, chưa gọi. Phía model [quan sát, provider giả]: model gọi được tool qua JS `tools.mcp__hubprobe__probe_echo({text:"hi"})`; Codex chạy server, trả `echo: hi`; hook `PreToolUse`/`PostToolUse` thấy `tool_name:"mcp__hubprobe__probe_echo"`. Server MCP của plugin khai báo ở `.mcp.json` trong gốc plugin: `${PLUGIN_ROOT}` KHÔNG được thay trong `args` của MCP (server thoát ngay: "connection closed: initialize response"); đường dẫn tuyệt đối chạy; đặt `"cwd":"."` thì cwd là gốc plugin và `./echo-mcp.ts` chạy. | `plugin/bin/mcp-bridge.ts` đã đọc địa chỉ/token từ thư mục cấu hình nên chỉ cần `command="bun"`, `args=["<đường dẫn tuyệt đối tới mcp-bridge.ts>"]`. Gói plugin cho Codex dùng `.mcp.json` với `"cwd":"."` (hoặc `[mcp_servers.<tên>]` do trình cài ghi đường dẫn tuyệt đối). Tên tool: `mcp__<server>__<tool>`. |
 | 6. File hướng dẫn, skill, prompt | **đạt** cho AGENTS.md và skill; prompt tuỳ chỉnh không nạp | [quan sát] `codex debug prompt-input` (không cần đăng nhập, không gọi model) in ra danh sách đầu vào model thấy: `<CODEX_HOME>/AGENTS.md` rồi `--- project-doc ---` rồi `<repo>/AGENTS.md`, đều trong một khối `# AGENTS.md instructions for <cwd>` (vai `user`). Skill (mô tả hiện trong danh sách skill, vai `developer`) nạp từ `<CODEX_HOME>/skills/<tên>/SKILL.md`, `<repo>/.agents/skills/<tên>/SKILL.md` và từ plugin `skills/`. `<CODEX_HOME>/prompts/pp.md` thì không xuất hiện trong đầu vào model (mục `prompts` không được nạp như văn bản; có thể là lệnh slash, chưa thử). Khoá cấu hình liên quan trong binary: `project_doc_max_bytes`, `project_doc_fallback_filenames`; chuỗi `AGENTS.override.md` có trong binary, chưa thử. | Hướng dẫn cho agent đặt ở `AGENTS.md` (repo, tên chuẩn) và/hoặc skill `SKILL.md`; không cần hook để có chỉ dẫn tĩnh. Không phụ thuộc prompt tuỳ chỉnh. |
 | 7. `session_id` và thư mục làm việc trong dữ liệu hook | **đạt** | [quan sát] Stdin thật của cả ba hook có `session_id` (cùng một UUID với `thread_id` trong sự kiện `thread.started` của `exec`) và `cwd`; còn có `transcript_path`, `model`, `permission_mode`. `turn_id` có ở `UserPromptSubmit` (và theo schema ở `PreToolUse`/`PostToolUse`/`Stop`) nhưng không có ở `SessionStart`/`SessionEnd`. `cwd` là đường dẫn đã giải symlink (`/private/tmp/...` khi truyền `/tmp/...`). | Cùng tên trường với Claude Code (`session_id`, `cwd`, `prompt`); `sessionId`/`cwd`/`prompt` của adapter dùng lại được. Chuẩn hoá `cwd` bằng `realpath` khi so với đường dẫn người dùng nhập. |
-| 8. Cài gói cho Codex không sửa tay cấu hình của người dùng | **đạt một phần**: plugin cài được bằng lệnh, nhưng hook của plugin vẫn phải được cấp tin cậy | [quan sát] `codex plugin marketplace add <thư mục>` (nguồn local, có `.agents/plugins/marketplace.json`) rồi `codex plugin add <plugin>@<marketplace>` cài vào `<CODEX_HOME>/plugins/cache/<marketplace>/<plugin>/<phiên bản>/`, và Codex tự ghi `[marketplaces.*]` và `[plugins."<plugin>@<marketplace>"] enabled = true` vào `config.toml`. Plugin có `.codex-plugin/plugin.json` (`name`, `version`, `description`, `skills`, `hooks`, `mcpServers`): skill của plugin xuất hiện trong `prompt-input`; hook của plugin hiện trong `hooks/list` với nguồn `plugin`, `${PLUGIN_ROOT}` được thay thành thư mục cache; MCP của plugin chạy (xem mục 5). Sau `plugin add`, hook plugin ở trạng thái `untrusted`. Cấp tin cậy = ghi `[hooks.state."<key>"] trusted_hash = "<currentHash>"` vào `config.toml` (hook người dùng: dùng `currentHash` nguyên văn → `trusted`; hook plugin: `currentHash` có dạng `<a>/<b>`, ghi `trusted_hash = "<a>"` và `trusted_content_hash = "<b>"` → `trusted`; ghi cả chuỗi `<a>/<b>` vào `trusted_hash` thì ra `modified`). Giao diện TUI cũng có bước duyệt hook. Repo cần `[projects."<đường dẫn>"] trust_level = "trusted"` (hoặc `codex exec --trust`) thì hook/MCP cấp dự án `.codex/` mới chạy. Bản ghi tin cậy khi cài qua TUI hoặc cách khác ngoài ghi tay: [chưa xác định]. | Phương án cài chính: gói plugin Codex (`.codex-plugin/plugin.json` + `hooks/hooks.json` + `.mcp.json` + `skills/`) và một lệnh `codex plugin marketplace add` + `codex plugin add`; hướng dẫn người dùng duyệt hook trong TUI (hoặc ghi `hooks.state` qua `config/batchWrite` của app-server — chưa thử). Không dùng `--dangerously-bypass-hook-trust` cho người dùng thật. |
+| 8. Cài gói cho Codex không sửa tay cấu hình của người dùng | **đạt một phần**: plugin cài được bằng lệnh, nhưng hook của plugin vẫn phải được cấp tin cậy | [quan sát] `codex plugin marketplace add <thư mục>` (nguồn local, có `.agents/plugins/marketplace.json`) rồi `codex plugin add <plugin>@<marketplace>` cài vào `<CODEX_HOME>/plugins/cache/<marketplace>/<plugin>/<phiên bản>/`, và Codex tự ghi `[marketplaces.*]` và `[plugins."<plugin>@<marketplace>"] enabled = true` vào `config.toml`. Plugin có `.codex-plugin/plugin.json` (`name`, `version`, `description`, `skills`, `hooks`, `mcpServers`): skill của plugin xuất hiện trong `prompt-input`; hook của plugin hiện trong `hooks/list` với nguồn `plugin`, `${PLUGIN_ROOT}` được thay thành thư mục cache; MCP của plugin chạy (xem mục 5). Sau `plugin add`, hook plugin ở trạng thái `untrusted`. Cấp tin cậy = ghi `[hooks.state."<key>"] trusted_hash = "<currentHash>"` vào `config.toml` (hook người dùng: dùng `currentHash` nguyên văn → `trusted`; hook plugin: `currentHash` có dạng `<a>/<b>`, ghi `trusted_hash = "<a>"` và `trusted_content_hash = "<b>"` → `trusted`; ghi cả chuỗi `<a>/<b>` vào `trusted_hash` thì ra `modified`). Giao diện TUI cũng có bước duyệt hook. Repo cần `[projects."<đường dẫn>"] trust_level = "trusted"` (hoặc `codex exec --trust`) thì hook/MCP cấp dự án `.codex/` mới chạy. Không cần sửa tay: app-server `config/batchWrite` với `keyPath:"hooks.state"`, `mergeStrategy:"upsert"` ghi được `trusted_hash` (thử với hook người dùng, tất cả thành `trusted`; xem "Cấu hình mẫu"). | Phương án cài chính: gói plugin Codex (`.codex-plugin/plugin.json` + `hooks/hooks.json` + `.mcp.json` + `skills/`) và một lệnh `codex plugin marketplace add` + `codex plugin add`; bộ cài chạy `codex app-server` (stdio), gọi `hooks/list` rồi `config/batchWrite` để cấp tin cậy cho đúng các hook của gói (hash đổi khi hook đổi nên chạy lại sau mỗi lần nâng cấp); hoặc người dùng duyệt trong TUI. Không dùng `--dangerously-bypass-hook-trust` cho người dùng thật. |
 
 ## Hình dạng stdin (chỉ tên trường, giá trị giả)
 
-Thấy thật ([quan sát], `codex exec`, `--dangerously-bypass-hook-trust`):
+Thấy thật (`codex exec`, chạy với model giả cục bộ, hook được cấp tin cậy):
 
-- `SessionStart`: `{session_id, transcript_path, cwd, hook_event_name:"SessionStart", model, permission_mode:"bypassPermissions", source:"startup"}`. Không có `prompt`, không có `turn_id`.
+- `SessionStart`: `{session_id, transcript_path, cwd, hook_event_name:"SessionStart", model, permission_mode, source:"startup"}`. Không có `prompt`, không có `turn_id`.
 - `UserPromptSubmit`: `{session_id, turn_id, transcript_path, cwd, hook_event_name:"UserPromptSubmit", model, permission_mode, prompt:"<nguyên văn>"}`.
-- `SessionEnd`: `{session_id, transcript_path, cwd, hook_event_name:"SessionEnd", reason:"other"}` (schema chỉ liệt kê `other`).
-
-Chỉ ở mức [schema] (chưa thấy chạy):
-
-- `PostToolUse`: `{session_id, turn_id, transcript_path, cwd, hook_event_name:"PostToolUse", model, permission_mode, tool_name, tool_input, tool_response, tool_use_id}` (+ `agent_id`, `agent_type` tuỳ chọn).
-- `PreToolUse`: như trên nhưng không có `tool_response`.
+- `PreToolUse`: `{session_id, turn_id, transcript_path, cwd, hook_event_name:"PreToolUse", model, permission_mode, tool_name, tool_input, tool_use_id}`.
+- `PostToolUse`: như `PreToolUse` cộng `tool_response`.
 - `Stop`: `{session_id, turn_id, transcript_path, cwd, hook_event_name:"Stop", model, permission_mode, stop_hook_active, last_assistant_message}`.
-- `SessionStart.source` ∈ `startup|resume|clear|compact|fork`; `permission_mode` ∈ `default|acceptEdits|plan|dontAsk|bypassPermissions`; `transcript_path` có thể là `null`.
+- `SessionEnd`: `{session_id, transcript_path, cwd, hook_event_name:"SessionEnd", reason:"other"}`.
+- `permission_mode` thấy là `bypassPermissions` (do `approval_policy = "never"` + `sandbox_mode = "danger-full-access"` của cấu hình thử).
 
-Stdout (schema): `{continue, stopReason, suppressOutput, systemMessage}` dùng chung; `decision:"block"` + `reason` cho `Stop`, `UserPromptSubmit`, `PostToolUse`, `SubagentStop`; `PreToolUse` dùng `hookSpecificOutput.permissionDecision` (`allow|deny|ask`) + `permissionDecisionReason`, hoặc `decision` (`approve|block`).
+Chỉ ở mức [schema]: `SessionStart.source` ∈ `startup|resume|clear|compact|fork`; `permission_mode` ∈ `default|acceptEdits|plan|dontAsk|bypassPermissions`; `transcript_path` có thể là `null`; `agent_id`, `agent_type` tuỳ chọn.
 
-## Cấu hình mẫu (đã được `hooks/list` và `mcp list` chấp nhận)
+Stdout: `{continue, stopReason, suppressOutput, systemMessage}` dùng chung; `decision:"block"` + `reason` cho `Stop` (đã thấy), `UserPromptSubmit`, `PostToolUse`, `SubagentStop` (schema); `PreToolUse` dùng `hookSpecificOutput.permissionDecision` (`allow|deny|ask`) + `permissionDecisionReason`, hoặc `decision` (`approve|block`) (schema).
+
+## Tên tool và đường dẫn file trong hook (quan sát, model giả cục bộ)
+
+Model gọi tool qua một tool tự do `exec` (JavaScript) với các tool lồng bên trong (`tools.exec_command(...)`, `tools.apply_patch(...)`, `tools.mcp__<server>__<tool>(...)`). Hook **không** chạy cho `exec` bọc ngoài mà chạy cho từng tool lồng, mỗi cái một cặp `PreToolUse`/`PostToolUse`:
+
+| hành động | `tool_name` | `tool_input` | `tool_response` (PostToolUse) |
+|---|---|---|---|
+| chạy lệnh shell (ví dụ `cat notes.txt`) | `Bash` | `{command:"cat notes.txt"}` (chuỗi lệnh, tên tham số của tool là `cmd` nhưng hook thấy `command`) | chuỗi: đầu ra thô (`"dummy\n"`) |
+| sửa file có sẵn | `apply_patch` | `{command:"*** Begin Patch\n*** Update File: notes.txt\n@@\n-dummy\n+dummy edited\n*** End Patch\n"}` | chuỗi: `Exit code: 0 / Wall time: ... / Output: / Success. Updated the following files: / M notes.txt` |
+| thêm file | `apply_patch` | `{command:"*** Begin Patch\n*** Add File: sub/new.txt\n+hello new\n*** End Patch\n"}` | `... A sub/new.txt` |
+| tool MCP | `mcp__<server>__<tool>` (ví dụ `mcp__hubprobe__probe_echo`) | đối số JSON của tool (`{text:"hi"}`) | đối tượng `{content:[{type:"text",text:"echo: hi"}]}` |
+
+Hệ quả:
+
+- **Sửa file nhận biết được**: lọc `tool_name === "apply_patch"` (matcher `apply_patch` hoặc bí danh `Edit|Write`). Đường dẫn nằm trong `tool_input.command`, ở các dòng `*** Add File: <p>`, `*** Update File: <p>`, `*** Delete File: <p>` và `*** Move to: <p>` (thấy `Add` và `Update`; `Delete` và `Move to` theo định dạng patch chưa thử). Đường dẫn là tương đối với `cwd` của hook (`notes.txt`, `sub/new.txt`); `tool_response` cũng liệt kê file với tiền tố `M`/`A`. Sự kiện JSONL của `exec` (`file_change`) có đường dẫn tuyệt đối, nhưng đó không phải dữ liệu hook.
+- **Đọc file không nhận biết được một cách tin cậy**: không có tool "đọc file" riêng. Đọc đi qua `Bash` với `tool_input.command` là chuỗi lệnh tự do. Chỉ đoán được đường dẫn bằng cách phân tích lệnh (`cat x`, `sed -n ... x`, `head x`, `rg ... x`), và lệnh như `python -c`/pipe/glob thì mất. Gợi ý khi đọc file kiểu Claude Code (`Read`) phải coi là **không có** trên Codex; nếu vẫn muốn, chỉ làm theo kiểu best-effort từ `Bash` và chấp nhận bỏ sót. Sửa file bằng lệnh shell (`sed -i`, `>`, `tee`) cũng không qua `apply_patch`, nên nhật ký sửa chỉ đầy đủ với `apply_patch`.
+
+## Cấu hình mẫu (đã được `hooks/list` và `codex exec` chấp nhận)
 
 `<CODEX_HOME>/hooks.json` (cùng hình dạng với Claude Code; `timeout` tính bằng giây):
 
@@ -85,14 +100,14 @@ Stdout (schema): `{continue, stopReason, suppressOutput, systemMessage}` dùng c
 {
   "hooks": {
     "SessionStart": [{ "hooks": [{ "type": "command", "command": "bun <đường dẫn>/probe.ts SessionStart", "timeout": 7 }] }],
-    "PostToolUse": [{ "matcher": "apply_patch|Edit|Write|Read", "hooks": [{ "type": "command", "command": "bun <đường dẫn>/probe.ts PostToolUse" }] }]
+    "PostToolUse": [{ "matcher": "apply_patch", "hooks": [{ "type": "command", "command": "bun <đường dẫn>/probe.ts PostToolUse" }] }]
   }
 }
 ```
 
 Tương đương trong `config.toml`: `[[hooks.UserPromptSubmit]]` rồi `[[hooks.UserPromptSubmit.hooks]]` với `type = "command"`, `command = "..."`, `timeout = 3`.
 
-Cấp tin cậy (`config.toml`):
+Cấp tin cậy cho hook. Bản ghi tay trong `config.toml`:
 
 ```toml
 [hooks.state."<key hook từ hooks/list>"]
@@ -103,6 +118,22 @@ trusted_hash = "<currentHash>"
 
 [projects."<đường dẫn repo>"]
 trust_level = "trusted"
+```
+
+`<key>` và `<currentHash>` lấy từ phản hồi `hooks/list` (`key`, `currentHash`); hash đổi khi lệnh hoặc matcher của hook đổi (hook về lại `modified`/`untrusted`). Cách không sửa tay: gọi `codex app-server` (stdio JSON-RPC) `hooks/list` rồi `config/batchWrite` với `{"edits":[{"keyPath":"hooks.state","mergeStrategy":"upsert","value":{"<key>":{"trusted_hash":"<currentHash>"}}}]}`; đã thử trong cấu hình tạm: `status:"ok"`, tất cả hook thành `trusted`.
+
+Model giả cục bộ (chỉ để đo; không phải cấu hình cho người dùng), `config.toml`:
+
+```toml
+model = "gpt-6.1-sol"
+model_provider = "fake"
+[model_providers.fake]
+name = "fake"
+base_url = "http://127.0.0.1:<cổng>/v1"
+requires_openai_auth = false
+supports_websockets = false
+request_max_retries = 0
+stream_max_retries = 0
 ```
 
 MCP stdio:
@@ -129,27 +160,36 @@ Plugin (`<gốc>/.agents/plugins/marketplace.json` và `<gốc>/plugins/<tên>/.
 
 ## Codex có / Codex không có (so với plugin Claude Code)
 
-Codex có (khai báo hoặc quan sát; ghi rõ mức):
+Mức bằng chứng: "[giả]" = thấy trong request gửi cho provider giả cục bộ, chưa thấy với model thật.
 
-- Hook đầu phiên (`SessionStart`) [quan sát], cho phép trả `additionalContext` [schema]: khối trạng thái đầu phiên khả thi, chưa chứng minh model đọc được.
-- Hook mỗi prompt (`UserPromptSubmit`) với trường `prompt` [quan sát], `additionalContext` [schema]: recall mỗi prompt khả thi.
-- Hook `Stop` với `stop_hook_active` và `decision:"block"` [schema]: hỏi ghi chú khi dừng lượt khả thi nếu phiên thật xác nhận.
-- Hook `SessionEnd` [quan sát]: ghi chú tự động cuối phiên khả thi, ngân sách 1 s mặc định, tối đa 3 s.
-- Tool MCP qua stdio [quan sát phía Codex; phía model chưa đo], hướng dẫn qua `AGENTS.md` và skill [quan sát], cài bằng plugin bằng lệnh [quan sát].
+Codex có:
 
-Codex không có / chưa có:
+- Khối trạng thái đầu phiên: `SessionStart` + `additionalContext` tới model dưới dạng message `developer` trước prompt đầu [giả].
+- Recall mỗi prompt: `UserPromptSubmit` có trường `prompt`, `additionalContext` tới model dưới dạng message `developer` ngay sau prompt [giả].
+- Nhật ký sửa file: `PostToolUse` với `tool_name:"apply_patch"`, đường dẫn trong các dòng `*** Add/Update File:` của `tool_input.command` [giả]. Chỉ phủ sửa bằng `apply_patch`, không phủ sửa bằng lệnh shell.
+- Hỏi ghi chú khi dừng lượt: `Stop` + `decision:"block"` giữ agent làm tiếp, `reason` tới model như message `user` bọc `<hook_prompt>`, `stop_hook_active` true ở lần sau [giả].
+- Ghi chú tự động cuối phiên: `SessionEnd` chạy, ngân sách mặc định 1 s, tối đa 3 s (đã thấy tick 2,5 s được ghi và tick 3,0 s thì không, với `timeout` 3).
+- Tool MCP stdio: model gọi được (JS `tools.mcp__<server>__<tool>`), Codex nối server, hook thấy `tool_name` dạng `mcp__<server>__<tool>` [giả]. `AGENTS.md` và skill nạp như mô tả ở mục 6.
 
-- Gợi ý khi đọc file và nhật ký sửa file kiểu `Read|Edit|Write`: [chưa xác định]. `PostToolUse` có trong schema nhưng tên tool thật (`apply_patch`, tool shell) chưa đo; việc đọc file đi qua shell nên không có tín hiệu "đọc file" riêng. Coi là không có cho tới khi đo được.
-- Hook không cần cấp tin cậy: không có. Hook chưa tin cậy bị bỏ qua im lặng (không có lỗi trong đầu ra `exec`).
+Codex không có:
+
+- Gợi ý khi đọc file: không có tool đọc file; chỉ có `Bash` với lệnh tự do, đường dẫn không lấy lại được một cách tin cậy. Coi là không có (chỉ làm best-effort nếu muốn).
+- Nhật ký cho sửa file bằng lệnh shell: không nhận biết được.
+- Hook không cần cấp tin cậy: không có; hook chưa tin cậy bị bỏ qua im lặng.
 - `${PLUGIN_ROOT}` trong `args` của `.mcp.json` plugin: không được thay thế (dùng `cwd:"."` hoặc đường dẫn tuyệt đối).
 - Hook cấp dự án `.codex/hooks.json` khi repo chưa được tin cậy: bị tắt.
 - Prompt tuỳ chỉnh trong `<CODEX_HOME>/prompts/`: không thấy trong đầu vào model.
 
+## Codex đọc gì ngoài `CODEX_HOME`
+
+Các lệnh Codex đọc thư mục `~/.agents/` của người dùng ngay cả khi `CODEX_HOME` là thư mục tạm (chưa đọc nội dung, chỉ thấy tên trong đầu ra): skill người dùng (`~/.agents/skills`, theo chuỗi `.agents/skills` trong binary và danh sách skill trong `prompt-input`) và marketplace plugin `~/.agents/plugins/marketplace.json` (hiện ra trong `codex plugin list`). Phép đo hook, tool, MCP và trình cài plugin ở trên không phụ thuộc vào các thư mục đó (`hooks/list` chỉ liệt kê hook thử, request tới provider giả chứa thêm danh sách skill của người dùng nhưng đó không phải điều đang đo). Với người dùng thật, `CODEX_HOME` không cô lập hoàn toàn.
+
 ## Chưa kiểm được
 
-- Mọi thứ cần model trả lời, vì không có đăng nhập trong cấu hình tạm: văn bản `additionalContext` có tới model không (mục 2), `Stop` với `decision:"block"` có giữ agent làm tiếp không (mục 3), `PostToolUse`/`PreToolUse` chạy khi nào, `tool_name` và `tool_input` thật của sửa file và đọc file (mục 1), tên tool MCP model thấy và việc model gọi được (mục 5). Cần chủ máy cho phép chạy một phiên với đăng nhập thật (hoặc cung cấp cách đăng nhập vào cấu hình tạm), hoặc cho phép dùng nhà cung cấp model giả cục bộ.
-- Hành vi cắt của `SessionEnd` ở mức 3 s (mới đo cấu hình), và `SessionEnd.reason` ngoài `other`.
-- Hook ở cấp dự án khi repo đã được tin cậy; `AGENTS.override.md`; prompt tuỳ chỉnh như lệnh slash.
-- Cấp tin cậy hook qua `config/batchWrite` của app-server hoặc qua TUI (chỉ mới thử ghi tay `hooks.state` trong cấu hình tạm); `plugin add` có tự cấp tin cậy khi dùng nguồn Git hay marketplace từ xa không.
-- Hành vi của `notify` (chỉ có tên khoá và danh sách trường trong binary).
+- Mọi điều ở mục 2 và 3 và bảng tên tool mới đo với **provider giả cục bộ** (cùng dạng wire Responses API, model khai báo `gpt-6.1-sol`), không phải model thật. Thứ tự message, vai và hành vi chặn `Stop` do Codex quyết định phía máy khách nên khả năng cao đúng với model thật; nhưng việc model thật có đọc/nghe theo văn bản đó, và lệnh model thật thực sự gọi (ví dụ đọc file bằng `cat` hay `sed -n`, có dùng `apply_patch` hay không) chưa đo. Cần một phiên đăng nhập thật nếu muốn xác nhận.
+- Hình dạng `tool_input` khi model dùng `apply_patch` với `*** Delete File:` hoặc `*** Move to:`; sửa file bằng lệnh shell; `PreToolUse` trả `permissionDecision`/`updatedInput`; `additionalContextLimit` vượt ngưỡng; `PostToolUse` với `updatedMCPToolOutput`.
+- `SessionEnd.reason` ngoài `other`; `SessionStart.source` ngoài `startup`.
+- Hook cấp dự án khi repo đã được tin cậy; `AGENTS.override.md`; prompt tuỳ chỉnh như lệnh slash.
+- Cấp tin cậy qua TUI; `plugin add` có tự cấp tin cậy khi dùng nguồn Git hay marketplace từ xa không (với nguồn local thì không: hook plugin ra `untrusted`); `config/batchWrite` đã thử cho hook người dùng, chưa thử cho hook plugin (hash `<a>/<b>`).
+- Hành vi của `notify` (không cần nữa vì `Stop` đạt).
 - Windows/Linux: chỉ đo trên macOS x64.
