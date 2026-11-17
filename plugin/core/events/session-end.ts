@@ -24,7 +24,7 @@ export async function onSessionEnd(a: AgentAdapter, input: any): Promise<null> {
  * no hook budget here), each on its own so one failing repo does not stop the others.
  */
 export async function runSessionEndJob(cwd: string, sessionId: string): Promise<void> {
-  const repos = await touchedRepos(cwd, sessionId, Infinity);
+  const repos = await touchedRepos(cwd, sessionId);
   await Promise.all(repos.map((ctx) => endRepo(ctx, sessionId).catch(() => {})));
 }
 

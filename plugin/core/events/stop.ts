@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { engineModule } from "../config.ts";
-import { outboxAdd, outboxFlush, safeSessionId, updateJournal, type Journal } from "../journal.ts";
+import { loadJournal, outboxAdd, outboxFlush, safeSessionId, updateJournal, type Journal } from "../journal.ts";
 import { realPath, resolveRepo, type RepoContext } from "../repo.ts";
 import { sessionRoots } from "../session-index.ts";
 import type { NoteRefs, NoteSections, WorkNoteInput } from "../types.ts";
@@ -101,7 +101,7 @@ export const withNoteFields = (j: Journal): Journal => ({ ...j, noted_files: j.n
  * Submits the note file the agent wrote for this session: its sections plus the mechanical references,
  * secrets masked, cut to the limit. True when a note was queued or sent.
  */
-export async function collectPendingNote(ctx: RepoContext, j: Journal): Promise<boolean> {
+export async function collectPendingNote(ctx: RepoContext, j: Journal, flush = true): Promise<boolean> {
   const file = pendingNoteFile(ctx, j.session_id);
   let raw: string;
   try { raw = readFileSync(file, "utf8"); } catch { return false; }
@@ -122,7 +122,7 @@ export async function collectPendingNote(ctx: RepoContext, j: Journal): Promise<
   outboxAdd(ctx, note);
   rmSync(file, { force: true });
   markNoted(ctx, j, work);
-  await outboxFlush(ctx);
+  if (flush) await outboxFlush(ctx);
   return true;
 }
 
@@ -165,32 +165,97 @@ export function workNoteAskFor(due: DueNote[], now: Date): string | null {
   ].join("\n");
 }
 
-/** How many repos one stop handles: each costs git processes, and the stop has 2 seconds in all (R17, R27). */
+/** How many repos one ask names: each costs git processes, and the stop has 2 seconds in all (R17, R27). */
 export const MAX_REPOS_PER_STOP = 5;
 
-/**
- * The repos of this session the hub knows: the session folder's repo, then the roots the session touched, most recent
- * first, each once, at most `limit`. A root that is gone or that cannot be resolved is skipped.
- */
-export async function touchedRepos(cwd: string, sessionId: string, limit: number): Promise<RepoContext[]> {
-  const out: RepoContext[] = [];
+/** A root of this session, known without any process: where its journal and note file live, when it was last touched. */
+type Touched = { root: string; workdir: string; touchedAt: string; resolved?: RepoContext };
+
+/** Only the workdir is needed to read a journal or find a note file; same rule as repo.ts. */
+const lightContext = (t: Touched) => ({ root: t.root, workdir: t.workdir }) as RepoContext;
+
+/** The session folder's repo (already resolved, may be null) and every existing root in the session index, each once. */
+function touchedRoots(own: RepoContext | null, sessionId: string): Touched[] {
+  const index = sessionRoots(sessionId).map((r) => ({ root: realPath(r.root), touchedAt: r.touched_at }));
+  const out: Touched[] = [];
   const seen = new Set<string>();
-  const add = (ctx: RepoContext | null) => {
-    if (!ctx || out.length >= limit) return;
-    const keys = [realPath(ctx.root), resolve(ctx.workdir)]; // a shared workdir is one journal
-    if (keys.some((k) => seen.has(k))) return;
-    keys.forEach((k) => seen.add(k));
-    out.push(ctx);
+  const add = (root: string, touchedAt: string, resolved?: RepoContext) => {
+    const workdir = resolve(resolved?.workdir ?? (process.env.CTXHUB_WORKDIR || join(root, ".ctxhub")));
+    if (seen.has(root) || seen.has(workdir) || !existsSync(root)) return; // a shared workdir is one journal
+    seen.add(root);
+    seen.add(workdir);
+    out.push({ root, workdir, touchedAt, resolved });
   };
-  add(await resolveRepo(cwd));
-  const roots = sessionRoots(sessionId).map((r) => realPath(r.root)).filter((r) => !seen.has(r) && existsSync(r));
-  for (let i = 0; i < roots.length && out.length < limit; ) {
-    const batch = roots.slice(i, i + limit - out.length);
-    i += batch.length;
-    (await Promise.all(batch.map((root) => resolveRepo(root)))).forEach(add);
+  if (own) {
+    const root = realPath(own.root);
+    add(root, index.find((r) => r.root === root)?.touchedAt ?? "", own);
   }
+  for (const r of index) add(r.root, r.touchedAt);
   return out;
 }
 
-export const sessionRepos = (cwd: string, sessionId: string): Promise<RepoContext[]> =>
-  touchedRepos(cwd, sessionId, MAX_REPOS_PER_STOP);
+const contextOf = async (t: Touched): Promise<RepoContext | null> => t.resolved ?? (t.resolved = (await resolveRepo(t.root)) ?? undefined) ?? null;
+
+/** Every repo of this session the hub knows (session folder's first), no cap: for the session-end job. */
+export async function touchedRepos(cwd: string, sessionId: string): Promise<RepoContext[]> {
+  const roots = touchedRoots(await resolveRepo(cwd), sessionId);
+  return (await Promise.all(roots.map(contextOf))).filter((c): c is RepoContext => c !== null);
+}
+
+/** Edited files the journal has not seen in a note yet: a candidate for the ask, found without git. */
+function hasUnnotedEdits(j: Journal): boolean {
+  const noted = new Set(j.noted_files ?? []);
+  return j.edited.some((f) => !noted.has(f));
+}
+
+const askedAt = (j: Journal): number => {
+  const t = j.last_note_at ? Date.parse(j.last_note_at) : NaN;
+  return Number.isFinite(t) ? t : -Infinity;
+};
+
+/**
+ * What one stop does for every repo of the session:
+ * - submits (queues) the pending note file of every touched repo, no cap; the network send is left to `flush`;
+ * - unless `active`, finds the repos due for an ask, at most `MAX_REPOS_PER_STOP`: repos with un-noted edits (and the
+ *   session folder's repo, which may have only commits) whose last ask is 30 minutes or more ago, never asked first,
+ *   then the longest ago, then the most recent work. A session commit in another repo without an edit is left to the
+ *   automatic note at session end.
+ */
+export async function stopWork(cwd: string, sessionId: string, active: boolean, now: Date): Promise<{ due: DueNote[]; flush: () => Promise<void> }> {
+  const own = await resolveRepo(cwd);
+  const roots = touchedRoots(own, sessionId);
+  const collected: RepoContext[] = [];
+  await Promise.all(roots.map(async (t) => {
+    try {
+      if (!existsSync(pendingNoteFile(lightContext(t), sessionId))) return;
+      const ctx = await contextOf(t);
+      const j = ctx && loadJournal(ctx, sessionId);
+      if (ctx && j && await collectPendingNote(ctx, j, false)) collected.push(ctx);
+    } catch { /* one repo failing does not stop the others */ }
+  }));
+  const flush = async () => { await Promise.all(collected.map((ctx) => outboxFlush(ctx))); };
+  if (active) return { due: [], flush };
+
+  const ownRoot = own && realPath(own.root);
+  const candidates = roots
+    .map((t) => ({ t, j: loadJournal(lightContext(t), sessionId) }))
+    .filter((c): c is { t: Touched; j: Journal } => c.j !== null && (c.t.root === ownRoot || hasUnnotedEdits(c.j)))
+    .filter((c) => now.getTime() - askedAt(c.j) >= NOTE_INTERVAL_MS)
+    .sort((a, b) => askedAt(a.j) - askedAt(b.j) || b.t.touchedAt.localeCompare(a.t.touchedAt));
+  const due: DueNote[] = [];
+  for (let i = 0; i < candidates.length && due.length < MAX_REPOS_PER_STOP; ) {
+    const batch = candidates.slice(i, i + MAX_REPOS_PER_STOP - due.length);
+    i += batch.length;
+    const found = await Promise.all(batch.map(async ({ t }) => {
+      try {
+        const ctx = await contextOf(t);
+        const j = ctx && loadJournal(ctx, sessionId);
+        return ctx && j ? await dueNote(ctx, j, now) : null;
+      } catch {
+        return null;
+      }
+    }));
+    due.push(...found.filter((d): d is DueNote => d !== null));
+  }
+  return { due, flush };
+}

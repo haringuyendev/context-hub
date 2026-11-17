@@ -90,7 +90,7 @@ Biến môi trường khác: `CTXHUB_WORKDIR` (thư mục thay cho `<repo>/.ctxh
 Mở Claude Code ở thư mục cha (ví dụ chứa nhiều checkout) vẫn được:
 - Mỗi file agent đọc/sửa được tính cho repo gần nhất chứa file đó: nhật ký phiên nằm ở `<repo>/.ctxhub/sessions/<session_id>.json` của chính repo ấy. Danh sách repo phiên đã chạm nằm ở `~/.config/ctxhub/sessions/<session_id>.json`.
 - Khi dừng lượt, hook nộp file ghi chú đang chờ của từng repo và, nếu có repo có việc chưa ghi chú, chặn dừng một lần duy nhất với một yêu cầu: mỗi repo một dòng gồm `project/repo`, số file và đường dẫn file ghi chú của repo đó (`<repo>/.ctxhub/notes/<session_id>.md`).
-- Mỗi lần dừng lượt xử lý tối đa 5 repo, repo vừa chạm gần nhất trước; repo còn lại chờ lần dừng sau hoặc ghi chú tự động cuối phiên.
+- File ghi chú đã viết của mọi repo được nộp ở mỗi lần dừng lượt, không giới hạn. Một yêu cầu nêu tối đa 5 repo, chỉ repo có file đã sửa chưa ghi chú và đã quá 30 phút từ lần hỏi trước; repo chưa hỏi lần nào trước, rồi repo hỏi lâu nhất. Repo còn lại tới lượt ở lần dừng sau; commit ở repo khác mà không sửa file qua tool thì vào ghi chú tự động cuối phiên.
 - Khi kết thúc phiên, mọi repo phiên đã chạm (không giới hạn 5) được nộp file ghi chú đang chờ, rồi ghi một ghi chú tự động cho việc chưa ghi chú.
 
 ## Cài cho BA (Claude Desktop)

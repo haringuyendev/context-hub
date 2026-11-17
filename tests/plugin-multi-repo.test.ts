@@ -309,6 +309,61 @@ describe("work notes for every touched repo", () => {
     expect(journalOf(roots[0]).last_note_at).toBeUndefined();
   }, 30000);
 
+  test("five repos that were only read do not push out the repo that was edited", async () => {
+    const readOnly: string[] = [];
+    for (let n = 1; n <= 5; n++) readOnly.push(await enrolledChild(`r${n}`));
+    await edit(parent, join(his, "src", "a.cs"));
+    for (const root of readOnly) await read(parent, join(root, "a.txt"));
+    const run = await stopIn(parent);
+    const out = JSON.parse(run.stdout);
+    expect(out.decision).toBe("block");
+    expect(out.reason).toContain(notePath(his));
+    for (const root of readOnly) expect(out.reason).not.toContain(notePath(root));
+  }, 30000);
+
+  test("a note file written for a repo outside the five named ones is still collected on the next stop", async () => {
+    const roots: string[] = [];
+    for (let n = 1; n <= 7; n++) roots.push(await enrolledChild(`r${n}`));
+    for (const root of roots) await edit(parent, join(root, "x.cs"));
+    writeNote(roots[0], "xong r1");
+    const reason = JSON.parse((await stopIn(parent)).stdout).reason as string;
+    expect(reason).not.toContain("medviet/r1:");
+    expect(existsSync(notePath(roots[0]))).toBe(false);
+    const all = (await stateOf("r1")).unwritten;
+    expect(all).toHaveLength(1); // no secret scan in this harness: the note goes without prose
+    expect(all[0].files).toEqual(["x.cs"]);
+  }, 30000);
+
+  test("a sixth repo with un-noted work is asked about on a later stop", async () => {
+    const roots: string[] = [];
+    for (let n = 1; n <= 7; n++) roots.push(await enrolledChild(`r${n}`));
+    for (const root of roots) await edit(parent, join(root, "x.cs"));
+    const first = JSON.parse((await stopIn(parent)).stdout).reason as string;
+    expect(first).not.toContain("medviet/r1:");
+    expect(first).not.toContain("medviet/r2:");
+    for (const root of roots.slice(2)) { // the interval has passed for the five named
+      const j = journalOf(root);
+      j.last_note_at = new Date(Date.now() - 31 * 60 * 1000).toISOString();
+      writeFileSync(join(root, ".ctxhub", "sessions", "sess-a.json"), JSON.stringify(j));
+    }
+    const second = JSON.parse((await stopIn(parent)).stdout).reason as string;
+    const lines = second.split("\n").filter((l) => l.startsWith("- medviet/"));
+    expect(lines).toHaveLength(5);
+    expect(lines.slice(0, 2).map((l) => l.split(":")[0]).sort()).toEqual(["- medviet/r1", "- medviet/r2"]);
+  }, 30000);
+
+  test("a repo asked less than 30 minutes ago takes no slot", async () => {
+    const roots: string[] = [];
+    for (let n = 1; n <= 6; n++) roots.push(await enrolledChild(`r${n}`));
+    for (const root of roots) await edit(parent, join(root, "x.cs"));
+    const j = journalOf(roots[5]);
+    j.last_note_at = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    writeFileSync(join(roots[5], ".ctxhub", "sessions", "sess-a.json"), JSON.stringify(j));
+    const reason = JSON.parse((await stopIn(parent)).stdout).reason as string;
+    for (const n of [1, 2, 3, 4, 5]) expect(reason).toContain(`medviet/r${n}: 1 file`);
+    expect(reason).not.toContain("medviet/r6:");
+  }, 30000);
+
   test("session end submits one auto note per touched repo", async () => {
     await edit(parent, join(his, "src", "a.cs"));
     await edit(parent, join(kho, "lib", "b.ts"));

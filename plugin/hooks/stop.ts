@@ -12,9 +12,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { ADAPTERS } from "../core/adapters.ts";
-import { collectPendingNote, dueNote, sessionRepos, workNoteAskFor, type DueNote } from "../core/events/stop.ts";
+import { stopWork, workNoteAskFor, type DueNote } from "../core/events/stop.ts";
 import { NO_SESSION } from "../core/events/session-start.ts";
-import { loadJournal } from "../core/journal.ts";
 import { folderRoot } from "../core/repo.ts";
 
 const TEMPLATE = resolve(import.meta.dir, "..", "templates", "summary.md");
@@ -40,25 +39,6 @@ async function repoName(root: string, cfgRepo: unknown): Promise<string> {
   return typeof cfgRepo === "string" && cfgRepo ? cfgRepo : basename(root);
 }
 
-/**
- * For each repo of the session (at most five, at once): submit its pending note file, then, unless `active`,
- * see whether a work note is due. One repo failing does not stop the others.
- */
-async function dueWorkNotes(input: any, cwd: string, active: boolean): Promise<DueNote[]> {
-  const sessionId = ADAPTERS["claude-code"].sessionId(input) || NO_SESSION;
-  const found = await Promise.all((await sessionRepos(cwd, sessionId)).map(async (ctx) => {
-    try {
-      const journal = loadJournal(ctx, sessionId);
-      if (!journal) return null;
-      await collectPendingNote(ctx, journal);
-      const fresh = active ? null : loadJournal(ctx, sessionId); // collecting changed the journal
-      return fresh ? await dueNote(ctx, fresh, new Date()) : null;
-    } catch {
-      return null;
-    }
-  }));
-  return found.filter((d): d is DueNote => d !== null);
-}
 
 /** The ask for a session-note for BAs when the repo has commits newer than the last one. */
 async function baNoteReason(cwd: string): Promise<string | undefined> {
@@ -102,25 +82,37 @@ async function baNoteReason(cwd: string): Promise<string | undefined> {
   return reason;
 }
 
-/** One block for both asks; with `stop_hook_active` the hook only submits the pending note and lets the agent stop. */
-async function main(): Promise<string | undefined> {
+type Outcome = { out?: string; flush: () => Promise<void> };
+const NOTHING_TO_SEND = async () => {};
+
+/**
+ * One block for both asks; with `stop_hook_active` the hook only queues the pending notes and lets the agent stop.
+ * The queued notes are sent after the block is decided (`flush`), so a slow hub never costs the ask.
+ */
+async function main(): Promise<Outcome> {
   const input = JSON.parse((await Bun.stdin.text()) || "{}");
   const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
   const active = input.stop_hook_active === true;
-  let due: DueNote[] = [];
+  let work: { due: DueNote[]; flush: () => Promise<void> } = { due: [], flush: NOTHING_TO_SEND };
   try {
-    due = await dueWorkNotes(input, cwd, active);
+    const sessionId = ADAPTERS["claude-code"].sessionId(input) || NO_SESSION;
+    work = await stopWork(cwd, sessionId, active, new Date());
   } catch { /* the BA note below does not depend on the work note */ }
-  if (active) return;
+  if (active) return { flush: work.flush };
   const ba = await baNoteReason(cwd);
   // no await from here on: the repos named in the ask are marked only when the block is printed
-  const reasons = [workNoteAskFor(due, new Date()), ba].filter((r): r is string => !!r);
-  return reasons.length ? ADAPTERS["claude-code"].block(reasons.join("\n\n")) : undefined;
+  const reasons = [workNoteAskFor(work.due, new Date()), ba].filter((r): r is string => !!r);
+  return { out: reasons.length ? ADAPTERS["claude-code"].block(reasons.join("\n\n")) : undefined, flush: work.flush };
 }
 
+const started = Date.now();
+const budgetLeft = <T>(p: Promise<T>, fallback: T): Promise<T> =>
+  Promise.race([p, new Promise<T>((r) => setTimeout(() => r(fallback), Math.max(0, BUDGET_MS - (Date.now() - started))))]);
+
 try {
-  const out = await Promise.race([main(), new Promise<undefined>((r) => setTimeout(() => r(undefined), BUDGET_MS))]);
+  const { out, flush } = await budgetLeft(main(), { flush: NOTHING_TO_SEND });
   if (out) console.log(out);
+  await budgetLeft(flush().catch(() => {}), undefined); // what is not sent stays queued in the outbox
 } catch {
   // a hook must never break the session
 }
