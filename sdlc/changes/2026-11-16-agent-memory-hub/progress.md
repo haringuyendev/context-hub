@@ -480,3 +480,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã gửi lại subagent (fix round 2/5): thêm kiểm tra thư mục tạm cho bốn script, sửa chữ nghĩa, chạy `agy --version` một lần trong sandbox với HOME tạm để ghi phiên bản hiện tại; không đo lại. Đang chạy; Task 27 chưa tick.
 - Còn dở và `next`: không đổi.
 - Rủi ro: nếu `agy` đã tự lên bản mới, hợp đồng mô tả bản 1.5.9 chứ không phải bản đang cài.
+
+### 2026-11-17 — Hai + Claude (Task 27 fix round 2 xong, đang review lại)
+- Fix round 2 (a8b34f3): `probe.ts` và `echo-mcp.ts` không ghi gì và thoát 0 im lặng khi `PROBE_OUT` không nằm trong thư mục tạm có dấu `.agy-probe-root`; `fake-gemini.ts`, `check-instructions.ts`, `sbx.sh` từ chối tương tự; sáu chỗ chữ nghĩa trong hợp đồng đã sửa. Subagent báo đã thử: thư mục `/tmp` không dấu và đường dẫn dưới thư mục nhà đều bị từ chối.
+- `agy --version` chạy một lần trong sandbox với HOME tạm in ra **1.5.10**: bản cài đã khác bản đã đo (1.5.9); file chạy có thời điểm sửa 21:35. Hợp đồng ghi rõ mọi phép đo làm trên 1.5.9, bản cài nay là 1.5.10 và chưa đo lại. Không lệnh `agy` nào khác được chạy, không lệnh nào ngoài sandbox.
+- Đã giao reviewer kiểm lại (615a9cb..a8b34f3), chỉ đọc; chưa có kết quả. Task 27 chưa tick. Cây làm việc sạch.
+- Còn dở: review lại Task 27; quyết việc đo lại trên 1.5.10 trước Task 28; Task 28; review range mới (Task 21–28); Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex thật không. `next` không đổi.
+- Rủi ro: bộ chuyển của Task 28 sẽ nhắm vào bản 1.5.10 chưa được đo.
