@@ -350,3 +350,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã gửi lại implementer (fix round 1/5). Đang chạy, chưa commit. Task 24 chưa tick.
 - Còn dở: fix round 1 của Task 24 và re-review; Task 25–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: Task 24 lớn hơn dự kiến của plan (thêm phần dữ liệu trả về và test tương ứng).
+
+### 2026-11-17 — Hai + Claude (Task 24 fix round 1 xong, đang review lại)
+- Fix round 1 (68ddbef): mẫu mục tri thức trong test mang đủ `status` và `agent`, giá trị mẫu rỗng thì test ném lỗi; mỗi bộ kiểm tra export danh sách trường nó đọc (không đổi hành vi), test so hai chiều với `FIELDS` và kiểm danh sách đó với code bằng Proxy ghi lại thuộc tính thật sự được đọc; tài liệu thêm phần "Dữ liệu hub trả về" (10 bảng) và loại `session-note`; test trên hub tạm đã nạp dữ liệu kiểm mọi khoá của câu trả lời thật có trong tài liệu. Implementer báo `bun test` 605 pass / 0 fail, tsc sạch. Cây làm việc sạch.
+- Implementer tự sửa một câu sai trong bản đầu của tài liệu: ingest có đọc `indexed_at` và `conventions` của index vào meta của gói nộp.
+- Đã giao reviewer kiểm lại (9742929..68ddbef); chưa có kết quả. Task 24 chưa tick.
+- Còn dở: review lại Task 24; Task 25–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: các đối tượng lồng nhỏ (`index`, `unwritten`, `commits`, `symbols`, `refs`, `sections`, `stale`) chỉ được mô tả trong ghi chú của dòng cha, chưa được kiểm từng khoá.
