@@ -307,3 +307,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã gửi lại implementer (fix round 1/5), kèm ba chỉnh nhỏ (dấu cách thừa, ví dụ `agent` trong skill). Đang chạy, chưa commit. Task 23 chưa tick.
 - Còn dở: fix round 1 của Task 23 và re-review; Task 24–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: như mục trước.
+
+### 2026-11-17 — Hai + Claude (Task 23, fix round 2)
+- Fix round 1 (44b7bb0): thêm 4 test (tra cứu mục cấp project từ thư mục cha, tiêu đề có xuống dòng, mục tri thức cùng ghi chú trong 2.048 byte, dấu cũ/mới theo thời điểm sửa file ở thư mục thường), cả 4 pass ngay nên không lộ lỗi; sửa dấu cách thừa và ví dụ `agent` trong skill. `bun test` 588 pass / 0 fail, tsc sạch. Tiêu đề commit nhắc một bản sửa mà commit không chứa (lỗi 1).
+- Lỗi 1 (dấu cũ/mới trong tra cứu ở thư mục thường) chưa sửa được vì `/api/recall` không gửi `refs.files` và `updated_at` cho mục tri thức. Ruling: cho thêm hai trường đó vào mục tra cứu ở server và bản sao kiểu của plugin ngay trong vòng sửa của Task 23. Đã gửi lại implementer (fix round 2/5). Đang chạy, chưa commit. Task 23 chưa tick.
+- Còn dở: fix round 2 của Task 23 và re-review; Task 24–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: như mục trước.
