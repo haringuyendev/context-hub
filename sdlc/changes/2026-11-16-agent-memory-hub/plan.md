@@ -810,10 +810,10 @@ Theo spec R40. Máy có `codex-cli 0.169.0`.
 **Interfaces:**
 - Produces: mục "Codex CLI <phiên bản>" trong `docs/hook-contract.md`, một bảng như của Claude Code, trả lời từng câu: (1) Codex có hook cho đầu phiên, mỗi prompt, sau khi dùng tool đọc/sửa file, khi dừng lượt, khi kết thúc phiên không; cấu hình ở đâu, định dạng stdin; (2) hook nào đưa được văn bản vào ngữ cảnh của model, bằng định dạng stdout nào; (3) hook dừng lượt có giữ agent làm tiếp được không; (4) thời gian tối đa của mỗi hook; (5) khai báo MCP server stdio ở đâu và theo định dạng nào; (6) file hướng dẫn và skill/prompt đặt ở đâu; (7) có `session_id` và thư mục làm việc trong dữ liệu hook không; (8) cách cài một gói cho Codex mà không sửa tay cấu hình của người dùng. Mỗi câu ghi: đạt hay không, bằng chứng (lệnh đã chạy, kết quả), hệ quả cho Task 26.
 
-- [ ] **Step 1: Đọc trợ giúp và tài liệu đi kèm bản cài** (`codex --help`, `codex <lệnh> --help`, file trong gói cài), không sửa `~/.codex` thật: mọi thử nghiệm dùng một thư mục cấu hình tạm (biến `CODEX_HOME`) và một repo tạm.
-- [ ] **Step 2: Viết script thăm dò và chạy.** Mỗi hook thăm dò ghi stdin nhận được vào một file trong thư mục tạm và in một chuỗi dấu hiệu riêng; một phiên `codex exec` ngắn trên repo tạm kiểm xem model có thấy chuỗi đó không. Expected: bảng 8 dòng có bằng chứng. Nếu `codex exec` không chạy được trong thư mục cấu hình tạm vì thiếu đăng nhập: dừng, ghi rõ, hỏi Hai trước khi dùng cấu hình thật.
-- [ ] **Step 3: Ghi mục "Codex CLI" vào `docs/hook-contract.md`** kèm danh sách phần tự động Codex có và không có.
-- [ ] **Step 4: Commit.** Run: `git add scripts docs && git commit -m "docs: verified Codex CLI hook and config contract"`.
+- [x] **Step 1: Đọc trợ giúp và tài liệu đi kèm bản cài** (`codex --help`, `codex <lệnh> --help`, file trong gói cài), không sửa `~/.codex` thật: mọi thử nghiệm dùng một thư mục cấu hình tạm (biến `CODEX_HOME`) và một repo tạm.
+- [x] **Step 2: Viết script thăm dò và chạy.** Mỗi hook thăm dò ghi stdin nhận được vào một file trong thư mục tạm và in một chuỗi dấu hiệu riêng; một phiên `codex exec` ngắn trên repo tạm kiểm xem model có thấy chuỗi đó không. Expected: bảng 8 dòng có bằng chứng. Nếu `codex exec` không chạy được trong thư mục cấu hình tạm vì thiếu đăng nhập: dừng, ghi rõ, hỏi Hai trước khi dùng cấu hình thật.
+- [x] **Step 3: Ghi mục "Codex CLI" vào `docs/hook-contract.md`** kèm danh sách phần tự động Codex có và không có.
+- [x] **Step 4: Commit.** Run: `git add scripts docs && git commit -m "docs: verified Codex CLI hook and config contract"`.
 
 ### Task 26: Bộ chuyển và gói cài cho Codex
 
