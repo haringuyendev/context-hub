@@ -228,3 +228,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã gửi lại implementer (fix round 1/5), kèm yêu cầu kiểm mọi truy vấn đọc `note_refs` để mục tri thức không bị trả về như ghi chú công việc. Đang chạy, chưa commit. Task 21 chưa tick.
 - Còn dở: fix round 1 của Task 21 và re-review; Task 22–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: như mục trước.
+
+### 2026-11-17 — Hai + Claude (Task 21 xong, Task 22 đang chạy)
+- Task 21 fix round 1 (c7749fa): khoá sinh tự động không còn ghi đè mục khác (409 `key_exists`); tiêu đề bị che toàn bộ bị từ chối; ghi lại giữ trạng thái trước; log của `hub_submit` với mục tri thức chỉ ghi số byte. 552 test pass, tsc sạch. Review lại: cả hai đã hết, không lỗi mới. Task 21 đã tick (b36a54b).
+- Phát hiện lỗi có từ trước: log tool ghi nguyên phần lời của ghi chú công việc (`hub_note` `sections`), trái quy tắc "log chỉ ghi kích thước". Ruling: sửa trong Task 22 kèm test; các dòng log cũ trong database không bị sửa hay xoá.
+- Task 22 (đọc mục tri thức qua truy vấn và tool sẵn có) đã giao implementer, base b36a54b, chưa có kết quả.
+- Còn dở: Task 22 (chờ, rồi review), Task 23–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: database của hub thật trên máy Hai đang chứa phần lời ghi chú trong bảng log (nếu đã có ghi chú nào được nộp); file sao lưu sẽ mang theo.
