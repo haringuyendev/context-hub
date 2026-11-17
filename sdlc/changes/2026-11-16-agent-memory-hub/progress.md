@@ -293,3 +293,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Hai hỏi "xong chưa em": chưa. Implementer của Task 23 đã sửa 11 file trong cây làm việc (`plugin/core/render.ts`, `events/prompt.ts`, `events/tool.ts`, `events/stop.ts`, `events/session-end.ts`, `plugin/hooks/hook.ts`, `plugin/hooks/stop.ts`, `plugin/skills/note/SKILL.md`, `plugin/.claude-plugin/plugin.json`, `README.md`, `tests/plugin-latency.test.ts`) và thêm `plugin/skills/remember/`; chưa commit, chưa báo kết quả. Controller không đụng các file đó. Không có commit mới ngoài nhật ký.
 - Còn dở: Task 23 (chờ implementer, rồi review), Task 24–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi. Task 23 chưa tick.
 - Rủi ro: bản dở dang của `plugin/` đang là mã chạy trong phiên Claude Code mới của Hai cho tới khi Task 23 commit và qua review.
+
+### 2026-11-17 — Hai + Claude (Task 23 code xong, đang review)
+- Task 23 (c599bc6): mục tri thức trong khối trạng thái (tối đa 5 dòng tiêu đề), gợi ý theo file, tra cứu theo prompt; một dòng nhắc trong lời nhắc ghi chú; skill `remember`; ghi chú do plugin nộp mang `agent`. Implementer báo lượt chạy cuối: `bun test` 584 pass / 0 fail, tsc sạch; p95 với 50 mục tri thức: đầu phiên 119 ms, prompt 160 ms, file 115 ms. Hai lượt chạy đủ trước đó đỏ ở test độ trễ khi máy đang tải nặng (load 53 từ việc khác); khi tải giảm thì xanh. Cây làm việc sạch.
+- Ngoài danh sách file của plan: `plugin/hooks/stop.ts`, `plugin/core/events/session-end.ts`, `plugin/hooks/hook.ts` (để truyền `agent`).
+- Đã giao reviewer độc lập (a621027..c599bc6); chưa có kết quả. Task 23 chưa tick.
+- Còn dở: review Task 23; Task 24–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: test độ trễ nhạy với tải của máy, có thể đỏ giả; từ thư mục cha, tra cứu giờ đưa cả mục tri thức cấp project, chưa có test riêng cho trường hợp này.
