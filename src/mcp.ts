@@ -148,12 +148,12 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_search",
-    "Tìm toàn văn trong hub: tài liệu, tính năng, symbol, commit, ghi chú, mục tri thức (kể cả mục đã bị thay thế hoặc cho nghỉ, có status). Mỗi kết quả có source để đọc tiếp bằng hub_get.",
+    "Tìm toàn văn trong hub: tài liệu, tính năng, symbol, commit, ghi chú, mục tri thức (kể cả mục đã bị thay thế hoặc cho nghỉ, có status). Mỗi kết quả có source để đọc tiếp bằng hub_get. Trả tối đa 20 kết quả khớp nhất; muốn kết quả khác thì thu hẹp bằng kinds, project hoặc đổi từ khóa, không tăng limit.",
     {
       query: z.string().describe("từ khóa, tiếng Việt có dấu hoặc không dấu"),
       project: z.string().optional().describe("slug project; bỏ trống = mọi project"),
       kinds: z.array(z.enum(["doc", "feature", "symbol", "commit", "note", "file", "knowledge"])).optional().describe("chỉ lấy các loại này"),
-      limit: z.number().int().positive().optional().describe("số kết quả tối đa"),
+      limit: z.number().int().positive().optional().describe("số kết quả tối đa, mặc định và trần là 20"),
       branch,
     },
     ({ query, project: p, kinds, limit, branch: b }) => search(db, query, { project: p, kinds, limit, branch: b }),

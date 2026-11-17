@@ -15,6 +15,13 @@ const ALL_KINDS: SearchKind[] = ["doc", "feature", "symbol", "commit", "note", "
 /** Bonus for a hit whose feature codes include one named in the query. */
 const CODE_BOOST = 10;
 
+/**
+ * Most hits one search returns, and the default. Twenty hits are about 9 KB of JSON; an agent that asked for a hundred
+ * got about 45 KB per call and spent its turn reading them. A caller narrows with `kinds`, `project` or better words.
+ */
+export const SEARCH_MAX = 20;
+export const searchLimit = (asked: number | undefined): number => Math.min(asked ?? SEARCH_MAX, SEARCH_MAX);
+
 type Hit = SearchHit & { key: string; features: string[] };
 type Query = { match: string; codes: string[]; trigram: string | null };
 /** FTS5 trigram matches only terms of at least this many characters. */
@@ -38,7 +45,7 @@ export function search(db: Database, query: string, opts: SearchOptions = {}): S
   for (const project of projects as Project[]) hits.push(...searchProject(db, project, q, kinds, opts.branch));
   for (const h of hits) if (h.features.some((f) => q.codes.includes(f))) h.score += CODE_BOOST;
   hits.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
-  const top = hits.slice(0, opts.limit ?? 20).map(({ kind, title, snippet, score, source, status }) => ({ kind, title, snippet, score, source, ...(status ? { status } : {}) }));
+  const top = hits.slice(0, searchLimit(opts.limit)).map(({ kind, title, snippet, score, source, status }) => ({ kind, title, snippet, score, source, ...(status ? { status } : {}) }));
   return top.length ? top : empty("no_match");
 }
 
