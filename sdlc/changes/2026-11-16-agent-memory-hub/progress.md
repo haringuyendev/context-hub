@@ -2,8 +2,8 @@
 change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
-stage: build
-next: chờ kết quả review cả nhánh (0769120..95d0a8b) → viết review.md → ai-native-sdlc:fix-review; Task 15 (chạy thật trên máy, đo token) cần Hai đồng ý trước khi chạy; chờ Hai quyết việc hỗ trợ repo không có remote và thư mục không phải git
+stage: review
+next: ai-native-sdlc:fix-review — sửa #1–#3, #5–#8 trong review.md (một lượt, một subagent, một lần review lại); Task 15 cần Hai đồng ý; chờ Hai quyết việc hỗ trợ repo không có remote và thư mục không phải git
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -73,3 +73,6 @@ Build Subagent-driven, ledger tại `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/le
 - Ruling em tự quyết trong phiên này (đủ trong ledger `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/ledger.md`): khối đầu phiên có thêm dòng đường dẫn file ghi chú (tốn khoảng 150 byte); lệnh ghi danh vẫn từ chối repo không có origin vì server bắt buộc origin (R3 đạt 2/3 ở trường hợp này, gác lại chờ Hai); review cả nhánh chạy trước Task 15 vì Task 15 cài plugin vào Claude Code thật và ghi ngoài worktree.
 - Còn dở: kết quả review cả nhánh chưa có, review.md chưa viết, `stage` vẫn là build; Task 15 chưa bắt đầu và cần Hai (cài thật, ghi `~/.ctxhub` và `~/.config/ctxhub`, clone repo MedViet dùng một lần, chạy `claude -p` tốn token).
 - Rủi ro: mục tiêu "add vào bất cứ repo/folder nào" chưa đạt với repo không có remote và thư mục không phải git, cần sửa spec; `AGENTS.md` trên nhánh này khác bản đã viết lại trên nhánh `change/context-hub-rust`, hai nhánh sẽ đụng nhau ở file đó khi tích hợp; hai server của bản Rust vẫn chạy nền ở cổng 8080/8081 từ phiên này.
+
+### 2026-11-17 — Hai + Claude (review written)
+Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 9 Important (4 Bugs: `.ctxhub/` không được loại khỏi git sau ghi danh; pull bị tính là việc của phiên; đường dẫn ngoài ASCII bị lưu dạng trích dẫn; ngân sách 1,7 giây của hook dừng lượt chưa đo. 2 Security: URL origin nguyên bản, có thể kèm credential, bị gửi lên hub; `server_url` lấy từ file trong repo ở đường chạy hook git. 3 Compliance: gợi ý theo file bật cả khi không có work-note (R15); ghi chú ở khối đầu phiên bị đưa lại ở prompt; một ruling trong ledger không khớp code) và 3 Nit. Viết review.md, mọi dòng `open`. Em nâng #6 và #8 từ ghi chú của reviewer lên Important theo hậu quả. Còn dở: lượt sửa; Task 15. Rủi ro: #1 và #5 phải sửa trước khi chạy trên repo thật.
