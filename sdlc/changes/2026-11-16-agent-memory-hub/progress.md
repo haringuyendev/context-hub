@@ -420,3 +420,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer độc lập (93309f2..4711797), chỉ đọc; chưa có kết quả. Task 26 chưa tick.
 - Còn dở: review Task 26; Task 27–28; Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex vào `~/.codex` thật không. `next` không đổi.
 - Rủi ro: Codex gắn mã tin cậy của hook theo vị trí, người dùng tự dời nhóm hook thì Codex lặng lẽ bỏ qua; hook trước khi chạy shell khởi một tiến trình `bun` cho mỗi lệnh shell; chưa đo với TUI, model thật và `workspace-write`.
+
+### 2026-11-17 — Hai + Claude (Task 26, fix round 1)
+- Review Task 26: Approved về spec và chất lượng, 1 Important (do hợp đồng và ruling 2 buộc phải làm như vậy): `apply_patch` chạy qua shell bị ghi vào nhật ký sửa file ngay ở sự kiện trước khi chạy, nên lệnh bị từ chối hoặc thất bại vẫn để lại "sửa ma", và lời nhắc ghi chú cùng ghi chú tự động báo file chưa hề đổi. Đường Claude Code được xác nhận không đổi; trình cài giữ mã tin cậy của hook người dùng, từ chối ghi đè mục lạ, không ghi token vào cấu hình Codex; `docs/local-run.md` ghi đúng những gì chưa đo.
+- Ruling: `apply_patch` qua shell chỉ tính là một lần CHẠM file (đánh dấu repo đã chạm, có thể hiện gợi ý), không tính là sửa; thay đổi thật được nhặt ở lúc lập ghi chú bằng so sánh file bẩn của git; ở thư mục không phải git thì lần sửa đó vô hình (R30 đã nói vậy về sửa bằng shell).
+- Đã gửi lại implementer (fix round 1/5), kèm bốn chỉnh nhỏ: dừng đọc patch ở dòng kết thúc heredoc; thay tên chủ máy trong lệnh ở `docs/local-run.md` bằng chỗ giữ chỗ; bỏ câu rào đón về `agent` trong skill; ghi rõ hai giới hạn trong README. Đang chạy, chưa commit. Task 26 chưa tick.
+- Còn dở: fix round 1 của Task 26 và re-review; Task 27–28; Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex thật không. `next` không đổi.
+- Rủi ro: như mục trước.
