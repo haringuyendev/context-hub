@@ -157,3 +157,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Task 19 (ghi chú cho mọi repo phiên đã chạm, R27) đã giao implementer bằng model mạnh, base b9e3c61, chưa có kết quả.
 - Còn dở: Task 19 (chờ, rồi review), review range mới (1ecf64b..), Task 15 Step 2–5, #8, các Nit. `next` không đổi.
 - Rủi ro: Task 19 sửa hook dừng lượt, là hook có thể chặn phiên; plugin trên máy Hai chạy thẳng từ worktree này.
+
+### 2026-11-17 — Hai + Claude (Task 19, fix round 1)
+- Task 19 (e8177cf): hook dừng lượt và job cuối phiên xử lý mọi repo phiên đã chạm; một yêu cầu duy nhất liệt kê từng repo; tối đa 5 repo mỗi lần dừng. 510 test pass, tsc sạch; một lần dừng với 5 repo mất 143–198 ms.
+- Review: Needs fixes, 2 Important: giới hạn 5 repo tính theo repo chạm gần nhất kể cả chỉ đọc, nên repo chỉ đọc đẩy repo có sửa file ra ngoài và file ghi chú đã viết phải chờ tới cuối phiên; không xoay vòng nên repo thứ sáu không bao giờ được nhắc. Đã gửi lại implementer (fix round 1/5): thu mọi file ghi chú đã viết ở mỗi lần dừng, chỉ giới hạn 5 cho số repo được nêu trong lời nhắc, repo chưa từng nhắc xếp trước. Đang chạy, chưa commit. Task 19 chưa tick.
+- Ruling: repo có cache cũ khi hub tắt vẫn được xử lý bằng cấu hình cache cuối, ghi chú xếp hàng chờ (khác lời dặn "bỏ qua").
+- Còn dở: fix round 1 của Task 19 và re-review; review range mới (1ecf64b..); ghi danh lại `~/MedViet`; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: bản Task 19 chưa sửa (e8177cf) đang chạy trong Claude Code của Hai; ở thư mục cha, repo có sửa file có thể không được nhắc ghi chú cho tới khi fix round xong.
