@@ -393,3 +393,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Subagent của Task 25 đang sửa `docs/hook-contract.md` và các file dưới `scripts/hook-probe/codex/` trong cây làm việc, chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
 - Còn dở và `next`: không đổi. Task 25 chưa tick vì chưa qua review lại.
 - Rủi ro: như mục trước.
+
+### 2026-11-17 — Hai + Claude (Task 25 fix round 1 xong, đang review lại)
+- Fix round 1 (8cfadbe), đo với nhà cung cấp giả trong sandbox, subagent báo không gì rời máy ở lượt này: một `apply_patch` mang được nhiều file (thấy 3), `Delete File` và `Move to` đã quan sát, đường dẫn tuyệt đối giữ nguyên dạng tuyệt đối; `apply_patch` chạy qua shell tới dưới dạng `tool_name:"Bash"` và chỉ có `PreToolUse`, không có `PostToolUse`. Hợp đồng ghi quy tắc đọc đường dẫn từ patch và việc một sự kiện mang nhiều đường dẫn; thêm cảnh báo bộ tool phụ thuộc danh mục model (nhóm `gpt-6.1-sol`: tool `exec` lồng; `gpt-5.5`: tool phẳng, cùng `tool_name`; slug ngoài danh mục: không có `apply_patch`); đổi khuyến nghị sang `hooks.json` cấp người dùng + `config/batchWrite`, đường gói ghi là chưa chứng minh đủ. Đã commit hồ sơ sandbox và kịch bản trả lời; `fake-provider.ts` và `app-rpc.ts` thoát mã 2 khi `CODEX_HOME` trống hoặc nằm trong `~/.codex` thật.
+- Còn mở trong "Chưa kiểm được": patch thất bại, `*** End of File`, đường dẫn có dấu cách, `cat <<EOF | apply_patch`, slug model khác, TUI, và mọi thứ mới đo với model giả.
+- Đã giao reviewer kiểm lại (51980c0..8cfadbe), chỉ đọc; chưa có kết quả. Task 25 chưa tick.
+- Còn dở: review lại Task 25; Task 26–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: với model không có tool `apply_patch`, nhật ký sửa file của bản Codex sẽ trống.
