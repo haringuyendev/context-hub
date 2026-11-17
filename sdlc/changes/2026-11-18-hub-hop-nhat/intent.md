@@ -40,7 +40,11 @@ Giả định của Claude (chưa phải lời anh Hai):
 - Chưa có deadline.
 
 ## Open questions
-- Repo gốc và giấy phép của deja ở đâu? Trên máy chỉ có file chạy.
+- Repo gốc và giấy phép (tra ngày 2026-11-18 qua metadata công khai, chưa đọc mã):
+  - deja đang cài trên máy anh Hai là bản 0.16.7 của `github.com/vshulcz/deja-vu` (Go, MIT; bản mới nhất v0.24.2). Repo anh Hai gửi, `github.com/acoyfellow/deja` (TypeScript, MIT), là một dự án khác trùng tên. Nghiên cứu repo nào, hay cả hai?
+  - context-mode: `github.com/mksglu/context-mode`, giấy phép Elastic-2.0 (xem được mã, có điều kiện sử dụng).
+  - gitnexus: `github.com/abhigyanpatwari/GitNexus`, giấy phép PolyForm-Noncommercial-1.0.0 (chỉ cho dùng phi thương mại). Việc đang dùng gitnexus cho công việc ở MedViet có hợp giấy phép không là câu hỏi cho anh Hai; Claude không tư vấn pháp lý được.
+  - Với hai giấy phép sau, "không chép mã" là ràng buộc bắt buộc, không chỉ là mong muốn.
 - Ba công cụ kia làm chính xác những gì, phần nào đáng mang sang, phần nào bỏ? Cần một lượt nghiên cứu từng công cụ trước khi viết spec.
 - "Diễn biến phiên" lưu ở mức nào: nguyên văn, hay bản rút gọn có cấu trúc (đã thử, vì sao bỏ, kết quả)? Nguyên văn thì đầy đủ nhưng nặng và nhạy cảm hơn.
 - Thông tin agent tự tìm ra được ghi vào hub tự động hay agent phải chủ động ghi? Ai chịu trách nhiệm khi nó sai?
