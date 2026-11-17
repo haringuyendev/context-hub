@@ -669,3 +669,204 @@ Thêm 2026-11-17 từ finding #16 của review bổ sung (R2 phải đúng cả 
 - [x] **Step 3: Viết code và cập nhật `README.md`** (worktree của repo không có remote dùng chung trí nhớ; bản sao độc lập thì không).
 - [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
 - [x] **Step 5: Commit.** Run: `git add engine plugin tests README.md && git commit -m "feat: worktrees of a repo without a remote share one identity"`.
+
+### Task 21: Lưu mục tri thức trên server
+
+Bổ sung 2026-11-17 (2) theo spec R32, R33, R37 và phần trường `agent` của R39. Task 21–24 là lớp knowledge; Task 25–28 là Codex và Antigravity (R40).
+
+**Files:**
+- Create: `src/knowledge.ts`, `tests/server-knowledge.test.ts`
+- Modify: `src/db.ts`, `src/mcp.ts`, `src/notes.ts`, `src/ingest.ts`, `tests/server-memory-http.test.ts` (chỉ thêm test, không sửa khẳng định cũ)
+
+**Interfaces:**
+- Consumes: `submissions`, `note_refs`, `redactLines` (engine/secrets), `requireRole`, `findProject`, `listRepos`.
+- Produces:
+  - `type KnowledgeKind = "decision" | "convention" | "fact" | "guide"`.
+  - `type KnowledgeInput = { project: string; repo?: string; key?: string; kind: KnowledgeKind; title: string; body: string; refs?: { files?: string[]; features?: string[]; tickets?: string[] }; supersedes?: string; status?: "active" | "retired"; agent?: string }`.
+  - `putKnowledge(db: Database, dataDir: string, user: AuthUser, input: KnowledgeInput): { key: string; version: number; created: boolean }`: vai `dev` hoặc `admin`; `title` 1–200 ký tự; `body` 1–2.000 ký tự (đếm theo code point); `key` khớp `^[a-z0-9][a-z0-9-]{0,63}$`, thiếu thì sinh từ tiêu đề (bỏ dấu tiếng Việt, chữ thường, khoảng trắng thành gạch ngang, cắt 64 ký tự); `repo` nếu có phải là repo đã ghi danh trong project; khoá duy nhất trong (project, repo) với mục của repo và trong (project) với mục của project. Ghi cùng khoá → phiên bản tăng 1, `created: false`. `supersedes` phải là khoá đang có trong cùng phạm vi, khác khoá của chính mục; mục bị thay thế chuyển trạng thái `superseded`. `status: "retired"` cho nghỉ mục đó (vẫn tạo phiên bản mới). Mỗi dòng của `title` và `body` qua `redactLines` trước khi lưu. Sai định dạng → `HttpError(422, "invalid_field:<tên>")` hoặc `missing_field:<tên>`; không ghi gì khi lỗi.
+  - `type KnowledgeView = { key: string; kind: KnowledgeKind; title: string; body: string; repo?: string; status: "active" | "superseded" | "retired"; superseded_by?: string; version: number; updated_at: string; agent?: string; refs: { files: string[]; features: string[]; tickets: string[] }; source: Source }`.
+  - `getKnowledge(db: Database, project: string, repo: string | undefined, key: string): (KnowledgeView & { versions: { version: number; updated_at: string; title: string; body: string; agent?: string }[] }) | null`.
+  - Bảng mới `knowledge` (thêm bằng `CREATE TABLE IF NOT EXISTS`), mỗi phiên bản một dòng gắn với một `submissions` loại `knowledge`; tham chiếu ghi vào `note_refs`.
+  - Tool `hub_submit` nhận thêm `kind: "knowledge"` cùng một đối tượng `knowledge` (các trường của `KnowledgeInput` trừ `project` lấy từ tham số sẵn có); số tool vẫn là 13.
+  - Trường `agent?: string` (khớp `^[a-z0-9][a-z0-9-]{0,39}$`) trên `WorkNoteInput` và `KnowledgeInput`; lưu lại và trả ra trong view của ghi chú và của mục tri thức; thiếu thì không có trường này trong view.
+
+- [ ] **Step 1: Viết test thất bại**:
+  - "put stores a decision for a repo and get returns it with refs".
+  - "writing the same key again makes version 2 and keeps version 1 readable".
+  - "a missing key is derived from a Vietnamese title": tiêu đề "Dùng PostgreSQL cho báo cáo" → khoá `dung-postgresql-cho-bao-cao`.
+  - "the same key may exist once per repo and once for the project".
+  - "supersedes marks the old item and must name an existing key in the same scope".
+  - "retiring an item keeps its history".
+  - "empty title, body over 2000 characters, bad key, bad kind and unknown repo are refused and nothing is written".
+  - "a ba user cannot write knowledge".
+  - "a password line in the body is redacted before it is stored" (dùng giá trị bịa).
+  - "hub_submit with kind knowledge stores an item and tools/list still has 13 tools".
+  - "a work note and a knowledge item keep the agent that wrote them; old notes have none".
+  - "an existing database gets the knowledge table without losing data" (mở một db tạo bằng schema trước task này).
+- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-knowledge.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Viết code.**
+- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): knowledge items with versions, supersede and retire"`.
+
+### Task 22: Đọc mục tri thức qua truy vấn và tool sẵn có
+
+Theo spec R35 (phần server), R36, R38.
+
+**Files:**
+- Modify: `src/queries/memory.ts`, `src/knowledge.ts`, `src/mcp.ts`, `src/api.ts`, `tests/server-knowledge.test.ts`, `tests/server-memory-queries.test.ts` (chỉ thêm test)
+
+**Interfaces:**
+- Consumes: Task 21; `repoState`, `fileHistory`, `recall` (Task 6); bảng `commits` cho dấu cũ/mới.
+- Produces:
+  - `type KnowledgeLine = { key: string; kind: KnowledgeKind; title: string; repo?: string; updated_at: string; source: Source }`.
+  - `RepoStateView.knowledge: KnowledgeLine[]`: tối đa 5 mục `active`, mục của repo trước mục của project, trong mỗi nhóm mới cập nhật trước.
+  - `FileView.knowledge: (KnowledgeLine & { first_line: string; stale?: string })[]`: mục `active` có tham chiếu tới file đó.
+  - `recall` xét mục tri thức `active` của repo và của project theo cùng luật khớp rõ của ghi chú; mục tri thức đứng trước ghi chú công việc; `RecallItem` của mục tri thức có `kind: "knowledge"`, `title`, `body`, `key` dùng cho `exclude`; tổng vẫn tối đa 3 mục.
+  - Dấu cũ/mới của mục có tham chiếu file, tính từ bảng `commits`: số commit chạm các file đó có ngày sau `updated_at` của mục; không có index thì "không kiểm được".
+  - `hub_state`, `hub_file` trả thêm phần trên; `hub_search` tìm được mục tri thức mọi trạng thái, mục `superseded`/`retired` có nhãn trạng thái trong kết quả; `hub_get` với `source` của một mục tri thức trả nội dung đầy đủ và danh sách phiên bản.
+  - `Source.kind` có thêm giá trị `"knowledge"`.
+
+- [ ] **Step 1: Viết test thất bại**:
+  - "state lists at most five active items, repo items before project items, newest first".
+  - "superseded and retired items are not in state, file or recall".
+  - "file view lists the items that reference the file, with the first line of the body".
+  - "recall puts a matching knowledge item before a matching note and honours exclude".
+  - "a prompt that matches nothing clearly returns no knowledge item".
+  - "an item with file refs reports the commits that touched those files since it was written".
+  - "hub_search finds a superseded item and labels it"; "hub_get returns the body and both versions".
+  - "items of another repo of the same project are not in this repo's state; project items are".
+- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-knowledge.test.ts tests/server-memory-queries.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Viết code.**
+- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat(server): knowledge in state, file view, recall, search and get"`.
+
+### Task 23: Plugin đưa và nhắc ghi mục tri thức
+
+Theo spec R34, R35 (phần plugin), R36 (dấu cũ/mới tính trên máy), R39 (trường `agent`).
+
+**Files:**
+- Create: `plugin/skills/remember/SKILL.md`, `tests/plugin-knowledge.test.ts`
+- Modify: `plugin/core/types.ts`, `plugin/core/render.ts`, `plugin/core/events/tool.ts`, `plugin/core/events/prompt.ts`, `plugin/core/events/stop.ts`, `plugin/skills/note/SKILL.md`, `plugin/.claude-plugin/plugin.json` (mô tả), `README.md`
+
+**Interfaces:**
+- Consumes: Task 22 (`RepoStateView.knowledge`, `FileView.knowledge`, `RecallItem` loại `knowledge`); `renderState`, `renderFileHint`, `renderRecall`, `capItems`, `localStale` (Task 9, 17); `noteBase` (Task 12); `AgentAdapter.id`.
+- Produces:
+  - `renderState`: sau các ghi chú công việc, một nhóm "Tri thức" tối đa 5 dòng, mỗi dòng `- [<loại>] <tiêu đề>` kèm dòng `source:`; không có nội dung. Khi vượt 4.096 byte, dòng tri thức bị bỏ trước ghi chú.
+  - `renderFileHint`: mục tri thức tham chiếu file đứng trước ghi chú: loại, tiêu đề, dòng đầu nội dung, dấu cũ/mới (tính bằng `localStale` trên máy), `source:`; tổng tối đa 1.024 byte. `onTool` đưa gợi ý khi file có ghi chú công việc hoặc có mục tri thức.
+  - `renderRecall`: mục tri thức hiện loại, tiêu đề, nội dung, `source:`; tổng tối đa 2.048 byte; khoá mục đã hiện ghi vào `journal.injected`.
+  - Lời nhắc ghi chú khi dừng lượt có thêm đúng một dòng: quyết định hoặc quy ước dùng lâu dài thì ghi thành mục tri thức bằng `hub_submit` (loại `knowledge`).
+  - Ghi chú do plugin nộp mang `agent` là `id` của adapter (`claude-code`).
+  - Skill `remember`: hướng dẫn agent ghi một mục tri thức bằng `hub_submit` (chọn loại, đặt khoá ngắn, tiêu đề, nội dung tối đa 2.000 ký tự, phạm vi repo hoặc project, tham chiếu file), không trích nguyên văn hội thoại, không chép secret; nêu cách thay thế và cho nghỉ một mục.
+
+- [ ] **Step 1: Viết test thất bại**:
+  - "the state block lists knowledge titles with sources and no bodies".
+  - "knowledge lines are dropped before work notes when the block is full".
+  - "the first touch of another repo shows that repo's knowledge titles" (phiên ở thư mục cha).
+  - "a file with a knowledge item and no work note gets a hint once".
+  - "the file hint puts the knowledge item before the note and stays within 1024 bytes".
+  - "a prompt that names an item injects its body once in the session".
+  - "the stop ask carries the knowledge line once, also when it names two repos".
+  - "a note submitted by the plugin carries agent claude-code".
+  - "the remember skill names hub_submit and the four kinds" (đọc file skill).
+  - "p95 of the hooks is still under 300 ms with 50 knowledge items" (thêm vào `tests/plugin-latency.test.ts`).
+- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-knowledge.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Viết code và cập nhật `README.md`** (mục tri thức: bốn loại, ghi thế nào, hiện ở đâu, thay thế và cho nghỉ).
+- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Commit.** Run: `git add plugin tests README.md && git commit -m "feat(plugin): knowledge in the state block, file hint, recall and the stop ask"`.
+
+### Task 24: Tài liệu chuẩn dữ liệu
+
+Theo spec R39.
+
+**Files:**
+- Create: `docs/data-format.md`, `src/format.ts`, `tests/data-format.test.ts`
+- Modify: `src/server.ts` (hoặc `src/api.ts`), `README.md`
+
+**Interfaces:**
+- Consumes: bộ kiểm tra đầu vào của index (`isValidIndex`), ghi chú công việc (`ingestWorkNote`), mục tri thức (`putKnowledge`), ghi danh repo (`enrollRepo`).
+- Produces:
+  - `FORMAT_VERSION = "1"` trong `src/format.ts`; `GET /health` trả thêm `format_version`.
+  - `docs/data-format.md`: một mục cho mỗi loại dữ liệu hub nhận (index, ghi chú công việc, mục tri thức, ghi danh repo, tài liệu), mỗi mục một bảng trường (tên, kiểu, bắt buộc hay không, giới hạn), ghi rõ số phiên bản định dạng và quy tắc: không trường nào mang tên sự kiện hay tên tool của một agent; `agent` chỉ để biết nguồn.
+  - `src/format.ts` xuất danh sách trường của từng loại (`FIELDS: Record<string, { name: string; required: boolean }[]>`), là nguồn duy nhất mà tài liệu được đối chiếu.
+
+- [ ] **Step 1: Viết test thất bại**:
+  - "every field in docs/data-format.md is in FIELDS and every field in FIELDS is in the doc" (đọc bảng trong file tài liệu).
+  - "a work note and a knowledge item built from FIELDS' required fields are accepted, and one with an unknown extra field is still accepted but the field is not stored".
+  - "no field name contains an agent's event or tool name" (danh sách cấm: `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PreToolUse`, `Stop`, `SessionEnd`, `hook_event_name`, `tool_name`).
+  - "GET /health reports format_version 1".
+  - "a note written with agent codex is shown in a claude-code session's state block" (hook đầu phiên trên hub tạm).
+- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/data-format.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Viết code và tài liệu.**
+- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Commit.** Run: `git add src docs tests README.md && git commit -m "docs: one agent-neutral data format, checked against the server"`.
+
+### Task 25: Kiểm chứng hook và cấu hình của Codex CLI
+
+Theo spec R40. Máy có `codex-cli 0.169.0`.
+
+**Files:**
+- Create: `scripts/hook-probe/codex/` (script thăm dò), mục "Codex CLI" trong `docs/hook-contract.md`
+
+**Interfaces:**
+- Produces: mục "Codex CLI <phiên bản>" trong `docs/hook-contract.md`, một bảng như của Claude Code, trả lời từng câu: (1) Codex có hook cho đầu phiên, mỗi prompt, sau khi dùng tool đọc/sửa file, khi dừng lượt, khi kết thúc phiên không; cấu hình ở đâu, định dạng stdin; (2) hook nào đưa được văn bản vào ngữ cảnh của model, bằng định dạng stdout nào; (3) hook dừng lượt có giữ agent làm tiếp được không; (4) thời gian tối đa của mỗi hook; (5) khai báo MCP server stdio ở đâu và theo định dạng nào; (6) file hướng dẫn và skill/prompt đặt ở đâu; (7) có `session_id` và thư mục làm việc trong dữ liệu hook không; (8) cách cài một gói cho Codex mà không sửa tay cấu hình của người dùng. Mỗi câu ghi: đạt hay không, bằng chứng (lệnh đã chạy, kết quả), hệ quả cho Task 26.
+
+- [ ] **Step 1: Đọc trợ giúp và tài liệu đi kèm bản cài** (`codex --help`, `codex <lệnh> --help`, file trong gói cài), không sửa `~/.codex` thật: mọi thử nghiệm dùng một thư mục cấu hình tạm (biến `CODEX_HOME`) và một repo tạm.
+- [ ] **Step 2: Viết script thăm dò và chạy.** Mỗi hook thăm dò ghi stdin nhận được vào một file trong thư mục tạm và in một chuỗi dấu hiệu riêng; một phiên `codex exec` ngắn trên repo tạm kiểm xem model có thấy chuỗi đó không. Expected: bảng 8 dòng có bằng chứng. Nếu `codex exec` không chạy được trong thư mục cấu hình tạm vì thiếu đăng nhập: dừng, ghi rõ, hỏi Hai trước khi dùng cấu hình thật.
+- [ ] **Step 3: Ghi mục "Codex CLI" vào `docs/hook-contract.md`** kèm danh sách phần tự động Codex có và không có.
+- [ ] **Step 4: Commit.** Run: `git add scripts docs && git commit -m "docs: verified Codex CLI hook and config contract"`.
+
+### Task 26: Bộ chuyển và gói cài cho Codex
+
+Theo spec R40 và kết quả Task 25.
+
+**Files:**
+- Create: `codex/` (gói cài: cấu hình MCP, hook nếu có, hướng dẫn, skill), `tests/codex-adapter.test.ts`
+- Modify: `plugin/core/adapters.ts`, `plugin/hooks/hook.ts` (nếu cần), `README.md`, `docs/local-run.md`, `tests/plugin-adapters.test.ts` (đúng một khẳng định: bảng adapter không còn chỉ có `claude-code`)
+
+**Interfaces:**
+- Consumes: mục "Codex CLI" của `docs/hook-contract.md`; `AgentAdapter`; mọi handler trong `plugin/core/events/`; `plugin/bin/mcp-bridge.ts`.
+- Produces:
+  - `ADAPTERS["codex"]`: ánh xạ từng sự kiện Codex mà Task 25 xác nhận sang sự kiện chuẩn; sự kiện Codex không có thì không ánh xạ. Ghi chú do Codex nộp mang `agent: "codex"`.
+  - `codex/`: khai báo MCP trỏ tới cầu nối stdio dùng chung (đọc địa chỉ và token từ thư mục cấu hình, R21); đăng ký hook gọi `hook.ts --agent codex` cho các sự kiện có; một đoạn hướng dẫn cho file hướng dẫn của Codex (gọi `hub_state` đầu phiên, nộp ghi chú bằng `hub_note` trước khi kết thúc, ghi mục tri thức bằng `hub_submit`) bù cho phần tự động Codex không có; lệnh cài và gỡ không ghi đè cấu hình sẵn có của người dùng.
+  - README có bảng: Claude Code, Codex, Antigravity × (khối trạng thái đầu phiên, tra cứu theo prompt, gợi ý theo file, nhật ký sửa file, nhắc ghi chú khi dừng, ghi chú tự động cuối phiên, tool MCP).
+
+- [ ] **Step 1: Viết test thất bại**: mỗi sự kiện Task 25 xác nhận có một test chạy `hook.ts --agent codex` với stdin theo đúng mẫu đã ghi và kiểm đầu ra đúng định dạng Codex; "a note written through the codex adapter carries agent codex and is shown to a claude-code session"; "core/events still contain no agent event or tool names" (thêm tên sự kiện của Codex vào danh sách cấm); "installing the codex package into a temp config dir keeps an existing config entry"; "hub down: every codex hook exits 0 with empty stdout in under 2 s".
+- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/codex-adapter.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Viết code, gói cài và tài liệu.**
+- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Thử một phiên Codex thật trên repo tạm đã ghi danh vào hub tạm** (không dùng hub thật): đọc được ghi chú do Claude Code viết; ghi chú nó viết hiện ở phiên Claude Code. Ghi kết quả vào `docs/local-run.md`.
+- [ ] **Step 6: Commit.** Run: `git add codex plugin tests README.md docs && git commit -m "feat: Codex adapter and install package"`.
+
+### Task 27: Kiểm chứng hook và cấu hình của Antigravity (`agy`)
+
+Theo spec R40. Máy có `agy 1.5.9`.
+
+**Files:**
+- Create: `scripts/hook-probe/antigravity/`, mục "Antigravity" trong `docs/hook-contract.md`
+
+**Interfaces:**
+- Produces: mục "Antigravity <phiên bản>" trong `docs/hook-contract.md`, cùng 8 câu hỏi và cùng dạng bảng như Task 25.
+
+- [ ] **Step 1: Đọc trợ giúp và tài liệu đi kèm bản cài** (`agy --help` và các lệnh con), không sửa cấu hình thật của Antigravity: thử nghiệm trong thư mục cấu hình tạm nếu `agy` cho phép; nếu không cho phép thì dừng, ghi rõ, hỏi Hai trước khi đụng cấu hình thật.
+- [ ] **Step 2: Viết script thăm dò và chạy** như Task 25. Expected: bảng 8 dòng có bằng chứng.
+- [ ] **Step 3: Ghi mục "Antigravity" vào `docs/hook-contract.md`.**
+- [ ] **Step 4: Commit.** Run: `git add scripts docs && git commit -m "docs: verified Antigravity hook and config contract"`.
+
+### Task 28: Bộ chuyển và gói cài cho Antigravity
+
+Theo spec R40 và kết quả Task 27.
+
+**Files:**
+- Create: `antigravity/` (gói cài), `tests/antigravity-adapter.test.ts`
+- Modify: `plugin/core/adapters.ts`, `README.md`, `docs/local-run.md`
+
+**Interfaces:**
+- Consumes: mục "Antigravity" của `docs/hook-contract.md`; như Task 26.
+- Produces: `ADAPTERS["antigravity"]`, gói `antigravity/`, dòng Antigravity trong bảng của README; cùng quy tắc như Task 26 (ghi chú mang `agent: "antigravity"`; phần tự động nào không có thì bù bằng hướng dẫn và tool MCP).
+
+- [ ] **Step 1: Viết test thất bại**: cùng bộ test như Task 26, cho adapter `antigravity`.
+- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/antigravity-adapter.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Viết code, gói cài và tài liệu.**
+- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Thử một phiên Antigravity thật trên repo tạm đã ghi danh vào hub tạm**; ghi kết quả vào `docs/local-run.md`.
+- [ ] **Step 6: Commit.** Run: `git add antigravity plugin tests README.md docs && git commit -m "feat: Antigravity adapter and install package"`.

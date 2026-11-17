@@ -106,7 +106,7 @@ Trạng thái: anh Hai duyệt ngày 2026-11-17 ("Duyệt em nhé, làm tiếp �
 - **R31** Đường dẫn tuyệt đối dùng để định danh chỉ lưu trong hub và trong `.ctxhub/repo.json`; không đưa vào nội dung ghi chú, không in ra context cho agent ngoài dạng đường dẫn tương đối với gốc repo. (Claude quyết. Lý do: đường dẫn có tên người dùng của máy; khi hub lên VPS thì đây là dữ liệu về máy cá nhân.)
 
 ### Bổ sung 2026-11-17 (2): lớp knowledge
-Trạng thái: bản nháp, chờ anh Hai duyệt. Nguồn: anh Hai, 2026-11-17: "Thế còn code thì sao? Rồi knowledge thì lưu thế nào?", "Anh muốn bỏ vụ approve và phân quyền", "Làm tiếp trên change cũ, thêm lớp knowledge vào bản Bun được không em?". Ghi chú công việc (R5–R9) gắn với một phiên và trôi đi theo thời gian; quyết định, quy ước và sự thật về hệ thống cần một chỗ ở lâu dài, không gắn với phiên, không qua duyệt.
+Trạng thái: anh Hai chưa viết chữ "duyệt"; sau khi đọc bản tóm tắt R32–R38, anh Hai nhắn thêm yêu cầu R39, R40 và "khi nào thực thi xong thì làm giúp anh bản cho codex cùng agy". Claude hiểu đó là đồng ý cho thực thi và đã báo lại anh Hai cách hiểu này. Nguồn: anh Hai, 2026-11-17: "Thế còn code thì sao? Rồi knowledge thì lưu thế nào?", "Anh muốn bỏ vụ approve và phân quyền", "Làm tiếp trên change cũ, thêm lớp knowledge vào bản Bun được không em?". Ghi chú công việc (R5–R9) gắn với một phiên và trôi đi theo thời gian; quyết định, quy ước và sự thật về hệ thống cần một chỗ ở lâu dài, không gắn với phiên, không qua duyệt.
 
 - **R32** Hub lưu thêm một loại mục, gọi là mục tri thức, gồm bốn loại: `decision` (quyết định và lý do), `convention` (quy ước phải theo), `fact` (sự thật về hệ thống: thứ gì nằm ở đâu, chạy thế nào), `guide` (cách làm một việc). Mỗi mục có: khoá ngắn duy nhất trong phạm vi của nó, tiêu đề, nội dung tối đa 2.000 ký tự, phạm vi (cả project, hoặc một repo), và tham chiếu tuỳ chọn tới file, mã chức năng, mã ticket. Mục tri thức không gắn với phiên, nhánh hay commit nào. (anh Hai nêu nhu cầu; Claude quyết bốn loại và các trường)
   - Kiểm: ghi một mục `decision` cho một repo, đọc lại thấy đủ tiêu đề, nội dung, phạm vi, tham chiếu.
@@ -123,6 +123,14 @@ Trạng thái: bản nháp, chờ anh Hai duyệt. Nguồn: anh Hai, 2026-11-17:
 - **R36** Mục tri thức có tham chiếu file mang dấu cũ/mới như ghi chú (R16): số commit đã đổi các file đó từ lúc mục được ghi lần gần nhất; ở thư mục không phải git thì theo thời điểm sửa file (R30). Mục không có tham chiếu file không có dấu này. (Claude quyết)
 - **R37** Quy định dữ liệu nhạy cảm (R10) áp dụng đủ: dòng chứa mật khẩu, khoá API, chuỗi kết nối bị che ở máy người nộp và ở server; mục tri thức không trích nguyên văn hội thoại. Mục tri thức nằm trong file sao lưu (R22) và đi theo `--move` (R29) như ghi chú.
 - **R38** Tool sẵn có trả mục tri thức: `hub_state` có danh sách mục đang hiệu lực; `hub_file` có mục tham chiếu file; `hub_search` tìm được mục tri thức (kể cả mục đã bị thay thế hoặc cho nghỉ, có nhãn); `hub_get` trả nội dung đầy đủ và lịch sử phiên bản của một mục. (Claude quyết)
+- **R39** Dữ liệu trong hub theo một chuẩn duy nhất, không phụ thuộc agent nào. (anh Hai, 2026-11-17: "Anh muốn context-hub nó sẽ lưu dữ liệu theo 1 chuẩn, không giới hạn theo agents nào")
+  - Mọi thứ hub nhận và trả (index, ghi chú công việc, mục tri thức, tài liệu) có định dạng được mô tả trong một tài liệu duy nhất, `docs/data-format.md`, kèm số phiên bản định dạng. Không trường nào mang tên sự kiện, tên tool hay khái niệm riêng của một agent. (Claude quyết cách thể hiện)
+  - Ghi chú công việc và mục tri thức ghi thêm agent nào đã viết (`agent`, ví dụ `claude-code`, `codex`, `antigravity`); dữ liệu cũ không có trường này vẫn đọc được và hiện là "không rõ". Trường này chỉ để biết nguồn, không dùng để lọc quyền hay lọc nội dung: ghi chú do agent này viết được đưa cho agent khác như nhau. (Claude quyết)
+  - Kiểm: một ghi chú nộp với `agent: "codex"` hiện trong khối trạng thái của phiên Claude Code ở cùng repo; tài liệu định dạng liệt kê đúng các trường mà server chấp nhận (test so tài liệu với bộ kiểm tra của server).
+- **R40** Codex và Antigravity (`agy`) dùng được cùng hub, cùng dữ liệu. (anh Hai, 2026-11-17: "làm giúp anh bản cho codex cùng agy luôn"; làm sau khi lớp knowledge xong)
+  - Mỗi agent có một bộ chuyển trong bảng adapter (R19 của thiết kế gốc: phần lõi chỉ thấy sự kiện chuẩn) và một gói cài riêng. Trước khi viết bộ chuyển phải kiểm chứng trên máy agent đó hỗ trợ những hook nào, như đã làm với Claude Code ở Task 1; kết quả ghi vào `docs/hook-contract.md`. (Claude quyết thứ tự)
+  - Agent nào không có hook cho một sự kiện thì phần tự động tương ứng không có ở agent đó; thay vào đó agent dùng 13 tool MCP, kèm hướng dẫn (file hướng dẫn của agent và skill) bảo nó gọi `hub_state` đầu phiên và nộp ghi chú trước khi kết thúc. README có bảng: mỗi agent có những phần tự động nào. (Claude quyết)
+  - Kiểm: với mỗi agent, một phiên thật trên repo tạm đã ghi danh: đọc được ghi chú do Claude Code viết, và ghi chú nó viết hiện ở phiên Claude Code.
 
 ## Design
 
@@ -200,7 +208,7 @@ Repo chưa có policy skill nào (không có `.agents/skills/policy-*` hay `.cla
 - Vector DB, embedding, Postgres, viết lại bằng Rust.
 - Đưa hub lên VPS.
 - Phân tích cú pháp TypeScript hay ngôn ngữ khác ngoài C#.
-- Hook cho agent ngoài Claude Code; thay đổi gói cài Claude Desktop.
+- Hook cho agent ngoài Claude Code, Codex và Antigravity (hai agent sau được thêm bằng R40 ngày 2026-11-17); thay đổi gói cài Claude Desktop.
 - Index thay đổi chưa commit (ghi chú chỉ ghi nhận là có file chưa commit).
 - Hub tự lấy dữ liệu từ GitLab, Jira, Lark, Drive.
 - Giao diện web để xem hub.

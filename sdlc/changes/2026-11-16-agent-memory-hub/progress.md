@@ -3,14 +3,14 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: build
-blocked_by: Hai duyệt đoạn bổ sung spec R32–R38 (lớp knowledge); Hai dùng thật plugin trong Claude Code (Task 15 Step 2–5) và báo kết quả
-next: Task 15 Step 2–5 với Hai (Task 16–20 đã xong và review; hub, plugin và thư mục MedViet đã cài và ghi danh trên máy Hai, 23 repo). Còn chờ Hai: cho đổi khẳng định ở tests/plugin-server.test.ts:192 để sửa #8; quyết việc hỗ trợ repo không có remote và thư mục không phải git; các Nit trong review.md → sau đó ai-native-sdlc:finish
+next: ai-native-sdlc:build — Task 21–28 (lớp knowledge, chuẩn dữ liệu, Codex, Antigravity); song song chờ Hai báo kết quả Task 15 Step 2–5 (Task 16–20 đã xong và review; hub, plugin và thư mục MedViet đã cài và ghi danh trên máy Hai, 23 repo). Còn chờ Hai: cho đổi khẳng định ở tests/plugin-server.test.ts:192 để sửa #8; quyết việc hỗ trợ repo không có remote và thư mục không phải git; các Nit trong review.md → sau đó ai-native-sdlc:finish
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
   spec: { by: Hai, at: 2026-11-16 }
   plan: { by: Hai, at: 2026-11-16, method: subagent-driven }
   spec_amendment: { by: Hai, at: 2026-11-17, scope: "R25–R31; Task 16–19" }
+  spec_amendment_2: { by: Hai, at: 2026-11-17, scope: "R32–R40; Task 21–28", note: "Hai nhắn làm tiếp và thêm R39, R40; chưa viết chữ duyệt" }
 links: {}
 ---
 ## Log
@@ -207,3 +207,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Hai hỏi hub lưu gì, so sánh với bản Rust, rồi quyết: bỏ approve và phân quyền, "Làm tiếp trên change cũ, thêm lớp knowledge vào bản Bun". Đã viết bản nháp trong spec.md: mục "Bổ sung 2026-11-17 (2): lớp knowledge" (R32–R38) và mục "Quyết định cho lớp knowledge" trong Design. Mọi quyết định là Claude quyết, ghi nhãn rõ. Chưa có code, chưa có task trong plan.md.
 - Còn dở: Hai duyệt R32–R38 → viết task trong plan.md → build; Task 15 Step 2–5; #8; các Nit; nhánh Rust chờ quyết merge hay giữ.
 - Rủi ro: change này đã có 20 task chưa merge, thêm lớp knowledge làm nhánh lớn hơn nữa; lớp này không có duyệt nên mục sai do agent ghi sẽ được đưa lại cho phiên sau.
+
+### 2026-11-17 — Hai + Claude (R39, R40 thêm vào spec; Task 21–28 trong plan; build Task 21)
+- Hai nhắn: "Anh muốn context-hub nó sẽ lưu dữ liệu theo 1 chuẩn, không giới hạn theo agents nào. Khi nào thực thi xong thì làm giúp anh bản cho codex cùng agy luôn được không". Thêm vào spec: R39 (một chuẩn dữ liệu, tài liệu `docs/data-format.md`, trường `agent` ghi nguồn) và R40 (Codex và Antigravity dùng cùng hub; kiểm chứng hook từng agent trước khi viết bộ chuyển). Sửa dòng Out of scope về hook cho agent khác. Máy có `codex-cli 0.169.0` và `agy 1.5.9`.
+- Hai chưa viết chữ "duyệt" cho R32–R40; em hiểu câu "khi nào thực thi xong" là cho thực thi và đã báo Hai cách hiểu đó (ghi rõ ở dòng Trạng thái của mục bổ sung trong spec.md và trong ledger).
+- Viết Task 21–28 vào plan.md: 21 lưu mục tri thức; 22 đọc qua truy vấn và tool; 23 plugin; 24 tài liệu chuẩn dữ liệu; 25–26 Codex (kiểm chứng rồi bộ chuyển); 27–28 Antigravity. Ghi `approvals.spec_amendment_2`.
+- Còn dở: build Task 21–28 (subagent-driven); Task 15 Step 2–5 (Hai chưa báo kết quả thử plugin); #8; các Nit; nhánh Rust.
+- Rủi ro: Task 25 và 27 chạy phiên Codex và Antigravity thật (tốn quota của Hai) và có thể cần đụng cấu hình thật của hai agent đó: sẽ dừng hỏi Hai nếu không chạy được trong thư mục cấu hình tạm.
