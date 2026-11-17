@@ -137,13 +137,62 @@ describe("repo of a touched file", () => {
     expect(none.stdout).toBe("");
 
     await read(parent, join(his, "a.txt"));
-    expect(contextOf((await ask()).stdout)).toContain(`Làm xong ${FEATURE} ở kho`); // the hub searches the whole project
-    expect(journalOf(his).injected.length).toBe(1); // what was shown is remembered in the repo the recall was for
+    // only his is touched: kho's item is not for this session (R28)
     expect((await ask()).stdout).toBe("");
+    await h.postNote(h.noteInput(2, {
+      repo: "his", refs: { files: ["F2.cs"], symbols: [], features: [FEATURE], tickets: [] },
+      sections: { doing: `Làm xong ${FEATURE} ở his`, done: "", decisions: "", abandoned: "", pointers: "", next: "" },
+    }));
+    const hisOnly = contextOf((await ask()).stdout)!;
+    expect(hisOnly).toContain(`Làm xong ${FEATURE} ở his`);
+    expect(hisOnly).not.toContain("ở kho");
+    expect(journalOf(his).injected.length).toBe(1);
+
     await read(parent, join(kho, "a.txt"));
-    // kho is now the last touched: its own journal has not seen the item
-    expect(contextOf((await ask()).stdout)).toContain(`Làm xong ${FEATURE} ở kho`);
+    // both are touched now: kho's item comes, his item is not shown twice
+    const both = contextOf((await ask()).stdout)!;
+    expect(both).toContain(`Làm xong ${FEATURE} ở kho`);
+    expect(both).not.toContain("ở his");
     expect(journalOf(kho).injected.length).toBe(1);
+    expect(journalOf(his).injected.length).toBe(1);
+    expect((await ask()).stdout).toBe("");
+  });
+
+  test("a state block whose fetch failed comes on a later touch, at most one try a minute", async () => {
+    await read(parent, join(his, "a.txt")); // resolves and caches the repo while the hub is up
+    const later = join(h.configDir, "sessions", "sess-b.json");
+    h.writeConfig("http://127.0.0.1:1"); // hub down
+    const down = await read(parent, join(his, "b.txt"), "sess-b");
+    expect(down.code).toBe(0);
+    expect(down.stdout).toBe("");
+    h.writeConfig();
+    expect((await read(parent, join(his, "c.txt"), "sess-b")).stdout).toBe(""); // tried less than a minute ago
+    const ix = JSON.parse(readFileSync(later, "utf8"));
+    for (const e of Object.values(ix.roots) as { state_tried_at?: string }[]) {
+      if (e.state_tried_at) e.state_tried_at = new Date(Date.now() - 2 * 60_000).toISOString();
+    }
+    writeFileSync(later, JSON.stringify(ix));
+    expect(contextOf((await read(parent, join(his, "d.txt"), "sess-b")).stdout)).toContain("# Context Hub: medviet/his");
+    expect((await read(parent, join(his, "e.txt"), "sess-b")).stdout).toBe("");
+  });
+
+  test("with the hub down, a repo never resolved is not silenced, and a cached repo still journals", async () => {
+    h.writeConfig("http://127.0.0.1:1");
+    const down = await edit(parent, join(his, "x.cs"));
+    expect(down.code).toBe(0);
+    expect(down.stdout).toBe("");
+    expect(down.ms).toBeLessThan(2000);
+    expect(hasJournal(his)).toBe(false); // no project/repo to journal under
+    h.writeConfig();
+    await edit(parent, join(his, "y.cs")); // hub back: resolved at once, not silenced
+    expect(journalOf(his).edited).toEqual(["y.cs"]);
+
+    h.writeConfig("http://127.0.0.1:1"); // his now has a fresh cache
+    const cached = await edit(parent, join(his, "z.cs"));
+    expect(cached.code).toBe(0);
+    expect(cached.stdout).toBe("");
+    expect(cached.ms).toBeLessThan(2000);
+    expect(journalOf(his).edited).toEqual(["y.cs", "z.cs"]);
   });
 
   test("a session opened inside a repo behaves as before", async () => {

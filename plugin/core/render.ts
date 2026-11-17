@@ -106,10 +106,11 @@ export async function renderState(ctx: RepoContext, s: RepoStateView, indexing: 
   return capItems(header, [...notes, ...unwritten], STATE_BYTES, MORE);
 }
 
-export async function renderRecall(ctx: RepoContext, items: RecallItem[]): Promise<string> {
+/** `ctx`: the checkout a note's staleness is counted in; a function when the items come from several repos. */
+export async function renderRecall(ctx: RepoContext | ((it: RecallItem) => RepoContext), items: RecallItem[]): Promise<string> {
   const rendered = await Promise.all(items.map(async (it) => {
     const lines = [`- [${it.kind}] ${oneLine(it.title)}`, `  ${oneLine(it.snippet)}`];
-    if (it.note) lines.push(`  ${await localStale(ctx, it.note)}`);
+    if (it.note) lines.push(`  ${await localStale(typeof ctx === "function" ? ctx(it) : ctx, it.note)}`);
     lines.push(`  ${sourceLine(it.source)}`);
     return lines.join("\n");
   }));

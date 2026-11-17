@@ -2,32 +2,54 @@ import type { AgentAdapter } from "../adapters.ts";
 import { hub } from "../hub.ts";
 import { loadJournal, startJournal, updateJournal } from "../journal.ts";
 import { renderRecall } from "../render.ts";
-import { resolveRepo, type RepoContext } from "../repo.ts";
+import { cachedContext, resolveRepo, type RepoContext } from "../repo.ts";
 import { sessionRoots } from "../session-index.ts";
 import type { RecallItem } from "../types.ts";
 import { NO_SESSION } from "./session-start.ts";
 
-/** A session folder the hub does not know (a parent of many checkouts): the repo the session touched last, if any. */
-async function lastTouchedRepo(sessionId: string): Promise<RepoContext | null> {
-  const last = sessionRoots(sessionId)[0];
-  return last ? resolveRepo(last.root) : null;
-}
+const recall = (project: string, repo: string, prompt: string, exclude: string[]) =>
+  hub<{ items: RecallItem[] }>("POST", "/api/recall", { project, repo, prompt, exclude });
 
 /** Context for a prompt that clearly matches something the hub holds; null otherwise. Items shown earlier in the session are not shown again. */
 export async function onPrompt(a: AgentAdapter, input: any): Promise<string | null> {
   const prompt = a.prompt(input).trim();
   if (!prompt) return null;
   const sessionId = a.sessionId(input) || NO_SESSION;
-  const ctx = await resolveRepo(a.cwd(input)) ?? await lastTouchedRepo(sessionId);
-  if (!ctx) return null;
+  const ctx = await resolveRepo(a.cwd(input));
+  if (!ctx) {
+    const text = await recallTouched(sessionId, prompt);
+    return text ? a.context("prompt", text) : null;
+  }
   const journal = loadJournal(ctx, sessionId) ?? (await startJournal(ctx, sessionId));
-  const found = await hub<{ items: RecallItem[] }>("POST", "/api/recall", {
-    project: ctx.cfg.project, repo: ctx.cfg.repo, prompt, exclude: journal.injected,
-  });
+  const found = await recall(ctx.cfg.project, ctx.cfg.repo, prompt, journal.injected);
   if (!found?.items?.length) return null;
   const text = await renderRecall(ctx, found.items);
   // An item the size cap cut off was not shown, so it may come again.
   const shown = found.items.filter((it) => text.includes(JSON.stringify(it.source))).map((it) => it.key);
   updateJournal(ctx, sessionId, (j) => { j.injected.push(...shown.filter((k) => !j.injected.includes(k))); });
   return a.context("prompt", text);
+}
+
+/**
+ * A session folder the hub does not know (a parent of many checkouts): recall only from the repos the session touched,
+ * in one hub call for the project of the repo touched last (R28). Each shown item is remembered in the journal of the
+ * repo it belongs to. Null before any touch.
+ */
+async function recallTouched(sessionId: string, prompt: string): Promise<string | null> {
+  const touched = sessionRoots(sessionId).map((r) => cachedContext(r.root)).filter((c): c is RepoContext => c !== null);
+  if (touched.length === 0) return null;
+  const { project, repo } = touched[0]!.cfg;
+  const byRepo = new Map<string, RepoContext>();
+  for (const c of touched) if (c.cfg.project === project && !byRepo.has(c.cfg.repo)) byRepo.set(c.cfg.repo, c); // newest checkout wins
+  const exclude = [...new Set(touched.flatMap((c) => loadJournal(c, sessionId)?.injected ?? []))];
+  const found = await recall(project, repo, prompt, exclude);
+  const items = (found?.items ?? []).filter((it) => it.source.repo !== undefined && byRepo.has(it.source.repo));
+  if (items.length === 0) return null;
+  const ctxOf = (it: RecallItem) => byRepo.get(it.source.repo!)!;
+  const text = await renderRecall(ctxOf, items);
+  for (const [name, c] of byRepo) {
+    const shown = items.filter((it) => it.source.repo === name && text.includes(JSON.stringify(it.source))).map((it) => it.key);
+    if (shown.length) updateJournal(c, sessionId, (j) => { j.injected.push(...shown.filter((k) => !j.injected.includes(k))); });
+  }
+  return text;
 }

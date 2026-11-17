@@ -3,8 +3,8 @@ import type { AgentAdapter } from "../adapters.ts";
 import { hub } from "../hub.ts";
 import { loadJournal, startJournal, updateJournal } from "../journal.ts";
 import { renderFileHint } from "../render.ts";
-import { realPath, repoRootOf, resolveRepo, rootOfDir, type RepoContext } from "../repo.ts";
-import { markStateShown, markUnknown, recentlyUnknown, touchRepo } from "../session-index.ts";
+import { realPath, repoRootOf, resolveRepoAnswer, rootOfDir, type RepoContext } from "../repo.ts";
+import { claimStateAttempt, markStateShown, markUnknown, recentlyUnknown, touchRepo } from "../session-index.ts";
 import type { FileView } from "../types.ts";
 import { NO_SESSION, repoStateBlock } from "./session-start.ts";
 
@@ -30,15 +30,15 @@ export async function onTool(a: AgentAdapter, input: any): Promise<string | null
   const sessionId = a.sessionId(input) || NO_SESSION;
   const now = new Date();
   if (recentlyUnknown(sessionId, root, now)) return null; // no git and no hub call for a repo the hub just said it does not know
-  const ctx = await resolveRepo(root);
+  const { ctx, unknown } = await resolveRepoAnswer(root);
   if (!ctx) {
-    markUnknown(sessionId, root, now);
+    if (unknown) markUnknown(sessionId, root, now); // a hub that did not answer silences nothing
     return null;
   }
   const rel = inside(ctx.root, real);
   if (!rel || inside(realPath(ctx.workdir), real)) return null;
 
-  const { first } = touchRepo(sessionId, ctx.root, now);
+  touchRepo(sessionId, ctx.root, now);
   if (!loadJournal(ctx, sessionId)) await startJournal(ctx, sessionId);
   // before any hub call: an edit counts even when the hub is down
   const journal = updateJournal(ctx, sessionId, (j) => {
@@ -46,7 +46,9 @@ export async function onTool(a: AgentAdapter, input: any): Promise<string | null
   });
   if (!journal) return null;
 
-  const state = first && root !== rootOfDir(cwd) ? await firstTouchState(ctx, sessionId) : null;
+  // the session folder's own repo had its block at session start; another repo's comes until one fetch succeeds
+  const due = root !== rootOfDir(cwd) && claimStateAttempt(sessionId, ctx.root, now);
+  const state = due ? await firstTouchState(ctx, sessionId) : null;
   const hint = journal.file_hinted.includes(rel) ? null : await fileHint(ctx, sessionId, rel);
   const parts = [state, hint].filter((p): p is string => p !== null);
   return parts.length ? a.context("tool", parts.join("\n\n")) : null;

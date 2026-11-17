@@ -8,7 +8,7 @@ import { safeSessionId } from "./journal.ts";
  * Holds roots and timestamps only. `unknown`: roots the hub did not know, with when that was last asked.
  */
 type SessionIndex = {
-  roots: Record<string, { touched_at: string; state_shown: boolean }>;
+  roots: Record<string, { touched_at: string; state_shown: boolean; state_tried_at?: string }>;
   unknown?: Record<string, string>;
 };
 
@@ -46,7 +46,7 @@ function update<T>(sessionId: string, change: (ix: SessionIndex) => T): T {
 export function touchRepo(sessionId: string, root: string, now: Date): { first: boolean } {
   return update(sessionId, (ix) => {
     const entry = ix.roots[root];
-    ix.roots[root] = { touched_at: now.toISOString(), state_shown: entry?.state_shown ?? false };
+    ix.roots[root] = { ...entry, touched_at: now.toISOString(), state_shown: entry?.state_shown ?? false };
     if (ix.unknown) delete ix.unknown[root];
     return { first: !entry };
   });
@@ -57,6 +57,28 @@ export function sessionRoots(sessionId: string): { root: string; touched_at: str
   return Object.entries(load(sessionId).roots)
     .map(([root, e]) => ({ root, touched_at: e.touched_at }))
     .sort((a, b) => b.touched_at.localeCompare(a.touched_at));
+}
+
+/** How long after a state fetch that failed the next one may be tried: a hub that keeps failing costs a call a minute, not one per touch. */
+const STATE_RETRY_MS = 60 * 1000;
+
+/**
+ * Whether the state block of `root` is due (not shown yet, no try in the last minute); when it is, the try is recorded
+ * in the same write, so two hooks at once do not both fetch it.
+ */
+export function claimStateAttempt(sessionId: string, root: string, now: Date): boolean {
+  const due = (ix: SessionIndex) => {
+    const entry = ix.roots[root];
+    if (!entry || entry.state_shown) return false;
+    const tried = Date.parse(entry.state_tried_at ?? "");
+    return !(Number.isFinite(tried) && now.getTime() - tried < STATE_RETRY_MS);
+  };
+  if (!due(load(sessionId))) return false; // the usual case: one read, no write
+  return update(sessionId, (ix) => {
+    if (!due(ix)) return false;
+    ix.roots[root]!.state_tried_at = now.toISOString();
+    return true;
+  });
 }
 
 export function markStateShown(sessionId: string, root: string): void {

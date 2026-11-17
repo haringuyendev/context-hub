@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { readConfig } from "./config.ts";
-import { hub } from "./hub.ts";
+import { hubCall } from "./hub.ts";
 import type { RepoConfig } from "./types.ts";
 
 /**
@@ -150,7 +150,11 @@ export function rootOfDir(dir: string): string | null {
 export const repoRootOf = (file: string): string | null => rootOfDir(dirname(realPath(resolve(file))));
 
 /** Which hub repo does `cwd` belong to? Null when unknown; then nothing is written. */
-export async function resolveRepo(cwd: string): Promise<RepoContext | null> {
+export function resolveRepo(cwd: string): Promise<RepoContext | null> {
+  return resolveIn(cwd, { unknown: false });
+}
+
+async function resolveIn(cwd: string, verdict: { unknown: boolean }): Promise<RepoContext | null> {
   try {
     const folder = folderRoot(cwd);
     const root = folder ?? await gitQuick(cwd, ["rev-parse", "--show-toplevel"]);
@@ -187,8 +191,14 @@ export async function resolveRepo(cwd: string): Promise<RepoContext | null> {
       return make(toConfig(cached, root, origin));
     }
 
-    const byPath = () => hub<RepoConfig>("GET", `/api/repo?path=${encodeURIComponent(real)}`);
-    let found = origin ? await hub<RepoConfig>("GET", `/api/repo?origin=${encodeURIComponent(origin)}`) : await byPath();
+    let answered = true; // every hub question got an answer (a 404 is an answer); false after a refusal or timeout
+    const ask = async (query: string) => {
+      const r = await hubCall<RepoConfig>("GET", `/api/repo?${query}`);
+      if (r.status === null || r.status >= 500) answered = false;
+      return r.body;
+    };
+    const byPath = () => ask(`path=${encodeURIComponent(real)}`);
+    let found = origin ? await ask(`origin=${encodeURIComponent(origin)}`) : await byPath();
     // a repo enrolled by path that has since gained a remote: the cache remembers it, so ask by path too
     if (!found && origin && usable && str(cached!.local_path)) found = await byPath();
     if (found && str(found.project) && str(found.repo)) {
@@ -201,10 +211,31 @@ export async function resolveRepo(cwd: string): Promise<RepoContext | null> {
       await ensureExcluded(root, workdir);
       return make(cfg);
     }
-    if (!usable) return null;
+    if (!usable) {
+      verdict.unknown = answered;
+      return null;
+    }
     await ensureExcluded(root, workdir);
     return make(toConfig(cached, root, origin));
   } catch {
     return null;
   }
+}
+
+/** As `resolveRepo`; `unknown` is true only when the hub answered that it does not know the repo (not when it was down). */
+export async function resolveRepoAnswer(cwd: string): Promise<{ ctx: RepoContext | null; unknown: boolean }> {
+  const verdict = { unknown: false };
+  const ctx = await resolveIn(cwd, verdict);
+  return { ctx, unknown: ctx === null && verdict.unknown };
+}
+
+/**
+ * The repo context from the cache file alone, at any age: no process, no hub call. For a root the session already
+ * resolved, when only its name, workdir and kind are needed. Null without a usable cache.
+ */
+export function cachedContext(root: string): RepoContext | null {
+  const workdir = process.env.CTXHUB_WORKDIR || join(root, ".ctxhub");
+  const cached = readJson(join(workdir, "repo.json"));
+  if (!cached || !str(cached.project) || !str(cached.repo)) return null;
+  return { root, workdir, git: existsSync(join(root, ".git")), branch: "", head: "", cfg: toConfig(cached, root, "") };
 }

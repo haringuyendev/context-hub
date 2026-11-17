@@ -105,12 +105,13 @@ export async function onSessionStart(a: AgentAdapter, input: any): Promise<strin
   const ctx = await resolveRepo(a.cwd(input));
   if (!ctx) return null;
   const sessionId = a.sessionId(input) || NO_SESSION;
-  touchRepo(sessionId, ctx.root, new Date());
-  markStateShown(sessionId, ctx.root); // the block below is this repo's; a later touch does not show it again
+  touchRepo(sessionId, ctx.root, new Date()); // a touch in the session folder's own repo never shows a block again
   await startJournal(ctx, sessionId);
   await outboxFlush(ctx);
   const block = await repoStateBlock(ctx, sessionId);
-  return block ? a.context("session_start", block) : null;
+  if (!block) return null;
+  markStateShown(sessionId, ctx.root);
+  return a.context("session_start", block);
 }
 
 /**
