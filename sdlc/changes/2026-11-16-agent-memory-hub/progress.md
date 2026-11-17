@@ -258,3 +258,7 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã gửi lại implementer (fix round 1/5), đang chạy, chưa commit. Task 22 chưa tick.
 - Còn dở: fix round 1 của Task 22 và re-review; Task 23–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: bước bù đoạn tìm kiếm chạy mỗi lần hub mở database, phải rẻ khi không thiếu gì.
+
+### 2026-11-17 — Hai + Claude (Task 22, implementer đang chạy lại cả suite)
+- Implementer của Task 22 đã sửa file trong cây làm việc cho fix round 1 và đang chờ lượt chạy đủ `bun test` của nó kết thúc; chưa commit, chưa báo kết quả. Controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Còn dở, rủi ro và `next`: như mục trước. Checkbox Task 22 chưa tick vì chưa qua review lại.
