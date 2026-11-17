@@ -245,3 +245,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 ### 2026-11-17 — Hai + Claude (Task 22, implementer đang sửa test đỏ)
 - Implementer của Task 22 đang sửa file trong cây làm việc (`tests/server-knowledge.test.ts`, `src/queries/memory.ts`), chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
 - Còn dở, rủi ro và `next`: như mục trước. Checkbox Task 22 chưa tick vì suite chưa xanh và chưa qua review.
+
+### 2026-11-17 — Hai + Claude (Task 22 xanh lại, đang review)
+- Commit sửa d04a853: khẳng định recall trong test của Task 21 đổi thành "mục tri thức chỉ được trả về dưới dạng mục tri thức, không bao giờ như ghi chú công việc"; mã ticket hay mã tính năng chỉ có trong mục tri thức của repo khác không còn làm lỏng luật khớp. Implementer báo `bun test` 569 pass / 0 fail, tsc sạch (thư mục cấu hình và dữ liệu tạm). Cây làm việc sạch.
+- Đã giao reviewer độc lập kiểm Task 22 (b36a54b..d04a853); chưa có kết quả. Task 22 chưa tick.
+- Còn dở: review Task 22; Task 23–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: file ngoài danh sách của plan bị sửa ở Task 22 (`src/queries/search.ts`, `source.ts`, `history.ts`, `plugin/core/types.ts`); `stale` của mục tri thức là chuỗi, khác kiểu của ghi chú, reviewer đang xét.
