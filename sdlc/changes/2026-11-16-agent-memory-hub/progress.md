@@ -540,3 +540,12 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Hub thật trên 127.0.0.1:7777 đã được khởi động lại (tắt tiến trình cũ, hook đầu phiên tự bật lại) để chạy mã hiện tại; `/health` trả 200. Chưa chạy `log scrub` trên hub thật, chưa cài gì vào `~/.codex`, `~/.gemini`, `~/.antigravity`.
 - Còn dở: Task 15 Step 2–5 (6 ô chưa tick, chờ Hai); các quyết định của Hai ghi ở `next`; sau đó `ai-native-sdlc:finish`.
 - Rủi ro: bản Codex và Antigravity mới kiểm với model giả; `agy` tự cập nhật và tự gửi telemetry; ở lượt đầu Task 27 telemetry và kiểm tra cập nhật của `agy` rất có thể đã rời máy; `AGENTS.md` sẽ xung đột khi gộp với nhánh Rust.
+
+### 2026-11-17 — Hai + Claude (cài gói Codex và Antigravity vào cấu hình thật)
+- Hai nhắn: "Em cài giúp anh cho codex và agy luôn nhé!". Đã cài cả hai từ checkout này ở 18d35a2, không đổi mã, không commit mã.
+- Codex: sao lưu `~/.codex/config.toml` và `~/.codex/hooks.json` thành `*.ctxhub-backup-20261117`, rồi `bun codex/install.ts install --codex-home ~/.codex` → "6 hook (6 đã tin cậy), MCP ctxhub, skill ctxhub". Kiểm: 6 dòng `--agent codex` trong `hooks.json`, mục `ctxhub` trong `config.toml`, skill `ctxhub` có mặt. Hook và cầu nối của Codex chạy từ chính checkout này (worktree `agent-memory-hub`).
+- Antigravity: `bun antigravity/install.ts install` → `agy` báo cài 1 skill, 1 rules, 1 MCP server (`context-hub`), 1 hooks vào `~/.gemini/config/plugins/ctxhub` (bản sao, lệnh tương đối). Lệnh cài chạy `agy` thật, ngoài sandbox, theo yêu cầu của Hai; `agy` tự gửi telemetry của nó khi chạy.
+- Thử khói: hook đầu phiên của bản Antigravity đã cài, chạy tay với một repo đã ghi danh ở `~/MedViet`, trả khối trạng thái 843 byte đúng dạng `injectSteps`; với checkout này (chưa ghi danh) thì im lặng đúng R4. Hai lần thử để lại hai mục phiên thử trong chỉ mục phiên của hub.
+- Chưa làm: phiên Codex và Antigravity thật với model thật; `log scrub` trên hub thật.
+- Còn dở và `next`: như cũ, trừ việc cài hai gói đã xong.
+- Rủi ro: nếu worktree này bị xóa hoặc dời, hook và MCP của Codex hỏng cho tới khi cài lại từ checkout khác; bản Antigravity là bản chụp, sửa `plugin/` thì phải cài lại; `agy -p` không giao diện từ chối tool MCP của hub nếu không cấp quyền.
