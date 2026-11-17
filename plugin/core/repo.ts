@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { readConfig } from "./config.ts";
 import { hub } from "./hub.ts";
@@ -52,6 +52,7 @@ function toConfig(o: Record<string, unknown>, root: string, origin: string): Rep
     project: str(o.project) ? o.project : name,
     repo: str(o.repo) ? o.repo : name,
     origin,
+    ...(str(o.local_path) ? { local_path: o.local_path } : {}),
     conventions,
     default_branch: str(o.default_branch) ? o.default_branch : "main",
     exclude,
@@ -113,6 +114,9 @@ export async function resolveRepo(cwd: string): Promise<RepoContext | null> {
     ]);
     // a user, password or token in the remote URL is dropped here, before anything sends, writes or prints it
     const origin = (originOut ?? "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, "$1");
+    // a repo without a remote is known to the hub by this path (symlinks resolved), never by anything the hub could send back
+    let real = root;
+    try { real = realpathSync(root); } catch { /* keep the path git printed */ }
     const make = (cfg: RepoConfig): RepoContext => ({ root, workdir, branch: branch ?? "", head: head ?? "", cfg });
 
     const own = readJson(join(root, "ctxhub.json"));
@@ -123,18 +127,22 @@ export async function resolveRepo(cwd: string): Promise<RepoContext | null> {
 
     const cacheFile = join(workdir, "repo.json");
     const cached = readJson(cacheFile);
-    const usable = cached !== null && str(cached.project) && str(cached.repo);
+    // a cache that names another folder was copied or moved here: the hub must say who this folder is
+    const usable = cached !== null && str(cached.project) && str(cached.repo) && (!("local_path" in cached) || cached.local_path === real);
     const cachedAt = cached && typeof cached.fetched_at === "string" ? Date.parse(cached.fetched_at) : NaN;
     if (usable && Date.now() - cachedAt < FRESH_MS) {
       await ensureExcluded(root, workdir); // enrol wrote this cache; the first session start makes sure git ignores it
       return make(toConfig(cached, root, origin));
     }
 
-    const found = origin ? await hub<RepoConfig>("GET", `/api/repo?origin=${encodeURIComponent(origin)}`) : null;
+    const byPath = () => hub<RepoConfig>("GET", `/api/repo?path=${encodeURIComponent(real)}`);
+    let found = origin ? await hub<RepoConfig>("GET", `/api/repo?origin=${encodeURIComponent(origin)}`) : await byPath();
+    // a repo enrolled by path that has since gained a remote: the cache remembers it, so ask by path too
+    if (!found && origin && usable && str(cached!.local_path)) found = await byPath();
     if (found && str(found.project) && str(found.repo)) {
       const cfg = toConfig(found as unknown as Record<string, unknown>, root, origin);
       writeAtomic(cacheFile, JSON.stringify({
-        project: cfg.project, repo: cfg.repo, conventions: cfg.conventions, default_branch: cfg.default_branch,
+        project: cfg.project, repo: cfg.repo, ...(cfg.local_path ? { local_path: cfg.local_path } : {}), conventions: cfg.conventions, default_branch: cfg.default_branch,
         exclude: cfg.exclude, feature_regex: cfg.feature_regex, server_url: readConfig()?.server_url,
         fetched_at: new Date().toISOString(),
       }, null, 2));

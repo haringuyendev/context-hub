@@ -6,6 +6,7 @@ export type RepoConfig = {
   project: string;
   repo: string;
   origin: string;
+  local_path?: string;
   conventions: "his-server" | "generic";
   default_branch: string;
   exclude: string[];

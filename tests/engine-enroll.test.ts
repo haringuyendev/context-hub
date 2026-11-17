@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createUser } from "../src/auth";
 import { openDb } from "../src/db";
-import { listRepos } from "../src/repos";
+import { findRepoByPath, listRepos } from "../src/repos";
 import { createApp } from "../src/server";
 
 const CLI = resolve(import.meta.dir, "..", "engine", "cli.ts");
@@ -74,9 +74,9 @@ describe("ctxhub-index enroll", () => {
     expect(statSync(join(parent, "deep", "er", "wt", ".git")).isFile()).toBe(true);
 
     const r = await enroll(["--project", "medviet", "--all", parent]);
-    expect(r.code).toBe(1);
+    expect(r.code).toBe(0); // R29: a repo without a remote is enrolled by its path
     const repos = listRepos(db).map((x) => [x.repo, x.conventions, x.project]).sort();
-    expect(repos).toEqual([["billing", "generic", "medviet"], ["his-server", "his-server", "medviet"]]);
+    expect(repos).toEqual([["billing", "generic", "medviet"], ["his-server", "his-server", "medviet"], ["no-origin", "generic", "medviet"]]);
     const lines = (r.stdout + r.stderr).trim().split("\n");
     expect(lines).toHaveLength(3);
     expect(lines.filter((l) => l.includes("no-origin") && l.includes("origin"))).toHaveLength(1);
@@ -189,5 +189,75 @@ describe("ctxhub-index enroll", () => {
     const root = makeRepo(tmp("repo"), HIS);
     expect((await enroll(["--project", "medviet", "--repo", root])).code).toBe(0);
     expect(existsSync(join(root, ".git", "hooks", "post-commit"))).toBe(false);
+  });
+});
+
+describe("ctxhub-index enroll without a remote", () => {
+  test("enroll registers a git repo that has no remote under its folder name", async () => {
+    const root = makeRepo(join(tmp("scan"), "my folder", "Tên thư mục"), null); // spaces and non-ASCII
+    const real = realpathSync(root);
+    const r = await enroll(["--project", "medviet", "--repo", root + "/"]); // trailing slash
+    expect(r.code).toBe(0);
+    expect(findRepoByPath(db, real)).toMatchObject({ project: "medviet", repo: "Tên thư mục", origin: "", local_path: real });
+    const cached = JSON.parse(readFileSync(join(root, ".ctxhub", "repo.json"), "utf8"));
+    expect(cached).toMatchObject({ repo: "Tên thư mục", local_path: real });
+    expect(git(root, "status", "--porcelain", "-uall")).toBe("");
+    expect((await enroll(["--project", "medviet", "--repo", root])).stdout).toContain("cập nhật");
+  });
+
+  test("a symlinked path enrols the real path", async () => {
+    const root = makeRepo(join(tmp("scan"), "real"), null);
+    const link = join(tmp("links"), "link");
+    symlinkSync(root, link);
+    expect((await enroll(["--project", "medviet", "--repo", link])).code).toBe(0);
+    expect(listRepos(db).map((x) => x.local_path)).toEqual([realpathSync(root)]);
+  });
+
+  test("--name overrides the folder name", async () => {
+    const root = makeRepo(join(tmp("scan"), "folder"), null);
+    expect((await enroll(["--project", "medviet", "--repo", root, "--name", "billing"])).code).toBe(0);
+    expect(listRepos(db).map((x) => x.repo)).toEqual(["billing"]);
+  });
+
+  test("--name and --move need --repo; --move rebinds after the folder moved", async () => {
+    const parent = tmp("scan");
+    const old = makeRepo(join(parent, "billing"), null);
+    makeRepo(join(parent, "x"), null);
+    expect((await enroll(["--project", "medviet", "--all", parent, "--name", "n"])).code).toBe(1);
+    expect((await enroll(["--project", "medviet", "--all", parent, "--move"])).code).toBe(1);
+    expect(listRepos(db)).toHaveLength(0);
+
+    expect((await enroll(["--project", "medviet", "--repo", old])).code).toBe(0);
+    const other = makeRepo(join(tmp("scan"), "billing"), null);
+    const refused = await enroll(["--project", "medviet", "--repo", other]);
+    expect(refused.code).toBe(1);
+    expect(refused.stdout + refused.stderr).toContain("repo_name_taken");
+    expect((await enroll(["--project", "medviet", "--repo", other, "--move"])).code).toBe(0);
+    expect(listRepos(db).map((x) => x.local_path)).toEqual([realpathSync(other)]);
+  });
+
+  test("enroll --all also enrols the directory itself when it is a repo", async () => {
+    const top = makeRepo(join(tmp("scan"), "top"), null);
+    makeRepo(join(top, "inner"), HIS);
+    const r = await enroll(["--project", "medviet", "--all", top]);
+    expect(r.code).toBe(0);
+    expect(listRepos(db).map((x) => x.repo).sort()).toEqual(["his-server", "top"]);
+  });
+
+  test("enroll --all on the three-repo folder now enrols all three", async () => {
+    const parent = tmp("scan");
+    makeRepo(join(parent, "a"), HIS);
+    makeRepo(join(parent, "b"), null);
+    makeRepo(join(parent, "c"), BILLING);
+    const r = await enroll(["--project", "medviet", "--all", parent]);
+    expect(r.code).toBe(0);
+    expect(listRepos(db)).toHaveLength(3);
+  });
+
+  test("a folder that is not a git repo keeps its clear error", async () => {
+    const plain = tmp("plain");
+    const r = await enroll(["--project", "medviet", "--repo", plain]);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("không phải repo git");
   });
 });

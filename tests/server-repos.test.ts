@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { openDb } from "../src/db";
-import { HttpError, type AuthUser } from "../src/auth";
-import { enrollRepo, findRepoByOrigin, listRepos, normalizeOrigin, type RepoConfig } from "../src/repos";
+import { createUser, HttpError, type AuthUser } from "../src/auth";
+import { enrollRepo, findRepoByOrigin, findRepoByPath, listRepos, normalizeOrigin, type RepoConfig } from "../src/repos";
+import { createApp } from "../src/server";
 
 const admin: AuthUser = { id: 1, name: "admin", role: "admin" };
 const dev: AuthUser = { id: 2, name: "dev", role: "dev" };
@@ -168,5 +172,115 @@ describe("enrollRepo input validation", () => {
     const before = count();
     err(() => enrollRepo(db, admin, bad({ project: "brand-new", conventions: "rails" })));
     expect(count()).toBe(before);
+  });
+});
+
+describe("repos without a remote, identified by path", () => {
+  const A = "/Users/dev/work/billing";
+  const B = "/Users/dev/other/billing";
+  const pathCfg = (over: Partial<RepoConfig> = {}) => cfg({ repo: "billing", origin: "", local_path: A, ...over });
+
+  function app() {
+    const db = hub();
+    const token = createUser(db, "dev", "dev").token;
+    const server = createApp({ db, dataDir: mkdtempSync(join(tmpdir(), "ctxhub-data-")) });
+    const call = (method: string, path: string, body?: unknown) =>
+      server.fetch(new Request(`http://hub${path}`, {
+        method,
+        headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }));
+    return { db, call };
+  }
+  const q = (path: string) => `/api/repo?path=${encodeURIComponent(path)}`;
+
+  test("a repo without an origin enrols by its path and is found by that path", () => {
+    const db = hub();
+    expect(enrollRepo(db, dev, pathCfg()).created).toBe(true);
+    expect(enrollRepo(db, dev, pathCfg({ conventions: "generic" })).created).toBe(false);
+    expect(findRepoByPath(db, A)).toEqual(pathCfg({ conventions: "generic" }));
+    expect(findRepoByPath(db, A + "/")).not.toBeNull(); // a trailing slash is the same folder
+    expect(findRepoByPath(db, B)).toBeNull();
+    expect(findRepoByPath(db, "relative/path")).toBeNull();
+    expect(listRepos(db).map((r) => [r.origin, r.local_path])).toEqual([["", A]]);
+  });
+
+  test("a second folder with a taken name is refused; --move rebinds a path repo and keeps its notes", async () => {
+    const { call } = app();
+    const body = { project: "medviet", repo: "billing", origin: "", local_path: A, conventions: "generic", default_branch: "main", exclude: [], feature_regex: "" };
+    expect((await call("POST", "/api/repos", body)).status).toBe(200);
+    const note = {
+      project: "medviet", repo: "billing", branch: "main", commit: "c1", session_id: "s1", auto: false, dirty: false,
+      refs: { files: ["a.cs"], symbols: [], features: [], tickets: [] },
+      sections: { doing: "dang lam do", done: "", decisions: "", abandoned: "", pointers: "", next: "buoc tiep theo" },
+    };
+    expect((await call("POST", "/api/note", note)).status).toBe(200);
+
+    const taken = await call("POST", "/api/repos", { ...body, local_path: B });
+    expect([taken.status, await taken.json()]).toEqual([409, { error: 409, reason: "repo_name_taken" }]);
+
+    const moved = await call("POST", "/api/repos", { ...body, local_path: B, move: true });
+    expect([moved.status, (await moved.json() as { created: boolean }).created]).toEqual([200, false]);
+    expect(((await (await call("GET", q(B))).json()) as RepoConfig).repo).toBe("billing");
+    expect((await call("GET", q(A))).status).toBe(404);
+    const state = await (await call("GET", "/api/state?project=medviet&repo=billing&branch=main")).json() as { notes: { sections: { doing: string } }[] };
+    expect(state.notes.map((n) => n.sections.doing)).toEqual(["dang lam do"]);
+  });
+
+  test("move to a path another repo already holds is refused", () => {
+    const db = hub();
+    enrollRepo(db, dev, pathCfg());
+    enrollRepo(db, dev, pathCfg({ repo: "payroll", local_path: B }));
+    const e = err(() => enrollRepo(db, dev, pathCfg({ local_path: B }), { move: true }));
+    expect([e.status, e.message]).toEqual([409, "repo_name_mismatch"]);
+    expect(findRepoByPath(db, A)?.repo).toBe("billing");
+  });
+
+  test("move is refused for a repo that has an origin", () => {
+    const db = hub();
+    enrollRepo(db, dev, cfg({ repo: "billing" }));
+    const a = err(() => enrollRepo(db, dev, pathCfg(), { move: true }));
+    expect([a.status, a.message]).toEqual([409, "repo_has_origin"]);
+    const b = err(() => enrollRepo(db, dev, cfg({ repo: "billing" }), { move: true }));
+    expect([b.status, b.message]).toEqual([409, "repo_has_origin"]);
+    expect(listRepos(db).map((r) => r.origin)).toEqual(["gitlab.example.com/medviet/his-server"]);
+  });
+
+  test("local_path is required without an origin, refused with one, and must be absolute", () => {
+    const db = hub();
+    expect(err(() => enrollRepo(db, dev, cfg({ origin: "" }))).message).toBe("missing_field:origin");
+    expect(err(() => enrollRepo(db, dev, cfg({ local_path: A }))).message).toBe("invalid_field:local_path");
+    expect(err(() => enrollRepo(db, dev, pathCfg({ local_path: "rel/dir" }))).message).toBe("invalid_field:local_path");
+    expect(listRepos(db)).toHaveLength(0);
+  });
+
+  test("an origin that starts with local: is refused and never matches a path repo", async () => {
+    const { db, call } = app();
+    enrollRepo(db, dev, pathCfg());
+    for (const origin of [`local:${A}`, ` LOCAL:${A} `, "https://local:/Users/dev/work/billing"]) {
+      const e = err(() => enrollRepo(db, dev, cfg({ repo: "x", origin })));
+      expect([e.status, e.message]).toEqual([422, "invalid_field:origin"]);
+      const res = await call("GET", `/api/repo?origin=${encodeURIComponent(origin)}`);
+      expect([res.status, await res.json()]).toEqual([422, { error: 422, reason: "invalid_field:origin" }]);
+    }
+    expect(listRepos(db)).toHaveLength(1);
+  });
+
+  test("GET /api/repo needs exactly one of origin and path", async () => {
+    const { call } = app();
+    expect((await call("GET", "/api/repo")).status).toBe(422);
+    expect((await call("GET", `/api/repo?origin=x&path=${encodeURIComponent(A)}`)).status).toBe(422);
+    expect((await call("GET", q(A))).status).toBe(404);
+  });
+
+  test("an origin repo answers with no local_path and a path repo with an empty origin", async () => {
+    const { call } = app();
+    const base = { project: "medviet", conventions: "generic", default_branch: "main", exclude: [], feature_regex: "" };
+    await call("POST", "/api/repos", { ...base, repo: "his", origin: "https://example.com/org/his.git" });
+    await call("POST", "/api/repos", { ...base, repo: "billing", local_path: A });
+    const byOrigin = await (await call("GET", "/api/repo?origin=" + encodeURIComponent("https://example.com/org/his.git"))).json() as Record<string, unknown>;
+    expect("local_path" in byOrigin).toBe(false);
+    expect(byOrigin.origin).toBe("example.com/org/his");
+    expect(await (await call("GET", q(A))).json()).toMatchObject({ repo: "billing", origin: "", local_path: A });
   });
 });

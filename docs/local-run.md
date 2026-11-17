@@ -311,7 +311,9 @@ cd <ctxhub> && bun install
 bun src/admin.ts init --owner hai --port 7777     # db + admin + config.json + token (0600, không in ra màn hình)
 HOST=127.0.0.1 PORT=7777 bun src/server.ts        # terminal khác, để chạy
 bun engine/cli.ts enroll --project his --all <repos> --git-hooks
-#   -> một dòng mỗi repo; mã thoát 1 nếu có repo lỗi (chưa có commit, chưa có origin, không phải repo git)
+#   -> một dòng mỗi repo; mã thoát 1 nếu có repo lỗi (chưa có commit, không phải repo git)
+#   repo không có remote được ghi danh theo đường dẫn tuyệt đối (tên mặc định là tên thư mục, đổi bằng --name)
+bun engine/cli.ts enroll --project his --repo <đường dẫn mới> --name <tên cũ> --move   # sau khi dời thư mục
 bun src/admin.ts repo list
 
 # 2. Sao lưu, server vẫn chạy
@@ -321,6 +323,8 @@ bun src/admin.ts backup <file>                    # quyền 0600; không đặt 
 git clone <context_hub> && cd context_hub && bun install
 bun src/admin.ts restore <file>                   # CTXHUB_DATA trống; in đường dẫn file token mới
 git clone <repo>                                  # plugin nhận ra repo qua origin đã ghi danh trong hub
+# Repo không có remote nhận diện bằng đường dẫn, chỉ đúng trên một máy và một vị trí: sau khi khôi phục
+# trên máy mới, chạy enroll --repo <đường dẫn mới> --name <tên cũ> --move cho từng repo loại này.
 ```
 
 File sao lưu chứa `hub.sqlite` (bản `VACUUM INTO`, nhất quán dù server đang ghi) và `submissions/`. **Không nằm trong file**: token (hub chỉ lưu hash, `restore` cấp token mới và token cũ hết hiệu lực), `.ctxhub/` của từng repo (index, cache, `repo.json`; tạo lại khi dùng), hook git (cài lại bằng `enroll --git-hooks`), `config.json` (do `restore` ghi lại) và chính các checkout. `restore` từ chối thư mục dữ liệu không trống và không ghi gì; file sao lưu hỏng hoặc bị cắt cũng không để lại gì.

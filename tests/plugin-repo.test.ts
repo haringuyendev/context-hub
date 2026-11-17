@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createUser } from "../src/auth";
 import { openDb } from "../src/db";
 import type * as Src from "../src/notes";
@@ -13,6 +13,7 @@ import { hub } from "../plugin/core/hub";
 import { loadJournal, outboxAdd, outboxFlush, saveJournal, startJournal } from "../plugin/core/journal";
 import { resolveRepo, type RepoContext } from "../plugin/core/repo";
 import type * as Plugin from "../plugin/core/types";
+import { contextOf, startHarness, type Harness } from "./plugin-hook-harness";
 
 // Compile-time drift guard (checked by `bunx tsc --noEmit`): each pair must be identical.
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -379,5 +380,103 @@ describe("outbox", () => {
     expect(await outboxFlush(ctx)).toBe(1);
     expect(readdirSync(join(ctx.workdir, "outbox"))).toHaveLength(0);
     expect(await outboxFlush(ctx)).toBe(0);
+  });
+});
+
+describe("resolveRepo for a repo without a remote", () => {
+  const enrolByPath = (repo: string, path: string) => hub("POST", "/api/repos", {
+    project: "medviet", repo, origin: "", local_path: path,
+    conventions: "generic", default_branch: "main", exclude: [], feature_regex: "",
+  });
+
+  test("a repo without an origin is recognised by its real path and the cache keeps the path", async () => {
+    const root = realpathSync(makeRepo());
+    await enrolByPath("nogit", root);
+    const ctx = await resolveRepo(root);
+    expect(ctx?.cfg).toMatchObject({ project: "medviet", repo: "nogit", origin: "", local_path: root });
+    expect(JSON.parse(readFileSync(join(root, ".ctxhub", "repo.json"), "utf8"))).toMatchObject({ repo: "nogit", local_path: root });
+    server!.stop(true);
+    expect((await resolveRepo(root))?.cfg.repo).toBe("nogit"); // the fresh cache answers
+  });
+
+  test("a symlinked path to the repo resolves to the same repo", async () => {
+    const root = realpathSync(makeRepo());
+    await enrolByPath("nogit", root);
+    const link = join(tmp("links"), "link");
+    symlinkSync(root, link);
+    const ctx = await resolveRepo(link);
+    expect(ctx?.cfg.repo).toBe("nogit");
+    expect(ctx?.root).toBe(root);
+  });
+
+  test("a cache copied to another folder is not trusted for that folder", async () => {
+    const root = realpathSync(makeRepo());
+    await enrolByPath("nogit", root);
+    await resolveRepo(root);
+    const copy = realpathSync(makeRepo());
+    mkdirSync(join(copy, ".ctxhub"), { recursive: true });
+    writeFileSync(join(copy, ".ctxhub", "repo.json"), readFileSync(join(root, ".ctxhub", "repo.json")));
+    expect(await resolveRepo(copy)).toBeNull();
+  });
+
+  test("a repo enrolled by path that later gains a remote is still found", async () => {
+    const root = realpathSync(makeRepo());
+    await enrolByPath("nogit", root);
+    await resolveRepo(root);
+    git(root, "remote", "add", "origin", "https://example.com/org/new-remote.git");
+    const file = join(root, ".ctxhub", "repo.json");
+    const cached = JSON.parse(readFileSync(file, "utf8"));
+    cached.fetched_at = new Date(Date.now() - 48 * 3600_000).toISOString(); // stale: the hub is asked again
+    writeFileSync(file, JSON.stringify(cached));
+    expect((await resolveRepo(root))?.cfg.repo).toBe("nogit");
+  });
+});
+
+describe("hooks in a path-enrolled repo", () => {
+  let h: Harness;
+  beforeEach(async () => { h = await startHarness({ installDir: "/nonexistent" }); });
+  afterEach(() => h.stop());
+
+  const enrolled = async () => {
+    const root = realpathSync(h.makeRepo(null));
+    await h.call("POST", "/api/repos", {
+      project: "medviet", repo: "nogit", origin: "", local_path: root,
+      conventions: "generic", default_branch: "main", exclude: [], feature_regex: "",
+    });
+    return root;
+  };
+  const note = (over: Record<string, unknown> = {}) => ({
+    ...h.noteInput(1), repo: "nogit", ...over,
+  });
+
+  test("session start in a path-enrolled repo injects the state block", async () => {
+    const root = await enrolled();
+    await h.postNote(note());
+    const run = await h.runHook(h.sessionStart(root));
+    expect(run.code).toBe(0);
+    const text = contextOf(run.stdout)!;
+    expect(text).toContain("medviet/nogit");
+    expect(text).toContain("Đang làm dở số 1");
+  });
+
+  test("the absolute path is not in the state block, the recall block or a submitted note", async () => {
+    const root = await enrolled();
+    await h.postNote(note({ sections: { doing: "billing export", done: "", decisions: "", abandoned: "", pointers: "", next: "billing export" } }));
+    const start = await h.runHook(h.sessionStart(root));
+    await h.runHook({ session_id: "sess-a", cwd: root, hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: join(root, "a.txt") } });
+    const recall = await h.runHook(h.prompt(root, "continue the billing export"));
+    expect(contextOf(recall.stdout)).not.toBeNull();
+    const env: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir, CTXHUB_WORKDIR: h.workdir };
+    delete env.CTXHUB_TOKEN;
+    const stop = Bun.spawn([process.execPath, resolve(import.meta.dir, "..", "plugin", "hooks", "stop.ts")], {
+      env: env as Record<string, string>,
+      stdin: new TextEncoder().encode(JSON.stringify({ session_id: "sess-a", cwd: root, hook_event_name: "Stop", stop_hook_active: false })),
+      stdout: "pipe", stderr: "pipe",
+    });
+    await stop.exited;
+    const state = JSON.stringify(await h.call("GET", "/api/state?project=medviet&repo=nogit&branch=main"));
+    // The pending-note file line names a file under the repo's .ctxhub/; that line is the one allowed path.
+    const strip = (s: string) => s.split("\n").filter((l) => !l.includes(join(h.workdir, "notes"))).join("\n");
+    for (const out of [strip(contextOf(start.stdout)!), strip(contextOf(recall.stdout)!), state]) expect(out).not.toContain(root);
   });
 });

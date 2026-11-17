@@ -11,7 +11,7 @@ import { HttpError, requireRole, type AuthUser } from "./auth.ts";
 import { ingestWorkNote, type WorkNoteInput } from "./notes.ts";
 import { fileHistory, isEmpty, recall, repoState } from "./queries.ts";
 import { findProject } from "./queries/common.ts";
-import { enrollRepo, findRepoByOrigin, type RepoConfig } from "./repos.ts";
+import { enrollRepo, findRepoByOrigin, findRepoByPath, type RepoConfig } from "./repos.ts";
 
 export type ApiEnv = { Variables: { user: AuthUser } };
 
@@ -36,6 +36,9 @@ function text(source: Record<string, unknown>, name: string): string {
   return v;
 }
 
+/** An optional string field; absent or not a string reads as empty and the data layer decides if that is allowed. */
+const optionalText = (source: Record<string, unknown>, name: string): string => (typeof source[name] === "string" ? (source[name] as string) : "");
+
 const query = (c: Context, name: string) => text(c.req.query(), name);
 
 /** A query result that may be `Empty` becomes a value or a 404 carrying the reason. */
@@ -51,7 +54,10 @@ export function registerApiRoutes(app: Hono<ApiEnv>, db: Database, dataDir: stri
   };
 
   app.get("/api/repo", (c) => {
-    const repo = findRepoByOrigin(db, query(c, "origin"));
+    const { origin, path } = c.req.query();
+    if (!origin && !path) throw new HttpError(422, "missing_field:origin");
+    if (origin && path) throw new HttpError(422, "invalid_field:path");
+    const repo = origin ? findRepoByOrigin(db, origin) : findRepoByPath(db, path!);
     if (!repo) throw new HttpError(404, "repo_not_found");
     return c.json(repo);
   });
@@ -59,12 +65,14 @@ export function registerApiRoutes(app: Hono<ApiEnv>, db: Database, dataDir: stri
   app.post("/api/repos", devOnly, limited, async (c) => {
     const body = await jsonBody(c);
     const cfg: RepoConfig = {
-      project: text(body, "project"), repo: text(body, "repo"), origin: text(body, "origin"),
+      project: text(body, "project"), repo: text(body, "repo"), origin: optionalText(body, "origin"),
       conventions: text(body, "conventions") as RepoConfig["conventions"], default_branch: text(body, "default_branch"),
       exclude: (body.exclude ?? []) as string[], // the data layer rejects anything but an array of strings
       feature_regex: typeof body.feature_regex === "string" ? body.feature_regex : "",
     };
-    return c.json(enrollRepo(db, c.get("user"), cfg));
+    const localPath = optionalText(body, "local_path");
+    if (localPath !== "") cfg.local_path = localPath;
+    return c.json(enrollRepo(db, c.get("user"), cfg, { move: body.move === true }));
   });
 
   app.get("/api/state", (c) => {

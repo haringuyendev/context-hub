@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { isAbsolute, resolve } from "node:path";
 import { HttpError, requireRole, type AuthUser } from "./auth";
 import { findProject } from "./queries/common";
 import { DEFAULT_FEATURE_REGEX } from "../engine/config.ts";
@@ -6,7 +7,10 @@ import { DEFAULT_FEATURE_REGEX } from "../engine/config.ts";
 export type RepoConfig = {
   project: string;
   repo: string;
+  /** Normalised git origin; empty for a repo identified by its path. */
   origin: string;
+  /** Absolute real path on the machine that enrolled it; only for a repo without a remote. */
+  local_path?: string;
   conventions: "his-server" | "generic";
   default_branch: string;
   exclude: string[];
@@ -32,10 +36,25 @@ type RepoRow = {
   default_branch: string; exclude_json: string; feature_regex: string;
 };
 
-const toConfig = (r: RepoRow): RepoConfig => ({
-  project: r.slug, repo: r.name, origin: r.origin, conventions: r.conventions as RepoConfig["conventions"],
-  default_branch: r.default_branch, exclude: JSON.parse(r.exclude_json), feature_regex: r.feature_regex,
-});
+// A path-identified repo keeps `local:<absolute path>` in the origin column; nothing outside this file sees that key.
+const PATH_KEY = "local:";
+const pathKey = (path: string) => PATH_KEY + resolve(path);
+
+const toConfig = (r: RepoRow): RepoConfig => {
+  const byPath = r.origin.startsWith(PATH_KEY);
+  return {
+    project: r.slug, repo: r.name, origin: byPath ? "" : r.origin, ...(byPath ? { local_path: r.origin.slice(PATH_KEY.length) } : {}),
+    conventions: r.conventions as RepoConfig["conventions"],
+    default_branch: r.default_branch, exclude: JSON.parse(r.exclude_json), feature_regex: r.feature_regex,
+  };
+};
+
+/** A client origin that is, or normalises to, a path key could claim someone else's folder: refused. */
+function clientOrigin(origin: string): string {
+  const normalized = normalizeOrigin(origin);
+  if (/^local:/i.test(origin.trim()) || normalized.startsWith(PATH_KEY)) throw new HttpError(422, "invalid_field:origin");
+  return normalized;
+}
 
 const SELECT = `SELECT r.*, p.slug AS slug FROM repos r JOIN projects p ON p.id = r.project_id`;
 
@@ -43,18 +62,28 @@ const CONVENTIONS = ["his-server", "generic"];
 
 /** Refuses a config the engine would later misread; nothing is written on failure. */
 function validate(cfg: RepoConfig): void {
-  for (const name of ["project", "repo", "origin", "default_branch"] as const) {
+  for (const name of ["project", "repo", "default_branch"] as const) {
     if (typeof cfg[name] !== "string" || cfg[name] === "") throw new HttpError(422, `missing_field:${name}`);
   }
+  const origin = typeof cfg.origin === "string" ? cfg.origin : "";
+  const path = cfg.local_path;
+  if (origin === "" && (path === undefined || path === "")) throw new HttpError(422, "missing_field:origin");
+  if (origin !== "" && path !== undefined && path !== "") throw new HttpError(422, "invalid_field:local_path");
+  if (origin === "" && (typeof path !== "string" || !isAbsolute(path))) throw new HttpError(422, "invalid_field:local_path");
   if (!CONVENTIONS.includes(cfg.conventions)) throw new HttpError(422, "invalid_field:conventions");
   if (!Array.isArray(cfg.exclude) || cfg.exclude.some((x) => typeof x !== "string")) throw new HttpError(422, "invalid_field:exclude");
 }
 
-/** Records a repo under its normalised origin; re-enrolling in the same project updates the config. */
-export function enrollRepo(db: Database, user: AuthUser, cfg: RepoConfig): { id: number; created: boolean } {
+/**
+ * Records a repo under its normalised origin, or under its path when it has no remote; re-enrolling in the same
+ * project updates the config. `move` rebinds the path repo of that name to a new path and refuses a repo with an origin.
+ */
+export function enrollRepo(db: Database, user: AuthUser, cfg: RepoConfig, opts: { move?: boolean } = {}): { id: number; created: boolean } {
   requireRole(user, "dev", "admin");
   validate(cfg);
-  const origin = normalizeOrigin(cfg.origin);
+  const byPath = cfg.origin === "" || typeof cfg.origin !== "string";
+  const origin = byPath ? pathKey(cfg.local_path!) : clientOrigin(cfg.origin);
+  if (opts.move && !byPath) throw new HttpError(409, "repo_has_origin");
   const values = [cfg.conventions, cfg.default_branch, JSON.stringify(cfg.exclude), cfg.feature_regex || DEFAULT_FEATURE_REGEX] as const;
   // One transaction: a refused enrolment must not leave a freshly created project behind.
   return db.transaction(() => {
@@ -63,13 +92,20 @@ export function enrollRepo(db: Database, user: AuthUser, cfg: RepoConfig): { id:
       { id: number; project_id: number; name: string } | null;
     if (existing && existing.project_id !== project?.id) throw new HttpError(409, "origin_in_other_project");
     if (existing && existing.name !== cfg.repo) throw new HttpError(409, "repo_name_mismatch");
-    if (!existing && project && db.query("SELECT 1 FROM repos WHERE project_id = ? AND name = ?").get(project.id, cfg.repo)) {
-      throw new HttpError(409, "repo_name_taken");
-    }
+    const sameName = !existing && project
+      ? db.query("SELECT id, origin FROM repos WHERE project_id = ? AND name = ?").get(project.id, cfg.repo) as { id: number; origin: string } | null
+      : null;
+    if (sameName && !opts.move) throw new HttpError(409, "repo_name_taken");
+    if (sameName && !sameName.origin.startsWith(PATH_KEY)) throw new HttpError(409, "repo_has_origin");
     if (!project) {
       if (user.role !== "admin") throw new HttpError(404, "project_not_found");
       db.query("INSERT INTO projects(slug, name, default_branch) VALUES (?, ?, ?)").run(cfg.project, cfg.project, cfg.default_branch);
       project = findProject(db, cfg.project)!;
+    }
+    if (sameName) {
+      db.query("UPDATE repos SET origin = ?, conventions = ?, default_branch = ?, exclude_json = ?, feature_regex = ? WHERE id = ?")
+        .run(origin, ...values, sameName.id);
+      return { id: sameName.id, created: false };
     }
     if (existing) {
       db.query("UPDATE repos SET conventions = ?, default_branch = ?, exclude_json = ?, feature_regex = ? WHERE id = ?")
@@ -84,7 +120,14 @@ export function enrollRepo(db: Database, user: AuthUser, cfg: RepoConfig): { id:
 }
 
 export function findRepoByOrigin(db: Database, origin: string): RepoConfig | null {
-  const row = db.query(`${SELECT} WHERE r.origin = ?`).get(normalizeOrigin(origin)) as RepoRow | null;
+  const row = db.query(`${SELECT} WHERE r.origin = ?`).get(clientOrigin(origin)) as RepoRow | null;
+  return row ? toConfig(row) : null;
+}
+
+/** The repo enrolled under this absolute path (a trailing slash is the same folder); null for a relative path. */
+export function findRepoByPath(db: Database, path: string): RepoConfig | null {
+  if (!isAbsolute(path)) return null;
+  const row = db.query(`${SELECT} WHERE r.origin = ?`).get(pathKey(path)) as RepoRow | null;
   return row ? toConfig(row) : null;
 }
 

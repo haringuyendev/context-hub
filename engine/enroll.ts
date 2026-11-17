@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { workdirOf } from "./cache.ts";
 import { DEFAULT_EXCLUDE, DEFAULT_FEATURE_REGEX, GENERIC_EXCLUDE, type Conventions } from "./config.ts";
@@ -11,11 +11,11 @@ const SCAN_LEVELS = 3;
 const SKIPPED_DIRS = new Set([".git", "node_modules"]);
 const HOOKS = ["post-commit", "post-merge", "post-rewrite"];
 
-export type EnrollOptions = { project: string; repo?: string; all?: string; conventions?: Conventions; gitHooks: boolean };
+export type EnrollOptions = { project: string; repo?: string; all?: string; conventions?: Conventions; gitHooks: boolean; name?: string; move?: boolean };
 
-/** Git repos below `dir`, at most `SCAN_LEVELS` folders deep; a `.git` file (worktree) counts like a `.git` folder. */
+/** `dir` itself when it is a git repo, then the repos below it, at most `SCAN_LEVELS` folders deep; a `.git` file (worktree) counts like a `.git` folder. */
 export function findRepos(dir: string): string[] {
-  const found: string[] = [];
+  const found: string[] = existsSync(join(dir, ".git")) ? [dir] : [];
   const walk = (folder: string, level: number): void => {
     let entries: string[];
     try {
@@ -66,13 +66,14 @@ async function enrollOne(path: string, opts: EnrollOptions, hub: { url: string; 
   } catch {
     origin = "";
   }
-  if (!origin) throw new Error("chưa có remote origin");
   origin = withoutUserinfo(origin); // a token in the remote URL never leaves this machine
+  // No remote: the hub knows this repo by its real path, on this machine and at this location only.
+  const localPath = origin ? undefined : realpathSync(root);
 
-  const name = await repoName(root);
+  const name = opts.name ?? await repoName(root);
   const conventions = opts.conventions ?? (name === "his-server" ? "his-server" : "generic");
   const body = {
-    project: opts.project, repo: name, origin, conventions, default_branch: await defaultBranch(root),
+    project: opts.project, repo: name, origin, ...(localPath ? { local_path: localPath } : {}), conventions, default_branch: await defaultBranch(root),
     exclude: conventions === "generic" ? GENERIC_EXCLUDE : DEFAULT_EXCLUDE, feature_regex: DEFAULT_FEATURE_REGEX,
   };
   let res: Response;
@@ -80,7 +81,7 @@ async function enrollOne(path: string, opts: EnrollOptions, hub: { url: string; 
     res = await fetch(`${hub.url}/api/repos`, {
       method: "POST",
       headers: { authorization: `Bearer ${hub.token}`, "content-type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(opts.move ? { ...body, move: true } : body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (e) {
