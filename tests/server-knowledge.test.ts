@@ -7,7 +7,8 @@ import { createUser, HttpError, type AuthUser } from "../src/auth";
 import { openDb } from "../src/db";
 import { getKnowledge, putKnowledge, type KnowledgeInput } from "../src/knowledge";
 import { ingestWorkNote, type WorkNoteInput } from "../src/notes";
-import { fileHistory, recall, repoState } from "../src/queries";
+import { deleteSubmission } from "../src/submissions";
+import { fileHistory, recall, repoState, search } from "../src/queries";
 import { enrollRepo } from "../src/repos";
 import { createApp } from "../src/server";
 
@@ -513,6 +514,66 @@ describe("reading knowledge", () => {
     expect(ask("HIS-77 báo cáo đọc từ bản sao PostgreSQL").map((i) => i.key)).toEqual(["knowledge:his-server:dung-postgres"]);
     expect(ask("HIS-77", [], "his-web").map((i) => i.key)).toEqual(["knowledge:his-web:web-only"]);
     expect(ask("HIS-77")).toEqual([]);
+  });
+
+  test("a retired, replaced or older version that names a code does not make the prompt name it", () => {
+    put({ key: "dung-postgres" });
+    put({ key: "da-nghi", title: "Mục đã nghỉ", body: "nội dung nghỉ", refs: { tickets: ["HIS-88"] } });
+    put({ key: "da-nghi", status: "retired", title: "Mục đã nghỉ", body: "nội dung nghỉ", refs: { tickets: ["HIS-88"] } });
+    put({ key: "ban-cu", title: "Bản cũ", body: "nội dung cũ", refs: { tickets: ["HIS-89"] } });
+    put({ key: "ban-cu", title: "Bản cũ", body: "nội dung cũ", refs: { tickets: [] } });
+    const words = "báo cáo đọc từ bản sao PostgreSQL";
+    expect(ask(`HIS-88 ${words}`).map((i) => i.key)).toEqual(["knowledge:his-server:dung-postgres"]);
+    expect(ask(`HIS-89 ${words}`).map((i) => i.key)).toEqual(["knowledge:his-server:dung-postgres"]);
+    // the other direction: an active newest version that names the code makes it an identifier
+    put({ key: "dang-dung", title: "Mục đang dùng", body: "nội dung đang dùng", refs: { tickets: ["HIS-90"] } });
+    expect(ask(`HIS-90 ${words}`).map((i) => i.key)).toEqual(["knowledge:his-server:dang-dung"]);
+  });
+
+  test("an item stored before search chunks existed is backfilled when the database is opened, once", () => {
+    const path = join(dataDir, "old.sqlite");
+    const first = openDb(path);
+    first.run("INSERT INTO projects(slug, name, default_branch) VALUES ('his', 'HIS', 'main')");
+    createUser(first, "hai", "dev");
+    const user = first.query("SELECT id, name, role FROM users WHERE name = 'hai'").get() as AuthUser;
+    enrollRepo(first, user, {
+      project: "his", repo: "his-server", origin: "git@example.com:org/his-server.git", conventions: "generic",
+      default_branch: "main", exclude: [], feature_regex: "",
+    });
+    putKnowledge(first, dataDir, user, input({ key: "dung-postgres" }));
+    putKnowledge(first, dataDir, user, input({ key: "dung-postgres" })); // a second version: still one chunk
+    first.run("DELETE FROM chunks_fts WHERE rowid IN (SELECT id FROM chunks WHERE origin = 'knowledge')");
+    first.run("DELETE FROM chunks WHERE origin = 'knowledge'");
+    first.close();
+
+    const chunks = (d: Database) => (d.query("SELECT COUNT(*) n FROM chunks WHERE origin = 'knowledge'").get() as { n: number }).n;
+    const again = openDb(path);
+    expect(chunks(again)).toBe(1);
+    expect((search(again, "PostgreSQL", { project: "his" }) as { kind: string }[]).map((h) => h.kind)).toEqual(["knowledge"]);
+    expect(recall(again, { project: "his", repo: "his-server", prompt: "báo cáo đọc từ bản sao PostgreSQL", exclude: [] }).map((i) => i.kind)).toEqual(["knowledge"]);
+    again.close();
+    const third = openDb(path);
+    expect(chunks(third)).toBe(1);
+    expect((third.query("SELECT COUNT(*) n FROM chunks_fts").get() as { n: number }).n).toBe(1);
+    third.close();
+  });
+
+  test("deleting the newest version leaves the previous one current and searchable", () => {
+    put({ key: "k", title: "Bản một", body: "nội dung zebra" });
+    put({ key: "k", title: "Bản hai", body: "nội dung hươu" });
+    const newest = getKnowledge(db, "his", "his-server", "k")!.source.submission_id;
+    deleteSubmission(db, dataDir, newest);
+    expect(getKnowledge(db, "his", "his-server", "k")).toMatchObject({ version: 1, title: "Bản một" });
+    expect((search(db, "zebra", { project: "his" }) as { source: { file: string } }[]).map((h) => h.source.file)).toEqual(["k"]);
+    expect(search(db, "hươu", { project: "his" })).toMatchObject({ reason: "no_match" });
+    expect(count("SELECT COUNT(*) n FROM chunks WHERE origin = 'knowledge'")).toBe(1);
+    expect(count("SELECT COUNT(*) n FROM chunks_fts")).toBe(1);
+    // deleting an older version changes nothing
+    put({ key: "k", title: "Bản ba", body: "nội dung sói" });
+    const older = getKnowledge(db, "his", "his-server", "k")!.versions;
+    expect(older).toHaveLength(2);
+    deleteSubmission(db, dataDir, db.query("SELECT submission_id AS id FROM knowledge WHERE key = 'k' AND version = 1").get()!["id" as never]);
+    expect(count("SELECT COUNT(*) n FROM chunks WHERE origin = 'knowledge'")).toBe(1);
   });
 
   test("a prompt typed without diacritics, with d for đ, still finds an item", () => {

@@ -1,9 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { redactLines, scanSecrets } from "../engine/secrets.ts";
 import { HttpError, requireRole, type AuthUser } from "./auth.ts";
-import { storeSubmission } from "./ingest.ts";
+import { chunkInserter, storeSubmission } from "./ingest.ts";
 import { agentField, redactionMarker } from "./notes.ts";
-import { findProject, type Source } from "./queries/common.ts";
+import { findProject, type RepoState, type Source, type Stale } from "./queries/common.ts";
 import { listRepos } from "./repos.ts";
 
 export const KNOWLEDGE_KINDS = ["decision", "convention", "fact", "guide"] as const;
@@ -23,8 +23,9 @@ export type KnowledgeView = {
 };
 /** One line of a repo's state: what the item is called and where to read it, never its body. */
 export type KnowledgeLine = { key: string; kind: KnowledgeKind; title: string; repo?: string; updated_at: string; source: Source };
-export type KnowledgeFileLine = KnowledgeLine & { first_line: string; stale?: string };
-export type RecalledKnowledge = KnowledgeLine & { body: string; stale?: string };
+export type KnowledgeFileLine = KnowledgeLine & { first_line: string; stale?: Stale };
+/** `stale` runs the commit scan, so a caller calls it only for the items it returns. */
+export type RecalledKnowledge = KnowledgeLine & { body: string; stale: () => Stale | undefined };
 export type KnowledgeVersion = { version: number; updated_at: string; title: string; body: string; agent?: string };
 
 const MAX_TITLE_CHARS = 200;
@@ -139,7 +140,7 @@ export function putKnowledge(db: Database, dataDir: string, user: AuthUser, inpu
     projectId: project.id, kind: "knowledge", userId: user.id, repo: scope, branch: "", commit: "", meta: { key, kind: k.kind },
     files: { "knowledge.md": `# ${title}\n\n${body}\n` },
     // Searchable text is the current version only; `features` stays empty so feature lookups never list an item as a document.
-    chunks: [{ file: key, heading: title, text: body, features: [], line: 1 }], origin: "knowledge",
+    chunks: [chunkOf(key, title, body)], origin: "knowledge",
     // The version is read inside the transaction, after the submission insert took the write lock.
     extra: (submissionId) => {
       const latest = db.query(
@@ -164,6 +165,26 @@ export function putKnowledge(db: Database, dataDir: string, user: AuthUser, inpu
     },
   });
   return { key, version, created: version === 1 };
+}
+
+const chunkOf = (key: string, title: string, body: string) => ({ file: key, heading: title, text: body, features: [] as string[], line: 1 });
+
+/**
+ * Gives the newest version of each item (all of them, or only `key` in `scope`) the search chunk it lacks:
+ * items stored before chunks were written, and the version left newest when a newer one is deleted.
+ * Touches only `chunks` and `chunks_fts`; running it again finds nothing to add.
+ */
+export function ensureKnowledgeChunks(db: Database, only?: { projectId: number; scope: string; key: string }): void {
+  const missing = db.query(
+    `SELECT k.submission_id, k.project_id, k.key, k.title, k.body FROM knowledge k
+     WHERE (?1 IS NULL OR (k.project_id = ?1 AND k.repo = ?2 AND k.key = ?3))
+       AND k.version = (SELECT max(m.version) FROM knowledge m WHERE m.project_id = k.project_id AND m.repo = k.repo AND m.key = k.key)
+       AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.submission_id = k.submission_id)`,
+  ).all(only?.projectId ?? null, only?.scope ?? null, only?.key ?? null) as { submission_id: number; project_id: number; key: string; title: string; body: string }[];
+  if (!missing.length) return;
+  db.transaction(() => {
+    for (const m of missing) chunkInserter(db, m.project_id, m.submission_id)(chunkOf(m.key, m.title, m.body), "knowledge");
+  })();
 }
 
 /** Removes the search chunks of the older versions of an item, so only the version being written can match. */
@@ -222,7 +243,8 @@ export function readKnowledge(db: Database, projectId: number, scope: string, ke
 /** Items shown in a repo's state. */
 const MAX_STATE_LINES = 5;
 const FIRST_LINE_CHARS = 200;
-const STALE_UNKNOWN = "không kiểm được";
+/** Items listed for one file: the newest first, and only as many as the staleness scan is worth running for. */
+const MAX_FILE_LINES = 5;
 
 type ItemRow = { submission_id: number; repo: string; key: string; kind: KnowledgeKind; title: string; body: string; refs_json: string; created_at: string };
 
@@ -256,21 +278,20 @@ export function knowledgeLines(db: Database, projectId: number, repo: string): K
 
 /**
  * How far the files of an item have moved since it was written: commits of the repo's index that
- * touched them and are dated after the item. `undefined` for an item with no file refs;
- * "không kiểm được" when the repo has no index or its index holds no commits.
- * `rsk` is the `repo_state_key` of the repo's index, if it has one.
+ * touched them and are dated after the item. `undefined` for an item with no file refs; unknown when
+ * the repo has no index or its index holds no commits. One scan of the repo's commits: call it only
+ * for items that are returned.
  */
-function staleOf(db: Database, rsk: string | undefined, r: ItemRow): string | undefined {
+function staleOf(db: Database, state: RepoState | undefined, r: ItemRow): Stale | undefined {
   const files = (JSON.parse(r.refs_json) as Partial<KnowledgeRefs>).files ?? [];
   if (!files.length) return undefined;
-  if (!rsk) return STALE_UNKNOWN;
+  if (!state) return { unknown: true };
   const seen = db.query(
     `SELECT count(*) AS total, coalesce(sum(julianday(date) > julianday(?2)
          AND EXISTS (SELECT 1 FROM json_each(files_json) WHERE value IN (SELECT value FROM json_each(?3)))), 0) AS later
      FROM commits WHERE repo_state_key = ?1`,
-  ).get(rsk, r.created_at, JSON.stringify(files)) as { total: number; later: number };
-  if (!seen.total) return STALE_UNKNOWN;
-  return seen.later ? `${seen.later} commit đã đổi các file này kể từ lúc ghi` : "chưa có commit nào đổi các file này kể từ lúc ghi";
+  ).get(state.rsk, r.created_at, JSON.stringify(files)) as { total: number; later: number };
+  return seen.total ? { commits: seen.later, index_commit: state.commit } : { unknown: true };
 }
 
 const firstLineOf = (body: string): string => {
@@ -278,20 +299,18 @@ const firstLineOf = (body: string): string => {
   return [...line].length > FIRST_LINE_CHARS ? `${[...line].slice(0, FIRST_LINE_CHARS).join("")}…` : line;
 };
 
-/** Active items of the repo and its project that name `path` among their file refs. */
-export function knowledgeForFile(db: Database, projectId: number, repo: string, path: string, rsk: string | undefined): KnowledgeFileLine[] {
+/** The newest five active items of the repo and its project that name `path` among their file refs. `state` is the repo's index, if any. */
+export function knowledgeForFile(db: Database, projectId: number, repo: string, path: string, state: RepoState | undefined): KnowledgeFileLine[] {
   const where = "AND k.submission_id IN (SELECT submission_id FROM note_refs WHERE repo IN (?2, '') AND kind = 'file' AND value = ?3)";
-  return activeItems(db, projectId, repo, where, "", path).map((r) => {
-    const stale = staleOf(db, rsk, r);
+  return activeItems(db, projectId, repo, where, "LIMIT ?4", path, MAX_FILE_LINES).map((r) => {
+    const stale = staleOf(db, state, r);
     return { ...lineOf(r), first_line: firstLineOf(r.body), ...(stale ? { stale } : {}) };
   });
 }
 
 /** Of the submissions `ids`, the ones that are the newest version of an active item of the repo or its project, with body. */
-export function knowledgeBySubmission(db: Database, projectId: number, repo: string, ids: number[], rsk: string | undefined): RecalledKnowledge[] {
+export function knowledgeBySubmission(db: Database, projectId: number, repo: string, ids: number[], state: RepoState | undefined): RecalledKnowledge[] {
   if (!ids.length) return [];
-  return activeItems(db, projectId, repo, "AND k.submission_id IN (SELECT value FROM json_each(?3))", "", JSON.stringify(ids)).map((r) => {
-    const stale = staleOf(db, rsk, r);
-    return { ...lineOf(r), body: r.body, ...(stale ? { stale } : {}) };
-  });
+  return activeItems(db, projectId, repo, "AND k.submission_id IN (SELECT value FROM json_each(?3))", "", JSON.stringify(ids))
+    .map((r) => ({ ...lineOf(r), body: r.body, stale: () => staleOf(db, state, r) }));
 }

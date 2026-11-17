@@ -13,6 +13,8 @@ export type Source = {
   commit?: string;
   kind: SourceKind;
 };
+/** Commits of the current index that touched an item's files after it was written; unknown when the hub cannot tell. */
+export type Stale = { commits: number; index_commit: string } | { unknown: true };
 /** "The hub has no data for this", as opposed to an error. */
 export type Empty = { items: []; reason: string };
 

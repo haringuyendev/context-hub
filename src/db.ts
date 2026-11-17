@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { ensureKnowledgeChunks } from "./knowledge.ts";
 
 // Index tables: one row per IndexJson item; nested/array fields are JSON text (*_json).
 // repo_state_key = "<project_id>|<repo>|<branch>". FTS tables are standalone: Task 9 inserts
@@ -204,5 +205,7 @@ export function openDb(path: string): Database {
   // DBs created before work_notes.agent existed.
   const noteCols = db.query("PRAGMA table_info(work_notes)").all() as { name: string }[];
   if (!noteCols.some((c) => c.name === "agent")) db.run("ALTER TABLE work_notes ADD COLUMN agent TEXT");
+  // Items stored before their search text was written become searchable; nothing to do on a hub that is up to date.
+  ensureKnowledgeChunks(db);
   return db;
 }

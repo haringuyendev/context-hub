@@ -3,6 +3,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { HttpError } from "./auth.ts";
 import { clearIndexRows } from "./ingest-rows.ts";
+import { ensureKnowledgeChunks } from "./knowledge.ts";
 
 /**
  * Admin removal of one submission: its chunks (and FTS rows), the row itself and, when it is the
@@ -31,9 +32,12 @@ export function deleteSubmission(
       db.query("DELETE FROM repo_state WHERE submission_id = ?").run(id);
     }
     db.query("DELETE FROM work_notes WHERE submission_id = ?").run(id);
+    const item = db.query("SELECT key FROM knowledge WHERE submission_id = ?").get(id) as { key: string } | null;
     db.query("DELETE FROM knowledge WHERE submission_id = ?").run(id);
     db.query("DELETE FROM note_refs WHERE submission_id = ?").run(id);
     db.query("DELETE FROM submissions WHERE id = ?").run(id);
+    // The version that is newest now may have lost its search text when the deleted one was written.
+    if (item) ensureKnowledgeChunks(db, { projectId: sub.project_id, scope: sub.repo, key: item.key });
     return !!current;
   })();
 

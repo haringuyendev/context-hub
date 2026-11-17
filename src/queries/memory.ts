@@ -7,12 +7,12 @@ import {
 import type { NoteRefs, NoteSections } from "../notes.ts";
 import {
   CONFIG, codeSource, empty, findProject, fold, IN_JSON, parseJson, selectStates,
-  type Empty, type Project, type RepoState, type Row, type Source,
+  type Empty, type Project, type RepoState, type Row, type Source, type Stale,
 } from "./common.ts";
 import type { SearchKind } from "./search.ts";
 
 /** Commits of the current index that touched the note's files after the note's commit. */
-export type Stale = { commits: number; index_commit: string } | { unknown: true };
+export type { Stale };
 export type NoteView = {
   id: number; session_id: string; created_at: string; branch: string; commit: string; auto: boolean; dirty: boolean;
   refs: NoteRefs; sections?: NoteSections; later_files: string[]; stale: Stale; source: Source; agent?: string;
@@ -35,7 +35,7 @@ export type FileView = {
 /** A recalled knowledge item also carries `body`, `item_kind` (decision, convention, ...) and, when it has file refs, `stale`. */
 export type RecallItem = {
   key: string; kind: SearchKind; title: string; snippet: string; source: Source; note?: NoteView;
-  body?: string; item_kind?: KnowledgeKind; stale?: string;
+  body?: string; item_kind?: KnowledgeKind; stale?: Stale;
 };
 
 const MAX_NOTES = 3;
@@ -261,12 +261,13 @@ export function fileHistory(db: Database, project: string, repo: string, path: s
     ).all(state.rsk, path) as Row[];
     features = [...new Set([...fromTable.map((f) => f.code as string), ...syms.map((s) => s.feature as string | null).filter((f): f is string => !!f)])];
   }
-  const knowledge = knowledgeForFile(db, p.id, repo, path, state?.rsk);
+  const knowledge = knowledgeForFile(db, p.id, repo, path, state);
   if (!notes.length && !knowledge.length && !commits.length && !features.length && !symbols.length) return empty("no_match");
   return { path, notes, knowledge, commits, features, symbols };
 }
 
-type Found = { item: RecallItem; repo: string | undefined; sid: number };
+/** `finish` fills in what is costly to compute, and runs only for the items that are returned. */
+type Found = { item: RecallItem; repo: string | undefined; sid: number; finish?: () => void };
 
 /**
  * Items that clearly match a user prompt, at most three; `[]` when nothing does. Reads only the
@@ -285,8 +286,8 @@ export function recall(db: Database, q: { project: string; repo: string; prompt:
   const byRsk = new Map(states.map((s) => [s.rsk, s]));
   const rsks = JSON.stringify(states.map((s) => s.rsk));
 
-  const rsk = states.find((s) => s.repo === q.repo)?.rsk;
-  const knowledge = (ids: number[]) => knowledgeBySubmission(db, p.id, q.repo, ids, rsk).map(knowledgeItem);
+  const indexState = states.find((s) => s.repo === q.repo);
+  const knowledge = (ids: number[]) => knowledgeBySubmission(db, p.id, q.repo, ids, indexState).map(knowledgeItem);
   const found = byIdentifier(db, p, prompt, view, byRsk, rsks, q.repo, knowledge) ?? byWords(db, p, prompt, q.repo, states, view, knowledge);
   const seen = new Set(q.exclude);
   const items: Found[] = [];
@@ -300,7 +301,10 @@ export function recall(db: Database, q: { project: string; repo: string; prompt:
     const [ra, rb] = [rank(a), rank(b)];
     return ra[0] - rb[0] || ra[1] - rb[1] || ra[2] - rb[2] || b.sid - a.sid;
   });
-  return items.slice(0, MAX_RECALL).map((f) => f.item);
+  return items.slice(0, MAX_RECALL).map((f) => {
+    f.finish?.();
+    return f.item;
+  });
 }
 
 const keyOf = (kind: SearchKind, source: Source) => `${kind}:${source.submission_id}:${source.file}:${source.line ?? 0}`;
@@ -319,9 +323,13 @@ function noteItem(row: Row, view: (r: Row) => NoteView): Found {
 function knowledgeItem(k: RecalledKnowledge): Found {
   const item: RecallItem = {
     key: `knowledge:${k.repo ?? ""}:${k.key}`, kind: "knowledge", title: k.title, snippet: snippetOf(k.body), source: k.source,
-    body: k.body, item_kind: k.kind, ...(k.stale ? { stale: k.stale } : {}),
+    body: k.body, item_kind: k.kind,
   };
-  return { item, repo: k.repo ?? "", sid: k.source.submission_id };
+  const finish = () => {
+    const stale = k.stale();
+    if (stale) item.stale = stale;
+  };
+  return { item, repo: k.repo ?? "", sid: k.source.submission_id, finish };
 }
 
 /** Text of a note for the snippet: its prose sections, or the file list of an automatic note. */
@@ -345,14 +353,16 @@ function byIdentifier(
   const noteIds = new Set<number>();
   const hits: Found[] = [];
   let named = false;
-  /** Submissions naming the identifier; knowledge items of another repo are left out, they must not decide what counts as named. */
+  /** Submissions naming the identifier; a knowledge version counts only when it is the newest, active one of an item of this repo or the project. */
   const referencing = (kind: string, value: string, suffix: "/" | "." | null): number[] => {
     const ids = notesReferencing(db, p, null, kind, value, suffix);
     if (!ids.length) return ids;
-    const foreign = new Set((db.query(
-      "SELECT submission_id AS id FROM knowledge WHERE submission_id IN (SELECT value FROM json_each(?)) AND repo NOT IN (?, '')",
+    const ignored = new Set((db.query(
+      `SELECT k.submission_id AS id FROM knowledge k WHERE k.submission_id IN (SELECT value FROM json_each(?))
+         AND NOT (k.status = 'active' AND k.repo IN (?, '')
+           AND k.version = (SELECT max(m.version) FROM knowledge m WHERE m.project_id = k.project_id AND m.repo = k.repo AND m.key = k.key))`,
     ).all(JSON.stringify(ids), repo) as { id: number }[]).map((r) => r.id));
-    return ids.filter((id) => !foreign.has(id));
+    return ids.filter((id) => !ignored.has(id));
   };
 
   const codes = extractFeatureCodes(prompt.toUpperCase(), CONFIG);

@@ -424,15 +424,40 @@ describe("knowledge staleness", () => {
     age("fresh", "2026-11-15T00:00:00.000Z");
     const byKey = (path: string) => Object.fromEntries(fileItems(path).map((i) => [i.key, i.stale]));
     expect(byKey("a.cs")).toEqual({
-      "old-a": "3 commit đã đổi các file này kể từ lúc ghi",
-      fresh: "chưa có commit nào đổi các file này kể từ lúc ghi",
+      "old-a": { commits: 3, index_commit: "c3" },
+      fresh: { commits: 0, index_commit: "c3" },
     });
-    expect(byKey("b.ts")).toEqual({ "old-b": "1 commit đã đổi các file này kể từ lúc ghi" });
+    expect(byKey("b.ts")).toEqual({ "old-b": { commits: 1, index_commit: "c3" } });
     const asked = recall(db, { project: "p", repo: "r1", prompt: "đặt tên bảng viết thường", exclude: [] });
     expect(asked.map((i) => i.title)).toEqual(["Quy ước đặt tên bảng"]);
     expect("stale" in asked[0]).toBe(false);
 
     item("elsewhere", ["a.cs"], "r2"); // repo without an index
-    expect(fileItems("a.cs", "r2").map((i) => i.stale)).toEqual(["không kiểm được"]);
+    expect(asked[0].stale).toBeUndefined();
+    expect(fileItems("a.cs", "r2").map((i) => i.stale)).toEqual([{ unknown: true }]);
+  });
+
+  test("staleness is computed only for the items that are returned", () => {
+    enroll("r1");
+    indexRepo("r1");
+    for (let i = 0; i < 40; i++) {
+      putKnowledge(db, dataDir, dev, {
+        project: "p", repo: "r1", key: `m${i}`, kind: "fact", title: `Mục số ${i}`, body: "nội dung", refs: { files: ["a.cs"], features: ["M02F00720"] },
+      });
+    }
+    let scans = 0;
+    const query = db.query.bind(db);
+    (db as any).query = (sql: string) => {
+      if (sql.includes("julianday")) scans++;
+      return query(sql);
+    };
+    const items = recall(db, { project: "p", repo: "r1", prompt: "M02F00720", exclude: [] });
+    expect(items).toHaveLength(3);
+    expect(items.every((i) => i.kind === "knowledge" && i.stale !== undefined)).toBe(true);
+    expect(scans).toBe(3);
+    scans = 0;
+    const file = fileItems("a.cs");
+    expect(file).toHaveLength(5);
+    expect(scans).toBe(5);
   });
 });
