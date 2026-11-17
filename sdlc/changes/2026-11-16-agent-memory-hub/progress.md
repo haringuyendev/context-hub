@@ -288,3 +288,8 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Task 23 (plugin đưa mục tri thức vào khối trạng thái, gợi ý theo file, tra cứu; dòng nhắc trong lời nhắc ghi chú; skill `remember`; trường `agent` trên ghi chú) đã giao implementer bằng model mạnh, base a621027, chưa có kết quả.
 - Còn dở: Task 23 (chờ, rồi review), Task 24–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: Task 23 sửa `plugin/`, có hiệu lực ngay ở phiên Claude Code kế tiếp của Hai; hub thật còn chạy code cũ (không trả trường `knowledge`), plugin phải chạy như cũ với hub đó.
+
+### 2026-11-17 — Hai + Claude (Task 23 đang làm dở)
+- Hai hỏi "xong chưa em": chưa. Implementer của Task 23 đã sửa 11 file trong cây làm việc (`plugin/core/render.ts`, `events/prompt.ts`, `events/tool.ts`, `events/stop.ts`, `events/session-end.ts`, `plugin/hooks/hook.ts`, `plugin/hooks/stop.ts`, `plugin/skills/note/SKILL.md`, `plugin/.claude-plugin/plugin.json`, `README.md`, `tests/plugin-latency.test.ts`) và thêm `plugin/skills/remember/`; chưa commit, chưa báo kết quả. Controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Còn dở: Task 23 (chờ implementer, rồi review), Task 24–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi. Task 23 chưa tick.
+- Rủi ro: bản dở dang của `plugin/` đang là mã chạy trong phiên Claude Code mới của Hai cho tới khi Task 23 commit và qua review.
