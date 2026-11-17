@@ -313,7 +313,7 @@ HOST=127.0.0.1 PORT=7777 bun src/server.ts        # terminal khác, để chạy
 bun engine/cli.ts enroll --project his --all <repos> --git-hooks
 #   -> một dòng mỗi repo; mã thoát 1 nếu có repo lỗi (chưa có commit, không phải repo git)
 #   repo không có remote được ghi danh theo đường dẫn tuyệt đối (tên mặc định là tên thư mục, đổi bằng --name)
-bun engine/cli.ts enroll --project his --repo <đường dẫn mới> --name <tên cũ> --move   # sau khi dời thư mục
+bun engine/cli.ts enroll --project his --repo <đường dẫn mới> --name <tên cũ> --move   # sau khi dời thư mục, thêm/bỏ remote hay đổi remote: gắn trí nhớ cũ vào định danh hiện tại
 bun src/admin.ts repo list
 
 # 2. Sao lưu, server vẫn chạy

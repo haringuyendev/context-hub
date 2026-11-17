@@ -297,6 +297,25 @@ describe("work notes for every touched repo", () => {
     expect(journalOf(kho).noted_files).toEqual(["lib/b.ts"]);
   });
 
+  test("two checkouts of one origin on different branches each keep their note; a new session in each sees its own", async () => {
+    withSecrets();
+    const khoB = child("kho-b", KHO_ORIGIN);
+    git(khoB, "checkout", "-q", "-b", "feat-b");
+    await edit(parent, join(kho, "lib", "b.ts"));
+    await edit(parent, join(khoB, "lib", "c.ts"));
+    writeNote(kho, "xong tren main");
+    writeNote(khoB, "xong tren feat-b");
+    expect((await stopIn(parent, true)).stdout).toBe("");
+    const all = (await stateOf("kho")).notes;
+    expect(all.map((n: any) => [n.branch, n.sections.done]).sort()).toEqual([["feat-b", "xong tren feat-b"], ["main", "xong tren main"]]);
+
+    const blockOf = async (root: string, session: string) => contextOf((await h.runHook({ ...h.sessionStart(root), session_id: session }, env())).stdout) ?? "";
+    // the block lists each note as "- <date> <branch> @<commit>": its own branch's note comes first, the other one after
+    const order = (block: string) => [...block.matchAll(/^- \S+ (\S+) @/gm)].map((m) => m[1]);
+    expect(order(await blockOf(khoB, "sess-b"))).toEqual(["feat-b", "main"]);
+    expect(order(await blockOf(kho, "sess-c"))).toEqual(["main", "feat-b"]);
+  });
+
   test("a seventh touched repo waits: one stop handles five repos, newest first", async () => {
     const roots: string[] = [];
     for (let n = 1; n <= 7; n++) roots.push(await enrolledChild(`r${n}`));

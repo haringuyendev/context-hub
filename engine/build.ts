@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { assemble, type Collected } from "./assemble.ts";
 import { ParseCache, workdirOf } from "./cache.ts";
-import { loadConfig, type CtxhubConfig } from "./config.ts";
+import { configuredRepoName, loadConfig, type CtxhubConfig } from "./config.ts";
 import { initParser } from "./csharp.ts";
 import { chunkMarkdown, featureNamesFromCatalog, firstSummaryComment } from "./docs.ts";
 import { extractEndpoints } from "./extract/endpoints.ts";
@@ -128,7 +128,7 @@ export async function buildIndex(
 
   const index = assemble(c, cfg, {
     engine_version: ENGINE_VERSION,
-    repo: info?.repo ?? cfg.repo,
+    repo: configuredRepoName(root) ?? info?.repo ?? cfg.repo, // the enrolled name wins over the git-derived one
     branch: info?.branch ?? "",
     commit: info?.commit ?? "",
     ancestors: info?.ancestors ?? [],

@@ -77,14 +77,15 @@ function validate(cfg: RepoConfig): void {
 
 /**
  * Records a repo under its normalised origin, or under its path when it has no remote; re-enrolling in the same
- * project updates the config. `move` rebinds the path repo of that name to a new path and refuses a repo with an origin.
+ * project updates the config. `move` rebinds the repo of that name (project, name) to the identity given now, origin
+ * or path in any direction; notes, index and state are keyed by (project, name) and stay with it. An identity another
+ * repo holds is still refused (`origin_in_other_project`, `repo_name_mismatch`).
  */
 export function enrollRepo(db: Database, user: AuthUser, cfg: RepoConfig, opts: { move?: boolean } = {}): { id: number; created: boolean } {
   requireRole(user, "dev", "admin");
   validate(cfg);
   const byPath = cfg.origin === "" || typeof cfg.origin !== "string";
   const origin = byPath ? pathKey(cfg.local_path!) : clientOrigin(cfg.origin);
-  if (opts.move && !byPath) throw new HttpError(409, "repo_has_origin");
   const values = [cfg.conventions, cfg.default_branch, JSON.stringify(cfg.exclude), cfg.feature_regex || DEFAULT_FEATURE_REGEX] as const;
   // One transaction: a refused enrolment must not leave a freshly created project behind.
   return db.transaction(() => {
@@ -97,7 +98,6 @@ export function enrollRepo(db: Database, user: AuthUser, cfg: RepoConfig, opts: 
       ? db.query("SELECT id, origin FROM repos WHERE project_id = ? AND name = ?").get(project.id, cfg.repo) as { id: number; origin: string } | null
       : null;
     if (sameName && !opts.move) throw new HttpError(409, "repo_name_taken");
-    if (sameName && !sameName.origin.startsWith(PATH_KEY)) throw new HttpError(409, "repo_has_origin");
     if (!project) {
       if (user.role !== "admin") throw new HttpError(404, "project_not_found");
       db.query("INSERT INTO projects(slug, name, default_branch) VALUES (?, ?, ?)").run(cfg.project, cfg.project, cfg.default_branch);

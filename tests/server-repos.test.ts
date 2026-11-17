@@ -236,14 +236,67 @@ describe("repos without a remote, identified by path", () => {
     expect(findRepoByPath(db, A)?.repo).toBe("billing");
   });
 
-  test("move is refused for a repo that has an origin", () => {
+  test("move rebinds a repo that has an origin to a path; a known identity under the same name is a plain update", () => {
     const db = hub();
     enrollRepo(db, dev, cfg({ repo: "billing" }));
-    const a = err(() => enrollRepo(db, dev, pathCfg(), { move: true }));
-    expect([a.status, a.message]).toEqual([409, "repo_has_origin"]);
-    const b = err(() => enrollRepo(db, dev, cfg({ repo: "billing" }), { move: true }));
-    expect([b.status, b.message]).toEqual([409, "repo_has_origin"]);
-    expect(listRepos(db).map((r) => r.origin)).toEqual(["gitlab.example.com/medviet/his-server"]);
+    expect(enrollRepo(db, dev, cfg({ repo: "billing" }), { move: true }).created).toBe(false);
+    expect(enrollRepo(db, dev, pathCfg(), { move: true }).created).toBe(false);
+    expect(listRepos(db).map((r) => [r.repo, r.origin, r.local_path])).toEqual([["billing", "", A]]);
+  });
+
+  test("move rebinds path to origin, origin to path and origin to another origin, one row throughout", () => {
+    const db = hub();
+    const first = enrollRepo(db, dev, pathCfg()).id;
+    const taken = err(() => enrollRepo(db, dev, cfg({ repo: "billing" })));
+    expect([taken.status, taken.message]).toEqual([409, "repo_name_taken"]); // without --move nothing changes
+    expect(enrollRepo(db, dev, cfg({ repo: "billing" }), { move: true })).toEqual({ id: first, created: false });
+    expect(findRepoByOrigin(db, "gitlab.example.com/medviet/his-server")?.repo).toBe("billing");
+    expect(findRepoByPath(db, A)).toBeNull();
+    expect(enrollRepo(db, dev, cfg({ repo: "billing", origin: "https://git.new.example/team/billing.git" }), { move: true }).id).toBe(first);
+    expect(findRepoByOrigin(db, "gitlab.example.com/medviet/his-server")).toBeNull();
+    expect(findRepoByOrigin(db, "git.new.example/team/billing")?.repo).toBe("billing");
+    expect(enrollRepo(db, dev, pathCfg({ local_path: B }), { move: true }).id).toBe(first);
+    expect(listRepos(db).map((r) => [r.repo, r.origin, r.local_path])).toEqual([["billing", "", B]]);
+  });
+
+  test("move to an identity another repo holds is refused, in this project or another", () => {
+    const db = hub();
+    enrollRepo(db, dev, pathCfg());
+    enrollRepo(db, dev, cfg({ repo: "his-server" }));
+    enrollRepo(db, admin, cfg({ project: "other", repo: "x", origin: "git@gitlab.example.com:other/x.git" }));
+    const same = err(() => enrollRepo(db, dev, cfg({ repo: "billing" }), { move: true }));
+    expect([same.status, same.message]).toEqual([409, "repo_name_mismatch"]);
+    const other = err(() => enrollRepo(db, dev, cfg({ repo: "billing", origin: "git@gitlab.example.com:other/x.git" }), { move: true }));
+    expect([other.status, other.message]).toEqual([409, "origin_in_other_project"]);
+    const known = err(() => enrollRepo(db, dev, cfg({ repo: "billing" })));
+    expect([known.status, known.message]).toEqual([409, "repo_name_mismatch"]);
+    expect(findRepoByPath(db, A)?.repo).toBe("billing");
+  });
+
+  test("a note submitted before a move is in the state after it: path to origin, then origin to path", async () => {
+    const { call } = app();
+    const body = { project: "medviet", repo: "billing", origin: "", local_path: A, conventions: "generic", default_branch: "main", exclude: [], feature_regex: "" };
+    expect((await call("POST", "/api/repos", body)).status).toBe(200);
+    const note = (session_id: string, doing: string) => ({
+      project: "medviet", repo: "billing", branch: "main", commit: "c1", session_id, auto: false, dirty: false,
+      refs: { files: ["a.cs"], symbols: [], features: [], tickets: [] },
+      sections: { doing, done: "", decisions: "", abandoned: "", pointers: "", next: "" },
+    });
+    const doings = async () => ((await (await call("GET", "/api/state?project=medviet&repo=billing&branch=main")).json()) as
+      { notes: { sections: { doing: string } }[] }).notes.map((n) => n.sections.doing);
+    expect((await call("POST", "/api/note", note("s1", "truoc khi co remote"))).status).toBe(200);
+
+    const toOrigin = await call("POST", "/api/repos", { ...body, origin: "git@gitlab.example.com:medviet/billing.git", local_path: undefined, move: true });
+    expect(toOrigin.status).toBe(200);
+    expect((await call("GET", `/api/repo?origin=${encodeURIComponent("gitlab.example.com/medviet/billing")}`)).status).toBe(200);
+    expect((await call("GET", q(A))).status).toBe(404);
+    expect(await doings()).toEqual(["truoc khi co remote"]);
+
+    expect((await call("POST", "/api/note", note("s2", "sau khi co remote"))).status).toBe(200);
+    const toPath = await call("POST", "/api/repos", { ...body, local_path: B, move: true });
+    expect(toPath.status).toBe(200);
+    expect(((await (await call("GET", q(B))).json()) as RepoConfig).repo).toBe("billing");
+    expect(await doings()).toEqual(["sau khi co remote", "truoc khi co remote"]);
   });
 
   test("local_path is required without an origin, refused with one, and must be absolute", () => {

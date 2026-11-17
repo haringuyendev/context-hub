@@ -132,7 +132,7 @@ function noteViewer(db: Database, project: Project, branch?: string) {
     const out = new Set<string>();
     for (const n of [...all].reverse()) { // oldest first, so files keep the order the session touched them
       const later = n.created_at > row.created_at || (n.created_at === row.created_at && n.id > row.id);
-      if (!n.auto || !later) continue;
+      if (!n.auto || !later || n.branch !== row.branch) continue; // another checkout's work in the same session is not this note's
       for (const f of refsOf(n).files) if (!own.includes(f)) out.add(f);
     }
     return [...out];
@@ -157,7 +157,7 @@ function repoKnown(db: Database, project: Project, repo: string): boolean {
 
 /**
  * What a session should know on start: the index the hub holds, up to three prose notes (the
- * newest of each session, asked branch first), and sessions that left only automatic notes.
+ * newest of each session and branch, asked branch first), and sessions that left only automatic notes on a branch.
  * Notes are shared across checkouts and branches of the repo.
  */
 export function repoState(db: Database, project: string, repo: string, branch: string): RepoStateView | Empty {
@@ -170,13 +170,16 @@ export function repoState(db: Database, project: string, repo: string, branch: s
     ? (db.query("SELECT created_at FROM submissions WHERE id = ?").get(state.submission_id) as { created_at: string })
     : undefined;
 
+  // Keyed by session and branch: a session opened in a parent folder writes one note per checkout, all with
+  // its session id. Two checkouts on the same branch in one session still share a key (the newer note wins).
+  const key = (row: Row) => `${row.session_id}\n${row.branch}`;
   const prose = new Map<string, Row>();
   const autos = new Map<string, Row[]>();
-  for (const row of notesOfRepo(db, p, repo)) { // newest first: the first prose note of a session is its newest
+  for (const row of notesOfRepo(db, p, repo)) { // newest first: the first prose note of a key is its newest
     if (!row.auto) {
-      if (!prose.has(row.session_id)) prose.set(row.session_id, row);
+      if (!prose.has(key(row))) prose.set(key(row), row);
     } else {
-      autos.set(row.session_id, [...(autos.get(row.session_id) ?? []), row]);
+      autos.set(key(row), [...(autos.get(key(row)) ?? []), row]);
     }
   }
   const view = noteViewer(db, p, branch);
@@ -184,10 +187,10 @@ export function repoState(db: Database, project: string, repo: string, branch: s
     .sort((a, b) => Number(b.branch === branch) - Number(a.branch === branch)) // stable: newest first within a group
     .slice(0, MAX_NOTES).map(view);
   const unwritten = [...autos]
-    .filter(([session]) => !prose.has(session))
+    .filter(([k]) => !prose.has(k))
     .slice(0, MAX_UNWRITTEN)
-    .map(([session_id, rows]) => ({
-      session_id, created_at: rows[0].created_at,
+    .map(([, rows]) => ({
+      session_id: rows[0].session_id, created_at: rows[0].created_at,
       files: [...new Set(rows.flatMap((r) => refsOf(r).files))], source: noteSource(rows[0]),
     }));
   return {

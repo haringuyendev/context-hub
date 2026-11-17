@@ -76,6 +76,15 @@ function readFields(file: string, label: string, strict: boolean): Partial<Ctxhu
 }
 
 /**
+ * The repo name `ctxhub.json` or the hub's cached `repo.json` gives, if either does. That is the name the
+ * hub enrolled, so it wins over the one git derives (origin's last segment or folder basename).
+ */
+export function configuredRepoName(repoRoot: string): string | undefined {
+  return readFields(join(repoRoot, "ctxhub.json"), "ctxhub.json", true).repo
+    ?? readFields(join(workdirOf(repoRoot), "repo.json"), "repo.json", false).repo;
+}
+
+/**
  * Layers `ctxhub.json` in repoRoot over `<workdir>/repo.json` over the defaults.
  * Without either file the conventions are `his-server`.
  */

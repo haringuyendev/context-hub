@@ -118,6 +118,23 @@ describe("repoState", () => {
     expect(state().unwritten.map((u) => u.session_id)).toEqual(["u7", "u6", "u5", "u4", "u3"]);
   });
 
+  test("two checkouts on different branches in one session keep a note each; the other's auto note stays unwritten", () => {
+    indexRepo("r1");
+    const onMain = note({ session_id: "S", branch: "main", sections: sections("việc trên main") });
+    const onB = note({ session_id: "S", branch: "feat-b", sections: sections("việc trên feat-b") });
+    const forB = state("r1", "feat-b").notes;
+    expect(forB.map((n) => n.id)).toEqual([onB, onMain]); // asked branch first
+    expect(forB[0].sections?.doing).toBe("việc trên feat-b");
+    expect(state("r1", "main").notes.map((n) => n.id)).toEqual([onMain, onB]);
+
+    autoNote({ session_id: "T", branch: "main", refs: refs({ files: ["a.cs"] }) });
+    autoNote({ session_id: "T", branch: "feat-b", refs: refs({ files: ["b.ts"] }) });
+    note({ session_id: "T", branch: "main", sections: sections("chỉ main ghi") });
+    const { unwritten, notes } = state("r1", "feat-b");
+    expect(unwritten.map((u) => [u.session_id, u.files])).toEqual([["T", ["b.ts"]]]);
+    expect(notes.find((n) => n.session_id === "T")?.later_files).toEqual([]); // feat-b's files are not main's later files
+  });
+
   test("notes are shared across checkouts and branches", () => {
     indexRepo("r1");
     const id = note({ branch: "fix/PROJ-2646", session_id: "other" });

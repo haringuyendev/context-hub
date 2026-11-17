@@ -219,6 +219,24 @@ describe("ctxhub-index enroll without a remote", () => {
     expect(listRepos(db).map((x) => x.repo)).toEqual(["billing"]);
   });
 
+  test("--move rebinds a path repo that gained a remote to its origin and back, rewriting the checkout's cache", async () => {
+    const root = makeRepo(join(tmp("scan"), "folder"), null);
+    expect((await enroll(["--project", "medviet", "--repo", root, "--name", "billing"])).code).toBe(0);
+    git(root, "remote", "add", "origin", BILLING.replace("billing", "billing-renamed"));
+    const refused = await enroll(["--project", "medviet", "--repo", root, "--name", "billing"]);
+    expect([refused.code, refused.stderr]).toEqual([1, expect.stringContaining("repo_name_taken")]);
+    expect((await enroll(["--project", "medviet", "--repo", root, "--name", "billing", "--move"])).code).toBe(0);
+    expect(listRepos(db).map((x) => [x.repo, x.origin, x.local_path])).toEqual([["billing", "example.com/org/billing-renamed", undefined]]);
+    const cached = JSON.parse(readFileSync(join(root, ".ctxhub", "repo.json"), "utf8"));
+    expect(cached.repo).toBe("billing");
+    expect("local_path" in cached).toBe(false);
+
+    git(root, "remote", "remove", "origin");
+    expect((await enroll(["--project", "medviet", "--repo", root, "--name", "billing", "--move"])).code).toBe(0);
+    expect(listRepos(db).map((x) => [x.repo, x.local_path])).toEqual([["billing", realpathSync(root)]]);
+    expect(JSON.parse(readFileSync(join(root, ".ctxhub", "repo.json"), "utf8")).local_path).toBe(realpathSync(root));
+  });
+
   test("--name and --move need --repo; --move rebinds after the folder moved", async () => {
     const parent = tmp("scan");
     const old = makeRepo(join(parent, "billing"), null);
