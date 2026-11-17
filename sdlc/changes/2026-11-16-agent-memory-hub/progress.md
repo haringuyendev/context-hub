@@ -336,3 +336,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Implementer của Task 24 dừng trước khi sửa: thêm `format_version` vào `GET /health` sẽ làm đỏ khẳng định có sẵn `tests/server-http.test.ts:107` (ghim đúng `{ ok: true }`). Ruling: không đụng `/health` và không sửa test; số phiên bản định dạng trả qua route mới `GET /api/format` (cùng xác thực với các route `/api` khác). Đã sửa câu tương ứng trong plan.md cho khớp, ghi ledger và cho implementer làm tiếp. Chưa có commit code của Task 24.
 - Còn dở: Task 24 (chờ implementer, rồi review); Task 25–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: như mục trước.
+
+### 2026-11-17 — Hai + Claude (Task 24 code xong, đang review)
+- Task 24 (9742929): `docs/data-format.md`, `src/format.ts` (`FORMAT_VERSION`, `FIELDS`), route `GET /api/format`, `tests/data-format.test.ts` (11 test). Implementer báo `bun test` 601 pass / 0 fail, tsc sạch; `/health` và `plugin/` không đổi; chỉ export thêm các hằng giới hạn để tài liệu trích.
+- Implementer nêu chỗ kiểu dữ liệu và bộ kiểm tra lệch nhau, chỉ ghi lại chứ không sửa: `indexed_at` và `conventions` của index có trong kiểu nhưng không được kiểm; giới hạn 50 `ancestors` chỉ là chú thích. Chưa mô tả: loại `session-note` dạng văn bản của `hub_submit`; mảng lồng trong index chỉ nêu tên và khoá bắt buộc.
+- Đã giao reviewer độc lập (76b0cc5..9742929); chưa có kết quả. Task 24 chưa tick.
+- Còn dở: review Task 24; Task 25–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: tài liệu chuẩn chưa mô tả những gì hub trả về, reviewer đang xét so với R39.
