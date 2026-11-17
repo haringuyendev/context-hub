@@ -2,12 +2,13 @@
 change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
-stage: spec
-next: ai-native-sdlc:spec → spec.md (đang nghiên cứu context-mode, deja-vu, GitNexus trước khi viết)
+stage: plan
+next: ai-native-sdlc:plan → plan.md
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-18 }
+  spec: { by: Hai, at: 2026-11-18 }
 links: {}
 ---
 ## Log
@@ -58,3 +59,9 @@ links: {}
 - Spec vẫn là bản nháp. Không có commit mã.
 - Còn dở: Hai trả lời hai câu trên và duyệt spec → `ai-native-sdlc:plan`.
 - Rủi ro: như mục trước.
+
+### 2026-11-18 — Hai + Claude (spec được duyệt)
+- Claude hỏi ba điều trong một tin: cho phép trước việc đổi các khẳng định test mâu thuẫn với R9, R12, R13; cho phép chạy lượt đo thật bằng tài khoản của Hai; có duyệt spec không. Hai trả lời: "theo em đề xuất!". Claude hiểu đó là đồng ý cả ba và sẽ nói rõ cách hiểu này với Hai; plan vẫn cần Hai duyệt riêng trước khi có dòng mã nào.
+- Đã ghi vào spec.md (Status: accepted) và progress.md (approvals.spec, stage: plan).
+- Còn dở: viết plan.md.
+- Rủi ro: nếu Hai chỉ định trả lời hai câu đầu, việc duyệt spec cần xác nhận lại.

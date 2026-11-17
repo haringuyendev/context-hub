@@ -1,5 +1,5 @@
 # Spec: Context Hub hợp nhất, lát 0 và lát 1 (thước đo; hub trả lời gọn)
-From: intent.md (2026-11-18). Status: draft.
+From: intent.md (2026-11-18). Status: accepted (Hai, 2026-11-18).
 
 Change này chỉ làm hai lát đầu của lộ trình anh Hai đã đồng ý ngày 2026-11-18 ("oke em ơi!" cho thứ tự lát 0 → 5, bắt đầu từ lát 0 và 1, thước đo là bộ câu hỏi benchmark). Các lát sau là change riêng, xem Out of scope.
 
@@ -55,9 +55,9 @@ Số đo nền (hub thật của anh Hai, 2026-11-18, chỉ đọc):
 Repo chưa có policy skill nào (`.agents/skills/policy-*` không tồn tại). Áp dụng `AGENTS.md` của repo: test dùng thư mục tạm, không chạy trên dữ liệu thật; test đỏ thì sửa mã, không sửa test; token chỉ lưu dạng hash; log ghi kích thước, không ghi nội dung; không dùng `python`, `timeout`, `curl`, `wget`.
 
 ## Flagged concerns
-- **Đổi hình dạng câu trả lời làm một số test hiện có đỏ** (test khẳng định `source` là đối tượng, `hub_projects` có chi tiết nhánh, `hub_feature` trả đủ mọi phần). Các test đó nằm ở `tests/server-queries.test.ts`, `tests/server-http.test.ts`, `tests/desktop-bridge.test.ts` và các test có khẳng định trên `source`. Luật repo cấm sửa test; đề nghị của Claude: anh Hai cho phép trước, trong change này, việc đổi những khẳng định mâu thuẫn trực tiếp với R9, R12, R13, mỗi khẳng định được liệt kê trong plan và trong nhật ký; mọi khẳng định khác vẫn không được đụng. Nếu anh Hai không cho phép trước, hình dạng mới phải nằm sau một tham số và hình dạng cũ là mặc định, tức agent không được lợi gì cho tới khi đổi mặc định. Người quyết: anh Hai.
+- **Đổi hình dạng câu trả lời làm một số test hiện có đỏ** (test khẳng định `source` là đối tượng, `hub_projects` có chi tiết nhánh, `hub_feature` trả đủ mọi phần). Các test đó nằm ở `tests/server-queries.test.ts`, `tests/server-http.test.ts`, `tests/desktop-bridge.test.ts` và các test có khẳng định trên `source`. Luật repo cấm sửa test; đề nghị của Claude: anh Hai cho phép trước, trong change này, việc đổi những khẳng định mâu thuẫn trực tiếp với R9, R12, R13, mỗi khẳng định được liệt kê trong plan và trong nhật ký; mọi khẳng định khác vẫn không được đụng. Anh Hai đã cho phép theo đề nghị này (2026-11-18: "theo em đề xuất!").
 - **"kê đơn" không khớp được bằng từ vựng với `M02F00720`** cho tới khi có ai đặt tên gọi (R11), vì mã nguồn dùng tiếng Anh. R10 chỉ cam kết khớp từ tiếng Anh và những gì có trong tài liệu. Người quyết: anh Hai, nếu muốn hub tự dịch thì là việc khác.
-- **Benchmark dùng tài khoản Claude và Codex của anh Hai**: một lượt đủ (3 cấu hình × 5 câu × 3 lần × 2 agent) khoảng 90 lượt hỏi; lượt 20 câu trước tốn khoảng 1,7 USD theo số Claude Code báo. Người quyết: anh Hai, về số lần và số câu.
+- **Benchmark dùng tài khoản Claude và Codex của anh Hai**: một lượt đủ (3 cấu hình × 5 câu × 3 lần × 2 agent) khoảng 90 lượt hỏi; lượt 20 câu trước tốn khoảng 1,7 USD theo số Claude Code báo. Anh Hai đã cho phép chạy theo đề nghị (2026-11-18: "theo em đề xuất!"): 3 cấu hình, 5 câu, 3 lần, 2 agent.
 - **Đáp án mẫu cho câu "ảnh hưởng"** cần người hiểu hệ thống xác nhận; Claude chỉ lập được bản nháp. Người quyết: anh Hai.
 - **Ngưỡng 4.096 byte dựa trên bản context-mode đang cài**; bản khác có thể dùng ngưỡng khác.
 - **Intent ghi hub "giảm token như context-mode"**: số đo cho thấy cơ chế chặn đầu ra tool của context-mode không giảm chi phí, nên change này chỉ lấy kỷ luật kích thước câu trả lời. Anh Hai đã đồng ý lộ trình có ghi điểm này, nhưng chưa trả lời riêng.
