@@ -90,3 +90,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã kiểm: `~/.config/ctxhub/config.json` (mode local, 127.0.0.1:7777, `install_dir` là worktree này) và file `token` quyền 0600; chạy hook đầu phiên một lần ngoài repo → hub tự khởi động, `/health` trả 200, chỉ nghe ở 127.0.0.1:7777; cầu nối MCP trả đủ 13 tool. Không có commit code mới.
 - Chưa làm: ghi danh repo (Hai chưa chọn repo), Step 2–5 của Task 15. Checkbox Task 15 chưa tick.
 - Rủi ro: plugin và `install_dir` trỏ vào worktree `change/agent-memory-hub`; xoá hoặc dời worktree thì plugin hỏng, sau khi merge phải cài lại từ checkout chính. Plugin ở scope user nên hook chạy ở mọi phiên Claude Code trên máy (im lặng ở repo chưa ghi danh, nhưng vẫn giữ hub chạy nền).
+
+### 2026-11-17 — Hai + Claude (Task 15, ghi danh thư mục MedViet)
+- Hai yêu cầu: "Ghi danh giúp anh folder Medviet nhé!". Plan (Task 15 Step 1) ghi không ghi danh thư mục MedViet thật ở bước này; làm theo yêu cầu trực tiếp của Hai.
+- Chạy `bun engine/cli.ts enroll --project medviet --all /Users/nguyenhoanghai1502/MedViet` (không dùng `--git-hooks`): 30 checkout ghi danh được, gộp thành 19 repo trong hub (nhiều checkout cùng origin là một repo); `his-server` nhận quy ước `his-server`, còn lại `generic`. 4 repo bị từ chối vì chưa có remote origin: `Backend/audit-server`, `Backend/auth-server`, `Backend/medviet-platform`, `Backend/patient-server`. Mã thoát 1 vì có repo lỗi.
+- Đã kiểm ở `his-server`: có `.ctxhub/repo.json`, `git status` không hiện `.ctxhub/`. Chưa index repo nào: index chạy nền ở lần mở phiên đầu tiên của từng repo.
+- Còn dở: Hai mở phiên Claude Code trong một repo đã ghi danh để thử; Step 2–5 của Task 15. Không có commit code mới.
+- Rủi ro: 4 repo không có remote chưa dùng được trí nhớ (đúng phần đang chờ Hai quyết); lần index đầu của repo lớn chưa đo.
