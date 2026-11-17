@@ -287,7 +287,7 @@ export function recall(db: Database, q: { project: string; repo: string; prompt:
 
   const rsk = states.find((s) => s.repo === q.repo)?.rsk;
   const knowledge = (ids: number[]) => knowledgeBySubmission(db, p.id, q.repo, ids, rsk).map(knowledgeItem);
-  const found = byIdentifier(db, p, prompt, view, byRsk, rsks, knowledge) ?? byWords(db, p, prompt, q.repo, states, view, knowledge);
+  const found = byIdentifier(db, p, prompt, view, byRsk, rsks, q.repo, knowledge) ?? byWords(db, p, prompt, q.repo, states, view, knowledge);
   const seen = new Set(q.exclude);
   const items: Found[] = [];
   for (const f of found) {
@@ -339,16 +339,26 @@ function tokensOf(prompt: string): string[] {
 /** Matches by identifier, or `null` when the prompt names none (the word rule then applies). */
 function byIdentifier(
   db: Database, p: Project, prompt: string,
-  view: (r: Row) => NoteView, byRsk: Map<string, RepoState>, rsks: string, knowledge: (ids: number[]) => Found[],
+  view: (r: Row) => NoteView, byRsk: Map<string, RepoState>, rsks: string, repo: string,
+  knowledge: (ids: number[]) => Found[],
 ): Found[] | null {
   const noteIds = new Set<number>();
   const hits: Found[] = [];
   let named = false;
+  /** Submissions naming the identifier; knowledge items of another repo are left out, they must not decide what counts as named. */
+  const referencing = (kind: string, value: string, suffix: "/" | "." | null): number[] => {
+    const ids = notesReferencing(db, p, null, kind, value, suffix);
+    if (!ids.length) return ids;
+    const foreign = new Set((db.query(
+      "SELECT submission_id AS id FROM knowledge WHERE submission_id IN (SELECT value FROM json_each(?)) AND repo NOT IN (?, '')",
+    ).all(JSON.stringify(ids), repo) as { id: number }[]).map((r) => r.id));
+    return ids.filter((id) => !foreign.has(id));
+  };
 
   const codes = extractFeatureCodes(prompt.toUpperCase(), CONFIG);
   const tickets = [...new Set(prompt.match(TICKET) ?? [])];
   for (const code of codes) {
-    const ids = notesReferencing(db, p, null, "feature", code, null); // a code the hub knows nothing about is no identifier
+    const ids = referencing("feature", code, null); // a code the hub knows nothing about is no identifier
     const hitsBefore = hits.length;
     for (const id of ids) noteIds.add(id);
     for (const r of db.query(`SELECT * FROM features WHERE repo_state_key ${IN_JSON} AND code = ? ORDER BY id`).all(rsks, code) as Row[]) {
@@ -366,7 +376,7 @@ function byIdentifier(
     if (ids.length || hits.length > hitsBefore) named = true;
   }
   for (const t of tickets) {
-    const ids = notesReferencing(db, p, null, "ticket", t, null);
+    const ids = referencing("ticket", t, null);
     for (const id of ids) noteIds.add(id);
     if (ids.length) named = true;
   }
@@ -374,7 +384,7 @@ function byIdentifier(
   const names = tokensOf(prompt);
   for (const token of names.filter((t) => t.includes("/") || FILE_EXTENSION.test(t))) {
     const before = noteIds.size;
-    for (const id of notesReferencing(db, p, null, "file", token, "/")) noteIds.add(id);
+    for (const id of referencing("file", token, "/")) noteIds.add(id);
     const files = db.query(
       `SELECT * FROM files WHERE repo_state_key ${IN_JSON}
          AND (path = ?2 OR (length(path) > length(?2) + 1 AND substr(path, -(length(?2) + 1)) = '/' || ?2)) ORDER BY id`,

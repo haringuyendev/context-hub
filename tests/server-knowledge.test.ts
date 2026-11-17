@@ -212,8 +212,10 @@ describe("putKnowledge", () => {
     expect(state.notes).toHaveLength(1);
     expect(state.unwritten).toEqual([]);
     const items = recall(db, { project: "his", repo: "his-server", prompt: "Report src/Report.cs M02F00720 Chuyện", exclude: [] });
-    expect(JSON.stringify(items)).not.toContain("Chuyện Report");
-    for (const i of items) expect(i.source.kind).not.toBe("knowledge");
+    // recall may return the item, as a knowledge item with its own key, never as a work note
+    const asKnowledge = items.filter((i) => i.title === "Chuyện Report");
+    expect(asKnowledge.map((i) => [i.kind, i.source.kind, i.key])).toEqual([["knowledge", "knowledge", "knowledge:his-server:ref-file"]]);
+    for (const i of items.filter((x) => x.kind === "note")) expect(i.source.kind).toBe("note");
   });
 
   test("empty title, body over 2000 characters, bad key, bad kind and unknown repo are refused and nothing is written", async () => {
@@ -502,6 +504,15 @@ describe("reading knowledge", () => {
       expect(() => ask(prompt)).not.toThrow();
     }
     expect(ask('"báo cáo" * : ( PostgreSQL').map((i) => i.kind)).toEqual(["knowledge"]);
+  });
+
+  test("a code named only by another repo's knowledge item does not relax the match rule", () => {
+    put({ key: "web-only", repo: "his-web", title: "Mục của web", body: "nội dung riêng", refs: { tickets: ["HIS-77"], features: [], files: [] } });
+    put({ key: "dung-postgres" });
+    // HIS-77 is no identifier for his-server, so the word rule still applies and finds the PostgreSQL item
+    expect(ask("HIS-77 báo cáo đọc từ bản sao PostgreSQL").map((i) => i.key)).toEqual(["knowledge:his-server:dung-postgres"]);
+    expect(ask("HIS-77", [], "his-web").map((i) => i.key)).toEqual(["knowledge:his-web:web-only"]);
+    expect(ask("HIS-77")).toEqual([]);
   });
 
   test("a prompt typed without diacritics, with d for đ, still finds an item", () => {
