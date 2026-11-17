@@ -145,3 +145,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Task 18 (repo đi theo file được chạm, R25/R26/R28) đã giao implementer bằng model mạnh, base 055269a, chưa có kết quả. Đã dặn: `plugin/` đang chạy thật trong Claude Code của Hai nên không để mã dở dang hay in debug.
 - Còn dở: Task 18 (chờ, rồi review), Task 19, review range mới, Task 15 Step 2–5, #8, các Nit. `next` không đổi.
 - Rủi ro: trong lúc Task 18 sửa `plugin/`, phiên Claude Code mới của Hai chạy mã chưa review.
+
+### 2026-11-17 — Hai + Claude (Task 18, fix round 1)
+- Task 18 (72330fb): hook đọc/sửa file tìm repo theo file được chạm (`repoRootOf`), chỉ mục phiên trong thư mục cấu hình, khối trạng thái ở lần chạm đầu một repo, tra cứu prompt ở thư mục cha. 501 test pass, tsc sạch; p95 hook file 137 ms (thư mục cha), 158 ms (trong repo).
+- Review: Needs fixes, 3 Important: tra cứu prompt có thể đưa mục của repo phiên chưa chạm (R28); lấy khối trạng thái thất bại thì không bao giờ hiện lại (R26); hub tắt ở lần chạm đầu làm repo im lặng 10 phút và mất nhật ký sửa file (R7). Đã gửi lại implementer (fix round 1/5), đang chạy, chưa commit. Task 18 chưa tick.
+- Còn dở: fix round 1 của Task 18 và re-review; Task 19; review range mới; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: bản Task 18 chưa sửa (72330fb) đang là mã plugin chạy trong Claude Code của Hai; ba lỗi trên có thể xảy ra ở phiên thật cho tới khi fix round xong.
