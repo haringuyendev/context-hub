@@ -785,7 +785,7 @@ Theo spec R39.
 **Interfaces:**
 - Consumes: bộ kiểm tra đầu vào của index (`isValidIndex`), ghi chú công việc (`ingestWorkNote`), mục tri thức (`putKnowledge`), ghi danh repo (`enrollRepo`).
 - Produces:
-  - `FORMAT_VERSION = "1"` trong `src/format.ts`; `GET /health` trả thêm `format_version`.
+  - `FORMAT_VERSION = "1"` trong `src/format.ts`; route mới `GET /api/format` (cùng xác thực với các route `/api` khác) trả `{ format_version, kinds }`. `GET /health` giữ nguyên `{ ok: true }` vì một khẳng định có sẵn ghim đúng thân đó (ruling Task 24).
   - `docs/data-format.md`: một mục cho mỗi loại dữ liệu hub nhận (index, ghi chú công việc, mục tri thức, ghi danh repo, tài liệu), mỗi mục một bảng trường (tên, kiểu, bắt buộc hay không, giới hạn), ghi rõ số phiên bản định dạng và quy tắc: không trường nào mang tên sự kiện hay tên tool của một agent; `agent` chỉ để biết nguồn.
   - `src/format.ts` xuất danh sách trường của từng loại (`FIELDS: Record<string, { name: string; required: boolean }[]>`), là nguồn duy nhất mà tài liệu được đối chiếu.
 
@@ -793,7 +793,7 @@ Theo spec R39.
   - "every field in docs/data-format.md is in FIELDS and every field in FIELDS is in the doc" (đọc bảng trong file tài liệu).
   - "a work note and a knowledge item built from FIELDS' required fields are accepted, and one with an unknown extra field is still accepted but the field is not stored".
   - "no field name contains an agent's event or tool name" (danh sách cấm: `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PreToolUse`, `Stop`, `SessionEnd`, `hook_event_name`, `tool_name`).
-  - "GET /health reports format_version 1".
+  - "GET /api/format reports format_version 1" (không có token thì bị từ chối; `/health` vẫn trả đúng `{ ok: true }`).
   - "a note written with agent codex is shown in a claude-code session's state block" (hook đầu phiên trên hub tạm).
 - [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/data-format.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Viết code và tài liệu.**

@@ -331,3 +331,8 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Task 24 (tài liệu chuẩn dữ liệu, R39) đã giao implementer, base 76b0cc5, chưa có kết quả.
 - Còn dở: Task 24 (chờ, rồi review); Task 25–28 (Codex, Antigravity); Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: lớp knowledge chưa được thử trong phiên Claude Code thật; hub thật giờ chạy code tại a3b064c, sau này cập nhật checkout thì phải khởi động lại lần nữa.
+
+### 2026-11-17 — Hai + Claude (Task 24, ruling về /health)
+- Implementer của Task 24 dừng trước khi sửa: thêm `format_version` vào `GET /health` sẽ làm đỏ khẳng định có sẵn `tests/server-http.test.ts:107` (ghim đúng `{ ok: true }`). Ruling: không đụng `/health` và không sửa test; số phiên bản định dạng trả qua route mới `GET /api/format` (cùng xác thực với các route `/api` khác). Đã sửa câu tương ứng trong plan.md cho khớp, ghi ledger và cho implementer làm tiếp. Chưa có commit code của Task 24.
+- Còn dở: Task 24 (chờ implementer, rồi review); Task 25–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: như mục trước.
