@@ -3,8 +3,7 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: build
-next: đã dừng theo yêu cầu của Hai; nếu làm tiếp: review lại Task 8 (9eac68b..b02773c) rồi Task 9
-blocked_by: Hai nói rõ bỏ change này (làm lại theo context-hub-spec-rust-v1.1) hay chỉ tạm dừng
+next: ai-native-sdlc:build — review lại Task 8 (9eac68b..b02773c), rồi Task 9–15; chờ Hai quyết việc hỗ trợ thư mục không phải repo git
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -54,3 +53,9 @@ Build Subagent-driven, ledger tại `.ai-sdlc/sdd/2026-11-16-agent-memory-hub/le
 - Commit cuối: b02773c (sửa Task 8 fix round 1: ngưỡng 2 giây của `outboxFlush`, giữ nhật ký cũ, đọc đúng file đổi tên). 340 test pass, tsc sạch theo báo cáo của subagent; phần sửa này CHƯA qua review lại nên Task 8 chưa tick trong plan.md.
 - Trạng thái: Task 1–7 xong và review sạch; Task 8 code xong, chưa review lại; Task 9–15 chưa bắt đầu. Chưa có review toàn nhánh. Nhánh `change/agent-memory-hub` và worktree giữ nguyên, chưa merge.
 - Chưa rõ: "dừng hẳn" là bỏ change này để làm lại theo bộ tài liệu Rust v1.1, hay chỉ dừng làm việc. `stage` giữ `build` cho tới khi Hai nói rõ; nếu bỏ thì chuyển `dropped` qua ai-native-sdlc:finish.
+
+### 2026-11-17 — Hai + Claude (làm tiếp)
+- Hai quyết làm tiếp change này: "Anh muốn tiếp tục làm hướng cũ, mục tiêu là add vào bất cứ repo/folder nào cũng làm được!". Bỏ `blocked_by`. Change `2026-11-16-context-hub-rust` (bản Rust) đã build và review xong trên nhánh riêng, chưa merge; hai change không đụng file của nhau.
+- Baseline tại c2ebe07: `bun test` 340 pass / 0 fail, `bunx tsc --noEmit` sạch.
+- Điểm lệch với spec đã duyệt: R1/R3 phủ mọi repo git; thư mục không phải repo git hiện bị từ chối lúc ghi danh (mục lỗi trong spec). Mục tiêu "folder" của Hai cần sửa spec; chưa sửa, chờ Hai xác nhận.
+- Tiếp theo: review lại Task 8 (9eac68b..b02773c), rồi Task 9.
