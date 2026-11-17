@@ -235,3 +235,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Task 22 (đọc mục tri thức qua truy vấn và tool sẵn có) đã giao implementer, base b36a54b, chưa có kết quả.
 - Còn dở: Task 22 (chờ, rồi review), Task 23–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: database của hub thật trên máy Hai đang chứa phần lời ghi chú trong bảng log (nếu đã có ghi chú nào được nộp); file sao lưu sẽ mang theo.
+
+### 2026-11-17 — Hai + Claude (Task 22 code xong, một test đỏ, đang sửa)
+- Task 22 (33ab277): mục tri thức trong `repoState`, `fileHistory`, `recall`, tìm kiếm và `hub_get`; log của `hub_note` chỉ ghi kích thước. `tsc` sạch, test độ trễ pass, nhưng suite có 1 test đỏ trên 568: khẳng định "recall không trả mục tri thức" do Task 21 viết để ghim trạng thái tạm, mà Task 22 làm đúng điều ngược lại theo R35. Implementer để nguyên test và báo lại.
+- Ruling: cho sửa đúng khẳng định đó thành "mục tri thức không bao giờ bị trả về như ghi chú công việc"; chấp nhận trường `knowledge` là tuỳ chọn trong kiểu dữ liệu. Đã gửi lại implementer, kèm yêu cầu giới hạn luật khớp của recall trong repo đang hỏi và mục của project. Đang chạy; commit 33ab277 hiện để suite đỏ một test. Task 22 chưa tick, chưa review.
+- Còn dở: implementer sửa và chạy lại cả suite; review Task 22; Task 23–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: nhánh đang có một commit với suite đỏ cho tới khi commit sửa vào.
