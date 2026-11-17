@@ -432,3 +432,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Implementer của Task 26 đang sửa file trong cây làm việc cho fix round 1 (`plugin/core/adapters.ts`, `tests/codex-adapter.test.ts`, `codex/skills/ctxhub/SKILL.md`, `README.md`, `docs/local-run.md`), chưa commit; controller không đụng các file đó. Không có commit mới ngoài nhật ký.
 - Còn dở và `next`: không đổi. Task 26 chưa tick vì chưa qua review lại.
 - Rủi ro: bản đang sửa của `plugin/` là mã chạy trong phiên Claude Code mới của Hai cho tới khi vòng sửa commit.
+
+### 2026-11-17 — Hai + Claude (Task 26 fix round 1 xong, đang review lại)
+- Fix round 1 (0080010): `apply_patch` chạy qua shell chỉ là một lần chạm file (đánh dấu repo đã chạm, không ghi vào `edited`); patch chạy thật tới ghi chú qua so sánh file bẩn của git; đọc patch dừng ở dòng kết thúc heredoc; `--owner hai` trong mục Codex của `docs/local-run.md` đổi thành chỗ giữ chỗ; bỏ câu rào đón trong skill; README và `docs/local-run.md` ghi hai giới hạn. Implementer báo `bun test` 629 pass / 0 fail, tsc sạch; không chạy Codex ở lượt này. Cây làm việc sạch.
+- Dòng heredoc trong bảng kết quả chạy trọn đường của `docs/local-run.md` được đo trước bản sửa và không chạy lại; tài liệu ghi rõ điều đó.
+- Đã giao reviewer kiểm lại (4711797..0080010), chỉ đọc; chưa có kết quả. Task 26 chưa tick.
+- Còn dở: review lại Task 26; Task 27–28; Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex thật không. `next` không đổi.
+- Rủi ro: tên `hai` còn trong bộ dựng test có từ trước Task 26 (`tests/plugin-hook-harness.ts`), chưa đổi.
