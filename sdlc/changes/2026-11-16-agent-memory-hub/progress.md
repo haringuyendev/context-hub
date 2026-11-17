@@ -400,3 +400,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer kiểm lại (51980c0..8cfadbe), chỉ đọc; chưa có kết quả. Task 25 chưa tick.
 - Còn dở: review lại Task 25; Task 26–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: với model không có tool `apply_patch`, nhật ký sửa file của bản Codex sẽ trống.
+
+### 2026-11-17 — Hai + Claude (Task 25 xong, Task 26 đang chạy)
+- Task 25 qua review lại (51980c0..8cfadbe): cả ba lỗi và năm chỉnh nhỏ đã hết, không lỗi Critical/Important mới; không thấy secret hay đường dẫn riêng của máy trong file đã commit. Task 25 đã tick (93309f2). Minor ghi ledger.
+- Ruling cho Task 26 (ghi ledger): một sự kiện tool được mang nhiều file (mở rộng kiểu adapter, đường Claude Code giữ nguyên); gói Codex cài qua `hooks.json` cấp người dùng + `config/batchWrite` + mục MCP trong `config.toml`, không dùng đường marketplace; bước "phiên Codex thật" chạy với nhà cung cấp giả trong sandbox và hub tạm, không cài vào `~/.codex` thật, không chạy phiên có đăng nhập; cài thật là việc Hai quyết sau.
+- Task 26 (bộ chuyển và gói cài cho Codex) đã giao implementer bằng model mạnh, base 93309f2, chưa có kết quả.
+- Còn dở: Task 26 (chờ, rồi review), Task 27–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: Task 26 sửa `plugin/` (kiểu adapter, `onTool`, script dừng lượt), có hiệu lực ngay ở phiên Claude Code kế tiếp của Hai; chưa biết sandbox của Codex có cho hook gọi hub ở loopback và ghi nhật ký hay không.
