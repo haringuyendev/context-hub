@@ -847,10 +847,10 @@ Theo spec R40. Máy có `agy 1.5.9`.
 **Interfaces:**
 - Produces: mục "Antigravity <phiên bản>" trong `docs/hook-contract.md`, cùng 8 câu hỏi và cùng dạng bảng như Task 25.
 
-- [ ] **Step 1: Đọc trợ giúp và tài liệu đi kèm bản cài** (`agy --help` và các lệnh con), không sửa cấu hình thật của Antigravity: thử nghiệm trong thư mục cấu hình tạm nếu `agy` cho phép; nếu không cho phép thì dừng, ghi rõ, hỏi Hai trước khi đụng cấu hình thật.
-- [ ] **Step 2: Viết script thăm dò và chạy** như Task 25. Expected: bảng 8 dòng có bằng chứng.
-- [ ] **Step 3: Ghi mục "Antigravity" vào `docs/hook-contract.md`.**
-- [ ] **Step 4: Commit.** Run: `git add scripts docs && git commit -m "docs: verified Antigravity hook and config contract"`.
+- [x] **Step 1: Đọc trợ giúp và tài liệu đi kèm bản cài** (`agy --help` và các lệnh con), không sửa cấu hình thật của Antigravity: thử nghiệm trong thư mục cấu hình tạm nếu `agy` cho phép; nếu không cho phép thì dừng, ghi rõ, hỏi Hai trước khi đụng cấu hình thật.
+- [x] **Step 2: Viết script thăm dò và chạy** như Task 25. Expected: bảng 8 dòng có bằng chứng.
+- [x] **Step 3: Ghi mục "Antigravity" vào `docs/hook-contract.md`.**
+- [x] **Step 4: Commit.** Run: `git add scripts docs && git commit -m "docs: verified Antigravity hook and config contract"`.
 
 ### Task 28: Bộ chuyển và gói cài cho Antigravity
 
