@@ -516,3 +516,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer (ced9e39..2d3c0b0), chỉ đọc; chưa có kết quả. Task 28 chưa tick. Cây làm việc sạch.
 - Còn dở: review Task 28; review range mới (Task 21–28); khởi động lại hub thật; Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex và gói Antigravity thật không. `next` không đổi.
 - Rủi ro: khối trạng thái nhắc tên một skill của Claude Code vì mã render dùng chung; chưa biết model thật có làm theo rules và skill hay không.
+
+### 2026-11-17 — Hai + Claude (Task 28 xong, review cả range Task 20–28 đang chạy)
+- Review Task 28 (ced9e39..2d3c0b0): Approved, 0 Critical, 0 Important; reviewer chạy ba file test: 58 pass; xác nhận Claude Code và Codex không đổi, không còn từ vựng Antigravity trong `stop.ts`, `hook.ts`, `core/events/*.ts`, cờ bỏ qua hỏi quyền chỉ xuất hiện trong phần tái hiện trong sandbox, chỉ một khẳng định cũ bị đổi (danh sách khóa adapter, theo ruling). Sáu Minor ghi ledger (deferred). Task 28 đã tick (82b897f). Bước 5 của plan làm trong sandbox với model giả theo ruling.
+- Plan còn 6 ô chưa tick, đều thuộc Task 15 (chờ kết quả thử thật của Hai).
+- Đã giao review cả range 671c747..82b897f (Task 20–28, 83 file ngoài `sdlc/`, +5981/−135) cho model mạnh nhất, chỉ đọc, kèm rubric `REVIEW.md`, spec, plan và 38 dòng Ruling/minor của ledger. Chưa có kết quả.
+- Còn dở: kết quả review range → một lượt sửa → phụ lục `review.md`; khởi động lại hub thật để chạy mã mới; Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex và gói Antigravity thật không. `next` không đổi cho tới khi review range xong.
+- Rủi ro: như mục trước; hub thật đang chạy mã cũ (a3b064c), thiếu `/api/format` và các thay đổi sau đó.
