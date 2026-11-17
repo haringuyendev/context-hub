@@ -11,7 +11,7 @@ import type { SearchKind } from "./search.ts";
 export type Stale = { commits: number; index_commit: string } | { unknown: true };
 export type NoteView = {
   id: number; session_id: string; created_at: string; branch: string; commit: string; auto: boolean; dirty: boolean;
-  refs: NoteRefs; sections?: NoteSections; later_files: string[]; stale: Stale; source: Source;
+  refs: NoteRefs; sections?: NoteSections; later_files: string[]; stale: Stale; source: Source; agent?: string;
 };
 export type RepoStateView = {
   project: string; repo: string; branch: string;
@@ -72,7 +72,7 @@ const snippetOf = (text: string) => {
 
 /** Work-note rows (with their submission columns) of one repo, newest first. */
 const NOTE_SELECT = `SELECT s.id AS id, s.created_at AS created_at, s.repo AS repo, s.branch AS branch, s."commit" AS "commit",
-    w.session_id AS session_id, w.auto AS auto, w.dirty AS dirty, w.refs_json AS refs_json, w.sections_json AS sections_json
+    w.session_id AS session_id, w.auto AS auto, w.dirty AS dirty, w.refs_json AS refs_json, w.sections_json AS sections_json, w.agent AS agent
   FROM work_notes w JOIN submissions s ON s.id = w.submission_id`;
 const NEWEST_FIRST = "ORDER BY s.created_at DESC, s.id DESC";
 
@@ -145,6 +145,7 @@ function noteViewer(db: Database, project: Project, branch?: string) {
       auto: !!row.auto, dirty: !!row.dirty, refs,
       ...(row.sections_json ? { sections: JSON.parse(row.sections_json) as NoteSections } : {}),
       later_files: laterFiles(row, refs.files), stale: stale(row, refs.files), source: noteSource(row),
+      ...(row.agent ? { agent: row.agent as string } : {}),
     };
   };
 }

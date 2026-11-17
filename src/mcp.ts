@@ -6,6 +6,7 @@ import type { Database } from "bun:sqlite";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
+import { putKnowledge, type KnowledgeInput } from "./knowledge.ts";
 import { ingestCodeIndex, ingestDocument, ingestSessionNote } from "./ingest.ts";
 import { ingestWorkNote } from "./notes.ts";
 import {
@@ -24,7 +25,7 @@ export const INSTRUCTIONS = [
   "Khi người hỏi là BA hoặc PO, tên file và tên hàm chỉ ghi trong phần nguồn; với dev có thể nêu trực tiếp.",
   "Khi bắt đầu làm việc ở một repo, gọi hub_state để biết hub đang có gì và các ghi chú làm dở của phiên trước.",
   "Trước khi sửa một file, gọi hub_file để xem lịch sử, ghi chú và tính năng liên quan đến file đó.",
-  "Trước khi kết thúc một phiên có thay đổi, gọi hub_note để ghi lại việc đang làm, quyết định và bước tiếp theo.",
+  "Trước khi kết thúc một phiên có thay đổi, gọi hub_note để ghi lại việc đang làm, quyết định và bước tiếp theo. Quyết định, quy ước hay sự thật lâu dài về hệ thống (không gắn với phiên) thì ghi bằng hub_submit kind \"knowledge\".",
 ].join("\n");
 
 /** The shared instructions plus the caller's role, so the BA/PO-only rules can be applied. */
@@ -219,6 +220,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
       commit: z.string().describe("commit hiện tại"),
       dirty: z.boolean().optional().describe("còn thay đổi chưa commit"),
       session_id: z.string().optional().describe("mã phiên; bỏ trống thì hub tự đặt"),
+      agent: z.string().optional().describe("agent đang ghi, ví dụ claude-code, codex; chỉ để biết nguồn"),
       refs: z.object({
         files: z.array(z.string()).default([]), symbols: z.array(z.string()).default([]),
         features: z.array(z.string()).default([]), tickets: z.array(z.string()).default([]),
@@ -230,6 +232,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     (a) => ingestWorkNote(db, dataDir, user, {
       project: a.project, repo: a.repo, branch: a.branch, commit: a.commit, dirty: a.dirty ?? false,
       session_id: a.session_id ?? `mcp-${new Date().toISOString()}`, auto: false, refs: a.refs, sections: a.sections,
+      ...(a.agent === undefined ? {} : { agent: a.agent }),
     }),
   );
 
@@ -253,9 +256,11 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
   tool(
     "hub_submit",
     "Chỉ dev/admin. kind \"code-index\": nộp index code (index_gz_base64 = index.json.gz dạng base64, kèm summary). "
-      + "kind \"session-note\": nộp ghi chú cuối phiên làm việc (repo, branch, commit, text).",
+      + "kind \"session-note\": nộp ghi chú cuối phiên làm việc (repo, branch, commit, text). "
+      + "kind \"knowledge\": ghi một mục tri thức lâu dài (decision, convention, fact, guide) của project hoặc của một repo; "
+      + "ghi lại cùng key tạo phiên bản mới, phiên bản cũ vẫn đọc lại được. Dòng chứa mật khẩu hoặc khóa API sẽ bị che.",
     {
-      kind: z.enum(["code-index", "session-note"]),
+      kind: z.enum(["code-index", "session-note", "knowledge"]),
       project,
       index_gz_base64: z.string().optional().describe("code-index: index.json.gz mã hóa base64"),
       summary: z.string().optional().describe("code-index: tóm tắt thay đổi"),
@@ -263,10 +268,27 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
       branch: z.string().optional().describe("session-note: nhánh"),
       commit: z.string().optional().describe("session-note: commit"),
       text: z.string().optional().describe("session-note: nội dung ghi chú"),
+      knowledge: z.object({
+        repo: z.string().optional().describe("tên repo đã ghi danh; bỏ trống = mục của cả project"),
+        key: z.string().optional().describe("khóa ngắn (chữ thường, số, gạch ngang); bỏ trống thì sinh từ tiêu đề"),
+        kind: z.enum(["decision", "convention", "fact", "guide"]),
+        title: z.string().describe("tiêu đề, tối đa 200 ký tự"),
+        body: z.string().describe("nội dung, tối đa 2.000 ký tự; không dán nguyên văn hội thoại"),
+        refs: z.object({
+          files: z.array(z.string()).optional(), features: z.array(z.string()).optional(), tickets: z.array(z.string()).optional(),
+        }).optional().describe("file, mã tính năng, ticket liên quan"),
+        supersedes: z.string().optional().describe("khóa của mục cùng phạm vi mà mục này thay thế"),
+        status: z.enum(["active", "retired"]).optional().describe("retired = cho mục nghỉ"),
+        agent: z.string().optional().describe("agent đang ghi, ví dụ claude-code, codex; chỉ để biết nguồn"),
+      }).optional().describe("kind knowledge: nội dung mục tri thức"),
     },
     (args) => {
       requireRole(user, "dev", "admin");
       const a = args as Record<string, unknown>;
+      if (args.kind === "knowledge") {
+        const item = requireField<Record<string, unknown>>(a, "knowledge");
+        return putKnowledge(db, dataDir, user, { ...item, project: args.project } as KnowledgeInput);
+      }
       if (args.kind === "code-index") {
         const indexB64 = requireField<string>(a, "index_gz_base64");
         const summary = requireField<string>(a, "summary");

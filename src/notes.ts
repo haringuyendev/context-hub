@@ -10,6 +10,8 @@ export type NoteSections = { doing: string; done: string; decisions: string; aba
 export type WorkNoteInput = {
   project: string; repo: string; branch: string; commit: string; session_id: string;
   auto: boolean; dirty: boolean; refs: NoteRefs; sections?: NoteSections;
+  /** Which agent wrote the note (`claude-code`, `codex`); informational only, never used to filter. */
+  agent?: string;
 };
 
 export const SECTION_TITLES: Record<keyof NoteSections, string> = {
@@ -32,6 +34,16 @@ const CONFIG = loadConfig("/nonexistent");
 const REF_KINDS: Record<keyof NoteRefs, string> = { files: "file", symbols: "symbol", features: "feature", tickets: "ticket" };
 
 const missing = (name: string) => new HttpError(422, `missing_field:${name}`);
+
+const AGENT_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/** The optional `agent` of a note or a knowledge item: absent, or a short lower-case name. */
+export function agentField(o: Record<string, unknown>): string | undefined {
+  const v = o.agent;
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "string" || !AGENT_PATTERN.test(v)) throw new HttpError(422, "invalid_field:agent");
+  return v;
+}
 
 function stringField(o: Record<string, unknown>, name: string, path = name): string {
   if (typeof o[name] !== "string") throw missing(path);
@@ -72,10 +84,11 @@ function validate(raw: unknown): WorkNoteInput {
   } else if (!auto) {
     throw missing("sections");
   }
-  return { project, repo, branch, commit, session_id, auto, dirty, refs, sections };
+  const agent = agentField(n);
+  return { project, repo, branch, commit, session_id, auto, dirty, refs, sections, ...(agent ? { agent } : {}) };
 }
 
-const redactionMarker = (rule: string) => `[ctxhub: redacted ${rule}]`;
+export const redactionMarker = (rule: string) => `[ctxhub: redacted ${rule}]`;
 
 /**
  * Stores a work note: `note.md` (six titled sections, or the file list for an automatic note
@@ -115,8 +128,8 @@ export function ingestWorkNote(db: Database, dataDir: string, user: AuthUser, in
     meta: null, files: { "note.md": text }, chunks: [{ file: "note.md", heading: "", text, features, line: 1 }], origin: "note",
     extra: (submissionId) => {
       db.query(
-        "INSERT INTO work_notes(submission_id, session_id, auto, dirty, refs_json, sections_json) VALUES (?, ?, ?, ?, ?, ?)",
-      ).run(submissionId, note.session_id, note.auto ? 1 : 0, note.dirty ? 1 : 0, JSON.stringify(refs), sections ? JSON.stringify(sections) : null);
+        "INSERT INTO work_notes(submission_id, session_id, auto, dirty, refs_json, sections_json, agent) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).run(submissionId, note.session_id, note.auto ? 1 : 0, note.dirty ? 1 : 0, JSON.stringify(refs), sections ? JSON.stringify(sections) : null, note.agent ?? null);
       const add = db.query("INSERT INTO note_refs(submission_id, repo, kind, value) VALUES (?, ?, ?, ?)");
       for (const [field, kind] of Object.entries(REF_KINDS)) {
         for (const value of refs[field as keyof NoteRefs]) add.run(submissionId, note.repo, kind, value);

@@ -18,9 +18,11 @@ export type NoteSections = { doing: string; done: string; decisions: string; aba
 export type WorkNoteInput = {
   project: string; repo: string; branch: string; commit: string; session_id: string;
   auto: boolean; dirty: boolean; refs: NoteRefs; sections?: NoteSections;
+  /** Which agent wrote the note (`claude-code`, `codex`); informational only, never used to filter. */
+  agent?: string;
 };
 
-export type SourceKind = "code" | "doc" | "note" | "commit";
+export type SourceKind = "code" | "doc" | "note" | "commit" | "knowledge";
 export type Source = {
   submission_id: number;
   repo?: string;
@@ -36,7 +38,7 @@ export type SearchKind = "doc" | "feature" | "symbol" | "commit" | "note" | "fil
 export type Stale = { commits: number; index_commit: string } | { unknown: true };
 export type NoteView = {
   id: number; session_id: string; created_at: string; branch: string; commit: string; auto: boolean; dirty: boolean;
-  refs: NoteRefs; sections?: NoteSections; later_files: string[]; stale: Stale; source: Source;
+  refs: NoteRefs; sections?: NoteSections; later_files: string[]; stale: Stale; source: Source; agent?: string;
 };
 export type RepoStateView = {
   project: string; repo: string; branch: string;

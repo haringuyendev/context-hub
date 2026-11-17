@@ -151,7 +151,8 @@ CREATE TABLE IF NOT EXISTS repos (
 CREATE TABLE IF NOT EXISTS work_notes (
   submission_id INTEGER PRIMARY KEY REFERENCES submissions(id),
   session_id TEXT NOT NULL, auto INTEGER NOT NULL, dirty INTEGER NOT NULL,
-  refs_json TEXT NOT NULL, sections_json TEXT
+  refs_json TEXT NOT NULL, sections_json TEXT,
+  agent TEXT
 );
 CREATE TABLE IF NOT EXISTS note_refs (
   submission_id INTEGER NOT NULL REFERENCES submissions(id),
@@ -161,6 +162,25 @@ CREATE TABLE IF NOT EXISTS note_refs (
 );
 CREATE INDEX IF NOT EXISTS idx_note_refs_lookup ON note_refs(repo, kind, value);
 CREATE INDEX IF NOT EXISTS idx_note_refs_submission ON note_refs(submission_id);
+
+-- Knowledge items (submission kind 'knowledge'): one row per version of an item, kept for good.
+-- repo '' = the item belongs to the project; the current item is the highest version of its key.
+-- status and superseded_by describe the item as of that version; only the newest row is read as current.
+CREATE TABLE IF NOT EXISTS knowledge (
+  submission_id INTEGER PRIMARY KEY REFERENCES submissions(id),
+  project_id INTEGER NOT NULL REFERENCES projects(id),
+  repo TEXT NOT NULL,
+  key TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('decision','convention','fact','guide')),
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('active','superseded','retired')),
+  superseded_by TEXT,
+  agent TEXT,
+  refs_json TEXT NOT NULL,
+  UNIQUE (project_id, repo, key, version)
+);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, heading, ${FTS_TOKENIZE});
 CREATE VIRTUAL TABLE IF NOT EXISTS features_fts USING fts5(code, name, ${FTS_TOKENIZE});
@@ -181,5 +201,8 @@ export function openDb(path: string): Database {
   if (!chunkCols.some((c) => c.name === "origin")) {
     db.run("ALTER TABLE chunks ADD COLUMN origin TEXT NOT NULL DEFAULT 'document'");
   }
+  // DBs created before work_notes.agent existed.
+  const noteCols = db.query("PRAGMA table_info(work_notes)").all() as { name: string }[];
+  if (!noteCols.some((c) => c.name === "agent")) db.run("ALTER TABLE work_notes ADD COLUMN agent TEXT");
   return db;
 }

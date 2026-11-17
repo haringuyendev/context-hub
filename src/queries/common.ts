@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { loadConfig } from "../../engine/config.ts";
 
-export type SourceKind = "code" | "doc" | "note" | "commit";
+export type SourceKind = "code" | "doc" | "note" | "commit" | "knowledge";
 /** Where an answer came from; `getSource` turns it back into text. */
 export type Source = {
   submission_id: number;
