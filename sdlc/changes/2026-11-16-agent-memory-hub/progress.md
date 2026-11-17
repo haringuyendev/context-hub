@@ -3,7 +3,8 @@ change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 16–19 (bổ sung R25–R31), rồi review range mới, rồi Task 15 Step 2–5 (hub, plugin và thư mục MedViet đã cài và ghi danh trên máy Hai). Còn chờ Hai: cho đổi khẳng định ở tests/plugin-server.test.ts:192 để sửa #8; quyết việc hỗ trợ repo không có remote và thư mục không phải git; các Nit trong review.md → sau đó ai-native-sdlc:finish
+blocked_by: Hai dùng thật plugin trong Claude Code (Task 15 Step 2–5) và báo kết quả
+next: Task 15 Step 2–5 với Hai (Task 16–20 đã xong và review; hub, plugin và thư mục MedViet đã cài và ghi danh trên máy Hai, 23 repo). Còn chờ Hai: cho đổi khẳng định ở tests/plugin-server.test.ts:192 để sửa #8; quyết việc hỗ trợ repo không có remote và thư mục không phải git; các Nit trong review.md → sau đó ai-native-sdlc:finish
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -194,3 +195,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer độc lập kiểm Task 20 (da8ef4b..b5f35b2); chưa có kết quả. Task 20 chưa tick.
 - Còn dở: review Task 20; ghi danh lại `~/MedViet`; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: worktree đã ghi danh riêng theo đường dẫn trước Task 20 sẽ không còn được nhận ra từ worktree đó (trên máy Hai chưa có trường hợp này: cả 4 repo không remote chưa ghi danh).
+
+### 2026-11-17 — Hai + Claude (Task 20 xong, ghi danh lại MedViet)
+- Task 20 qua review: Approved, không lỗi Critical/Important; đã tick trong plan.md. Task 16–20 đều xong. Minor ghi ledger.
+- Ghi danh lại `~/MedViet` (`enroll --project medviet --all`): lần đầu 4 repo không có remote vẫn bị từ chối (422 `missing_field:origin`) vì tiến trình hub đang chạy khởi động từ trước Task 16 và còn giữ code cũ. Đã dừng tiến trình đó và để hook đầu phiên tự khởi động lại (cổng 127.0.0.1:7777, `/health` trả 200), rồi ghi danh lại: 34 checkout ghi danh được, hub có 23 repo; `audit-server`, `auth-server`, `medviet-platform`, `patient-server` vào hub theo đường dẫn. Chính `~/MedViet` báo "chưa có commit" nên lệnh thoát mã 1. `.ctxhub/` được loại khỏi git ở repo mới ghi danh (kiểm ở `auth-server`).
+- Còn dở: Task 15 Step 2–5 cần Hai dùng thật trong Claude Code (đo index và hook trên `his-server`, 4 tình huống thử tay, 5 câu hỏi để đo token); #8 chờ Hai cho đổi một khẳng định test; các Nit; chưa merge.
+- Rủi ro: hub đang chạy giữ code của lúc nó khởi động; sau mỗi lần cập nhật checkout phải khởi động lại hub mới có hành vi mới (ghi ledger thành minor).
