@@ -487,3 +487,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Đã giao reviewer kiểm lại (615a9cb..a8b34f3), chỉ đọc; chưa có kết quả. Task 27 chưa tick. Cây làm việc sạch.
 - Còn dở: review lại Task 27; quyết việc đo lại trên 1.5.10 trước Task 28; Task 28; review range mới (Task 21–28); Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex thật không. `next` không đổi.
 - Rủi ro: bộ chuyển của Task 28 sẽ nhắm vào bản 1.5.10 chưa được đo.
+
+### 2026-11-17 — Hai + Claude (Task 27, vòng 3: đo lại trên 1.5.10)
+- Review lại vòng 2 (615a9cb..a8b34f3): mọi finding đã xong, không lỗi Critical/Important mới; ba Minor về `guard.ts`/`sbx.sh` ghi ledger (deferred).
+- Ruling (ghi ledger): trước khi đóng Task 27, chạy lại các kịch bản đã commit trên `agy` 1.5.10 trong sandbox với model giả qua loopback, rồi cập nhật hợp đồng theo bản đang cài; cùng đường nối và cách cô lập đã dùng nên không thêm phơi lộ mới; nếu 1.5.10 không chạy được trong sandbox, treo, đòi đăng nhập hoặc đòi cập nhật thì dừng và báo. Đã gửi subagent (vòng 3/5), đang chạy. Task 27 chưa tick.
+- Còn dở: vòng 3 của Task 27 và review lại; Task 28; review range mới (Task 21–28); Task 15 Step 2–5; #8; các Nit; Hai quyết có cài gói Codex thật không. `next` không đổi.
+- Rủi ro: `agy` tự cập nhật nên hợp đồng có thể lại lệch với bản cài sau này.
