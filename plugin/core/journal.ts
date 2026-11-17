@@ -54,6 +54,20 @@ export async function dirtyFiles(root: string): Promise<string[]> {
   return paths;
 }
 
+/**
+ * Reloads the journal, applies a small change and writes it back, all synchronously: no await (so no network
+ * wait) sits between the read and the write, and a concurrent hook's entries are kept, not overwritten.
+ * Hooks are separate processes and take no lock; the window left is the few milliseconds of one read plus one write.
+ */
+export function updateJournal(ctx: RepoContext, sessionId: string, change: (j: Journal) => void): Journal | null {
+  const j = loadJournal(ctx, sessionId);
+  if (!j) return null;
+  j.file_hinted ??= []; // a journal written before this field existed
+  change(j);
+  saveJournal(ctx, j);
+  return j;
+}
+
 /** The session's journal; an existing one is returned untouched (a resumed session or a hook that runs twice). */
 export async function startJournal(ctx: RepoContext, sessionId: string): Promise<Journal> {
   const existing = loadJournal(ctx, sessionId);
@@ -62,6 +76,8 @@ export async function startJournal(ctx: RepoContext, sessionId: string): Promise
     session_id: sessionId, started_at: new Date().toISOString(), start_head: ctx.head,
     start_dirty: await dirtyFiles(ctx.root), edited: [], injected: [], file_hinted: [], noted_files: [],
   };
+  const raced = loadJournal(ctx, sessionId); // another hook may have created it while git status ran
+  if (raced) return raced;
   saveJournal(ctx, j);
   return j;
 }

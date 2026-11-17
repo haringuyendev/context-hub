@@ -1,6 +1,6 @@
 import type { AgentAdapter } from "../adapters.ts";
 import { hub } from "../hub.ts";
-import { loadJournal, saveJournal, startJournal } from "../journal.ts";
+import { loadJournal, startJournal, updateJournal } from "../journal.ts";
 import { renderRecall } from "../render.ts";
 import { resolveRepo } from "../repo.ts";
 import type { RecallItem } from "../types.ts";
@@ -20,7 +20,7 @@ export async function onPrompt(a: AgentAdapter, input: any): Promise<string | nu
   if (!found?.items?.length) return null;
   const text = await renderRecall(ctx, found.items);
   // An item the size cap cut off was not shown, so it may come again.
-  journal.injected.push(...found.items.filter((it) => text.includes(JSON.stringify(it.source))).map((it) => it.key));
-  saveJournal(ctx, journal);
+  const shown = found.items.filter((it) => text.includes(JSON.stringify(it.source))).map((it) => it.key);
+  updateJournal(ctx, sessionId, (j) => { j.injected.push(...shown.filter((k) => !j.injected.includes(k))); });
   return a.context("prompt", text);
 }

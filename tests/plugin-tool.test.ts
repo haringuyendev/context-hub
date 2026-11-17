@@ -121,6 +121,38 @@ describe("tool hook", () => {
     expect(journalOf().file_hinted).toEqual(["a.cs"]);
   });
 
+  test("an edit that finishes while a slow read waits on the hub is not lost", async () => {
+    await h.postNote(notedFile("a.cs"));
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let arrived!: () => void;
+    const slowReadArrived = new Promise<void>((r) => { arrived = r; });
+    const proxy = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const u = new URL(req.url);
+        if (u.pathname === "/api/file" && u.searchParams.get("path") === "a.cs") { arrived(); await gate; }
+        return fetch(h.url + u.pathname + u.search, { method: req.method, headers: req.headers, body: req.body });
+      },
+    });
+    try {
+      h.writeConfig(`http://127.0.0.1:${proxy.port}`);
+      const read = h.runHook(tool(root, "Read", join(root, "a.cs")));
+      await slowReadArrived;
+      await h.runHook(tool(root, "Edit", join(root, "y.cs")));
+      release();
+      expect(contextOf((await read).stdout)).not.toBeNull();
+      const journal = journalOf();
+      expect(journal.edited).toEqual(["y.cs"]);
+      expect(journal.file_hinted).toEqual(["a.cs"]);
+    } finally {
+      release();
+      proxy.stop(true);
+    }
+  });
+
   test("a tool with no path or a tool the agent does not know prints nothing", async () => {
     const root = h.makeRepo();
     expect((await h.runHook({ session_id: "sess-a", cwd: root, hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {} })).stdout).toBe("");

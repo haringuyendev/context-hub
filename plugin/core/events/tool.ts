@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentAdapter } from "../adapters.ts";
 import { hub } from "../hub.ts";
-import { loadJournal, saveJournal, startJournal } from "../journal.ts";
+import { loadJournal, startJournal, updateJournal } from "../journal.ts";
 import { renderFileHint } from "../render.ts";
 import { resolveRepo } from "../repo.ts";
 import type { FileView } from "../types.ts";
@@ -34,16 +34,16 @@ export async function onTool(a: AgentAdapter, input: any): Promise<string | null
   if (!rel || inside(realPath(ctx.workdir), real)) return null;
 
   const sessionId = a.sessionId(input) || NO_SESSION;
-  const journal = loadJournal(ctx, sessionId) ?? (await startJournal(ctx, sessionId));
-  journal.file_hinted ??= []; // a journal written before this field existed
-  if (touched.kind === "edit" && !journal.edited.includes(rel)) journal.edited.push(rel);
-  saveJournal(ctx, journal); // before any hub call: an edit counts even when the hub is down
-  if (journal.file_hinted.includes(rel)) return null;
+  if (!loadJournal(ctx, sessionId)) await startJournal(ctx, sessionId);
+  // before any hub call: an edit counts even when the hub is down
+  const journal = updateJournal(ctx, sessionId, (j) => {
+    if (touched.kind === "edit" && !j.edited.includes(rel)) j.edited.push(rel);
+  });
+  if (!journal || journal.file_hinted.includes(rel)) return null;
 
   const query = `project=${encodeURIComponent(ctx.cfg.project)}&repo=${encodeURIComponent(ctx.cfg.repo)}&path=${encodeURIComponent(rel)}`;
   const file = await hub<FileView>("GET", `/api/file?${query}`);
   if (!file?.notes?.length && !file?.commits?.length) return null;
-  journal.file_hinted.push(rel);
-  saveJournal(ctx, journal);
+  updateJournal(ctx, sessionId, (j) => { if (!j.file_hinted.includes(rel)) j.file_hinted.push(rel); });
   return a.context("tool", await renderFileHint(ctx, file));
 }
