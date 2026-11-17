@@ -363,3 +363,8 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Task 25 (kiểm chứng hook và cấu hình của Codex CLI 0.169.0) đã giao subagent, base 7335376, chưa có kết quả. Đã dặn: mọi thử nghiệm dùng thư mục cấu hình tạm và repo tạm chỉ có file giả; không đọc hay chép credential trong `~/.codex`, không sửa `~/.codex`; nếu Codex không chạy được trong thư mục cấu hình tạm thì dừng và báo cần gì từ Hai; số phiên `codex exec` thật giữ ở mức tối thiểu, prompt giả một dòng, không đưa dữ liệu của dự án hay của Hai vào prompt; không nối Codex vào hub thật.
 - Còn dở: Task 25 (chờ), Task 26–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
 - Rủi ro: Task 25 tốn một ít quota Codex của Hai và gửi prompt giả ra dịch vụ ngoài; hub thật đang chạy code tại a3b064c, chưa có route `/api/format` của Task 24 cho tới lần khởi động lại kế tiếp.
+
+### 2026-11-17 — Hai + Claude (Task 25 đang làm dở)
+- Hai hỏi "sao rồi em?": Task 25 chưa xong. Subagent đã tạo `scripts/hook-probe/codex/` (chưa commit) và chưa báo kết quả; chưa biết Codex hỗ trợ hook nào. Controller không đụng các file đó. Không có commit mới ngoài nhật ký.
+- Còn dở: Task 25 (chờ subagent), Task 26–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi. Task 25 chưa tick.
+- Rủi ro: như mục trước.
