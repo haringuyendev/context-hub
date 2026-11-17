@@ -1,0 +1,10 @@
+{
+  "turns": [
+    { "call": { "name": "read_file", "args": { "Path": "__T__/repo/does-not-exist.txt" } } },
+    { "call": { "name": "read_file", "args": { "Path": "a.txt" } } },
+    { "call": { "name": "edit_file", "args": { "Path": "__T__/repo/a.txt", "Target": "NOT-IN-FILE", "Replacement": "x" } } },
+    { "call": { "name": "edit_file", "args": { "Path": "src/b.txt", "Target": "beta", "Replacement": "beta2" } } },
+    { "call": { "name": "run_command", "args": { "CommandLine": "false", "toolSummary": "Fail", "WaitMsBeforeAsync": 500 } } },
+    { "text": "FAKE-FINAL" }
+  ]
+}

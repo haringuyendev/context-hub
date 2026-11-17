@@ -13,6 +13,11 @@
 (allow network-outbound (remote unix-socket))
 ;; Name resolution on macOS goes through mDNSResponder (a different process, outside this sandbox), so a
 ;; lookup of an external host name could leave the machine even though the connect would be blocked.
+;; The resolver is also reachable through its unix socket, which the blanket unix-socket allow above would let through,
+;; so the socket path is denied after that allow (last matching rule wins).
+(deny network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))
+(deny network-outbound (remote unix-socket (path-literal "/var/run/mDNSResponder")))
+(deny file-read* file-write* (literal "/private/var/run/mDNSResponder") (literal "/var/run/mDNSResponder"))
 (deny mach-lookup (global-name "com.apple.dnssd.service"))
 (deny mach-lookup (global-name "com.apple.networkd"))
 (deny file-read* file-write* (subpath (param "H_GEMINI")))

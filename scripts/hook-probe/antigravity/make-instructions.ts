@@ -5,14 +5,10 @@
 // (repo/AGENTS.md is written by make-fixture.ts). After a run, check-instructions.ts reads the system prompt that the
 // fake model received and reports which markers (and at which path) reached it.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { requireTempDir } from "./guard.ts";
 
-const dir = resolve(process.argv[2] ?? "");
-if (!process.argv[2] || dir === homedir() || (dir + "/").startsWith(homedir() + "/")) {
-  console.error("refusing: pass a temporary directory outside the real home");
-  process.exit(2);
-}
+const dir = requireTempDir(process.argv[2]);
 const w = (p: string, s: string) => {
   mkdirSync(join(p, ".."), { recursive: true });
   writeFileSync(p, s);

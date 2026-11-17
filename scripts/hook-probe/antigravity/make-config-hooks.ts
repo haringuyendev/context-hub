@@ -3,14 +3,10 @@
 //   <temp-dir>/home/.gemini/config/hooks.json   global hooks: "g-slow" (PreInvocation -> probe Slow, with the given timeout)
 //   <temp-dir>/repo/.agents/hooks.json          project hooks: "p-start" (SessionStart -> probe ProjStart)
 import { mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
+import { requireTempDir } from "./guard.ts";
 
-const dir = resolve(process.argv[2] ?? "");
-if (!process.argv[2] || dir === homedir() || (dir + "/").startsWith(homedir() + "/")) {
-  console.error("refusing: pass a temporary directory outside the real home");
-  process.exit(2);
-}
+const dir = requireTempDir(process.argv[2]);
 const timeout = process.argv[3] ?? "none";
 const here = dirname(new URL(import.meta.url).pathname);
 const probe = (ev: string) => `${process.execPath} ${join(here, "probe.ts")} ${ev}`;

@@ -5,15 +5,11 @@
 //   <dir>/repo/     an empty git repo holding only dummy files (a.txt, src/b.txt)
 // Everything the plugin points at is an absolute path to this directory's probe scripts.
 import { mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
+import { requireTempDir } from "./guard.ts";
 
-const dir = resolve(process.argv[2] ?? "");
+const dir = requireTempDir(process.argv[2], { create: true });
 const here = dirname(new URL(import.meta.url).pathname);
-if (!process.argv[2] || dir === homedir() || (dir + "/").startsWith(homedir() + "/")) {
-  console.error("refusing: pass a temporary directory outside the real home");
-  process.exit(2);
-}
 const bun = process.execPath;
 const probe = (ev: string) => `${bun} ${join(here, "probe.ts")} ${ev}`;
 const out = join(dir, "out");
@@ -55,4 +51,45 @@ mkdirSync(join(repo, "src"), { recursive: true });
 writeFileSync(join(repo, "a.txt"), "alpha\n");
 writeFileSync(join(repo, "src", "b.txt"), "beta\n");
 writeFileSync(join(repo, "AGENTS.md"), "PROBE-REPO-AGENTS-7391: instruction file at the repo root.\n");
-console.log(JSON.stringify({ plugin, repo, out }));
+mkdirSync(join(dir, "home", "tmp"), { recursive: true });
+const git = (...a: string[]) => Bun.spawnSync(["git", "-C", repo, "-c", "user.name=probe", "-c", "user.email=probe@example.invalid", ...a]);
+git("init", "-q");
+git("add", "-A");
+git("commit", "-qm", "init");
+
+// <dir>/sample/: the hooks.json of the contract's "Cấu hình mẫu", character for character (relative commands, bare
+// `bun`, --agent argument, alternation matcher, 5 s / 30 s timeouts); hooks/hook.ts only records how it was run.
+const sample = join(dir, "sample");
+mkdirSync(join(sample, "hooks"), { recursive: true });
+writeFileSync(join(sample, "plugin.json"), JSON.stringify({ name: "sample-plugin", version: "0.0.1", description: "throwaway sample plugin" }, null, 2));
+const sh = (script: string) => ({ type: "command", command: `bun ./hooks/${script}`, timeout: 5 });
+writeFileSync(
+  join(sample, "hooks.json"),
+  JSON.stringify(
+    {
+      "sample-hooks": {
+        SessionStart: [{ ...sh("hook.ts --agent antigravity") }],
+        PreInvocation: [{ ...sh("hook.ts --agent antigravity") }],
+        PostToolUse: [{ matcher: "read_file|edit_file|write_file", hooks: [{ ...sh("hook.ts --agent antigravity") }] }],
+        Stop: [{ type: "command", command: "bun ./hooks/stop.ts", timeout: 30 }],
+      },
+    },
+    null,
+    2,
+  ),
+);
+const recorder = `import { appendFileSync, mkdirSync } from "node:fs";
+const out = process.env.PROBE_OUT;
+const stdin = await Bun.stdin.text();
+if (out) {
+  mkdirSync(out, { recursive: true });
+  let ev = "?";
+  try { ev = JSON.parse(stdin).hookEventName; } catch {}
+  appendFileSync(out + "/sample.log", JSON.stringify({ script: import.meta.file, event: ev, argv: process.argv.slice(2), cwd: process.cwd(), bunOnPath: Bun.which("bun") !== null, pluginRootEnv: process.env.PLUGIN_ROOT ?? null }) + "\\n");
+}
+console.log("{}");
+`;
+writeFileSync(join(sample, "hooks", "hook.ts"), recorder);
+writeFileSync(join(sample, "hooks", "stop.ts"), recorder);
+writeFileSync(join(dir, "stdin.ndjson"), '{"event":"user","message":{"content":[{"type":"text","text":"first prompt"}]}}\n{"event":"user","message":{"content":[{"type":"text","text":"second prompt"}]}}\n');
+console.log(JSON.stringify({ plugin, sample, repo, out }));

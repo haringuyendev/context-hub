@@ -33,7 +33,8 @@ switch (event) {
     break;
   case "PreInvocation":
     // only the first call injects, so the transcript shows exactly where one marker lands
-    console.log(JSON.stringify(n === 1 ? say(marker) : {}));
+    // with PROBE_PRE_ALWAYS=1 it injects on every call instead (marker gets the call number)
+    console.log(JSON.stringify(process.env.PROBE_PRE_ALWAYS ? say(`${marker}-N${n}`) : n === 1 ? say(marker) : {}));
     break;
   case "PostInvocation":
     // documented to accept the same injectSteps as PreInvocation; first call only, to see where it lands

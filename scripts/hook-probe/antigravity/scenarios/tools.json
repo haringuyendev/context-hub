@@ -4,7 +4,6 @@
     { "call": { "name": "edit_file", "args": { "Path": "__T__/repo/a.txt", "Target": "alpha", "Replacement": "alpha2" } } },
     { "call": { "name": "write_file", "args": { "Path": "__T__/repo/src/new.txt", "Content": "gamma\n" } } },
     { "call": { "name": "run_command", "args": { "CommandLine": "echo probe-command", "toolSummary": "Echo probe", "WaitMsBeforeAsync": 500 } } },
-    { "call": { "name": "mcp_plugin-echo_probe_echo", "args": { "text": "hi" } } },
     { "text": "FAKE-FINAL" }
   ]
 }

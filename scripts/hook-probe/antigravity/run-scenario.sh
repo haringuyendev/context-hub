@@ -9,6 +9,16 @@ t=$(cd "$1" && pwd -P)
 scenario=$2
 prompt=$3
 shift 3
+# guard, before anything is deleted: a temp dir outside the real home that make-fixture.ts created
+real=$(cd "$HOME" && pwd -P)
+case "$t" in
+  /tmp/*|/private/tmp/*|/var/folders/*|/private/var/folders/*) ;;
+  *) echo "refusing: $t is not under a temporary directory" >&2; exit 2 ;;
+esac
+case "$t" in
+  "$real"|"$real"/*) echo "refusing: $t is inside the real home" >&2; exit 2 ;;
+esac
+[ -f "$t/.agy-probe-root" ] || { echo "refusing: $t has no .agy-probe-root (run make-fixture.ts first)" >&2; exit 2; }
 rm -rf "$t/out" "$t/llm"
 mkdir -p "$t/out" "$t/llm"
 sed "s#__T__#$t#g" "$scenario" >"$t/scenario.json"
