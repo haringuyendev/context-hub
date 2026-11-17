@@ -276,3 +276,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 ### 2026-11-17 — Hai + Claude (Task 22, vòng 2: implementer đang chạy lại cả suite)
 - Implementer đã sửa `src/db.ts`, `src/knowledge.ts`, `tests/server-knowledge.test.ts` trong cây làm việc và đang chờ lượt chạy đủ `bun test` kết thúc; chưa commit, chưa báo kết quả. Không có commit mới ngoài nhật ký.
 - Còn dở, rủi ro và `next`: không đổi so với mục trước. Task 22 chưa tick.
+
+### 2026-11-17 — Hai + Claude (Task 22 fix round 2 xong, đang review lại)
+- Fix round 2 (705fdca): index riêng `idx_chunks_knowledge` chỉ phủ đoạn của mục tri thức, tạo trong `openDb` sau bước thêm cột `origin`; bước kiểm bù dùng index đó; khoảng thiếu được đọc lại trong transaction ghi. Test kiểm kế hoạch truy vấn với 300 mục và 20.000 đoạn không liên quan. Implementer báo 574 test pass / 0 fail, tsc sạch. Cây làm việc sạch.
+- Đã giao reviewer kiểm lại (82d2e6f..705fdca); chưa có kết quả. Task 22 chưa tick.
+- Còn dở: review lại Task 22; Task 23–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: lần mở đầu tiên của database thật sẽ dựng index mới bằng một lượt quét bảng `chunks` (một lần duy nhất); hub thật chưa khởi động lại.
