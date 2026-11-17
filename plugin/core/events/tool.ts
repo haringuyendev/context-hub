@@ -34,7 +34,9 @@ export async function onTool(a: AgentAdapter, input: any): Promise<string | null
     if (r) recorded.push(r);
   }
   const parts: string[] = [];
-  for (const { ctx, root, rel, journal } of recorded) {
+  for (const [i, { ctx, root, rel, journal }] of recorded.entries()) {
+    // later paths of one event add context only while it stays short; what is skipped is not marked, it comes next time
+    if (i > 0 && Buffer.byteLength(parts.join("\n\n")) >= MORE_PATHS_CONTEXT_BYTES) break;
     // the session folder's own repo had its block at session start; another repo's comes until one fetch succeeds
     const due = root !== rootOfDir(cwd) && claimStateAttempt(sessionId, ctx.root, now);
     const state = due ? await firstTouchState(ctx, sessionId) : null;
@@ -43,6 +45,9 @@ export async function onTool(a: AgentAdapter, input: any): Promise<string | null
   }
   return parts.length ? a.context("tool", parts.join("\n\n"), input) : null;
 }
+
+/** Above this, a tool event that touched several paths fetches no context for its remaining paths. */
+const MORE_PATHS_CONTEXT_BYTES = 2048;
 
 type Recorded = { ctx: RepoContext; root: string; rel: string; journal: Journal };
 

@@ -378,7 +378,7 @@ Kết quả (đọc từ body request mà Codex gửi provider giả, nhật ký
 
 | kiểm | kết quả |
 |---|---|
-| khối trạng thái đầu phiên có ghi chú `agent: "claude-code"` | có: `CLAUDE-E2E-NOTE` nằm trong message `developer` của request 1 (phiên A) |
+| khối trạng thái đầu phiên có ghi chú `agent: "claude-code"` | có: request 1 của phiên A, mục 6 của `input` (vai `developer`) là khối `# Context Hub: demo/repo nhánh main` chứa `CLAUDE-E2E-NOTE`; mục 8 (`developer`) là recall theo prompt, nêu lại ghi chú đó. Skill `ctxhub` có trong danh sách skill ở mục 2 (`<skills_instructions>`, vai `developer`) của request 1 cả hai phiên |
 | `apply_patch` vào nhật ký | phiên A: `edited: ["notes.txt"]`; phiên B: `["heredoc.txt","notes.txt","sub/new.txt"]` (`heredoc.txt` đến từ `PreToolUse` của `apply_patch <<'EOF'` qua shell, hai file kia từ một sự kiện `PostToolUse` có hai đường dẫn) |
 | gợi ý theo file khi sửa | phiên A request 2 có `# Context Hub: notes.txt` (file có ghi chú cũ) |
 | hỏi ghi chú khi dừng | request 3 (phiên A) có `<hook_prompt hook_run_id="stop:5:<E>/ch/hooks.json">Phiên này có việc chưa ghi chú (1 file, 0 commit)...`; phiên B: `(3 file, 0 commit)` |
@@ -386,7 +386,9 @@ Kết quả (đọc từ body request mà Codex gửi provider giả, nhật ký
 | ghi chú của Codex hiện ở phiên Claude Code | `hookEventName: "SessionStart"`, khối có `Đang làm dở: CODEX-E2E-NOTE: sửa notes.txt qua apply_patch` và dòng của Claude Code; khối đầu phiên B (Codex) cũng có ghi chú của phiên A |
 | tool MCP qua cầu nối | phiên B gọi `mcp__ctxhub__hub_state({project:"demo",repo:"repo"})`, trả trạng thái `demo/repo` với commit index đúng HEAD của repo tạm: cầu nối đọc hub tạm nhờ `env_vars = ["CTXHUB_CONFIG_DIR"]` |
 | gỡ cài | `config.toml` trở về đúng nội dung trước khi cài; `hooks.json` và skill `ctxhub` bị xoá (thư mục tạm không có `hooks.json` trước đó) |
-| giữ cấu hình người dùng (thư mục tạm khác, `codex app-server` thật) | có sẵn `[mcp_servers.mine]`, một hook `Stop` của người dùng và grant tin cậy của nó: cài hai lần (giống từng byte), gỡ, `config.toml` và `hooks.json` giống từng byte bản gốc |
+| giữ cấu hình người dùng (thư mục tạm khác, `codex app-server` thật) | có sẵn `[mcp_servers.mine]`, một hook `Stop` của người dùng và grant tin cậy của nó: cài hai lần (giống từng byte), gỡ, `config.toml` và `hooks.json` giống từng byte bản gốc (`hooks.json` được ghi lại dạng JSON thụt 2 dấu cách; bản gốc thử đã ở dạng đó, file viết tay kiểu khác sẽ đổi định dạng nhưng không đổi nội dung) |
+| hook người dùng thêm sau hook của gói (thư mục tạm khác, `codex app-server` thật) | `Stop` của người dùng ở `stop:1:0`, đã tin cậy; cài lại: vẫn `stop:1:0 trusted` (nhóm của gói được thay tại chỗ); gỡ: hook dời lên `stop:0:0` và vẫn `trusted` (grant được chuyển theo khoá mới) |
+| lệnh cài có khởi động server MCP nào không | không: `config/read` và `hooks/list` với một mục MCP ghi file đánh dấu khi chạy, file không xuất hiện (chỉ `mcpServerStatus/list` khởi động server MCP) |
 
 Sandbox của Codex và hook:
 - `sandbox_mode` mặc định của `codex exec` (chỉ đọc): hook đầu phiên vẫn gọi được hub trên 127.0.0.1, ghi được nhật ký trong `<repo>/.ctxhub/sessions/` và danh sách phiên trong `<CTXHUB_CONFIG_DIR>/sessions/` (ngoài workspace). Hook không bị sandbox của tool giới hạn; chính `apply_patch` thì bị từ chối ("writing is blocked by read-only sandbox").

@@ -54,6 +54,22 @@ const isOurBridge = (e: any): boolean =>
 const ourHooks = (home: string, list: HookInfo[]): HookInfo[] =>
   list.filter((h) => OURS.test(h.command) && real(h.sourcePath) === real(join(home, "hooks.json")));
 
+/** Old key → new key of the user's hooks in `<home>/hooks.json` whose position changed; paired by hash, in order. */
+function movedKeys(home: string, before: HookInfo[], after: HookInfo[], ourKeys: Set<string>): Map<string, string> {
+  const inFile = (h: HookInfo) => real(h.sourcePath) === real(join(home, "hooks.json"));
+  const theirs = before.filter((h) => inFile(h) && !ourKeys.has(h.key));
+  const now = after.filter(inFile);
+  const moved = new Map<string, string>();
+  const used = new Set<string>();
+  for (const h of theirs) {
+    const match = now.find((n) => n.currentHash === h.currentHash && !used.has(n.key));
+    if (!match) continue;
+    used.add(match.key);
+    if (match.key !== h.key) moved.set(h.key, match.key);
+  }
+  return moved;
+}
+
 type HooksFile = { hooks?: Record<string, HookGroup[]>; [k: string]: unknown };
 const readHooks = (file: string): HooksFile | null => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null);
 
@@ -84,10 +100,20 @@ export async function installCodex(home: string, app: AppServer): Promise<void> 
     throw new Error(`${skill} đã có và không phải của Context Hub; không ghi đè.`);
   }
 
-  // the user's hooks first, then ours: trust keys are positional and theirs keep their place
+  // trust keys are positional (`<file>:<event>:<group>:<hook>`): a group of ours already there is replaced where it
+  // stands, a new one goes after the user's groups, so no hook of the user's changes its key
   const hooksPath = join(home, "hooks.json");
-  const file = withoutOurs(readHooks(hooksPath) ?? { hooks: {} });
-  for (const [event, group] of REGISTRATION) (file.hooks![event] ??= []).push(group);
+  const file = readHooks(hooksPath) ?? { hooks: {} };
+  const hooks: Record<string, HookGroup[]> = (file.hooks ??= {});
+  for (const [event, group] of REGISTRATION) {
+    const groups: HookGroup[] = (hooks[event] ??= []);
+    const at = groups.findIndex((g) => g.hooks.some((h) => OURS.test(h.command)));
+    if (at >= 0 && groups[at]!.hooks.every((h) => OURS.test(h.command))) groups[at] = group;
+    else {
+      if (at >= 0) groups[at]!.hooks = groups[at]!.hooks.filter((h) => !OURS.test(h.command)); // a hand-edited mixed group
+      groups.push(group);
+    }
+  }
   writeJson(hooksPath, file);
 
   mkdirSync(join(home, "skills", "ctxhub"), { recursive: true });
@@ -99,26 +125,34 @@ export async function installCodex(home: string, app: AppServer): Promise<void> 
 }
 
 export async function uninstallCodex(home: string, app: AppServer): Promise<void> {
-  const ourKeys = new Set(ourHooks(home, await app.hooksList()).map((h) => h.key));
-  const config = await app.readConfig();
-  const edits: ConfigEdit[] = [];
-  const state: Record<string, unknown> = config.hooks?.state ?? {};
-  if (Object.keys(state).some((k) => ourKeys.has(k))) {
-    // a dotted key path cannot name one entry (the keys hold a path), so the table is written back without ours
-    const rest = Object.fromEntries(Object.entries(state).filter(([k]) => !ourKeys.has(k)));
-    edits.push({ keyPath: "hooks.state", mergeStrategy: "replace", value: Object.keys(rest).length ? rest : null });
-  }
-  if (isOurBridge(config.mcp_servers?.[MCP_NAME])) edits.push({ keyPath: `mcp_servers.${MCP_NAME}`, mergeStrategy: "replace", value: null });
-  if (edits.length) await app.batchWrite(edits);
+  const before = await app.hooksList();
+  const ourKeys = new Set(ourHooks(home, before).map((h) => h.key));
 
   const hooksPath = join(home, "hooks.json");
   const file = readHooks(hooksPath);
+  let after: HookInfo[] = [];
   if (file) {
     const rest = withoutOurs(file);
     const empty = Object.keys(rest.hooks!).length === 0 && Object.keys(rest).length === 1;
     if (empty) rmSync(hooksPath);
     else if (JSON.stringify(rest) !== JSON.stringify(file)) writeJson(hooksPath, rest);
+    if (!empty && ourKeys.size) after = await app.hooksList();
   }
+
+  const config = await app.readConfig();
+  const edits: ConfigEdit[] = [];
+  const state: Record<string, unknown> = config.hooks?.state ?? {};
+  const moved = movedKeys(home, before, after, ourKeys);
+  if (Object.keys(state).some((k) => ourKeys.has(k) || moved.has(k))) {
+    // a dotted key path cannot name one entry (the keys hold a path), so the table is written back without ours, and
+    // a grant of the user's whose hook moved up when ours left goes with it to the new key
+    const rest: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(state)) if (!ourKeys.has(k) && !moved.has(k)) rest[k] = v;
+    for (const [from, to] of moved) if (state[from] !== undefined) rest[to] = state[from];
+    edits.push({ keyPath: "hooks.state", mergeStrategy: "replace", value: Object.keys(rest).length ? rest : null });
+  }
+  if (isOurBridge(config.mcp_servers?.[MCP_NAME])) edits.push({ keyPath: `mcp_servers.${MCP_NAME}`, mergeStrategy: "replace", value: null });
+  if (edits.length) await app.batchWrite(edits);
 
   const skill = skillFile(home);
   if (existsSync(skill) && skillIsOurs(skill)) {

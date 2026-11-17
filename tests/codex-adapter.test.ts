@@ -174,6 +174,23 @@ describe("codex hooks", () => {
     expect(journalOf().edited).toEqual(["a.cs", "b.cs"]);
   });
 
+  test("a patch over many noted files keeps its context short; the files left out get their hint next time", async () => {
+    const files = ["f1.cs", "f2.cs", "f3.cs", "f4.cs", "f5.cs"];
+    for (const f of files) await h.postNote(h.noteInput(1, {
+      refs: { files: [f], symbols: [], features: [], tickets: [] },
+      sections: { doing: "", done: "", decisions: `Quyết định về ${f}: ` + "giữ nguyên định dạng cũ vì client còn đọc. ".repeat(20), abandoned: "", pointers: "", next: "" },
+    }));
+    const root = h.makeRepo();
+    const all = patch(...files.flatMap((f) => [`*** Add File: ${f}`, "+x"]));
+    const first = await hook(postTool(root, "apply_patch", all));
+    expect(Buffer.byteLength(contextOf(first.stdout)!)).toBeLessThanOrEqual(2048 + 1024 + 2);
+    const hinted = journalOf().file_hinted as string[];
+    expect(hinted.length).toBeLessThan(files.length);
+    expect(journalOf().edited).toEqual(files);
+    const second = await hook(postTool(root, "apply_patch", all));
+    expect(contextOf(second.stdout)).toContain(files.find((f) => !hinted.includes(f))!);
+  });
+
   test("a patch reaching a second repo journals each path in its own repo and shows that repo's state", async () => {
     await h.postNote(h.noteInput(2));
     const here = h.makeRepo();
@@ -372,6 +389,29 @@ describe("codex install package", () => {
     expect(app.config).toEqual({ model: "o-user", mcp_servers: { mine: { command: "echo" } }, hooks: { state: { [userKey]: { trusted_hash: "sha256:user" } } } });
     expect(existsSync(join(home, "skills", "ctxhub"))).toBe(false);
     expect(existsSync(join(home, "skills", "theirs", "SKILL.md"))).toBe(true);
+  });
+
+  test("a hook the user adds after ours keeps its trust through a reinstall and an uninstall", async () => {
+    const home = h.tmp("codex-home");
+    const app = fakeAppServer(home, {});
+    await installCodex(home, app);
+    const file = join(home, "hooks.json");
+    const theirs = { hooks: [{ type: "command", command: "echo later" }] };
+    const withTheirs = JSON.parse(readFileSync(file, "utf8"));
+    withTheirs.hooks.Stop.push(theirs);
+    writeFileSync(file, JSON.stringify(withTheirs, null, 2) + "\n");
+    const theirKey = `${file}:stop:1:0`;
+    const theirHash = (await app.hooksList()).find((x) => x.key === theirKey)!.currentHash;
+    app.config.hooks.state[theirKey] = { trusted_hash: theirHash };
+    const before = readFileSync(file, "utf8");
+
+    await installCodex(home, app);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(app.config.hooks.state[theirKey]).toEqual({ trusted_hash: theirHash });
+
+    await uninstallCodex(home, app);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ hooks: { Stop: [theirs] } });
+    expect(app.config.hooks.state).toEqual({ [`${file}:stop:0:0`]: { trusted_hash: theirHash } });
   });
 
   test("an MCP entry of the user's under the same name is not overwritten", async () => {
