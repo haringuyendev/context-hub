@@ -214,3 +214,10 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 - Viết Task 21–28 vào plan.md: 21 lưu mục tri thức; 22 đọc qua truy vấn và tool; 23 plugin; 24 tài liệu chuẩn dữ liệu; 25–26 Codex (kiểm chứng rồi bộ chuyển); 27–28 Antigravity. Ghi `approvals.spec_amendment_2`.
 - Còn dở: build Task 21–28 (subagent-driven); Task 15 Step 2–5 (Hai chưa báo kết quả thử plugin); #8; các Nit; nhánh Rust.
 - Rủi ro: Task 25 và 27 chạy phiên Codex và Antigravity thật (tốn quota của Hai) và có thể cần đụng cấu hình thật của hai agent đó: sẽ dừng hỏi Hai nếu không chạy được trong thư mục cấu hình tạm.
+
+### 2026-11-17 — Hai + Claude (Task 21 code xong, đang review)
+- Task 21 (e114ac9): bảng `knowledge` (thêm bằng `CREATE TABLE IF NOT EXISTS`), `putKnowledge`/`getKnowledge`, phiên bản, thay thế, cho nghỉ, che secret, `hub_submit` nhận loại `knowledge` (vẫn 13 tool), trường `agent` trên ghi chú công việc (cột thêm bằng `ALTER TABLE ADD COLUMN`). Implementer báo 545 test pass, tsc sạch, chạy với thư mục cấu hình và dữ liệu tạm.
+- Ngoài danh sách file của plan: `src/submissions.ts` (xoá gói nộp phải xoá cả dòng `knowledge`) và thêm `"knowledge"` vào `SourceKind`.
+- Đã giao reviewer độc lập (a1dd036..e114ac9); chưa có kết quả. Task 21 chưa tick.
+- Còn dở: review Task 21; Task 22–28; Task 15 Step 2–5; #8; các Nit. `next` không đổi.
+- Rủi ro: implementer tự quyết ba điểm spec để ngỏ (hai tiêu đề khác nhau sinh cùng khoá thì thành phiên bản của cùng một mục; ghi lại không nêu trạng thái thì mục hoạt động trở lại; thay thế một mục đã nghỉ thì giữ trạng thái của nó), reviewer đang xét. Hub thật trên máy Hai vẫn chạy code cũ cho tới khi khởi động lại.
