@@ -4,13 +4,22 @@
  * ask the agent to write a note for BAs (templates/summary.md) and submit it with hub_submit.
  * `<workdir>/last-note` holds the commit of the last note; the first run only records HEAD.
  * Silent (exit 0, no output) outside a git repo, without ctxhub.json, and on any error.
- * Self-contained: the installed plugin may not ship engine/ or src/.
+ * It also submits the pending work note and, at most every 30 minutes, asks for a new one (core/events/stop.ts);
+ * both asks go into one block. With `stop_hook_active` it only submits the pending note.
+ * Imports only from plugin/; the engine's secret scan is loaded through install_dir.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { ADAPTERS } from "../core/adapters.ts";
+import { collectPendingNote, workNoteAsk } from "../core/events/stop.ts";
+import { NO_SESSION } from "../core/events/session-start.ts";
+import { loadJournal } from "../core/journal.ts";
+import { resolveRepo } from "../core/repo.ts";
 
 const TEMPLATE = resolve(import.meta.dir, "..", "templates", "summary.md");
-const COMMIT = /^[0-9a-f]{40}$/;
+/** Whole-run budget: the hub is down or slow, the hook still ends before the 2 seconds R17 allows. */
+const BUDGET_MS = 1700;
+const COMMIT =/^[0-9a-f]{40}$/;
 const NOTE_RULE =
   "Chỉ dựa trên commit/diff và việc đã làm; không trích nguyên văn hội thoại; không chép token, mật khẩu hay dữ liệu bệnh nhân.";
 
@@ -30,10 +39,20 @@ async function repoName(root: string, cfgRepo: unknown): Promise<string> {
   return typeof cfgRepo === "string" && cfgRepo ? cfgRepo : basename(root);
 }
 
-async function main(): Promise<string | undefined> {
-  const input = JSON.parse((await Bun.stdin.text()) || "{}");
-  if (input.stop_hook_active === true) return;
-  const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
+/** The ask for a work note (events/stop.ts) once the session's pending note file, if any, has been submitted. */
+async function workNoteReason(input: any, cwd: string, active: boolean): Promise<string | null> {
+  const ctx = await resolveRepo(cwd);
+  if (!ctx) return null;
+  const sessionId = ADAPTERS["claude-code"].sessionId(input) || NO_SESSION;
+  const journal = loadJournal(ctx, sessionId);
+  if (!journal) return null;
+  await collectPendingNote(ctx, journal);
+  const fresh = active ? null : loadJournal(ctx, sessionId); // collecting changed the journal
+  return fresh ? workNoteAsk(ctx, fresh, new Date()) : null;
+}
+
+/** The ask for a session-note for BAs when the repo has commits newer than the last one. */
+async function baNoteReason(cwd: string): Promise<string | undefined> {
   const root = await git(cwd, ["rev-parse", "--show-toplevel"]);
   if (!root || !existsSync(join(root, "ctxhub.json"))) return;
   const cfg = JSON.parse(readFileSync(join(root, "ctxhub.json"), "utf8"));
@@ -70,11 +89,25 @@ async function main(): Promise<string | undefined> {
     `3. Chỉ sau khi đã gọi hub_submit (kể cả khi lỗi), ghi last-note: echo ${head} > ${shq(lastNote)}`,
     "4. Nếu nộp thất bại, báo cho người dùng lý do thất bại.",
   ].join("\n");
-  return JSON.stringify({ decision: "block", reason });
+  return reason;
+}
+
+/** One block for both asks; with `stop_hook_active` the hook only submits the pending note and lets the agent stop. */
+async function main(): Promise<string | undefined> {
+  const input = JSON.parse((await Bun.stdin.text()) || "{}");
+  const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
+  const active = input.stop_hook_active === true;
+  let workNote: string | null = null;
+  try {
+    workNote = await workNoteReason(input, cwd, active);
+  } catch { /* the BA note below does not depend on the work note */ }
+  if (active) return;
+  const reasons = [workNote, await baNoteReason(cwd)].filter((r): r is string => !!r);
+  return reasons.length ? ADAPTERS["claude-code"].block(reasons.join("\n\n")) : undefined;
 }
 
 try {
-  const out = await main();
+  const out = await Promise.race([main(), new Promise<undefined>((r) => setTimeout(() => r(undefined), BUDGET_MS))]);
   if (out) console.log(out);
 } catch {
   // a hook must never break the session
