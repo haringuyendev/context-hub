@@ -789,16 +789,16 @@ Theo spec R39.
   - `docs/data-format.md`: một mục cho mỗi loại dữ liệu hub nhận (index, ghi chú công việc, mục tri thức, ghi danh repo, tài liệu), mỗi mục một bảng trường (tên, kiểu, bắt buộc hay không, giới hạn), ghi rõ số phiên bản định dạng và quy tắc: không trường nào mang tên sự kiện hay tên tool của một agent; `agent` chỉ để biết nguồn.
   - `src/format.ts` xuất danh sách trường của từng loại (`FIELDS: Record<string, { name: string; required: boolean }[]>`), là nguồn duy nhất mà tài liệu được đối chiếu.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "every field in docs/data-format.md is in FIELDS and every field in FIELDS is in the doc" (đọc bảng trong file tài liệu).
   - "a work note and a knowledge item built from FIELDS' required fields are accepted, and one with an unknown extra field is still accepted but the field is not stored".
   - "no field name contains an agent's event or tool name" (danh sách cấm: `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PreToolUse`, `Stop`, `SessionEnd`, `hook_event_name`, `tool_name`).
   - "GET /api/format reports format_version 1" (không có token thì bị từ chối; `/health` vẫn trả đúng `{ ok: true }`).
   - "a note written with agent codex is shown in a claude-code session's state block" (hook đầu phiên trên hub tạm).
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/data-format.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code và tài liệu.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src docs tests README.md && git commit -m "docs: one agent-neutral data format, checked against the server"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/data-format.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code và tài liệu.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src docs tests README.md && git commit -m "docs: one agent-neutral data format, checked against the server"`.
 
 ### Task 25: Kiểm chứng hook và cấu hình của Codex CLI
 
