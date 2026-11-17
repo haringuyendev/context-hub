@@ -452,7 +452,7 @@
   - `restore(file: string, opts: { dataDir: string; owner?: string; port?: number; installDir: string }): Promise<{ owner: string; token: string }>`: từ chối khi `dataDir` tồn tại và không trống (không ghi gì); `owner` mặc định là user `admin` tạo sớm nhất; cấp token mới; ghi `config.json` và `token`.
   - `bun src/admin.ts init|backup|restore|repo list`.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "enroll --all registers three repos": thư mục có 3 repo (một tên `his-server`, một là worktree có `.git` dạng file, một không có origin) → hub có 2 repo theo origin với quy ước `his-server` và `generic`; repo không origin bị báo lỗi, mã thoát 1, hai repo kia vẫn ghi danh.
   - "enroll writes repo.json and no ctxhub.json".
   - "two checkouts of one origin enrol as one repo".
@@ -463,10 +463,10 @@
   - "restore issues a new working token and the old token no longer works".
   - "restore then session start works with an empty config dir": khôi phục, clone lại repo đã ghi danh, chạy hook đầu phiên → có khối trạng thái (R23).
   - "init creates an admin, config.json and a 0600 token".
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-enroll.test.ts tests/local-backup.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code và cập nhật `README.md`, `docs/local-run.md`** với ba luồng: cài lần đầu (`init`, `enroll --all`), sao lưu, sang máy mới (clone `context_hub`, `bun install`, `restore`, cài plugin, clone repo). Ghi rõ những thứ nằm ngoài file sao lưu: token, `.ctxhub/` của từng repo, hook git.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine src tests README.md docs && git commit -m "feat: enrol repos, local init, backup and restore"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-enroll.test.ts tests/local-backup.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code và cập nhật `README.md`, `docs/local-run.md`** với ba luồng: cài lần đầu (`init`, `enroll --all`), sao lưu, sang máy mới (clone `context_hub`, `bun install`, `restore`, cài plugin, clone repo). Ghi rõ những thứ nằm ngoài file sao lưu: token, `.ctxhub/` của từng repo, hook git.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine src tests README.md docs && git commit -m "feat: enrol repos, local init, backup and restore"`.
 
 ### Task 14: Nối plugin: tự khởi động server, cầu nối MCP, hooks.json, độ trễ
 
