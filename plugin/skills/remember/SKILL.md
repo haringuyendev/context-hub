@@ -29,7 +29,7 @@ Gọi tool MCP `hub_submit` với:
     "title": "Tiêu đề một dòng",
     "body": "Nội dung: điều gì, vì sao, áp dụng ở đâu",
     "refs": { "files": ["src/duong/dan.cs"], "features": [], "tickets": [] },
-    "agent": "claude-code"
+    "agent": "<id của agent đang ghi>"
   }
 }
 ```
@@ -38,8 +38,9 @@ Gọi tool MCP `hub_submit` với:
 2. `key`: ngắn, chữ thường không dấu, số và gạch ngang, tối đa 64 ký tự (ví dụ `dung-utc-cho-thoi-gian`). Bỏ trống thì hub tự sinh từ tiêu đề. Gửi lại cùng `key` trong cùng phạm vi là ghi phiên bản mới của mục đó.
 3. `title`: một dòng, tối đa 200 ký tự. `body`: tối đa 2.000 ký tự, viết ngắn, đúng việc.
 4. `refs.files`: đường dẫn tương đối trong repo của các file mục này nói tới; nhờ đó gợi ý theo file hiện mục này và có dấu cũ/mới khi file đổi.
-5. Không trích nguyên văn hội thoại với người dùng: viết lại thành câu khẳng định.
-6. Không chép token, mật khẩu, chuỗi kết nối, nội dung `.env` hay chứng chỉ, và không đưa dữ liệu bệnh nhân vào.
+5. `agent` (tuỳ chọn): id của agent đang ghi, ví dụ với Claude Code là `claude-code`; chỉ để biết ai ghi, không dùng để lọc.
+6. Không trích nguyên văn hội thoại với người dùng: viết lại thành câu khẳng định.
+7. Không chép token, mật khẩu, chuỗi kết nối, nội dung `.env` hay chứng chỉ, và không đưa dữ liệu bệnh nhân vào.
 
 ## Thay thế và cho nghỉ
 

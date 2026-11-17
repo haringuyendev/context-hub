@@ -120,7 +120,7 @@ Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <to
 | `hub_timeline` | Lịch sử các lần nộp và commit, lọc theo người, tính năng, ngày |
 | `hub_get` | Đọc nội dung gốc phía sau một nguồn lấy từ kết quả tool khác |
 | `hub_submit_document` | Nộp tài liệu đặc tả (.md, .txt, .docx, .pdf, tối đa 10MB) |
-| `hub_submit` | Nộp index code (`kind: "code-index"`) , ghi chú cuối phiên (`kind: "session-note"`) hoặc mục tri thức (`kind: "knowledge"`); chỉ dev/admin |
+| `hub_submit` | Nộp index code (`kind: "code-index"`), ghi chú cuối phiên (`kind: "session-note"`) hoặc mục tri thức (`kind: "knowledge"`); chỉ dev/admin |
 
 ## Vai trò
 

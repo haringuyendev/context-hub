@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { renderState } from "../plugin/core/render";
@@ -226,6 +226,66 @@ describe("knowledge in the stop ask", () => {
     expect(found).toHaveLength(1);
     expect(found[0]!.auto).toBe(true);
     expect(found[0]!.agent).toBe("claude-code");
+  });
+});
+
+describe("knowledge edge cases", () => {
+  test("a title with a newline stays on one line in the state block", async () => {
+    await putItem({ repo: "his", kind: "fact", title: "Dòng một\nDòng hai", body: "x" });
+    const text = contextOf((await h.runHook(h.sessionStart(h.makeRepo()))).stdout)!;
+    expect(knowledgeLines(text)).toEqual(["- [fact] Dòng một Dòng hai"]);
+  });
+
+  test("a recalled knowledge item comes before a recalled note, within 2048 bytes", async () => {
+    await h.postNote(h.noteInput(1, {
+      refs: { files: ["t.cs"], symbols: [], features: [], tickets: [] },
+      sections: { doing: "", done: "", decisions: "Lưu thời gian theo UTC trong bảng đơn thuốc", abandoned: "", pointers: "", next: "" },
+    }));
+    await putItem({ repo: "his", kind: "convention", title: "Lưu thời gian theo UTC", body: `Mọi cột thời gian lưu UTC. ${"ữ".repeat(1900)}` });
+    const text = contextOf((await h.runHook(h.prompt(h.makeRepo(), "lưu thời gian theo UTC trong bảng đơn thuốc"))).stdout)!;
+    expect(bytes(text)).toBeLessThanOrEqual(2048);
+    const k = text.indexOf("- [convention] Lưu thời gian theo UTC");
+    const n = text.indexOf("- [note]");
+    expect(k).toBeGreaterThan(-1);
+    expect(n).toBeGreaterThan(k);
+    expect(journalOf().injected.filter((x: string) => x.startsWith("knowledge:his:"))).toHaveLength(1);
+  });
+
+  test("a project-wide item is recalled from a parent folder once a repo is touched, once", async () => {
+    const { parent, his } = await parentWithTwoRepos();
+    const key = await putItem({ kind: "decision", title: "Dùng PostgreSQL cho báo cáo", body: "Báo cáo đọc từ PostgreSQL bản sao." });
+    const prompt = "vì sao dùng PostgreSQL cho báo cáo";
+    expect((await h.runHook(h.prompt(parent, prompt), ownWorkdir)).stdout).toBe(""); // nothing before a touch
+    await h.runHook(tool(parent, "Read", join(his, "a.txt")), ownWorkdir);
+    const first = contextOf((await h.runHook(h.prompt(parent, prompt), ownWorkdir)).stdout)!;
+    expect(first).toContain("- [decision] Dùng PostgreSQL cho báo cáo");
+    expect(first).toContain("Báo cáo đọc từ PostgreSQL bản sao.");
+    const hisJournal = JSON.parse(readFileSync(join(his, ".ctxhub", "sessions", "sess-a.json"), "utf8"));
+    expect(hisJournal.injected).toContain(`knowledge::${key}`);
+    const again = contextOf((await h.runHook(h.prompt(parent, prompt), ownWorkdir)).stdout) ?? "";
+    expect(again).not.toContain("Báo cáo đọc từ PostgreSQL bản sao.");
+  });
+
+  test("in a folder that is not a git repo the file hint counts a knowledge item's staleness by modification time", async () => {
+    const root = join(h.tmp("kn-folder"), "docs");
+    mkdirSync(root, { recursive: true });
+    const old = new Date(Date.now() - 60_000);
+    writeFileSync(join(root, "a.txt"), "nội dung");
+    utimesSync(join(root, "a.txt"), old, old);
+    const e: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir, CTXHUB_WORKDIR: "" };
+    delete e.CTXHUB_TOKEN;
+    delete e.CTXHUB_URL;
+    const cli = resolve(import.meta.dir, "..", "engine", "cli.ts");
+    const proc = Bun.spawn(["bun", cli, "enroll", "--project", "medviet", "--repo", root, "--name", "kn-docs"], { env: e as Record<string, string>, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+    if ((await proc.exited) !== 0) throw new Error(await new Response(proc.stderr).text());
+    writeFileSync(join(root, ".ctxhub", "indexing.json"), JSON.stringify({ head: "", at: Date.now() })); // no index job outlives the test
+    await putItem({ repo: "kn-docs", kind: "fact", title: "Tài liệu gốc", body: "Bản này là gốc.", refs: { files: ["a.txt"] } });
+
+    const read = (sessionId: string) => h.runHook(tool(root, "Read", join(root, "a.txt"), sessionId), ownWorkdir);
+    expect(contextOf((await read("f-1")).stdout)).toContain("chưa file nào đổi sau khi ghi chú");
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(root, "a.txt"), later, later);
+    expect(contextOf((await read("f-2")).stdout)).toContain("1 file đã đổi sau khi ghi chú");
   });
 });
 
