@@ -124,8 +124,8 @@ Chạy lại lệnh cài không đổi gì; mục cấu hình, hook và skill kh
 |---|---|---|---|
 | khối trạng thái đầu phiên | có | có | chưa có |
 | tra cứu theo prompt | có | có | chưa có |
-| gợi ý theo file | có (đọc và sửa) | chỉ khi sửa bằng `apply_patch`; khi đọc: không có (Codex không có tool đọc file) | chưa có |
-| nhật ký sửa file | có (`Edit`, `Write`) | chỉ `apply_patch` (kể cả `apply_patch <<EOF` chạy qua shell); sửa bằng lệnh shell khác không thấy được | chưa có |
+| gợi ý theo file | có (đọc và sửa) | chỉ khi chạm file bằng `apply_patch`; khi đọc: không có (Codex không có tool đọc file). Một patch chạm nhiều file: khi phần ngữ cảnh đã quá 2.048 byte thì file còn lại không có gợi ý lần này, chỉ có khi được chạm lại | chưa có |
+| nhật ký sửa file | có (`Edit`, `Write`) | chỉ `apply_patch` gọi như tool. `apply_patch <<EOF` chạy qua shell chỉ được ghi là đã chạm file (hook thấy lệnh trước khi chạy, lệnh có thể bị từ chối); file đó vào ghi chú qua so sánh file thay đổi của git, chỉ ở repo git. Sửa bằng lệnh shell khác không thấy được | chưa có |
 | nhắc ghi chú khi dừng | có | có | chưa có |
 | ghi chú tự động cuối phiên | có | có | chưa có |
 | tool MCP | có | có | chưa có |

@@ -352,7 +352,7 @@ File sao lưu chứa `hub.sqlite` (bản `VACUUM INTO`, nhất quán dù server 
 ```bash
 # hub tạm trên cổng trống (không phải 7777), repo git tạm ghi danh theo đường dẫn
 export CTXHUB_CONFIG_DIR=<E>/cfg CTXHUB_DATA=<E>/data
-bun src/admin.ts init --owner hai --port 47391
+bun src/admin.ts init --owner <tên> --port 47391
 HOST=127.0.0.1 PORT=47391 bun src/server.ts &               # chạy nền tới cuối
 bun engine/cli.ts enroll --project demo --repo <E>/repo     # -> demo/repo (mới, generic)
 # một ghi chú như Claude Code nộp: POST /api/note với agent "claude-code", doing "CLAUDE-E2E-NOTE: ..." -> 200
@@ -379,8 +379,8 @@ Kết quả (đọc từ body request mà Codex gửi provider giả, nhật ký
 | kiểm | kết quả |
 |---|---|
 | khối trạng thái đầu phiên có ghi chú `agent: "claude-code"` | có: request 1 của phiên A, mục 6 của `input` (vai `developer`) là khối `# Context Hub: demo/repo nhánh main` chứa `CLAUDE-E2E-NOTE`; mục 8 (`developer`) là recall theo prompt, nêu lại ghi chú đó. Skill `ctxhub` có trong danh sách skill ở mục 2 (`<skills_instructions>`, vai `developer`) của request 1 cả hai phiên |
-| `apply_patch` vào nhật ký | phiên A: `edited: ["notes.txt"]`; phiên B: `["heredoc.txt","notes.txt","sub/new.txt"]` (`heredoc.txt` đến từ `PreToolUse` của `apply_patch <<'EOF'` qua shell, hai file kia từ một sự kiện `PostToolUse` có hai đường dẫn) |
-| gợi ý theo file khi sửa | phiên A request 2 có `# Context Hub: notes.txt` (file có ghi chú cũ) |
+| `apply_patch` vào nhật ký | phiên A: `edited: ["notes.txt"]`; phiên B: `["heredoc.txt","notes.txt","sub/new.txt"]` (`heredoc.txt` đến từ `PreToolUse` của `apply_patch <<'EOF'` qua shell, hai file kia từ một sự kiện `PostToolUse` có hai đường dẫn). Đo trước bản sửa sau review: từ commit `fix(codex): a shell patch heredoc is a touch...`, `apply_patch` qua shell chỉ được ghi là đã chạm file (không vào `edited`, vì hook thấy lệnh trước khi chạy và lệnh có thể bị từ chối); file mà lệnh thật sự tạo/sửa vào ghi chú qua so sánh file thay đổi của git (chỉ repo git). Lần chạy này không được đo lại |
+| gợi ý theo file khi sửa | phiên A request 2 có `# Context Hub: notes.txt` (file có ghi chú cũ). Một patch chạm nhiều file: quá 2.048 byte ngữ cảnh thì file còn lại không có gợi ý lần đó, chỉ có khi được chạm lại (theo test, không đo trong lần chạy này) |
 | hỏi ghi chú khi dừng | request 3 (phiên A) có `<hook_prompt hook_run_id="stop:5:<E>/ch/hooks.json">Phiên này có việc chưa ghi chú (1 file, 0 commit)...`; phiên B: `(3 file, 0 commit)` |
 | ghi chú nộp qua Codex mang `agent: "codex"` | `work_notes`: phiên A `auto=0, agent=codex, doing="CODEX-E2E-NOTE: ..."` (file ghi chú nộp ở lần dừng thứ hai); phiên B `auto=1, agent=codex, files=[heredoc.txt, notes.txt, sub/new.txt]` (ghi chú tự động cuối phiên: tiến trình tách rời vẫn chạy xong sau khi `codex exec` thoát) |
 | ghi chú của Codex hiện ở phiên Claude Code | `hookEventName: "SessionStart"`, khối có `Đang làm dở: CODEX-E2E-NOTE: sửa notes.txt qua apply_patch` và dòng của Claude Code; khối đầu phiên B (Codex) cũng có ghi chú của phiên A |

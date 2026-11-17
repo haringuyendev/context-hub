@@ -219,13 +219,46 @@ describe("codex hooks", () => {
     }
   });
 
-  test("PreToolUse Bash with an apply_patch heredoc is journaled", async () => {
+  const heredoc = (path: string) => ({ command: `apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: ${path}\n+via shell\n*** End Patch\nEOF` });
+
+  test("a shell patch heredoc that is refused leaves no edit in the journal, and the stop hook asks nothing for it", async () => {
     const root = h.makeRepo();
     await hook(sessionStart(root));
-    const r = await hook(preTool(root, "Bash", { command: "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: heredoc.txt\n+via shell\n*** End Patch\nEOF" }));
-    expect(r.code).toBe(0);
-    expect(r.stdout).toBe("");
-    expect(journalOf().edited).toEqual(["heredoc.txt"]);
+    const r = await hook(preTool(root, "Bash", heredoc("heredoc.txt"))); // the command never runs: no file
+    expect(r).toMatchObject({ code: 0, stdout: "" });
+    expect(journalOf().edited).toEqual([]);
+    expect((await stop(stopEvent(root))).stdout).toBe("");
+  });
+
+  test("a shell patch heredoc that ran is in the work note through the dirty-file comparison", async () => {
+    const root = h.makeRepo();
+    await hook(sessionStart(root));
+    await hook(preTool(root, "Bash", heredoc("heredoc.txt")));
+    writeFileSync(join(root, "heredoc.txt"), "via shell\n"); // what the command does when it runs
+    expect(journalOf().edited).toEqual([]);
+    const ask = JSON.parse((await stop(stopEvent(root))).stdout);
+    expect(ask.decision).toBe("block");
+    mkdirSync(join(h.workdir, "notes"), { recursive: true });
+    writeFileSync(join(h.workdir, "notes", "c0dex-0001.md"), noteText("chạy patch qua shell"));
+    await stop(stopEvent(root, true));
+    const all = await notes();
+    expect(all).toHaveLength(1);
+    expect(all[0].refs.files).toContain("heredoc.txt");
+  });
+
+  test("a shell patch heredoc marks the repo as touched", async () => {
+    const root = realpathSync(h.makeRepo());
+    const parent = resolve(root, "..");
+    await hook({ ...preTool(parent, "Bash", heredoc(`${root}/heredoc.txt`)) });
+    const index = readFileSync(join(h.configDir, "sessions", "c0dex-0001.json"), "utf8");
+    expect(index).toContain(root);
+  });
+
+  test("heredoc parsing stops at the terminator line", () => {
+    const input = { tool_name: "Bash", tool_input: { command: "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: a.txt\n+a\n*** End Patch\nEOF\necho '*** Add File: x.txt'" } };
+    expect(codex.tools!(input)).toEqual([{ kind: "read", path: "a.txt" }]);
+    const unquoted = { tool_name: "Bash", tool_input: { command: "apply_patch << END\n*** Begin Patch\n*** Delete File: b.txt\n*** End Patch\nEND\n*** Update File: y.txt" } };
+    expect(codex.tools!(unquoted)).toEqual([{ kind: "read", path: "b.txt" }]);
   });
 
   test("no session_id and stdin that is not JSON: exit 0, nothing printed", async () => {

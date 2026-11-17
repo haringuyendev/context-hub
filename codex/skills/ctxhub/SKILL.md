@@ -39,4 +39,4 @@ Phần hook tự làm trong Codex: khối trạng thái đầu phiên, tra cứu
 
 ## Tri thức dùng lâu dài
 
-- Quyết định, quy ước hay nghiệp vụ cần giữ quá phạm vi một phiên: gọi `hub_submit` để ghi thành mục tri thức, với `agent: "codex"` nếu tool có trường đó.
+- Quyết định, quy ước hay nghiệp vụ cần giữ quá phạm vi một phiên: gọi `hub_submit` để ghi thành mục tri thức, với `agent: "codex"`.

@@ -60,15 +60,22 @@ const claudeCode: AgentAdapter = {
 // tool and one `apply_patch` event can touch several files. A shell `apply_patch <<EOF` heredoc only fires PreToolUse.
 const CODEX_EVENTS: Record<string, CanonicalEvent> = { ...EVENTS, PreToolUse: "tool" };
 const PATCH_FILE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/;
-const SHELL_PATCH = /^\s*apply_patch\s*<</;
+const SHELL_PATCH = /^\s*apply_patch\s*<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n/;
 
-/** The patch text of an `apply_patch` call, or of a shell command running one through a heredoc; "" otherwise. */
-function codexPatch(input: any): string {
+/**
+ * The patch text of an `apply_patch` call (an edit), or of a shell command running one through a heredoc, read up to
+ * the heredoc's terminator line. The heredoc is seen before it runs and may be refused, so its files count as touched
+ * (`read`), not edited: a patch that did run reaches the note through git's dirty-file comparison.
+ */
+function codexPatch(input: any): { patch: string; kind: ToolTouch["kind"] } {
   const name = text(input?.tool_name);
   const command = text(input?.tool_input?.command);
-  if (name === "apply_patch") return command;
-  if (name === "Bash" && SHELL_PATCH.test(command)) return command;
-  return "";
+  if (name === "apply_patch") return { patch: command, kind: "edit" };
+  const head = name === "Bash" ? SHELL_PATCH.exec(command) : null;
+  if (!head) return { patch: "", kind: "read" };
+  const body = command.slice(head[0].length).split("\n");
+  const end = body.findIndex((l) => l.replace(/\r$/, "").trim() === head[2]);
+  return { patch: (end < 0 ? body : body.slice(0, end)).join("\n"), kind: "read" };
 }
 
 const codex: AgentAdapter = {
@@ -76,7 +83,7 @@ const codex: AgentAdapter = {
   eventOf(input) {
     const event = own(CODEX_EVENTS, text(input?.hook_event_name)) ?? null;
     // PreToolUse only for the shell heredoc: the apply_patch tool itself is seen on PostToolUse
-    if (text(input?.hook_event_name) === "PreToolUse" && !(text(input?.tool_name) === "Bash" && codexPatch(input))) return null;
+    if (text(input?.hook_event_name) === "PreToolUse" && !(text(input?.tool_name) === "Bash" && codexPatch(input).patch)) return null;
     return event;
   },
   sessionId: claudeCode.sessionId,
@@ -84,9 +91,10 @@ const codex: AgentAdapter = {
   prompt: claudeCode.prompt,
   tools(input) {
     const touches: ToolTouch[] = [];
-    for (const line of codexPatch(input).split("\n")) {
+    const { patch, kind } = codexPatch(input);
+    for (const line of patch.split("\n")) {
       const path = PATCH_FILE.exec(line.replace(/\r$/, ""))?.[1]?.trim();
-      if (path && !touches.some((t) => t.path === path)) touches.push({ kind: "edit", path }); // a delete is an edit too
+      if (path && !touches.some((t) => t.path === path)) touches.push({ kind, path }); // a delete is an edit too
     }
     return touches;
   },
