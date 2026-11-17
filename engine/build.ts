@@ -12,6 +12,7 @@ import { extractReport, extractTest } from "./extract/misc.ts";
 import { extractServices } from "./extract/services.ts";
 import { extractMigration } from "./extract/sql.ts";
 import { featureOfPath } from "./features.ts";
+import { listFolderFiles } from "./folder.ts";
 import { collectGeneric, listTracked } from "./generic.ts";
 import { gitInfo, type GitInfo } from "./git.ts";
 import type { IndexJson } from "./types.ts";
@@ -96,7 +97,8 @@ export async function buildIndex(
   const started = performance.now();
   const root = resolve(repoRoot);
   const cfg = loadConfig(root);
-  const { tracked, info } = await repoGit(root, cfg);
+  // a folder has no git: no process is started for it
+  const { tracked, info } = cfg.conventions === "folder" ? ({} as RepoGit) : await repoGit(root, cfg);
   const cache = new ParseCache(workdirOf(root), ENGINE_VERSION, !!opts.full);
 
   const c: Collected = {
@@ -105,7 +107,13 @@ export async function buildIndex(
     catalogNames: {}, summaryNames: {},
   };
   let listed: string[];
-  if (cfg.conventions === "generic") {
+  if (cfg.conventions === "folder") {
+    // `.ctxhub/` is always left out, whatever the hub's list says: it holds notes not yet masked
+    const { files, docs } = await collectGeneric(root, cfg, new Set(listFolderFiles(root, [...cfg.exclude, ".ctxhub/**"])));
+    c.files = files;
+    c.docs = docs;
+    listed = files;
+  } else if (cfg.conventions === "generic") {
     const set = tracked ?? new Set(await walk(root, cfg, { allExtensions: true }));
     const { files, docs } = await collectGeneric(root, cfg, set);
     c.files = files;

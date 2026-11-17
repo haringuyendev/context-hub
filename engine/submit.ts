@@ -48,6 +48,7 @@ function isFresh(workdir: string, head: string): boolean {
 }
 
 async function defaultSummary(repo: string, cfg: CtxhubConfig): Promise<string> {
+  if (cfg.conventions === "folder") return `Thư mục ${cfg.repo}`; // no git, no commit subject
   const subject = (await git(repo, ["log", "-1", "--format=%s"])).trim();
   const branch = (await git(repo, ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
   const codes = extractFeatureCodes(`${subject}\n${branch}`, cfg);
@@ -78,9 +79,10 @@ export async function submit(opts: { repo: string; summary?: string }): Promise<
     return 2;
   }
 
-  const head = (await git(repo, ["rev-parse", "HEAD"])).trim();
   const workdir = workdirOf(repo);
-  if (!isFresh(workdir, head)) {
+  // A folder has no commit to compare: it is indexed again at every submit (the plugin decides how often that is).
+  const fresh = cfg.conventions !== "folder" && isFresh(workdir, (await git(repo, ["rev-parse", "HEAD"])).trim());
+  if (!fresh) {
     const code = await runIndex({ full: false, repo });
     if (code !== 0) return code;
   }

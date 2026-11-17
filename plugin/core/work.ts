@@ -46,6 +46,9 @@ async function ownCommits(ctx: RepoContext, j: Journal): Promise<{ hashes: strin
 
 /** What this session changed: files it edited through tools, files that became dirty since it began, and its own commits. */
 export async function sessionWork(ctx: RepoContext, j: Journal): Promise<SessionWork> {
+  if (ctx.git === false) { // a folder: only what the tools edited, and no git to ask
+    return { files: unique(j.edited.map((p) => repoRelative(ctx, p)).filter((p): p is string => p !== null)), commits: [], dirty: false };
+  }
   const before = new Set(j.start_dirty);
   const nowDirty = (await dirtyFiles(ctx.root)).filter((p) => !before.has(p));
   const commits = await ownCommits(ctx, j);

@@ -10,7 +10,7 @@ import { NO_SESSION } from "./session-start.ts";
 
 /** The real path of `p`; for a file or directories that are gone, the real path of the nearest existing parent plus the rest. */
 function realPath(p: string): string {
-  try { return realpathSync(p); } catch { /* deleted, or not there yet */ }
+  try { return realpathSync.native(p); } catch { /* deleted, or not there yet */ }
   const parent = dirname(p);
   return parent === p ? p : join(realPath(parent), basename(p));
 }

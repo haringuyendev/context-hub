@@ -1,10 +1,14 @@
-import { appendFileSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { readConfig } from "./config.ts";
 import { hub } from "./hub.ts";
 import type { RepoConfig } from "./types.ts";
 
-export type RepoContext = { root: string; workdir: string; branch: string; head: string; cfg: RepoConfig };
+/**
+ * `git` is false for a folder that is not a git repo: `branch` and `head` are empty and no hook may run git there.
+ * Only `false` means a folder; a context built without the field (older callers) is a git repo.
+ */
+export type RepoContext = { root: string; workdir: string; git?: boolean; branch: string; head: string; cfg: RepoConfig };
 
 const FRESH_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_EXCLUDE = [
@@ -12,6 +16,7 @@ const DEFAULT_EXCLUDE = [
   "bin/**", "obj/**", ".gitnexus/**", ".git/**", "node_modules/**",
 ];
 const GENERIC_EXCLUDE = [...DEFAULT_EXCLUDE, "dist/**", "build/**", ".next/**", "coverage/**"];
+const FOLDER_EXCLUDE = [...GENERIC_EXCLUDE, ".ctxhub/**"];
 const DEFAULT_FEATURE_REGEX = "(?<![A-Za-z0-9])([A-Z][A-Z0-9]{1,2})F([0-9]{5})(?![0-9])";
 
 /** Runs git in `root`; stdout without trailing whitespace, or null on failure, timeout or non-zero exit. */
@@ -45,9 +50,9 @@ function readJson(file: string): Record<string, unknown> | null {
 /** A config from `ctxhub.json`-style fields; defaults as in engine/config.ts. */
 function toConfig(o: Record<string, unknown>, root: string, origin: string): RepoConfig {
   const name = basename(root);
-  const conventions = o.conventions === "generic" ? "generic" : "his-server";
+  const conventions = o.conventions === "generic" || o.conventions === "folder" ? o.conventions : "his-server";
   const exclude = Array.isArray(o.exclude) && o.exclude.every((x) => typeof x === "string")
-    ? (o.exclude as string[]) : [...(conventions === "generic" ? GENERIC_EXCLUDE : DEFAULT_EXCLUDE)];
+    ? (o.exclude as string[]) : [...(conventions === "folder" ? FOLDER_EXCLUDE : conventions === "generic" ? GENERIC_EXCLUDE : DEFAULT_EXCLUDE)];
   return {
     project: str(o.project) ? o.project : name,
     repo: str(o.repo) ? o.repo : name,
@@ -87,7 +92,7 @@ function excludeFile(root: string): string | null {
 }
 
 /** Puts `.ctxhub/` into the repo's private exclude file (worktree-safe); skipped for a workdir outside the repo. */
-async function ensureExcluded(root: string, workdir: string): Promise<void> {
+async function ensureGitExcluded(root: string, workdir: string): Promise<void> {
   const rel = relative(root, workdir);
   if (rel.startsWith("..") || isAbsolute(rel)) return;
   const path = excludeFile(root) ?? await gitQuick(root, ["rev-parse", "--git-path", "info/exclude"]);
@@ -101,25 +106,54 @@ async function ensureExcluded(root: string, workdir: string): Promise<void> {
   appendFileSync(file, (current === "" || current.endsWith("\n") ? "" : "\n") + line + "\n");
 }
 
+/** The real path with the case the disk has: two spellings of one folder must give one identity (macOS keeps the typed case otherwise). */
+const identityPath = (path: string): string => realpathSync.native(path);
+
+/**
+ * The enrolled folder (not a git repo) holding `cwd`, found without running git: walk up to the first directory that has a
+ * `.git` entry (a git repo, which wins) or a cache `repo.json` with the `folder` convention whose `local_path` is that
+ * directory's own real path. Null when there is none. Enrolment writes that cache.
+ */
+export function folderRoot(cwd: string): string | null {
+  let dir = resolve(cwd);
+  for (;;) {
+    if (existsSync(join(dir, ".git"))) return null;
+    const cache = readJson(join(process.env.CTXHUB_WORKDIR || join(dir, ".ctxhub"), "repo.json"));
+    if (cache && cache.conventions === "folder" && str(cache.local_path)) {
+      try {
+        const real = identityPath(dir);
+        if (cache.local_path === real) return real;
+      } catch { /* the folder vanished */ }
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
 /** Which hub repo does `cwd` belong to? Null when unknown; then nothing is written. */
 export async function resolveRepo(cwd: string): Promise<RepoContext | null> {
   try {
-    const root = await gitQuick(cwd, ["rev-parse", "--show-toplevel"]);
+    const folder = folderRoot(cwd);
+    const root = folder ?? await gitQuick(cwd, ["rev-parse", "--show-toplevel"]);
     if (!root) return null;
+    const isGit = folder === null;
     const workdir = process.env.CTXHUB_WORKDIR || join(root, ".ctxhub");
-    const [branch, head, originOut] = await Promise.all([
+    const [branch, head, originOut] = isGit ? await Promise.all([
       gitQuick(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
       gitQuick(root, ["rev-parse", "HEAD"]),
       gitQuick(root, ["config", "--get", "remote.origin.url"]),
-    ]);
+    ]) : [null, null, null]; // a folder has no git: no process is started
     // a user, password or token in the remote URL is dropped here, before anything sends, writes or prints it
     const origin = (originOut ?? "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, "$1");
     // a repo without a remote is known to the hub by this path (symlinks resolved), never by anything the hub could send back
     let real = root;
-    try { real = realpathSync(root); } catch { /* keep the path git printed */ }
-    const make = (cfg: RepoConfig): RepoContext => ({ root, workdir, branch: branch ?? "", head: head ?? "", cfg });
+    try { real = identityPath(root); } catch { /* keep the path git printed */ }
+    const make = (cfg: RepoConfig): RepoContext => ({ root, workdir, git: isGit, branch: branch ?? "", head: head ?? "", cfg });
+    // a folder is identified by the hub and its cache alone; a ctxhub.json inside it names nobody
+    const ensureExcluded = isGit ? ensureGitExcluded : async () => {};
 
-    const own = readJson(join(root, "ctxhub.json"));
+    const own = isGit ? readJson(join(root, "ctxhub.json")) : null;
     if (own) {
       await ensureExcluded(root, workdir);
       return make(toConfig(own, root, origin));

@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { AgentAdapter } from "../adapters.ts";
 import { readConfig } from "../config.ts";
@@ -13,6 +13,7 @@ import type { RepoStateView } from "../types.ts";
 export const NO_SESSION = "no-session";
 const HOOK_FILE = resolve(import.meta.dir, "..", "..", "hooks", "hook.ts");
 const JOB_MS = 5 * 60 * 1000; // an index job running longer than this is taken for dead
+const FOLDER_INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000; // a folder has no commit to compare, so its index is renewed by age
 const lockFile = (workdir: string) => join(workdir, "indexing.json");
 const lastIndexFile = (workdir: string) => join(workdir, "last-index.json");
 
@@ -44,7 +45,9 @@ export async function runIndexJob(root: string, head: string): Promise<void> {
   const cfg = readConfig();
   let ok = false;
   try {
-    const gitDir = await gitQuick(root, ["rev-parse", "--absolute-git-dir"]);
+    // a folder (no .git) has no git directory and no git process: its log sits in the workdir
+    const gitDir = existsSync(join(root, ".git")) ? await gitQuick(root, ["rev-parse", "--absolute-git-dir"]) : null;
+    mkdirSync(gitDir ?? workdir, { recursive: true });
     const log = openSync(join(gitDir ?? workdir, "ctxhub.log"), "a");
     try {
       appendFileSync(log, `\n[${new Date().toISOString()}] index ${head}\n`);
@@ -73,6 +76,16 @@ export async function runIndexJob(root: string, head: string): Promise<void> {
 
 /** The index lines of the state block, and the job started when the hub holds an older commit than this checkout. */
 function indexNotice(ctx: RepoContext, state: RepoStateView): string | null {
+  if (ctx.git === false) { // no commit to compare: index again when there is no index or the last one is a day old
+    const at = state.index ? Date.parse(state.index.submitted_at) : NaN;
+    if (Number.isFinite(at) && Date.now() - at < FOLDER_INDEX_MAX_AGE_MS) return null;
+    const last = readJson<{ ok: boolean }>(lastIndexFile(ctx.workdir));
+    ensureIndexJob(ctx);
+    return [
+      "index: đang cập nhật index của thư mục",
+      ...(last?.ok === false ? ["index: cập nhật lần gần nhất thất bại (xem ctxhub.log trong thư mục .ctxhub)"] : []),
+    ].join("\n");
+  }
   if (!ctx.head || state.index?.commit === ctx.head) return null;
   const last = readJson<{ commit: string; ok: boolean }>(lastIndexFile(ctx.workdir));
   ensureIndexJob(ctx);

@@ -14,7 +14,7 @@ import { ADAPTERS } from "../core/adapters.ts";
 import { collectPendingNote, workNoteAsk } from "../core/events/stop.ts";
 import { NO_SESSION } from "../core/events/session-start.ts";
 import { loadJournal } from "../core/journal.ts";
-import { resolveRepo } from "../core/repo.ts";
+import { folderRoot, resolveRepo } from "../core/repo.ts";
 
 const TEMPLATE = resolve(import.meta.dir, "..", "templates", "summary.md");
 /** Whole-run budget: the hub is down or slow, the hook still ends before the 2 seconds R17 allows. */
@@ -53,6 +53,7 @@ async function workNoteReason(input: any, cwd: string, active: boolean): Promise
 
 /** The ask for a session-note for BAs when the repo has commits newer than the last one. */
 async function baNoteReason(cwd: string): Promise<string | undefined> {
+  if (folderRoot(cwd)) return; // a folder has no commits and no git to ask
   const root = await git(cwd, ["rev-parse", "--show-toplevel"]);
   if (!root || !existsSync(join(root, "ctxhub.json"))) return;
   const cfg = JSON.parse(readFileSync(join(root, "ctxhub.json"), "utf8"));

@@ -1,3 +1,5 @@
+import { statSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
 import { gitQuick, type RepoContext } from "./repo.ts";
 import type { FileView, NoteView, RecallItem, RepoStateView } from "./types.ts";
 
@@ -42,9 +44,33 @@ function oneLine(text: string): string {
 
 const sourceLine = (source: unknown) => `source: ${JSON.stringify(source)}`;
 
-/** Whether the files of `note` changed in this checkout since the note's commit, counted with local git. */
+const UNKNOWN_STALE = "không kiểm được ghi chú còn đúng không";
+
+/** Modification time of a note's file inside the folder; null when it is gone, not a file, or outside the folder. */
+function mtimeOf(ctx: RepoContext, file: string): number | null {
+  const rel = relative(ctx.root, join(ctx.root, file));
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return null;
+  try {
+    const st = statSync(join(ctx.root, file));
+    return st.isFile() ? st.mtimeMs : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A folder has no commits: the files of `note` that were modified after the note was written. */
+function folderStale(ctx: RepoContext, note: NoteView): string {
+  const since = Date.parse(note.created_at);
+  const times = note.refs.files.map((f) => mtimeOf(ctx, f)).filter((t): t is number => t !== null);
+  if (times.length === 0 || !Number.isFinite(since)) return UNKNOWN_STALE;
+  const changed = times.filter((t) => t > since).length;
+  return changed === 0 ? "chưa file nào đổi sau khi ghi chú" : `${changed} file đã đổi sau khi ghi chú`;
+}
+
+/** Whether the files of `note` changed in this checkout since the note's commit, counted with local git; in a folder, by modification time. */
 export async function localStale(ctx: RepoContext, note: NoteView): Promise<string> {
-  const unknown = "không kiểm được ghi chú còn đúng không";
+  if (ctx.git === false) return folderStale(ctx, note);
+  const unknown = UNKNOWN_STALE;
   const files = note.refs.files;
   if (files.length === 0 || !/^[0-9a-f]{4,64}$/i.test(note.commit)) return unknown;
   const out = await gitQuick(ctx.root, ["rev-list", "--count", `${note.commit}..HEAD`, "--", ...files.map((f) => `:(literal)${f}`)]);
@@ -55,7 +81,7 @@ export async function localStale(ctx: RepoContext, note: NoteView): Promise<stri
 
 async function renderNote(ctx: RepoContext, n: NoteView): Promise<string> {
   const flags = [n.auto ? "tự động" : null, n.dirty ? "chưa commit" : null].filter(Boolean).join(", ");
-  const lines = [`- ${n.created_at.slice(0, 10)} ${n.branch} @${n.commit.slice(0, 8)}${flags ? ` (${flags})` : ""}`];
+  const lines = [`- ${[n.created_at.slice(0, 10), n.branch, n.commit ? `@${n.commit.slice(0, 8)}` : ""].filter(Boolean).join(" ")}${flags ? ` (${flags})` : ""}`];
   if (n.sections) {
     if (n.sections.doing.trim()) lines.push(`  Đang làm dở: ${oneLine(n.sections.doing)}`);
     if (n.sections.next.trim()) lines.push(`  Bước tiếp theo: ${oneLine(n.sections.next)}`);
@@ -69,9 +95,9 @@ async function renderNote(ctx: RepoContext, n: NoteView): Promise<string> {
 /** `noteFile`: where this session's work note is written; it sits in the header so the cap never drops it. */
 export async function renderState(ctx: RepoContext, s: RepoStateView, indexing: string | null, noteFile?: string): Promise<string> {
   const header = [
-    `# Context Hub: ${s.project}/${s.repo} nhánh ${s.branch}`,
+    `# Context Hub: ${s.project}/${s.repo}${ctx.git === false ? "" : ` nhánh ${s.branch}`}`,
     ...(noteFile ? [`ghi chú làm việc của phiên này: viết vào ${noteFile} (skill note), nộp ở lần dừng lượt kế tiếp`] : []),
-    s.index ? `index: commit ${s.index.commit} (${s.index.submitted_at})` : "index: chưa có",
+    s.index ? (s.index.commit ? `index: commit ${s.index.commit} (${s.index.submitted_at})` : `index: cập nhật lúc ${s.index.submitted_at}`) : "index: chưa có",
     ...(indexing ? [indexing] : []),
   ].join("\n");
   const notes = await Promise.all(s.notes.map((n) => renderNote(ctx, n)));
@@ -92,7 +118,7 @@ export async function renderRecall(ctx: RepoContext, items: RecallItem[]): Promi
 
 /** A note as the file hint shows it: date, decisions, staleness, source. */
 async function renderHintNote(ctx: RepoContext, n: NoteView): Promise<string> {
-  const lines = [`- ${n.created_at.slice(0, 10)} ${n.branch} @${n.commit.slice(0, 8)}`];
+  const lines = [`- ${[n.created_at.slice(0, 10), n.branch, n.commit ? `@${n.commit.slice(0, 8)}` : ""].filter(Boolean).join(" ")}`];
   const decisions = n.sections?.decisions.trim();
   if (decisions) lines.push(`  Quyết định và lý do: ${oneLine(decisions)}`);
   else if (!n.sections) lines.push("  phiên này đã sửa file, không có phần lời");

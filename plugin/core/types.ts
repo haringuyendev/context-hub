@@ -7,7 +7,7 @@ export type RepoConfig = {
   repo: string;
   origin: string;
   local_path?: string;
-  conventions: "his-server" | "generic";
+  conventions: "his-server" | "generic" | "folder";
   default_branch: string;
   exclude: string[];
   feature_regex: string;

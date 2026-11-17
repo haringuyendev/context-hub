@@ -85,7 +85,10 @@ const isLoc = (l: unknown) => isObj(l) && typeof l.file === "string" && typeof l
  */
 export function isValidIndex(x: unknown): x is IndexJson {
   if (!isObj(x)) return false;
-  for (const k of ["engine_version", "repo", "branch", "commit"]) if (typeof x[k] !== "string" || !x[k]) return false;
+  for (const k of ["engine_version", "repo"]) if (typeof x[k] !== "string" || !x[k]) return false;
+  for (const k of ["branch", "commit"]) if (typeof x[k] !== "string") return false;
+  // Only the index of a folder (no git) has an empty branch and commit: both empty, and no commits.
+  if ((x.branch === "" || x.commit === "") && !(x.branch === "" && x.commit === "" && (x.commits === undefined || (Array.isArray(x.commits) && x.commits.length === 0)))) return false;
   if (!Array.isArray(x.ancestors) || !x.ancestors.every((a: unknown) => typeof a === "string")) return false;
   if (x.files === undefined) x.files = []; // indexes from engines before the file list
   if (!Array.isArray(x.files) || !x.files.every((f: unknown) => typeof f === "string")) return false;

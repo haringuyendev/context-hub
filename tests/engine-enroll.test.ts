@@ -151,12 +151,12 @@ describe("ctxhub-index enroll", () => {
     const plain = join(parent, "plain");
     mkdirSync(plain);
     const notRepo = await enroll(["--project", "medviet", "--repo", plain]);
-    expect(notRepo.code).toBe(1);
-    expect(notRepo.stderr).toContain("không phải repo git");
+    expect(notRepo.code).toBe(0); // R30: a folder that is not a git repo is enrolled as a folder
+    expect(notRepo.stdout).toContain("folder");
 
     const r = await enroll(["--project", "medviet", "--all", parent]);
     expect(r.code).toBe(1);
-    expect(listRepos(db).map((x) => x.repo)).toEqual(["billing"]);
+    expect(listRepos(db).map((x) => x.repo).sort()).toEqual(["billing", "plain"]); // --all adds only the repos
     expect(r.stdout + r.stderr).toContain("chưa có commit");
   });
 
@@ -257,7 +257,7 @@ describe("ctxhub-index enroll without a remote", () => {
   test("a folder that is not a git repo keeps its clear error", async () => {
     const plain = tmp("plain");
     const r = await enroll(["--project", "medviet", "--repo", plain]);
-    expect(r.code).toBe(1);
-    expect(r.stderr).toContain("không phải repo git");
+    expect(r.code).toBe(0); // R30: enrolled with the folder convention
+    expect(listRepos(db).map((x) => x.conventions)).toEqual(["folder"]);
   });
 });

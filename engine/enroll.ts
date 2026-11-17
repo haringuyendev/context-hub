@@ -1,7 +1,7 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { workdirOf } from "./cache.ts";
-import { DEFAULT_EXCLUDE, DEFAULT_FEATURE_REGEX, GENERIC_EXCLUDE, type Conventions } from "./config.ts";
+import { DEFAULT_FEATURE_REGEX, defaultExclude, FOLDER_EXCLUDE, type Conventions } from "./config.ts";
 import { git, repoName } from "./git.ts";
 import { defaultBranch, excludeWorkdir, gitPath, hookText } from "./setup.ts";
 import { configDir, readToken } from "./submit.ts";
@@ -48,34 +48,22 @@ function hubUrl(): string | undefined {
   }
 }
 
-async function enrollOne(path: string, opts: EnrollOptions, hub: { url: string; token: string }): Promise<string> {
-  let root: string;
-  try {
-    root = (await git(path, ["rev-parse", "--show-toplevel"])).trim();
-  } catch {
-    throw new Error("không phải repo git");
-  }
-  try {
-    await git(root, ["rev-parse", "--verify", "HEAD"]);
-  } catch {
-    throw new Error("chưa có commit");
-  }
-  let origin: string;
-  try {
-    origin = (await git(root, ["config", "--get", "remote.origin.url"])).trim();
-  } catch {
-    origin = "";
-  }
-  origin = withoutUserinfo(origin); // a token in the remote URL never leaves this machine
-  // No remote: the hub knows this repo by its real path, on this machine and at this location only.
-  const localPath = origin ? undefined : realpathSync(root);
+/** The real path with the case the disk has, so two spellings of one folder are one repo (macOS keeps the case the user typed otherwise). */
+const identityPath = (path: string): string => realpathSync.native(path);
 
-  const name = opts.name ?? await repoName(root);
-  const conventions = opts.conventions ?? (name === "his-server" ? "his-server" : "generic");
-  const body = {
-    project: opts.project, repo: name, origin, ...(localPath ? { local_path: localPath } : {}), conventions, default_branch: await defaultBranch(root),
-    exclude: conventions === "generic" ? GENERIC_EXCLUDE : DEFAULT_EXCLUDE, feature_regex: DEFAULT_FEATURE_REGEX,
-  };
+/** The top of the git work tree holding `path`; null when it is in none. */
+async function gitTop(path: string): Promise<string | null> {
+  try {
+    return (await git(path, ["rev-parse", "--show-toplevel"])).trim();
+  } catch {
+    return null;
+  }
+}
+
+type EnrolBody = { project: string; repo: string; origin: string; local_path?: string; conventions: Conventions; default_branch: string; exclude: string[]; feature_regex: string };
+
+/** Sends the config to the hub; true when the hub created the repo. */
+async function postRepo(body: EnrolBody, opts: EnrollOptions, hub: { url: string; token: string }): Promise<boolean> {
   let res: Response;
   try {
     res = await fetch(`${hub.url}/api/repos`, {
@@ -89,8 +77,11 @@ async function enrollOne(path: string, opts: EnrollOptions, hub: { url: string; 
   }
   const answer = (await res.json().catch(() => undefined)) as { created?: boolean; reason?: string } | undefined;
   if (!res.ok) throw new Error(`hub từ chối: ${res.status} ${answer?.reason ?? res.statusText}`);
+  return answer?.created === true;
+}
 
-  // The hub holds the configuration; this file is only the cache the plugin reads, so no ctxhub.json is written.
+/** The hub holds the configuration; this file is only the cache the plugin reads, so no ctxhub.json is written. Returns the workdir. */
+function writeCache(root: string, body: EnrolBody, hub: { url: string; token: string }): string {
   const workdir = workdirOf(root);
   mkdirSync(workdir, { recursive: true });
   const { origin: _origin, ...cached } = body;
@@ -98,10 +89,59 @@ async function enrollOne(path: string, opts: EnrollOptions, hub: { url: string; 
   const partial = `${file}.${process.pid}.tmp`;
   writeFileSync(partial, JSON.stringify({ ...cached, server_url: hub.url, fetched_at: new Date().toISOString() }, null, 2));
   renameSync(partial, file);
+  return workdir;
+}
+
+/** Enrols a folder that is in no git repo, by its path, with the `folder` convention. No git hook, no `.gitignore`. */
+async function enrollFolder(path: string, top: string | null, opts: EnrollOptions, hub: { url: string; token: string }): Promise<string> {
+  if (top !== null) throw new Error(`thư mục nằm trong repo git ${identityPath(top)}`);
+  if (opts.conventions && opts.conventions !== "folder") throw new Error("thư mục không phải repo git chỉ dùng quy ước folder");
+  const real = identityPath(path);
+  const name = opts.name ?? basename(real);
+  const body = {
+    project: opts.project, repo: name, origin: "", local_path: real, conventions: "folder" as const, default_branch: "main",
+    exclude: FOLDER_EXCLUDE, feature_regex: DEFAULT_FEATURE_REGEX,
+  };
+  const created = await postRepo(body, opts, hub);
+  writeCache(real, body, hub);
+  return `đã ghi danh ${real} -> ${opts.project}/${name} (${created ? "mới" : "cập nhật"}, folder)`;
+}
+
+async function enrollOne(path: string, opts: EnrollOptions, hub: { url: string; token: string }): Promise<string> {
+  let isDir = false;
+  try { isDir = statSync(path).isDirectory(); } catch { /* missing */ }
+  if (!isDir) throw new Error("không phải thư mục");
+  const top = await gitTop(path);
+  // a git repo is enrolled at its top; a folder under a repo is refused; anywhere else it is a folder
+  if (top === null || identityPath(top) !== identityPath(path)) return enrollFolder(path, top, opts, hub);
+  const root = top;
+  try {
+    await git(root, ["rev-parse", "--verify", "HEAD"]);
+  } catch {
+    throw new Error("chưa có commit");
+  }
+  let origin: string;
+  try {
+    origin = (await git(root, ["config", "--get", "remote.origin.url"])).trim();
+  } catch {
+    origin = "";
+  }
+  origin = withoutUserinfo(origin); // a token in the remote URL never leaves this machine
+  // No remote: the hub knows this repo by its real path, on this machine and at this location only.
+  const localPath = origin ? undefined : identityPath(root);
+
+  const name = opts.name ?? await repoName(root);
+  const conventions = opts.conventions ?? (name === "his-server" ? "his-server" : "generic");
+  const body = {
+    project: opts.project, repo: name, origin, ...(localPath ? { local_path: localPath } : {}), conventions, default_branch: await defaultBranch(root),
+    exclude: defaultExclude(conventions), feature_regex: DEFAULT_FEATURE_REGEX,
+  };
+  const created = await postRepo(body, opts, hub);
+  const workdir = writeCache(root, body, hub);
   const rel = relative(root, workdir);
   if (!rel.startsWith("..") && !isAbsolute(rel)) await excludeWorkdir(root); // a workdir outside the repo needs no exclude
 
-  const parts = [`đã ghi danh ${root} -> ${opts.project}/${name} (${answer?.created ? "mới" : "cập nhật"}, ${conventions})`];
+  const parts = [`đã ghi danh ${root} -> ${opts.project}/${name} (${created ? "mới" : "cập nhật"}, ${conventions})`];
   if (opts.gitHooks) parts.push(await installHooks(root));
   return parts.join("; ");
 }

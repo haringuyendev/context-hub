@@ -74,7 +74,7 @@ export async function startJournal(ctx: RepoContext, sessionId: string): Promise
   if (existing) return existing;
   const j: Journal = {
     session_id: sessionId, started_at: new Date().toISOString(), start_head: ctx.head,
-    start_dirty: await dirtyFiles(ctx.root), edited: [], injected: [], file_hinted: [], noted_files: [],
+    start_dirty: ctx.git === false ? [] : await dirtyFiles(ctx.root), edited: [], injected: [], file_hinted: [], noted_files: [],
   };
   const raced = loadJournal(ctx, sessionId); // another hook may have created it while git status ran
   if (raced) return raced;

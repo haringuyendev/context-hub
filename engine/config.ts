@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { workdirOf } from "./cache.ts";
 
-export type Conventions = "his-server" | "generic";
+export type Conventions = "his-server" | "generic" | "folder";
 
 export type CtxhubConfig = {
   project: string;
@@ -22,6 +22,12 @@ export const DEFAULT_EXCLUDE = [
 ];
 
 export const GENERIC_EXCLUDE = [...DEFAULT_EXCLUDE, "dist/**", "build/**", ".next/**", "coverage/**"];
+
+/** A folder has no .gitignore to lean on, so this list is its only filter; `.ctxhub/` is the plugin's own workdir. */
+export const FOLDER_EXCLUDE = [...GENERIC_EXCLUDE, ".ctxhub/**"];
+
+export const defaultExclude = (conventions: Conventions): string[] =>
+  [...(conventions === "folder" ? FOLDER_EXCLUDE : conventions === "generic" ? GENERIC_EXCLUDE : DEFAULT_EXCLUDE)];
 
 const STRING_FIELDS = ["project", "repo", "default_branch", "feature_regex", "server_url"] as const;
 
@@ -56,7 +62,7 @@ function readFields(file: string, label: string, strict: boolean): Partial<Ctxhu
     out[k] = v;
   }
   if (user.conventions !== undefined) {
-    if (user.conventions === "his-server" || user.conventions === "generic") out.conventions = user.conventions;
+    if (user.conventions === "his-server" || user.conventions === "generic" || user.conventions === "folder") out.conventions = user.conventions;
     else if (strict) throw new Error(`${label}: unsupported conventions "${String(user.conventions)}"`);
   }
   if (user.exclude !== undefined) {
@@ -86,7 +92,7 @@ export function loadConfig(repoRoot: string): CtxhubConfig {
     conventions,
     default_branch: pick("default_branch") ?? "main",
     feature_regex: pick("feature_regex") ?? DEFAULT_FEATURE_REGEX,
-    exclude: [...(pick("exclude") ?? (conventions === "generic" ? GENERIC_EXCLUDE : DEFAULT_EXCLUDE))],
+    exclude: pick("exclude") ? [...pick("exclude")!] : defaultExclude(conventions),
     ...(pick("server_url") ? { server_url: pick("server_url") } : {}),
   };
 }

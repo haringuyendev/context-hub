@@ -11,7 +11,7 @@ export type RepoConfig = {
   origin: string;
   /** Absolute real path on the machine that enrolled it; only for a repo without a remote. */
   local_path?: string;
-  conventions: "his-server" | "generic";
+  conventions: "his-server" | "generic" | "folder";
   default_branch: string;
   exclude: string[];
   feature_regex: string;
@@ -58,7 +58,7 @@ function clientOrigin(origin: string): string {
 
 const SELECT = `SELECT r.*, p.slug AS slug FROM repos r JOIN projects p ON p.id = r.project_id`;
 
-const CONVENTIONS = ["his-server", "generic"];
+const CONVENTIONS = ["his-server", "generic", "folder"];
 
 /** Refuses a config the engine would later misread; nothing is written on failure. */
 function validate(cfg: RepoConfig): void {
@@ -71,6 +71,7 @@ function validate(cfg: RepoConfig): void {
   if (origin !== "" && path !== undefined && path !== "") throw new HttpError(422, "invalid_field:local_path");
   if (origin === "" && (typeof path !== "string" || !isAbsolute(path))) throw new HttpError(422, "invalid_field:local_path");
   if (!CONVENTIONS.includes(cfg.conventions)) throw new HttpError(422, "invalid_field:conventions");
+  if (cfg.conventions === "folder" && origin !== "") throw new HttpError(422, "invalid_field:conventions"); // a folder has no remote
   if (!Array.isArray(cfg.exclude) || cfg.exclude.some((x) => typeof x !== "string")) throw new HttpError(422, "invalid_field:exclude");
 }
 
