@@ -657,7 +657,7 @@ Thêm 2026-11-17 từ finding #16 của review bổ sung (R2 phải đúng cả 
   - `resolveRepo` ở một worktree của repo không có remote: hỏi hub bằng `path=<gốc worktree chính>`; cache `repo.json` dùng được khi `local_path` bằng gốc worktree chính của thư mục đó.
   - Nhật ký phiên vẫn theo từng worktree (`<worktree>/.ctxhub/sessions/`); ghi chú mang nhánh của worktree đó.
 
-- [ ] **Step 1: Viết test thất bại**:
+- [x] **Step 1: Viết test thất bại**:
   - "a linked worktree of a remoteless repo enrols as the same repo" (engine): ghi danh repo chính rồi ghi danh worktree → hub có đúng một repo; `repo.json` của worktree có `local_path` của repo chính.
   - "enroll --all with a remoteless repo and its worktree gives one repo and exit 0".
   - "a session in a linked worktree of a remoteless repo gets the main repo's notes" (plugin): ghi chú nộp ở repo chính hiện trong khối trạng thái của worktree, cùng nhánh xếp trước.
@@ -665,7 +665,7 @@ Thêm 2026-11-17 từ finding #16 của review bổ sung (R2 phải đúng cả 
   - "a copied folder of a remoteless repo is still a different repo" (bản sao độc lập có `.git` riêng không dùng chung).
   - "a parent-folder session that edits the main repo and its worktree files two notes on two branches of one repo" (multi-repo).
   - "the main-worktree lookup starts no process on the hot path" (đọc file, không gọi git; test độ trễ hiện có vẫn pass).
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-enroll.test.ts tests/plugin-repo.test.ts tests/plugin-multi-repo.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code và cập nhật `README.md`** (worktree của repo không có remote dùng chung trí nhớ; bản sao độc lập thì không).
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine plugin tests README.md && git commit -m "feat: worktrees of a repo without a remote share one identity"`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-enroll.test.ts tests/plugin-repo.test.ts tests/plugin-multi-repo.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code và cập nhật `README.md`** (worktree của repo không có remote dùng chung trí nhớ; bản sao độc lập thì không).
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine plugin tests README.md && git commit -m "feat: worktrees of a repo without a remote share one identity"`.
