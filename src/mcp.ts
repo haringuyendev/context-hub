@@ -62,6 +62,7 @@ function resultCount(result: unknown): number {
 
 function loggedArgs(args: Record<string, unknown>): Record<string, unknown> {
   const out = { ...args };
+  if (out.knowledge && typeof out.knowledge === "object") out.knowledge = { bytes: Buffer.byteLength(JSON.stringify(out.knowledge)) };
   for (const key of PAYLOAD_ARGS) {
     if (typeof out[key] === "string") out[key] = { bytes: Buffer.byteLength(out[key] as string) };
   }
@@ -258,7 +259,8 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     "Chỉ dev/admin. kind \"code-index\": nộp index code (index_gz_base64 = index.json.gz dạng base64, kèm summary). "
       + "kind \"session-note\": nộp ghi chú cuối phiên làm việc (repo, branch, commit, text). "
       + "kind \"knowledge\": ghi một mục tri thức lâu dài (decision, convention, fact, guide) của project hoặc của một repo; "
-      + "ghi lại cùng key tạo phiên bản mới, phiên bản cũ vẫn đọc lại được. Dòng chứa mật khẩu hoặc khóa API sẽ bị che.",
+      + "ghi lại cùng key tạo phiên bản mới, phiên bản cũ vẫn đọc lại được. Dòng chứa mật khẩu hoặc khóa API sẽ bị che. "
+      + "Nếu không đặt key mà hub trả lỗi key_exists thì tiêu đề trùng khóa với một mục khác: đặt key rõ ràng (cùng key = ghi phiên bản mới, key khác = mục mới).",
     {
       kind: z.enum(["code-index", "session-note", "knowledge"]),
       project,

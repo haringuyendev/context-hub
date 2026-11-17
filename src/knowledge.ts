@@ -62,8 +62,8 @@ function refList(refs: Record<string, unknown>, name: keyof KnowledgeRefs): stri
   return values;
 }
 
-type Checked = Required<Pick<KnowledgeInput, "project" | "kind" | "title" | "body" | "status">>
-  & Pick<KnowledgeInput, "repo" | "key" | "supersedes" | "agent"> & { refs: KnowledgeRefs };
+type Checked = Required<Pick<KnowledgeInput, "project" | "kind" | "title" | "body">>
+  & Pick<KnowledgeInput, "repo" | "key" | "supersedes" | "agent" | "status"> & { refs: KnowledgeRefs };
 
 /** Checks the shape of `raw` (it comes from HTTP or MCP JSON); nothing here reads the database. */
 function validate(raw: unknown): Checked {
@@ -87,9 +87,15 @@ function validate(raw: unknown): Checked {
     (Object.keys(REF_KINDS) as (keyof KnowledgeRefs)[]).map((k) => [k, refList(rawRefs as Record<string, unknown>, k)]),
   ) as KnowledgeRefs;
   return {
-    project: n.project, kind: n.kind as KnowledgeKind, title, body, status: (n.status as "active" | "retired" | undefined) ?? "active",
+    project: n.project, kind: n.kind as KnowledgeKind, title, body, status: n.status,
     repo, key, supersedes, refs, agent: agentField(n),
   };
+}
+
+/** True when redaction left nothing of the title but placeholders: a secret must not become an item's name or key. */
+function isOnlyRedaction(title: string): boolean {
+  const lines = title.split("\n").map((l) => l.trim()).filter((l) => l !== "");
+  return lines.every((l) => /^\[ctxhub: redacted [^\]]*\]$/.test(l));
 }
 
 /** A key from a title: no Vietnamese marks, lower case, runs of other characters as one dash, at most 64 characters. */
@@ -114,6 +120,8 @@ export function putKnowledge(db: Database, dataDir: string, user: AuthUser, inpu
 
   const title = redactLines(k.title, redactionMarker).text;
   const body = redactLines(k.body, redactionMarker).text;
+  if (isOnlyRedaction(title)) throw invalid("title");
+  const derived = k.key === undefined;
   const key = k.key ?? deriveKey(title);
   if (!KEY_PATTERN.test(key)) throw invalid("key");
   if (k.supersedes === key) throw invalid("supersedes");
@@ -128,14 +136,20 @@ export function putKnowledge(db: Database, dataDir: string, user: AuthUser, inpu
     files: { "knowledge.md": `# ${title}\n\n${body}\n` }, chunks: [], origin: "knowledge",
     // The version is read inside the transaction, after the submission insert took the write lock.
     extra: (submissionId) => {
-      const latest = db.query("SELECT version FROM knowledge WHERE project_id = ? AND repo = ? AND key = ? ORDER BY version DESC LIMIT 1")
-        .get(project.id, scope, key) as { version: number } | null;
+      const latest = db.query(
+        "SELECT version, title, status, superseded_by FROM knowledge WHERE project_id = ? AND repo = ? AND key = ? ORDER BY version DESC LIMIT 1",
+      ).get(project.id, scope, key) as { version: number; title: string; status: KnowledgeStatus; superseded_by: string | null } | null;
+      // A key made from the title may only rewrite the item that has this very title; a collision is not a rewrite.
+      if (derived && latest && latest.title !== title) throw new HttpError(409, "key_exists");
       version = (latest?.version ?? 0) + 1;
+      // A rewrite keeps the item's status unless one is given; "active" brings a retired or replaced item back.
+      const status = k.status ?? latest?.status ?? "active";
+      const supersededBy = status === "superseded" ? latest?.superseded_by ?? null : null;
       if (k.supersedes) supersede(db, project.id, scope, k.supersedes, key);
       db.query(
-        `INSERT INTO knowledge(submission_id, project_id, repo, key, version, kind, title, body, status, agent, refs_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(submissionId, project.id, scope, key, version, k.kind, title, body, k.status, k.agent ?? null, JSON.stringify(refs));
+        `INSERT INTO knowledge(submission_id, project_id, repo, key, version, kind, title, body, status, superseded_by, agent, refs_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(submissionId, project.id, scope, key, version, k.kind, title, body, status, supersededBy, k.agent ?? null, JSON.stringify(refs));
       const addRef = db.query("INSERT INTO note_refs(submission_id, repo, kind, value) VALUES (?, ?, ?, ?)");
       for (const [field, refKind] of Object.entries(REF_KINDS)) {
         for (const value of refs[field as keyof KnowledgeRefs]) addRef.run(submissionId, scope, refKind, value);

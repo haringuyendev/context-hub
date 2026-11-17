@@ -7,6 +7,7 @@ import { createUser, HttpError, type AuthUser } from "../src/auth";
 import { openDb } from "../src/db";
 import { getKnowledge, putKnowledge, type KnowledgeInput } from "../src/knowledge";
 import { ingestWorkNote, type WorkNoteInput } from "../src/notes";
+import { fileHistory, recall, repoState } from "../src/queries";
 import { enrollRepo } from "../src/repos";
 import { createApp } from "../src/server";
 
@@ -145,11 +146,74 @@ describe("putKnowledge", () => {
     expect(item.status).toBe("retired");
     expect(item.versions.map((v) => v.version)).toEqual([1, 2]);
     expect(item.versions[0]!.body).toBe("b1");
-    // writing it again without a status makes it active again
     put({ key: "k", title: "Ba", body: "b3" });
-    const again = getKnowledge(db, "his", "his-server", "k")!;
-    expect(again).toMatchObject({ status: "active", version: 3 });
-    expect(again.versions).toHaveLength(3);
+    expect(getKnowledge(db, "his", "his-server", "k")!.versions).toHaveLength(3);
+  });
+
+  test("rewriting a retired item without a status keeps it retired", () => {
+    put({ key: "k", status: "retired" });
+    expect(put({ key: "k", title: "Sửa lỗi chính tả" }).version).toBe(2);
+    expect(getKnowledge(db, "his", "his-server", "k")).toMatchObject({ status: "retired", version: 2, title: "Sửa lỗi chính tả" });
+    put({ key: "cu" });
+    put({ key: "moi", supersedes: "cu" });
+    put({ key: "cu", body: "sửa nhỏ" });
+    expect(getKnowledge(db, "his", "his-server", "cu")).toMatchObject({ status: "superseded", superseded_by: "moi", version: 2 });
+  });
+
+  test("an explicit status active brings a retired item back", () => {
+    put({ key: "k", status: "retired" });
+    put({ key: "k", status: "active" });
+    expect(getKnowledge(db, "his", "his-server", "k")).toMatchObject({ status: "active", version: 2 });
+    put({ key: "cu" });
+    put({ key: "moi", supersedes: "cu" });
+    put({ key: "cu", status: "active" });
+    const back = getKnowledge(db, "his", "his-server", "cu")!;
+    expect(back.status).toBe("active");
+    expect(back.superseded_by).toBeUndefined();
+  });
+
+  test("a derived key that collides with a different title is refused with key_exists and nothing is written", async () => {
+    put({ title: "Dùng UTC", body: "bản đầu" });
+    const before = count("SELECT COUNT(*) n FROM submissions");
+    await expectHttp(() => put({ title: "dùng utc!", body: "bản khác" }), 409, "key_exists");
+    const long = "x".repeat(70);
+    put({ title: long + "1", repo: "his-web" });
+    await expectHttp(() => put({ title: long + "2", repo: "his-web" }), 409, "key_exists");
+    expect(count("SELECT COUNT(*) n FROM submissions")).toBe(before + 1);
+    expect(getKnowledge(db, "his", "his-server", "dung-utc")).toMatchObject({ version: 1, body: "bản đầu" });
+    expect(payloadDirs()).toHaveLength(before + 1);
+    // an explicit key still rewrites on purpose
+    expect(put({ key: "dung-utc", title: "dùng utc!", body: "bản khác" })).toEqual({ key: "dung-utc", version: 2, created: false });
+  });
+
+  test("the same title without a key rewrites the item", () => {
+    put({ title: "Dùng UTC", body: "bản đầu" });
+    expect(put({ title: "Dùng UTC", body: "bản hai" })).toEqual({ key: "dung-utc", version: 2, created: false });
+    expect(getKnowledge(db, "his", "his-server", "dung-utc")!.body).toBe("bản hai");
+  });
+
+  test("a title that is only a masked secret is refused", async () => {
+    await expectHttp(() => put({ title: "password=Zz9Fake12345" }), 422, "invalid_field:title");
+    await expectHttp(() => put({ key: "co-khoa", title: "password=Zz9Fake12345" }), 422, "invalid_field:title");
+    expect(count("SELECT COUNT(*) n FROM submissions")).toBe(0);
+    expect(payloadDirs()).toEqual([]);
+  });
+
+  test("a knowledge item with a file ref is not returned as a work note by the existing queries", () => {
+    put({ key: "ref-file", title: "Chuyện Report", body: "về Report", refs: { files: ["src/Report.cs"], features: ["M02F00720"], tickets: [] } });
+    ingestWorkNote(db, dataDir, dev, {
+      project: "his", repo: "his-server", branch: "main", commit: "c1", session_id: "s1", auto: false, dirty: false,
+      refs: { files: ["src/Report.cs"], symbols: [], features: [], tickets: [] },
+      sections: { doing: "sửa Report", done: "b", decisions: "c", abandoned: "d", pointers: "e", next: "f" },
+    });
+    const file = fileHistory(db, "his", "his-server", "src/Report.cs") as { notes: { source: { kind: string } }[] };
+    expect(file.notes).toHaveLength(1);
+    const state = repoState(db, "his", "his-server", "main") as { notes: unknown[]; unwritten: unknown[] };
+    expect(state.notes).toHaveLength(1);
+    expect(state.unwritten).toEqual([]);
+    const items = recall(db, { project: "his", repo: "his-server", prompt: "Report src/Report.cs M02F00720 Chuyện", exclude: [] });
+    expect(JSON.stringify(items)).not.toContain("Chuyện Report");
+    for (const i of items) expect(i.source.kind).not.toBe("knowledge");
   });
 
   test("empty title, body over 2000 characters, bad key, bad kind and unknown repo are refused and nothing is written", async () => {
@@ -214,8 +278,8 @@ describe("putKnowledge", () => {
     expect(item.body).toMatch(/\[ctxhub: redacted \w+\]/);
     expect(item.body).toContain("Dùng cấu hình");
     expect(item.body).toContain("xong phần này");
-    const titled = put({ key: "tieu-de-bi-mat", title: "password=Zz9Fake12345" });
-    expect(getKnowledge(db, "his", "his-server", titled.key)!.title).toMatch(/^\[ctxhub: redacted \w+\]$/);
+    const titled = put({ key: "tieu-de-bi-mat", title: "Cấu hình\npassword=Zz9Fake12345" });
+    expect(getKnowledge(db, "his", "his-server", titled.key)!.title).toMatch(/^Cấu hình\n\[ctxhub: redacted \w+\]$/);
     const files = payloadDirs().map((d) => readFileSync(join(dataDir, "submissions", d, "knowledge.md"), "utf8")).join("\n");
     expect(files).not.toContain("Abc12345");
     expect(files).not.toContain("Zz9Fake12345");
@@ -319,5 +383,17 @@ describe("hub_submit kind knowledge", () => {
     const denied = await submit(tokens.ba, { kind: "knowledge", project: "his", knowledge: { kind: "fact", title: "t", body: "b" } });
     expect(denied.data.error).toBe(403);
     expect(count("SELECT COUNT(*) n FROM knowledge")).toBe(1);
+  });
+
+  test("hub_submit reports key_exists and logs the size of a knowledge payload, not its text", async () => {
+    const item = { kind: "fact", title: "Dùng UTC", body: "nội dung bí mật thường" };
+    await submit(tokens.dev, { kind: "knowledge", project: "his", knowledge: item });
+    const r = await submit(tokens.dev, { kind: "knowledge", project: "his", knowledge: { ...item, title: "dùng utc!" } });
+    expect(r.isError).toBe(true);
+    expect(r.data).toEqual({ error: 409, reason: "key_exists" });
+    const logged = (db.query("SELECT args_json FROM tool_log WHERE tool = 'hub_submit'").all() as { args_json: string }[]).map((x) => x.args_json).join("\n");
+    expect(logged).not.toContain("nội dung bí mật thường");
+    expect(logged).not.toContain("Dùng UTC");
+    expect(logged).toContain('"knowledge":{"bytes":');
   });
 });
