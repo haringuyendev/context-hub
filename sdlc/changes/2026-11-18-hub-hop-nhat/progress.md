@@ -86,3 +86,4 @@ links: {}
 - Hai duyệt spec (commit 2a9134e). Đã viết lại `plan.md` cho lát 0–4: 43 task (1–17 giữ nguyên; 18, 28, 35, 42 là điểm dừng có review; 19–27 lát 3; 29–34 lát 2; 36–41 lát 4; 43 đo cuối R40). Commit 7dcc73b (bản nháp plan). Chưa có mã.
 - Còn dở: Hai duyệt plan và chọn cách thực thi (Claude khuyên Subagent-driven).
 - Rủi ro: như mục Risks của plan (WASM tree-sitter-typescript, R40, plan lớn).
+- Worktree: nhánh `change/hub-hop-nhat` tại `.claude/worktrees/hub-hop-nhat`, tách từ `change/agent-memory-hub` ở aa7a8f3. Baseline: 666 pass, 5 skip, 0 fail (671 test, 48 file); `bunx tsc --noEmit` sạch. Hai chọn Subagent-driven, implementer là Sonnet, Claude verify.
