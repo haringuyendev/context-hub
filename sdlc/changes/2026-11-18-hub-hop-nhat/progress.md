@@ -3,7 +3,7 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: build
-next: ai-native-sdlc:worktree → build (Subagent-driven, implementer Sonnet, Claude verify)
+next: build tiếp từ Task 6 (ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md); Task 18 cần Hai cho khởi động lại hub thật
 blocked_by:
 test_lock: false
 approvals:
@@ -87,3 +87,8 @@ links: {}
 - Còn dở: Hai duyệt plan và chọn cách thực thi (Claude khuyên Subagent-driven).
 - Rủi ro: như mục Risks của plan (WASM tree-sitter-typescript, R40, plan lớn).
 - Worktree: nhánh `change/hub-hop-nhat` tại `.claude/worktrees/hub-hop-nhat`, tách từ `change/agent-memory-hub` ở aa7a8f3. Baseline: 666 pass, 5 skip, 0 fail (671 test, 48 file); `bunx tsc --noEmit` sạch. Hai chọn Subagent-driven, implementer là Sonnet, Claude verify.
+
+### 2026-11-18 — Hai + Claude (build, phiên 1)
+- Subagent-driven, implementer Sonnet. Xong Task 1–5 (lát 0 bộ đo; Task 5 hàm trần/phân trang `src/reply.ts`), mỗi task có review; Task 2 qua 2 vòng sửa (hook chặn git fail-closed), Task 3 qua 1 vòng (CODEX_HOME riêng mỗi cấu hình, dấu `[bench-guard]`). Commits df49272..31e9ea4 (+ tick commits). Full suite sau Task 4: 711 pass / 0 fail, tsc sạch.
+- Đang chạy: Task 6. Minor hoãn và Ruling ghi trong ledger.
+- Rủi ro: test plugin-latency đôi khi đỏ khi chạy chung cả bộ (máy tải), chạy riêng pass; Task 18 đụng hub thật của Hai, sẽ hỏi trước.
