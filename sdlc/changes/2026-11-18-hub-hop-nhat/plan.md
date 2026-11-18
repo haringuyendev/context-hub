@@ -335,11 +335,11 @@ Lát 2–4:
 - Consumes: `pageObject`, `cutText` (Task 5). `timeline`, `repoState`, `fileHistory` không đổi.
 - Produces: ba tool nhận `cursor?`. Khi vừa trong trần, câu trả lời y hệt hiện nay (`hub_state` bằng `GET /api/state`). Khi không vừa: các danh sách được xếp theo thứ tự khóa hiện có (`hub_timeline`: `submissions` rồi `commits`; `hub_state`: `notes`, `knowledge`, `unwritten`; `hub_file`: `notes`, `knowledge`, `commits`, `features`, `symbols`), mục nguyên vẹn, kèm `more`.
 
-- [ ] **Step 1: Viết test thất bại**: `a small state is byte-for-byte what GET /api/state returns`; `a state with three long notes comes in pages and no note is cut unless it alone exceeds the cap`; `one note larger than the cap comes alone, marked truncated`; `a timeline cursor continues from submissions into commits without repeating`; `hub_file pages its commits and symbols`; `every page of the three tools is at most 4096 bytes`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-read-caps.test.ts`. Expected: FAIL ở các test mới.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS (`tests/server-memory-http.test.ts` vẫn xanh).
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: hub_timeline, hub_state and hub_file answer within the reply cap"`.
+- [x] **Step 1: Viết test thất bại**: `a small state is byte-for-byte what GET /api/state returns`; `a state with three long notes comes in pages and no note is cut unless it alone exceeds the cap`; `one note larger than the cap comes alone, marked truncated`; `a timeline cursor continues from submissions into commits without repeating`; `hub_file pages its commits and symbols`; `every page of the three tools is at most 4096 bytes`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-read-caps.test.ts`. Expected: FAIL ở các test mới.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS (`tests/server-memory-http.test.ts` vẫn xanh).
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: hub_timeline, hub_state and hub_file answer within the reply cap"`.
 
 ### Task 15: `hub_get` theo khoảng dòng
 
