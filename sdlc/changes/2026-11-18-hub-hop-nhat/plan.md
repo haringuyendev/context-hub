@@ -418,11 +418,11 @@ Lát 3: index code dạng đồ thị
 - Produces: `initTypeScript(): Promise<void>`; `parseTypeScript(file: string, source: string, tsx: boolean): TsParseResult`; `type TsImport = { file: string; spec: string; names: string[]; default?: string }`; `type TsParseResult = ParseResult & { imports: TsImport[]; exports: string[] }`. Symbol `id` theo dạng `<file>#<container>.<name>` như C#; `body` không đặt (R19).
 - Chọn phiên bản: thử từ bản mới nhất xuống, lấy bản đầu tiên mà `Language.load` của `web-tree-sitter` 0.27.1 nạp được file `.wasm`; ghi phiên bản và lý do vào báo cáo task.
 
-- [ ] **Step 1: Viết test thất bại**: `parses classes, functions, arrow functions assigned to const and methods with their line ranges`; `records imports with names, default and path alias`; `records raw calls with the calling symbol`; `a TSX file parses`; `a file with a syntax error yields a warning and the symbols it could read`; `no symbol carries a body`; `walk lists .ts and .tsx but not node_modules, dist, .next or .d.ts`; `the C# parser still loads after the TypeScript one`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-typescript.test.ts`. Expected: FAIL, không tìm thấy module.
-- [ ] **Step 3: Thêm gói, viết `engine/typescript.ts`, fixture và sửa `walk.ts`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun install && bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add package.json bun.lock engine tests && git commit -m "feat(engine): TypeScript parser and mini-web fixture"`.
+- [x] **Step 1: Viết test thất bại**: `parses classes, functions, arrow functions assigned to const and methods with their line ranges`; `records imports with names, default and path alias`; `records raw calls with the calling symbol`; `a TSX file parses`; `a file with a syntax error yields a warning and the symbols it could read`; `no symbol carries a body`; `walk lists .ts and .tsx but not node_modules, dist, .next or .d.ts`; `the C# parser still loads after the TypeScript one`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-typescript.test.ts`. Expected: FAIL, không tìm thấy module.
+- [x] **Step 3: Thêm gói, viết `engine/typescript.ts`, fixture và sửa `walk.ts`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun install && bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add package.json bun.lock engine tests && git commit -m "feat(engine): TypeScript parser and mini-web fixture"`.
 
 ### Task 20: Kiểu đồ thị và giải lời gọi theo bậc
 
