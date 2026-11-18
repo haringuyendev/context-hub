@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HttpError, type AuthUser } from "../src/auth";
 import { putKnowledge } from "../src/knowledge";
+import { ingestDocument, ingestSessionNote } from "../src/ingest";
 import { atOf, decodeRef, encodeRef } from "../src/ref";
 import { enrollRepo } from "../src/repos";
 import { deleteSubmission } from "../src/submissions";
@@ -111,5 +112,138 @@ describe("ref", () => {
     const sub = db.query(`SELECT repo, branch, "commit" AS c FROM submissions WHERE id = ?`).get(source.submission_id) as Record<string, string>;
     expect(got.meta).toMatchObject({ repo: "synthetic", branch: sub.branch, commit: sub.c });
     expect(got.meta.repo).toBe(sub.repo);
+  });
+});
+
+/** A hub with one hit of every kind a search can return, each found by its own word. */
+function hubWithEveryKind() {
+  const hub = syntheticHub({
+    features: 2, endpointsPerFeature: 1,
+    index: {
+      files: ["Svc/Billing.cs"],
+      symbols: [{
+        id: "F1.cs#Mau.Chay", kind: "method", name: "Chay", container: "Mau", signature: "void Chay()", attributes: [], loc: { file: "F1.cs", line: 3 },
+      }, {
+        id: "Svc/Billing.cs#PhieuService.TinhTienVienPhi", kind: "method", name: "TinhTienVienPhi", container: "PhieuService",
+        signature: "decimal TinhTienVienPhi()", attributes: [], loc: { file: "Svc/Billing.cs", line: 7 },
+      }],
+      commits: [{
+        hash: "abc1234def5678", date: "2026-10-01T00:00:00Z", author: "An", message: "Sửa kỳ thanh toán quyetoan", features: [], jira: [], files: ["Svc/Billing.cs"],
+      }],
+    },
+  });
+  const dev = hub.db.query("SELECT id, name, role FROM users WHERE name = 'dev1'").get() as AuthUser;
+  enrollRepo(hub.db, dev, {
+    project: "syn", repo: "synthetic", origin: "git@example.com:org/synthetic.git", conventions: "generic",
+    default_branch: "main", exclude: [], feature_regex: "",
+  });
+  return { ...hub, dev };
+}
+
+describe("hub_search hits", () => {
+  test("a search hit carries ref and at and no source object", async () => {
+    const { call } = hubWithEveryKind();
+    const r = await call("hub_search", { query: "Tính năng" });
+    expect(r.isError).toBe(false);
+    expect(r.data.length).toBeGreaterThan(0);
+    for (const hit of r.data) {
+      expect(Object.keys(hit)).not.toContain("source");
+      expect(hit.ref).toMatch(/^[cdnmk]\.\d+\.\d+\.[A-Za-z0-9_-]+$/);
+      expect(typeof hit.at).toBe("string");
+      expect(hit.at.length).toBeGreaterThan(0);
+      expect(Object.keys(hit).slice(0, 6)).toEqual(["kind", "title", "snippet", "score", "ref", "at"]);
+    }
+    expect(r.data[0].at).toBe("synthetic@c1:F1.cs:0");
+  });
+
+  test("hub_get with the ref of a hit returns its text, for each kind of hit", async () => {
+    const hub = hubWithEveryKind();
+    const { call, db, dataDir, dev } = hub;
+    await ingestDocument(db, dataDir, { project: "syn", filename: "dac-ta.md", bytes: new TextEncoder().encode("# Đặc tả\n\nQuy trình hoanung ra viện."), user: dev });
+    ingestSessionNote(db, dataDir, { project: "syn", repo: "synthetic", branch: "main", commit: "c1", user: dev, text: "Đang làm ghinhotamthoi cho phiếu." });
+    putKnowledge(db, dataDir, dev, {
+      project: "syn", repo: "synthetic", kind: "decision", title: "Dùng PostgreSQL", body: "Báo cáo quyetdinhpg đọc từ bản sao.", key: "dung-postgres", refs: {},
+    });
+    const queries: [string, string][] = [
+      ["feature", "Tính năng"], ["symbol", "TinhTienVienPhi"], ["commit", "quyetoan"], ["file", "Billing"],
+      ["doc", "hoanung"], ["note", "ghinhotamthoi"], ["knowledge", "quyetdinhpg"],
+    ];
+    const seen: string[] = [];
+    for (const [kind, query] of queries) {
+      const hits = (await call("hub_search", { query, kinds: [kind] })).data;
+      expect(Array.isArray(hits)).toBe(true);
+      const hit = hits.find((h: any) => h.kind === kind);
+      expect(hit).toBeDefined();
+      const got = await call("hub_get", { ref: hit.ref });
+      expect(got.isError).toBe(false);
+      expect([kind, got.data.reason, hit.at]).toEqual([kind, undefined, hit.at]);
+      expect(typeof got.data.text).toBe("string");
+      expect(got.data.text.length).toBeGreaterThan(0);
+      seen.push(kind);
+    }
+    expect(seen).toEqual(queries.map(([k]) => k));
+  });
+
+  test("twenty hits come in pages of at most 4096 bytes that follow the ranking", async () => {
+    const { call, db, dataDir, dev } = hubWithEveryKind();
+    for (let i = 0; i < 25; i++) {
+      putKnowledge(db, dataDir, dev, {
+        project: "syn", repo: "synthetic", kind: "fact", title: `Quy ước số ${i} về trang${"x".repeat(40)}`,
+        body: `trangchung ${"nội dung dài ".repeat(40)} ${i}`, key: `quy-uoc-${i}`, refs: {},
+      });
+    }
+    const whole = await call("hub_search", { query: "trangchung", kinds: ["knowledge"], limit: 20 });
+    const refs: string[] = [];
+    let args: Record<string, unknown> = { query: "trangchung", kinds: ["knowledge"] };
+    let pages = 0;
+    for (let guard = 0; guard < 30; guard++) {
+      const r = await call("hub_search", args);
+      expect(r.isError).toBe(false);
+      expect(Buffer.byteLength(r.text)).toBeLessThanOrEqual(4096);
+      const items = Array.isArray(r.data) ? r.data : r.data.items;
+      refs.push(...items.map((h: any) => h.ref));
+      pages++;
+      if (Array.isArray(r.data) || !r.data.more) break;
+      args = r.data.more.args;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(refs.length).toBe(20);
+    expect(new Set(refs).size).toBe(20);
+    const ranked = (whole.data.items ?? whole.data).map((h: any) => h.ref);
+    expect(refs.slice(0, ranked.length)).toEqual(ranked);
+  });
+
+  test("a limit above 20 is still capped at 20", async () => {
+    const { call, db, dataDir, dev } = hubWithEveryKind();
+    for (let i = 0; i < 25; i++) {
+      putKnowledge(db, dataDir, dev, {
+        project: "syn", repo: "synthetic", kind: "fact", title: `Mục ${i}`, body: `topgioihan ${i}`, key: `muc-${i}`, refs: {},
+      });
+    }
+    const refs: string[] = [];
+    let args: Record<string, unknown> = { query: "topgioihan", limit: 500 };
+    for (let guard = 0; guard < 30; guard++) {
+      const r = await call("hub_search", args);
+      const items = Array.isArray(r.data) ? r.data : r.data.items;
+      refs.push(...items.map((h: any) => h.ref));
+      if (Array.isArray(r.data) || !r.data.more) break;
+      args = r.data.more.args;
+    }
+    expect(refs.length).toBe(20);
+  });
+
+  test("a knowledge hit keeps its status", async () => {
+    const { call, db, dataDir, dev } = hubWithEveryKind();
+    putKnowledge(db, dataDir, dev, {
+      project: "syn", repo: "synthetic", kind: "decision", title: "Cũ", body: "trangthaiphu cũ", key: "cu", refs: {},
+    });
+    putKnowledge(db, dataDir, dev, {
+      project: "syn", repo: "synthetic", kind: "decision", title: "Mới", body: "trangthaiphu mới", key: "moi", refs: {}, supersedes: "cu",
+    });
+    const hits = (await call("hub_search", { query: "trangthaiphu", kinds: ["knowledge"] })).data;
+    const byTitle = Object.fromEntries(hits.map((h: any) => [h.title, h]));
+    expect(byTitle["Cũ"].status).toBe("superseded");
+    expect(byTitle["Mới"].status).toBe("active");
+    expect(Object.keys(byTitle["Mới"]).slice(-1)).toEqual(["status"]);
   });
 });

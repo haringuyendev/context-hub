@@ -421,7 +421,13 @@ describe("returned shapes", () => {
     const recalled = await api("POST", "/api/recall", { project: "his", repo, prompt: "PostgreSQL M02F00720 kê đơn" });
     const viaMcp = await toolData(app, token, "hub_state", { project: "his", repo, branch: "main" });
     const fileViaMcp = await toolData(app, token, "hub_file", { project: "his", repo, path: SERVICE });
-    const hits = await toolData(app, token, "hub_search", { project: "his", query: "PostgreSQL M02F00720" });
+    // twenty hits are over 4096 bytes, so they come in pages: follow `more` to get them all
+    const hits: any[] = [];
+    for (let args: any = { project: "his", query: "PostgreSQL M02F00720" }; args;) {
+      const page = await toolData(app, token, "hub_search", args);
+      hits.push(...(Array.isArray(page) ? page : page.items));
+      args = page.more?.args;
+    }
 
     expect(state.notes.some((n: any) => n.agent === "codex")).toBe(true);
     expect(state.notes.some((n: any) => !("agent" in n))).toBe(true); // an entry without agent has no agent field
@@ -436,7 +442,7 @@ describe("returned shapes", () => {
     matches("recall-item", recalled.items);
     matches("search-hit", hits);
 
-    const sources = [...state.notes, ...state.knowledge, ...state.unwritten, ...file.commits, ...hits, ...recalled.items].map((x: any) => x.source);
+    const sources = [...state.notes, ...state.knowledge, ...state.unwritten, ...file.commits, ...recalled.items].map((x: any) => x.source);
     matches("source", sources);
     const opened: any[] = [];
     for (const source of sources) {

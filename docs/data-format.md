@@ -273,7 +273,7 @@ Như `knowledge-line`, thêm hai trường:
 
 ### Kết quả tìm kiếm (`search-hit`)
 
-Phần tử của kết quả `hub_search` (mảng).
+Phần tử của kết quả `hub_search` (mảng, hoặc `items` của một trang khi kết quả dài hơn 4096 byte).
 
 | Trường | Kiểu | Có mặt | Ghi chú |
 |---|---|---|---|
@@ -281,5 +281,6 @@ Phần tử của kết quả `hub_search` (mảng).
 | `title` | string | luôn có | |
 | `snippet` | string | luôn có | |
 | `score` | number | luôn có | càng cao càng khớp |
-| `source` | source | luôn có | |
+| `ref` | string | luôn có | chuỗi ngắn đứng cho nguồn của kết quả; đưa cho `hub_get` để đọc nội dung gốc |
+| `at` | string | luôn có | vị trí để dẫn nguồn, ví dụ `repo@commit:file:dòng` |
 | `status` | string | tùy chọn | chỉ mục tri thức: `active`, `superseded` hoặc `retired` |

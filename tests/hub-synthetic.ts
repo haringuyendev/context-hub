@@ -12,7 +12,7 @@ import { openDb } from "../src/db";
 import { ingestCodeIndex, SERVER_VERSION } from "../src/ingest";
 import { createApp } from "../src/server";
 
-export type HubOptions = { features?: number; endpointsPerFeature?: number; repos?: number; branchesPerRepo?: number };
+export type HubOptions = { features?: number; endpointsPerFeature?: number; repos?: number; branchesPerRepo?: number; index?: Partial<IndexJson> };
 export type HubCall = (name: string, args?: object) => Promise<{ data: any; isError: boolean; text: string }>;
 
 const dirs: string[] = [];
@@ -38,8 +38,8 @@ function syntheticIndex(over: Partial<IndexJson>): IndexJson {
 
 const code = (i: number) => `M${String(Math.floor(i / 100) + 1).padStart(2, "0")}F${String(i + 1).padStart(5, "0")}`;
 
-export function syntheticHub(opts: HubOptions = {}): { db: Database; app: ReturnType<typeof createApp>; token: string; call: HubCall } {
-  const { features = 3, endpointsPerFeature = 2, repos = 1, branchesPerRepo = 1 } = opts;
+export function syntheticHub(opts: HubOptions = {}): { db: Database; app: ReturnType<typeof createApp>; token: string; dataDir: string; call: HubCall } {
+  const { features = 3, endpointsPerFeature = 2, repos = 1, branchesPerRepo = 1, index: extra = {} } = opts;
   const db = openDb(":memory:");
   const dataDir = tempDir("ctxhub-hub-syn-");
   db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('syn', 'Synthetic', 'main')");
@@ -60,6 +60,7 @@ export function syntheticHub(opts: HubOptions = {}): { db: Database; app: Return
             verb: "GET", route: `api/${code(i)}/action${e + 1}`, controller: `${code(i)}Controller`,
             method: `Action${e + 1}`, feature: code(i), loc: loc(`F${i + 1}.cs`),
           }))).flat(),
+        ...extra,
       });
       const indexGz = Bun.gzipSync(new TextEncoder().encode(JSON.stringify(index)));
       ingestCodeIndex(db, dataDir, { user, project: "syn", indexGz, summary: "s" });
@@ -83,5 +84,5 @@ export function syntheticHub(opts: HubOptions = {}): { db: Database; app: Return
     }
     return { data, isError: !!body.result.isError, text };
   };
-  return { db, app, token, call };
+  return { db, app, token, dataDir, call };
 }

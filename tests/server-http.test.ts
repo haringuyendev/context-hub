@@ -269,7 +269,7 @@ describe("MCP over /mcp", () => {
     const features = await tool(tokens.ba, "hub_features", { project: "his" });
     expect(features.data.map((f: { code: string }) => f.code)).toContain("M02F00720");
     const hits = await tool(tokens.ba, "hub_search", { query: "m02f00720", project: "his" });
-    expect(hits.data.length).toBeGreaterThanOrEqual(1);
+    expect((hits.data.items ?? hits.data).length).toBeGreaterThanOrEqual(1);
     const impact = await tool(tokens.dev, "hub_impact", { project: "his", target: "M02F00720Commands.CUPrescription" });
     expect(impact.data.resolution).toBe("by-name");
     const missing = await tool(tokens.ba, "hub_features", { project: "nope" });

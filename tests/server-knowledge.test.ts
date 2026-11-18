@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite";
 import { createUser, HttpError, type AuthUser } from "../src/auth";
 import { openDb } from "../src/db";
 import { ensureKnowledgeChunks, getKnowledge, KNOWLEDGE_GAP_SQL, putKnowledge, type KnowledgeInput } from "../src/knowledge";
+import { decodeRef, encodeRef } from "../src/ref";
 import { ingestWorkNote, type WorkNoteInput } from "../src/notes";
 import { deleteSubmission } from "../src/submissions";
 import { fileHistory, recall, repoState, search } from "../src/queries";
@@ -668,9 +669,9 @@ describe("reading knowledge", () => {
       put({ key: "moi", title: "Dùng Lucene", body: "Tìm kiếm bằng Lucene", supersedes: "cu" });
       put({ key: "nghi", title: "Dùng Solr", body: "Tìm kiếm bằng Solr", status: "retired" });
       const hits = (await call("hub_search", { query: "tìm kiếm", project: "his", kinds: ["knowledge"] })).data as any[];
-      const byKey = Object.fromEntries(hits.map((h) => [h.source.file, h]));
+      const byKey = Object.fromEntries(hits.map((h) => [decodeRef(h.ref).file, h]));
       expect(Object.keys(byKey).sort()).toEqual(["cu", "moi", "nghi"]);
-      expect(byKey.cu).toMatchObject({ kind: "knowledge", title: "Dùng ElasticSearch", status: "superseded", source: { kind: "knowledge", repo: "his-server" } });
+      expect(byKey.cu).toMatchObject({ kind: "knowledge", title: "Dùng ElasticSearch", status: "superseded", at: "knowledge:cu" });
       expect(byKey.nghi.status).toBe("retired");
       expect(byKey.moi.status).toBe("active");
       const all = (await call("hub_search", { query: "ElasticSearch", project: "his" })).data as any[];
@@ -681,7 +682,7 @@ describe("reading knowledge", () => {
       put({ key: "k", title: "Bản một", body: "nội dung một zebra" });
       put({ key: "k", title: "Bản hai", body: "nội dung hai", agent: "codex" });
       const hit = ((await call("hub_search", { query: "hai", project: "his", kinds: ["knowledge"] })).data as any[])[0];
-      const got = await call("hub_get", { source: hit.source });
+      const got = await call("hub_get", { ref: hit.ref });
       expect(got.isError).toBeFalsy();
       expect(got.data.text).toContain("nội dung hai");
       expect(got.data.meta).toMatchObject({ kind: "knowledge", current: true });
@@ -690,10 +691,10 @@ describe("reading knowledge", () => {
         { version: 2, updated_at: expect.any(String), title: "Bản hai", body: "nội dung hai", agent: "codex" },
       ]);
       // the source of the older version still opens the item, and says it is no longer the newest
-      const older = await call("hub_get", { source: { ...hit.source, submission_id: hit.source.submission_id - 1 } });
+      const older = await call("hub_get", { ref: encodeRef({ ...decodeRef(hit.ref), submission_id: decodeRef(hit.ref).submission_id - 1 }) });
       expect(older.data.text).toContain("nội dung hai");
       expect(older.data.meta.current).toBe(false);
-      expect((await call("hub_get", { source: { ...hit.source, file: "khong-co" } })).data).toMatchObject({ items: [], reason: "no_match" });
+      expect((await call("hub_get", { ref: encodeRef({ ...decodeRef(hit.ref), file: "khong-co" }) })).data).toMatchObject({ items: [], reason: "no_match" });
     });
 
     test("a new version replaces the searchable text of the old one", async () => {
