@@ -1,0 +1,42 @@
+# Benchmark runner
+
+Runs the same questions through Claude Code and Codex under three configurations and prints one comparison table.
+
+- `none`: no plugin or MCP server.
+- `hub`: only the Context Hub plugin (Claude) or MCP server (Codex).
+- `real`: the hub plus the extra plugins or servers you name.
+
+Agents run read-only; Claude Bash calls pass through the git guard (`bench/guard-git.ts`), which refuses anything but read-only git.
+
+## Usage
+
+```
+bun bench/run.ts --questions <file> --out <dir> --cwd <dir> [--runs 3] [--agents claude,codex] [--configs none,hub,real] \
+  [--hub-plugin <dir>] [--extra-plugins a,b] [--codex-home <dir>] [--hub-server <name>] [--extra-servers a,b]
+```
+
+| Flag | Meaning |
+|---|---|
+| `--questions` | JSON array of `{ "key", "text", "expected"? }`. `expected` lists strings the answer must contain; the score is the share found. Keep the file outside the repository the agents read. |
+| `--out` | Output directory. |
+| `--cwd` | Repository the agents work in. |
+| `--runs` | Runs per question, default 3. |
+| `--agents` | `claude`, `codex` or both (default both). |
+| `--configs` | Subset of `none,hub,real` (default all). |
+| `--hub-plugin` | Claude plugin directory of the hub. Required for `hub` and `real` with claude. |
+| `--extra-plugins` | Comma-separated Claude plugin directories added in `real`. |
+| `--codex-home` | Your Codex home to copy server definitions and `auth.json` from (default `~/.codex`). |
+| `--hub-server` | Name of the hub MCP server in the Codex config (default `context-hub`). |
+| `--extra-servers` | Comma-separated Codex MCP servers added in `real`. |
+
+## Output
+
+- `<out>/raw/<agent>-<config>-<question>-run<N>.txt`: raw agent output of every run.
+- `<out>/setup/`: generated Claude settings (`claude-settings.json`, the git guard hook) and one isolated Codex home per configuration (`codex/<config>/`).
+- `<out>/report.md`: the table, also printed. One row per agent, configuration and question; each figure is the median over runs with (min-max). Wall time is measured by the runner for both agents. A run with a non-zero exit code or no completed result counts as broken.
+
+`bench/sample-questions.json` holds three questions on `tests/fixtures/mini-his`, for example:
+
+```
+bun bench/run.ts --questions bench/sample-questions.json --out /tmp/bench-out --cwd tests/fixtures/mini-his --configs none
+```

@@ -1,0 +1,17 @@
+[
+  {
+    "key": "prescription-endpoints",
+    "text": "Trong repo này, màn hình kê đơn (tính năng M02F00720) có những endpoint nào để tạo đơn thuốc và để lấy đơn thuốc? Nêu phương thức HTTP và đường dẫn đầy đủ.",
+    "expected": ["POST api/M02F00720/CUPrescription", "GET api/M02F00720/GetPrescription"]
+  },
+  {
+    "key": "prescription-table",
+    "text": "Đơn thuốc của tính năng M02F00720 được lưu ở bảng dữ liệu nào? Chỉ nêu tên bảng.",
+    "expected": ["M02_Prescription"]
+  },
+  {
+    "key": "users-endpoint",
+    "text": "Tính năng IAMF40030 có endpoint nào để lấy danh sách người dùng? Nêu phương thức HTTP và đường dẫn đầy đủ.",
+    "expected": ["GET api/IAMF40030/GetUsers"]
+  }
+]
