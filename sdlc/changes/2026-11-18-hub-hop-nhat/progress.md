@@ -3,7 +3,7 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: build
-next: build tiếp Task 15 (đang sửa theo ruling range) rồi 16–17; Task 18 cần Hai cho khởi động lại hub thật; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
+next: Task 16 vòng sửa 1 (mô tả hub_feature/hub_symbol bị sót chữ cũ) rồi Task 17; Task 18 cần Hai cho khởi động lại hub thật; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
 blocked_by:
 test_lock: false
 approvals:
@@ -98,3 +98,4 @@ links: {}
 ### 2026-11-19 — Hai + Claude (build, tiếp)
 - Task 11 (hub_search gọn, 28d17f6) và Task 12 (hub_feature tóm tắt trước, c736c76) xong, qua review; plan tick tới Task 12. Full suite sau Task 12: 789 pass / 0 fail. Task 13 đang chạy.
 - Task 13 (d0f2e02) và Task 14 (7ebfa4f) xong, qua review; plan tick tới Task 14. Full suite sau Task 14: 800 pass / 0 fail. Task 15: Ruling — khoảng dòng của hub_get nằm ở trường `range` riêng thay vì trong `meta` (test data-format:456 ghim khóa meta, không có phép đổi).
+- Task 15 (bcc4c78, khoảng dòng ở `range`) xong, qua review. Task 16 (139e1b6): tools/list 13 tool cũ còn 10.983 byte (≤ 11.005); review yêu cầu sửa mô tả hub_feature/hub_symbol còn sót chữ cũ — đang ở vòng sửa 1.
