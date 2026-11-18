@@ -29,6 +29,7 @@ Thứ tự lát: 0 → 1 → 3 → 2 → 4. Cuối mỗi lát có một task "Đ
 ### Khẳng định được phép đổi (đầy đủ)
 - R12: `tests/server-http.test.ts` dòng 261–263 (lấy `source` từ `endpoints[0]` của `hub_feature` rồi gọi `hub_get`).
 - R13: `tests/server-knowledge.test.ts` dòng 671, 673, 683–684, 693, 696 (đọc `source` từ kết quả `hub_search`); `tests/data-format.test.ts` dòng 439 (đưa kết quả `hub_search` vào danh sách `sources`).
+- R13 (bổ sung 2026-11-18 khi build Task 11): `tests/server-http.test.ts` dòng 272 (`hits.data.length` trên `hub_search` của `mini-his`, nay trang hóa thành `{ items, more }` vì 20 kết quả vượt 4.096 byte theo R13 "số kết quả mỗi trang là số mục vừa trong R8"). Đổi thành đếm `items` khi có.
 - R9: không có. `listProjects` giữ nguyên; phần gọn làm ở lớp tool.
 - R36 (anh Hai cho phép 2026-11-18): các khẳng định "đúng 13 tool" và danh sách tên tool đầy đủ, ở `tests/server-tool-annotations.test.ts`, `tests/server-tools-size.test.ts` (test "the 13 tool names are unchanged" của Task 6 thành "the 13 old tool names are present"), `tests/server-read-caps.test.ts` (Task 17 "all 13 tools are present"), và các test của plugin/gói cài khẳng định tên tool được quảng bá. Task 36 và Task 39 liệt kê nguyên văn từng khẳng định trước khi đổi. R16 đo trên 13 tool cũ (bỏ `hub` khỏi phép đo).
 Số dòng là tại commit d98756f; task nào đổi khẳng định nào thì ghi lại nguyên văn trước và sau vào báo cáo của task.
