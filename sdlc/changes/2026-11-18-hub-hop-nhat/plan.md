@@ -381,10 +381,10 @@ Lát 2–4:
 **Interfaces:**
 - Consumes: mọi task trước.
 
-- [ ] **Step 1: Viết test**: `every read tool on a large synthetic hub answers within 4096 bytes, first page and following pages`; `following more from the first page to the last visits every item once, for each list tool`; `the tool log stores sizes, not the cursor or ref contents beyond their bytes`; `every read tool is still marked read-only and the 13 old tools are present`.
-- [ ] **Step 2: Chạy.** Run: `bun test tests/server-read-caps.test.ts`. Expected: PASS; test nào đỏ thì sửa mã ở tool tương ứng.
-- [ ] **Step 3: Chạy toàn bộ.** Run: `bun test && bunx tsc --noEmit && bun test tests/plugin-latency.test.ts`. Expected: PASS; dán output vào báo cáo.
-- [ ] **Step 4: Commit.** Run: `git add tests src && git commit -m "test: every read tool stays within the reply cap"`.
+- [x] **Step 1: Viết test**: `every read tool on a large synthetic hub answers within 4096 bytes, first page and following pages`; `following more from the first page to the last visits every item once, for each list tool`; `the tool log stores sizes, not the cursor or ref contents beyond their bytes`; `every read tool is still marked read-only and the 13 old tools are present`.
+- [x] **Step 2: Chạy.** Run: `bun test tests/server-read-caps.test.ts`. Expected: PASS; test nào đỏ thì sửa mã ở tool tương ứng.
+- [x] **Step 3: Chạy toàn bộ.** Run: `bun test && bunx tsc --noEmit && bun test tests/plugin-latency.test.ts`. Expected: PASS; dán output vào báo cáo.
+- [x] **Step 4: Commit.** Run: `git add tests src && git commit -m "test: every read tool stays within the reply cap"`.
 
 ### Task 18: Điểm dừng lát 0–1: đo mốc trên máy anh Hai (R18) và review
 
