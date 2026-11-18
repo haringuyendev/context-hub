@@ -266,11 +266,11 @@ Lát 2–4:
 **Interfaces:**
 - Produces: `encodeRef(s: Source): string` (dạng `<chữ cái loại>.<submission_id>.<dòng hoặc 0>.<file mã hóa base64url>`); `decodeRef(ref: string): Source` (ném `HttpError(422, "invalid_field:ref")`); `atOf(s: Source): string` (code: `<repo>@<7 ký tự commit>:<file>:<dòng>`; tài liệu: `<file>#<dòng>`; ghi chú: `note:<repo>`; commit: `<repo>@<7 ký tự>`; tri thức: `knowledge:<key>`); `getSource` điền `repo`, `branch`, `commit` từ dòng submission khi nguồn không mang; `hub_get` nhận đúng một trong `ref` hoặc `source`.
 
-- [ ] **Step 1: Viết test thất bại**: `a ref round-trips for code, doc, note, commit and knowledge sources`; `at reads as repo@commit:file:line for code and has a short form for each other kind`; `hub_get with a ref returns the same text as with the source object`; `hub_get still accepts the old source object`; `hub_get with both or neither is refused naming the field`; `a ref to a deleted submission gives an empty answer with a reason`; `a malformed ref is refused naming the field`; `meta of a ref lookup carries repo, branch and commit`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-ref.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: short source refs; hub_get reads by ref"`.
+- [x] **Step 1: Viết test thất bại**: `a ref round-trips for code, doc, note, commit and knowledge sources`; `at reads as repo@commit:file:line for code and has a short form for each other kind`; `hub_get with a ref returns the same text as with the source object`; `hub_get still accepts the old source object`; `hub_get with both or neither is refused naming the field`; `a ref to a deleted submission gives an empty answer with a reason`; `a malformed ref is refused naming the field`; `meta of a ref lookup carries repo, branch and commit`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-ref.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: short source refs; hub_get reads by ref"`.
 
 ### Task 11: Kết quả `hub_search` gọn
 
