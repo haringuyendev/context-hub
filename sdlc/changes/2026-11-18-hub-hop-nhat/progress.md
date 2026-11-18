@@ -2,13 +2,14 @@
 change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
-stage: plan
-next: Hai đọc và duyệt plan.md (43 task, lát 0 → 1 → 3 → 2 → 4) và chọn cách thực thi → ai-native-sdlc:worktree → build
-blocked_by: Hai (duyệt plan)
+stage: build
+next: ai-native-sdlc:worktree → build (Subagent-driven, implementer Sonnet, Claude verify)
+blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-18 }
   spec: { by: Hai, at: 2026-11-18, amended: 2026-11-18 }
+  plan: { by: Hai, at: 2026-11-18, method: subagent-driven, implementer_model: sonnet }
 links: {}
 ---
 ## Log
