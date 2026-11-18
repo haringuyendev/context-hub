@@ -13,7 +13,7 @@ import { ingestWorkNote } from "./notes.ts";
 import {
   featureSection, featureSummary, fileHistory, getSource, getSymbol, impact, isEmpty, isFeatureSection, listFeatures, listProjects, logTool, repoState, search, timeline,
 } from "./queries.ts";
-import { empty, findProject } from "./queries/common.ts";
+import { empty, findProject, type Source } from "./queries/common.ts";
 import { decodeCursor, pageItems, pageObject } from "./reply.ts";
 import { atOf, decodeRef, encodeRef } from "./ref.ts";
 
@@ -44,6 +44,11 @@ export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 export const PAYLOAD_ARGS = ["content", "index_gz_base64", "text", "summary", "note"];
 /** Object arguments logged as their size only (the knowledge item of `hub_submit`, the sections of `hub_note`). */
 export const PAYLOAD_OBJECT_ARGS = ["knowledge", "sections"];
+
+/** An item with its `source` object swapped for the short `ref` (read with hub_get) and the citation `at`. */
+function withRef<T extends { source: Source }>({ source, ...rest }: T): Omit<T, "source"> & { ref: string; at: string } {
+  return { ...rest, ref: encodeRef(source), at: atOf(source) };
+}
 
 type ToolOutput = { content: { type: "text"; text: string }[]; isError?: boolean };
 
@@ -234,21 +239,63 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
   readTool(
     "hub_symbol",
     "Thông tin một class/hàm: vị trí, nơi gọi nó (callers), nó gọi gì (callees), tính năng liên quan, và các ghi chú làm việc (notes) nhắc tới nó. "
-      + "Nếu kết quả có reason: \"ambiguous\" thì tên bị trùng: phải gọi lại hub_symbol với tên đầy đủ (qualified) lấy từ candidates, ví dụ Container.Name.",
-    { project, name: z.string().describe("tên symbol, nên dùng tên đầy đủ Container.Name"), branch },
-    ({ project: p, name, branch: b }) => getSymbol(db, p, name, b),
+      + "Nếu kết quả có reason: \"ambiguous\" thì tên bị trùng: phải gọi lại hub_symbol với tên đầy đủ (qualified) lấy từ candidates, ví dụ Container.Name. "
+      + "Mỗi mục có ref (đọc thân hàm bằng hub_get) và at (để dẫn nguồn); danh sách dài chia trang theo cursor.",
+    {
+      project,
+      name: z.string().describe("tên symbol, nên dùng tên đầy đủ Container.Name"),
+      branch,
+      cursor: z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more"),
+    },
+    ({ project: p, name, branch: b, cursor }) => {
+      const start = decodeCursor("hub_symbol", cursor);
+      const answer = getSymbol(db, p, name, b);
+      if (isEmpty(answer)) return answer;
+      const call = { tool: "hub_symbol", args: { project: p, name, branch: b } };
+      if ("reason" in answer) {
+        return pageObject({ reason: answer.reason }, { candidates: answer.candidates.map(withRef) }, call, start);
+      }
+      const { symbol, callers, callees, notes, feature } = answer;
+      return pageObject(
+        { symbol: withRef(symbol), ...(feature ? { feature } : {}) },
+        { callers: callers.map(withRef), callees: callees.map(withRef), notes: notes.map(withRef) },
+        call, start,
+      );
+    },
   );
 
   readTool(
     "hub_impact",
-    "Phân tích ảnh hưởng khi sửa một class/hàm: các tầng nơi gọi, endpoint và tính năng bị ảnh hưởng. Ghép theo tên (resolution: by-name) nên chỉ là \"có thể\".",
+    "Phân tích ảnh hưởng khi sửa một class/hàm: các tầng nơi gọi, endpoint và tính năng bị ảnh hưởng. Ghép theo tên (resolution: by-name) nên chỉ là \"có thể\". Mỗi mục có ref (đọc bằng hub_get) và at; danh sách dài chia trang theo cursor.",
     {
       project,
       target: z.string().describe("tên symbol, nên dùng tên đầy đủ Container.Name"),
       branch,
       depth: z.number().int().min(0).max(10).optional().describe("số tầng nơi gọi, mặc định 3"),
+      cursor: z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more"),
     },
-    ({ project: p, target, branch: b, depth }) => impact(db, p, target, b, depth),
+    ({ project: p, target, branch: b, depth, cursor }) => {
+      const start = decodeCursor("hub_impact", cursor);
+      const result = impact(db, p, target, b, depth);
+      if (isEmpty(result)) return result;
+      // Every level's lists join one run, so a page may end inside a level. They are paged under
+      // flat keys and put back into `levels` afterwards, which can only shorten the page.
+      const lists: Record<string, unknown[]> = {};
+      for (const { depth: d, symbols, endpoints, features } of result.levels) {
+        lists[`${d}.symbols`] = symbols.map(withRef);
+        lists[`${d}.endpoints`] = endpoints.map(withRef);
+        lists[`${d}.features`] = features;
+      }
+      const call = { tool: "hub_impact", args: { project: p, target, branch: b, depth } };
+      const { levels: _skeleton, more, truncated, ...page } = pageObject(
+        { target: result.target, resolution: result.resolution, levels: result.levels.map(({ depth: d }) => ({ depth: d })) },
+        lists, call, start,
+      ) as Record<string, any>;
+      const levels = result.levels.map(({ depth: d }) => ({
+        depth: d, symbols: page[`${d}.symbols`], endpoints: page[`${d}.endpoints`], features: page[`${d}.features`],
+      }));
+      return { target: result.target, resolution: result.resolution, levels, ...(more ? { more } : {}), ...(truncated ? { truncated } : {}) };
+    },
   );
 
   readTool(
