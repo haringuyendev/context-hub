@@ -168,7 +168,10 @@ class Index {
   private typeFor(typeName: string, module: string | undefined, file: string): GSymbol | "none" | "ambiguous" {
     let types = this.types(lastSegment(typeName));
     if (typeName.includes(".")) {
-      const qualified = types.filter((t) => `${t.module}.${t.qualified}`.endsWith(typeName) || t.qualified === typeName);
+      const qualified = types.filter((t) => {
+        const full = `${t.module}.${t.qualified}`;
+        return full === typeName || full.endsWith(`.${typeName}`) || t.qualified === typeName;
+      });
       if (qualified.length) types = qualified;
     }
     if (types.length === 0) return "none";

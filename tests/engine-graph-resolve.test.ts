@@ -287,3 +287,18 @@ describe("resolveEdges", () => {
     expect(edges.every((e) => e.dst.startsWith("Ns7/"))).toBe(true);
   });
 });
+
+describe("qualified receiver types", () => {
+  test("a qualified type name matches on a namespace boundary, so Ns.IRepo is not OtherNs.IRepo", () => {
+    const symbols = [
+      sym("app.cs", "App", "A", "class"),
+      sym("app.cs", "App", "A.Run", "method"),
+      sym("ns.cs", "Ns", "IRepo", "interface"),
+      sym("ns.cs", "Ns", "IRepo.Save", "method"),
+      sym("other.cs", "OtherNs", "IRepo", "interface"),
+      sym("other.cs", "OtherNs", "IRepo.Save", "method"),
+    ];
+    const { edges } = run(symbols, [{ from: "app.cs#A.Run", callee: "Save", receiver: "r", receiverType: "Ns.IRepo" }]);
+    expect(edges).toEqual([{ src: "app.cs#A.Run", dst: "ns.cs#IRepo.Save", kind: "calls", confidence: "high", reason: "receiver-type" }]);
+  });
+});
