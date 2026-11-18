@@ -9,7 +9,7 @@ import { createUser } from "../src/auth";
 import { openDb } from "../src/db";
 import { ingestCodeIndex } from "../src/ingest";
 import { putKnowledge } from "../src/knowledge";
-import { listFeatures } from "../src/queries";
+import { getFeature, listFeatures } from "../src/queries";
 import { createApp } from "../src/server";
 import { deleteSubmission } from "../src/submissions";
 import { syntheticHub, type HubCall } from "./hub-synthetic";
@@ -181,5 +181,104 @@ describe("listFeatures with a query", () => {
     const byCode = listFeatures(h.db, "his", { query: CODE.toLowerCase() }) as { code: string }[];
     expect(byCode.map((f) => f.code)).toContain(CODE);
     expect(all.length).toBeGreaterThanOrEqual(byCode.length);
+  });
+});
+
+describe("hub_feature answers with a summary, sections on request", () => {
+  const SYN = "M01F00001";
+  const SECTIONS = ["handlers", "services", "entities", "migrations", "tests", "reports", "docs", "commits"] as const;
+
+  test("the summary of a feature with 17 endpoints holds all of them in one reply under 4096 bytes", async () => {
+    const hub = syntheticHub({ features: 1, endpointsPerFeature: 17 });
+    const r = await hub.call("hub_feature", { project: "syn", code: SYN });
+    expect(r.isError).toBe(false);
+    expect(Buffer.byteLength(r.text)).toBeLessThan(4096);
+    expect(r.data.more).toBeUndefined();
+    expect(r.data.endpoints).toHaveLength(17);
+    expect(r.data.endpoints[0]).toEqual({ verb: "GET", route: `api/${SYN}/action1` });
+  });
+
+  test("a feature with 44 endpoints fits in one reply", async () => {
+    const hub = syntheticHub({ features: 1, endpointsPerFeature: 44 });
+    const r = await hub.call("hub_feature", { project: "syn", code: SYN });
+    expect(Buffer.byteLength(r.text)).toBeLessThanOrEqual(4096);
+    expect(r.data.more).toBeUndefined();
+    expect(r.data.endpoints).toHaveLength(44);
+  });
+
+  test("counts equal the lengths getFeature returns", async () => {
+    const h = miniHub();
+    const full = getFeature(h.db, "his", CODE) as unknown as Record<string, any[]>;
+    const r = await h.call("hub_feature", { project: "his", code: CODE });
+    expect(r.isError).toBe(false);
+    for (const s of SECTIONS) expect(r.data.counts[s]).toBe(full[s].length);
+    expect(r.data.counts.docs).toBeGreaterThan(0);
+    expect(r.data.endpoints).toHaveLength(full.endpoints.length);
+    expect(r.data.sections).toEqual(["endpoints", ...SECTIONS].filter((s) => full[s].length > 0));
+    expect(r.data.feature.code).toBe(CODE);
+  });
+
+  test("a feature present on three branches of one repo is answered from one branch and names the other two", async () => {
+    const hub = syntheticHub({ features: 1, branchesPerRepo: 3 });
+    const r = await hub.call("hub_feature", { project: "syn", code: SYN });
+    expect(r.data.repos).toEqual([{ repo: "synthetic", branch: "main", other_branches: ["branch-2", "branch-3"] }]);
+  });
+
+  test("the branch asked for wins, then the project default, then the latest", async () => {
+    const hub = syntheticHub({ features: 1, branchesPerRepo: 3 });
+    const branchOf = async (args: object) => (await hub.call("hub_feature", { project: "syn", code: SYN, ...args })).data.repos[0];
+    expect(await branchOf({ branch: "branch-2" })).toEqual({ repo: "synthetic", branch: "branch-2", other_branches: ["branch-3", "main"] });
+    expect((await branchOf({})).branch).toBe("main");
+    expect((await branchOf({ branch: "no-such-branch" })).branch).toBe("branch-3");
+  });
+
+  test("each section pages under 4096 bytes and covers every row once", async () => {
+    const hub = syntheticHub({ features: 1, endpointsPerFeature: 44 });
+    const titles: string[] = [];
+    let args: Record<string, unknown> = { project: "syn", code: SYN, section: "endpoints" };
+    let pages = 0;
+    for (; pages < 50; pages++) {
+      const r = await hub.call("hub_feature", args);
+      expect(r.isError).toBe(false);
+      expect(Buffer.byteLength(r.text)).toBeLessThanOrEqual(4096);
+      const rows = itemsOf(r.data);
+      for (const row of rows) {
+        expect(typeof row.ref).toBe("string");
+        expect(typeof row.at).toBe("string");
+        expect(typeof row.title).toBe("string");
+      }
+      titles.push(...rows.map((x) => x.title));
+      if (!r.data.more) break;
+      expect(r.data.more.tool).toBe("hub_feature");
+      args = r.data.more.args;
+    }
+    expect(pages).toBeGreaterThan(0);
+    expect(titles).toHaveLength(44);
+    expect(new Set(titles).size).toBe(44);
+  });
+
+  test("a doc section row carries a ref that hub_get resolves", async () => {
+    const h = miniHub();
+    const r = await h.call("hub_feature", { project: "his", code: CODE, section: "docs" });
+    const rows = itemsOf(r.data);
+    expect(rows.length).toBeGreaterThan(0);
+    const got = await h.call("hub_get", { ref: rows[0].ref });
+    expect(got.isError).toBe(false);
+    expect(got.data.text).toBeTruthy();
+  });
+
+  test("an unknown section is refused naming the field", async () => {
+    const h = miniHub();
+    const r = await h.call("hub_feature", { project: "his", code: CODE, section: "nonsense" });
+    expect(r.isError).toBe(true);
+    expect(r.data.reason).toBe("invalid_field:section");
+  });
+
+  test("names given by knowledge items appear in the summary", async () => {
+    const h = miniHub();
+    expect((await h.call("hub_feature", { project: "his", code: CODE })).data.feature.names).toBeUndefined();
+    name(h, "Kê đơn thuốc ngoại trú");
+    const r = await h.call("hub_feature", { project: "his", code: CODE });
+    expect(r.data.feature.names).toContain("Kê đơn thuốc ngoại trú");
   });
 });

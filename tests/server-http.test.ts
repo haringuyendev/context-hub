@@ -258,7 +258,8 @@ describe("MCP over /mcp", () => {
     const r = await tool(tokens.ba, "hub_feature", { project: "his", code: "M02F00720" });
     expect(r.isError).toBeFalsy();
     expect(r.data.endpoints.length).toBeGreaterThanOrEqual(1);
-    const src = await tool(tokens.ba, "hub_get", { source: r.data.endpoints[0].source });
+    const rows = await tool(tokens.ba, "hub_feature", { project: "his", code: "M02F00720", section: "endpoints" });
+    const src = await tool(tokens.ba, "hub_get", { ref: (rows.data.items ?? rows.data)[0].ref });
     expect(src.isError).toBeFalsy();
     expect(src.data.text).toContain("CUPrescription");
   });

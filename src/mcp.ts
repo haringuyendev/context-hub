@@ -11,10 +11,10 @@ import { ingestCodeIndex, ingestDocument, ingestSessionNote } from "./ingest.ts"
 import { featureNames } from "./feature-search.ts";
 import { ingestWorkNote } from "./notes.ts";
 import {
-  fileHistory, getFeature, getSource, getSymbol, impact, isEmpty, listFeatures, listProjects, logTool, repoState, search, timeline,
+  featureSection, featureSummary, fileHistory, getSource, getSymbol, impact, isEmpty, isFeatureSection, listFeatures, listProjects, logTool, repoState, search, timeline,
 } from "./queries.ts";
 import { empty, findProject } from "./queries/common.ts";
-import { decodeCursor, pageItems } from "./reply.ts";
+import { decodeCursor, pageItems, pageObject } from "./reply.ts";
 import { atOf, decodeRef, encodeRef } from "./ref.ts";
 
 export const INSTRUCTIONS = [
@@ -206,9 +206,29 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_feature",
-    "Mọi thứ hub biết về một mã tính năng: endpoint, handler, service, entity, migration, test, report, tài liệu, commit, mỗi mục có source.",
-    { project, code: z.string().describe("mã tính năng, ví dụ M02F00720 (lấy từ hub_features)"), branch },
-    ({ project: p, code, branch: b }) => getFeature(db, p, code, b),
+    "Tóm tắt một mã tính năng: tên, repo và nhánh đã đọc (other_branches là nhánh khác cũng có tính năng này), mọi endpoint (verb, route), số lượng từng mục và sections có dữ liệu. "
+      + "Muốn xem chi tiết một mục (endpoints, handlers, services, entities, migrations, tests, reports, docs, commits) thì gọi lại với section; mỗi dòng có ref (đọc bằng hub_get) và at (để dẫn nguồn). Kết quả dài chia trang theo cursor.",
+    {
+      project,
+      code: z.string().describe("mã tính năng, ví dụ M02F00720 (lấy từ hub_features)"),
+      branch,
+      section: z.string().optional().describe("một trong endpoints, handlers, services, entities, migrations, tests, reports, docs, commits; bỏ trống = bản tóm tắt"),
+      cursor: z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more"),
+    },
+    ({ project: p, code, branch: b, section, cursor }) => {
+      const start = decodeCursor("hub_feature", cursor);
+      if (section !== undefined && !isFeatureSection(section)) throw new HttpError(422, "invalid_field:section");
+      const call = { tool: "hub_feature", args: { project: p, code, branch: b, ...(section ? { section } : {}) } };
+      if (section === undefined) {
+        const summary = featureSummary(db, p, code, b);
+        if (isEmpty(summary)) return summary;
+        const { endpoints, ...rest } = summary;
+        return pageObject(rest, { endpoints }, call, start);
+      }
+      const rows = featureSection(db, p, code, section, b);
+      if (isEmpty(rows)) return rows;
+      return pageItems(rows, call, start);
+    },
   );
 
   readTool(
