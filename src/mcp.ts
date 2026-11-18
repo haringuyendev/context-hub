@@ -96,6 +96,7 @@ function requireField<T>(args: Record<string, unknown>, name: string): T {
 
 const branch = z.string().optional().describe("nhánh git; bỏ trống = nhánh mặc định của project");
 const project = z.string().describe("slug của project (xem hub_projects)");
+const cursor = z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more");
 const sourceSchema = z.object({
   submission_id: z.number().int(),
   repo: z.string().optional(),
@@ -306,8 +307,14 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
       author: z.string().optional().describe("tên user hub hoặc một phần tên tác giả commit"),
       feature: z.string().optional().describe("mã tính năng"),
       since: z.string().optional().describe("từ ngày, ví dụ 2026-10-01"),
+      cursor,
     },
-    ({ project: p, author, feature, since }) => timeline(db, p, { author, feature, since }),
+    ({ project: p, author, feature, since, cursor: c }) => {
+      const start = decodeCursor("hub_timeline", c);
+      const result = timeline(db, p, { author, feature, since });
+      if (isEmpty(result)) return result;
+      return pageObject({}, { submissions: result.submissions, commits: result.commits }, { tool: "hub_timeline", args: { project: p, author, feature, since } }, start);
+    },
   );
 
   readTool(
@@ -326,15 +333,27 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
   readTool(
     "hub_state",
     "Tình trạng một repo trong hub: index đang có (commit, độ cũ), tối đa ba ghi chú làm dở gần nhất, các phiên chỉ có ghi chú tự động và tối đa năm mục tri thức đang hiệu lực (knowledge, chỉ tiêu đề; đọc đủ bằng hub_get). Gọi khi bắt đầu làm việc ở một repo.",
-    { project, repo: z.string().describe("tên repo trong project"), branch },
-    ({ project: p, repo, branch: b }) => repoState(db, p, repo, b ?? findProject(db, p)?.default_branch ?? ""),
+    { project, repo: z.string().describe("tên repo trong project"), branch, cursor },
+    ({ project: p, repo, branch: b, cursor: c }) => {
+      const start = decodeCursor("hub_state", c);
+      const result = repoState(db, p, repo, b ?? findProject(db, p)?.default_branch ?? "");
+      if (isEmpty(result)) return result;
+      const { notes, knowledge, unwritten, ...base } = result;
+      return pageObject(base, { notes, ...(knowledge ? { knowledge } : {}), unwritten }, { tool: "hub_state", args: { project: p, repo, branch: b } }, start);
+    },
   );
 
   readTool(
     "hub_file",
     "Hub biết gì về một file của repo: ghi chú nhắc tới file, mục tri thức tham chiếu file (knowledge, có dấu stale), commit đã sửa file, tính năng và symbol trong file. Gọi trước khi sửa file.",
-    { project, repo: z.string().describe("tên repo trong project"), path: z.string().describe("đường dẫn file tính từ gốc repo") },
-    ({ project: p, repo, path }) => fileHistory(db, p, repo, path),
+    { project, repo: z.string().describe("tên repo trong project"), path: z.string().describe("đường dẫn file tính từ gốc repo"), cursor },
+    ({ project: p, repo, path, cursor: c }) => {
+      const start = decodeCursor("hub_file", c);
+      const result = fileHistory(db, p, repo, path);
+      if (isEmpty(result)) return result;
+      const { notes, knowledge, commits, features, symbols, ...base } = result;
+      return pageObject(base, { notes, ...(knowledge ? { knowledge } : {}), commits, features, symbols }, { tool: "hub_file", args: { project: p, repo, path } }, start);
+    },
   );
 
   tool(

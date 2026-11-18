@@ -115,3 +115,100 @@ describe("hub_symbol and hub_impact reply cap", () => {
     expect(got.data.text).toContain("BODY-MARK");
   });
 });
+
+const NOTE_REFS = { files: ["Big.cs"], symbols: [], features: [], tickets: [] };
+const longNote = (tag: string, size: number, fill = "x") => ({
+  project: "syn", repo: "synthetic", branch: "main", commit: "c1", session_id: `s-${tag}`, refs: NOTE_REFS,
+  sections: { doing: `${tag} ` + fill.repeat(size), done: "d", decisions: "d", abandoned: "a", pointers: "p", next: "n" },
+});
+const bigFileSymbols = (n: number): Sym[] => Array.from({ length: n }, (_, i) => ({
+  id: `Big.cs#Big.Member${i}`, kind: "method", name: `Member${i}`, container: "Big", signature: `void Member${i}()`, attributes: [], loc: { file: "Big.cs", line: i + 1 },
+}));
+
+describe("hub_timeline, hub_state and hub_file reply cap", () => {
+  test("a small state is byte-for-byte what GET /api/state returns", async () => {
+    const { call, app, token } = syntheticHub();
+    await call("hub_note", longNote("a", 20));
+    const viaMcp = await call("hub_state", { project: "syn", repo: "synthetic", branch: "main" });
+    const http = await app.fetch(new Request("http://hub/api/state?project=syn&repo=synthetic&branch=main", { headers: { authorization: `Bearer ${token}` } }));
+    expect(viaMcp.text).toBe(await http.text());
+    expect(viaMcp.data.more).toBeUndefined();
+  });
+
+  test("a state with three long notes comes in pages and no note is cut unless it alone exceeds the cap", async () => {
+    const { call } = syntheticHub();
+    for (const t of ["a", "b", "c"]) await call("hub_note", longNote(t, 1500));
+    const pages = await pagesOf(call, "hub_state", { project: "syn", repo: "synthetic", branch: "main" });
+    expect(pages.length).toBeGreaterThan(1);
+    for (const p of pages) {
+      expect(bytes(p.text)).toBeLessThanOrEqual(MAX_REPLY_BYTES);
+      expect(p.data.truncated).toBeUndefined();
+      expect(p.data.repo).toBe("synthetic");
+    }
+    const notes = pages.flatMap((p) => p.data.notes);
+    expect(notes).toHaveLength(3);
+    expect(new Set(notes.map((n: { id: number }) => n.id)).size).toBe(3);
+    for (const n of notes) expect(n.sections.doing.length).toBeGreaterThan(1500);
+  });
+
+  test("one note larger than the cap comes alone, marked truncated", async () => {
+    const { call } = syntheticHub();
+    await call("hub_note", longNote("huge", 1900, "ế"));
+    const r = await call("hub_state", { project: "syn", repo: "synthetic", branch: "main" });
+    expect(bytes(r.text)).toBeLessThanOrEqual(MAX_REPLY_BYTES);
+    expect(r.data.truncated).toBe(true);
+    expect(r.data.notes).toHaveLength(1);
+    expect(r.data.notes[0].sections.doing.startsWith("huge ế")).toBe(true);
+  });
+
+  test("a timeline cursor continues from submissions into commits without repeating", async () => {
+    const commits = Array.from({ length: 40 }, (_, i) => ({
+      hash: `h${String(i).padStart(3, "0")}`, date: `2026-10-${String((i % 28) + 1).padStart(2, "0")}T00:00:00Z`, author: "An",
+      message: `commit message number ${i} with some padding text`, features: [], jira: [], files: ["Big.cs"],
+    }));
+    const { call } = syntheticHub({ index: { commits } });
+    for (let i = 0; i < 30; i++) await call("hub_note", { ...longNote(`n${i}`, 60), session_id: `sess-${i}` });
+    const pages = await pagesOf(call, "hub_timeline", { project: "syn" });
+    expect(pages.length).toBeGreaterThan(1);
+    for (const p of pages) expect(bytes(p.text)).toBeLessThanOrEqual(MAX_REPLY_BYTES);
+    const subs = pages.flatMap((p) => p.data.submissions.map((s: { id: number }) => s.id));
+    const hashes = pages.flatMap((p) => p.data.commits.map((c: { hash: string }) => c.hash));
+    expect(subs.length).toBe(31); // 30 notes and the code index
+    expect(new Set(subs).size).toBe(subs.length);
+    expect(hashes.length).toBe(40);
+    expect(new Set(hashes).size).toBe(40);
+    expect(pages.some((p) => p.data.submissions.length > 0 && p.data.commits.length > 0)).toBe(true);
+  });
+
+  test("hub_file pages its commits and symbols", async () => {
+    const commits = Array.from({ length: 10 }, (_, i) => ({
+      hash: `f${i}`, date: `2026-10-0${i}T00:00:00Z`, author: "An", message: "m".repeat(200), features: [], jira: [], files: ["Big.cs"],
+    }));
+    const { call } = syntheticHub({ index: { commits, symbols: bigFileSymbols(150) } });
+    const pages = await pagesOf(call, "hub_file", { project: "syn", repo: "synthetic", path: "Big.cs" });
+    expect(pages.length).toBeGreaterThan(1);
+    for (const p of pages) {
+      expect(bytes(p.text)).toBeLessThanOrEqual(MAX_REPLY_BYTES);
+      expect(p.data.path).toBe("Big.cs");
+    }
+    expect(pages.flatMap((p) => p.data.commits)).toHaveLength(10);
+    const names = pages.flatMap((p) => p.data.symbols.map((s: { name: string }) => s.name));
+    expect(names).toHaveLength(150);
+    expect(new Set(names).size).toBe(150);
+  });
+
+  test("every page of the three tools is at most 4096 bytes", async () => {
+    const { call } = syntheticHub({ index: { symbols: bigFileSymbols(200) } });
+    for (let i = 0; i < 40; i++) await call("hub_note", { ...longNote(`e${i}`, 1900), session_id: `e-${i}` });
+    const runs = [
+      ["hub_timeline", { project: "syn" }],
+      ["hub_state", { project: "syn", repo: "synthetic", branch: "main" }],
+      ["hub_file", { project: "syn", repo: "synthetic", path: "Big.cs" }],
+    ] as const;
+    for (const [name, args] of runs) {
+      const pages = await pagesOf(call, name, args);
+      expect(pages.length).toBeGreaterThan(1);
+      for (const p of pages) expect(bytes(p.text)).toBeLessThanOrEqual(MAX_REPLY_BYTES);
+    }
+  });
+});
