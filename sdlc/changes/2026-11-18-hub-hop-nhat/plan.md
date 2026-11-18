@@ -129,11 +129,11 @@ Lát 2–4:
 - Produces: `decideBash(command: string): { allow: true } | { allow: false; reason: string }`; khi chạy như script, đọc JSON hook `PreToolUse` của Claude Code từ stdin và in quyết định từ chối theo đúng dạng ghi trong `docs/hook-contract.md` (mục Claude Code), còn lại thoát 0 không in gì.
 - Lệnh con chỉ đọc: `log`, `show`, `diff`, `status`, `branch` (không kèm tham số tạo hay xóa), `ls-files`, `grep`, `blame`, `rev-parse`, `shortlog`, `describe`.
 
-- [ ] **Step 1: Viết test thất bại**: `allows git log`; `allows git -C <path> log and git --no-pager -c k=v show`; `denies git -C <path> push`; `denies a write hidden after && ; | or inside $( )`; `denies git branch -D`; `leaves a command without git alone`; `the script prints a deny decision for a write and nothing for a read`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/bench-guard.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết `bench/guard-git.ts`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/bench-guard.test.ts && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add bench tests && git commit -m "feat(bench): read-only git guard hook"`.
+- [x] **Step 1: Viết test thất bại**: `allows git log`; `allows git -C <path> log and git --no-pager -c k=v show`; `denies git -C <path> push`; `denies a write hidden after && ; | or inside $( )`; `denies git branch -D`; `leaves a command without git alone`; `the script prints a deny decision for a write and nothing for a read`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/bench-guard.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết `bench/guard-git.ts`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/bench-guard.test.ts && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add bench tests && git commit -m "feat(bench): read-only git guard hook"`.
 
 ### Task 3: Cấu hình và đọc luồng kết quả
 
