@@ -163,11 +163,11 @@ Lát 2–4:
 - Produces: `type Question = { key: string; text: string; expected?: string[] }`; `loadQuestions(path: string): Question[]`; `runBench(opts: { questionsFile: string; outDir: string; cwd: string; runs?: number; agents: Agent[]; configs: ConfigName[]; spawn?: (cmd: string[], env: Record<string, string>, cwd: string) => Promise<{ stdout: string; code: number; seconds: number }> }): Promise<string>` (trả bảng); dòng lệnh `bun bench/run.ts --questions <file> --out <dir> --cwd <dir> [--runs 3] [--agents claude,codex] [--configs none,hub,real]`.
 - `bench/sample-questions.json`: ba câu trên `tests/fixtures/mini-his` với đáp án `POST api/M02F00720/CUPrescription`, `GET api/M02F00720/GetPrescription`, `M02_Prescription`, `GET api/IAMF40030/GetUsers`.
 
-- [ ] **Step 1: Viết test thất bại** (dùng `spawn` giả in luồng mẫu): `reads questions from a file outside the repository`; `runs every question the asked number of times for each agent and configuration`; `writes the raw output of each run under the output directory`; `the default number of runs is 3`; `the table has one row per agent, configuration and question`; `the sample question file parses and every question has an answer key`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/bench-run.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết `bench/run.ts`, file câu hỏi mẫu và `bench/README.md`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/bench-run.test.ts && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add bench tests && git commit -m "feat(bench): runner and sample question set"`.
+- [x] **Step 1: Viết test thất bại** (dùng `spawn` giả in luồng mẫu): `reads questions from a file outside the repository`; `runs every question the asked number of times for each agent and configuration`; `writes the raw output of each run under the output directory`; `the default number of runs is 3`; `the table has one row per agent, configuration and question`; `the sample question file parses and every question has an answer key`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/bench-run.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết `bench/run.ts`, file câu hỏi mẫu và `bench/README.md`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/bench-run.test.ts && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add bench tests && git commit -m "feat(bench): runner and sample question set"`.
 
 ### Task 5: Trần câu trả lời, phân trang, con trỏ
 
