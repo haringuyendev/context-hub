@@ -159,6 +159,23 @@ app.get("/users/:id", listUsers);
     ]);
   });
 
+  test("a Router with no recognised mount is dropped, an express() app keeps its local path, middleware mounts are read", () => {
+    const routerFile = `import { Router } from "express";
+export const r = Router();
+r.get("/x", (req, res) => { res.send(1); });
+`;
+    const mounted = (mount: string) =>
+      contextOf({
+        "src/app.ts": `import express from "express";\nimport { r } from "./r";\nconst app = express();\n${mount}\napp.get("/self", (req, res) => { res.send(1); });\n`,
+        "src/r.ts": routerFile,
+      });
+    const got = (mount: string) => keys(extractor("express").routes(mounted(mount)));
+    expect(got('app.use("/api", r);')).toEqual(["GET /api/x", "GET /self"]);
+    expect(got('app.use("/api", auth, r);')).toEqual(["GET /api/x", "GET /self"]);
+    expect(got('app.use("/api", require("./r"));')).toEqual(["GET /self"]);
+    expect(got("")).toEqual(["GET /self"]);
+  });
+
   test("a NestJS controller and its method decorators yield routes", () => {
     const ctx = contextOf(fixture(TS));
     expect(extractor("nest").detect(ctx.files!, ctx.read)).toBe(true);
@@ -176,6 +193,15 @@ app.get("/users/:id", listUsers);
       { verb: "GET", path: "/api/patients", handler: "app/api/patients/route.ts#GET", framework: "next" },
       { verb: "POST", path: "/api/patients", handler: "app/api/patients/route.ts#POST", framework: "next" },
     ]);
+  });
+
+  test("a file named myroute.ts under app/api is not a Next.js route file", () => {
+    const ctx = contextOf({
+      "app/api/myroute.ts": "export async function GET() { return 1; }\n",
+      "app/api/ok/route.ts": "export async function GET() { return 1; }\n",
+      "app/route.ts": "export async function GET() { return 1; }\n",
+    });
+    expect(keys(extractor("next").routes(ctx))).toEqual(["GET /", "GET /api/ok"]);
   });
 
   test("a route built from a non-constant string is dropped", () => {
@@ -287,11 +313,30 @@ describe("data entities", () => {
       src: "HIS.Server/Service/M02/M02F00720Service.cs#M02F00720Service.Save",
       dst: entity.id,
       kind: "uses_entity",
-      confidence: "high",
-      reason: "declared",
+      confidence: "low",
+      reason: "name-unique-guess",
     });
     // the entity's own members do not "use" it
     expect(edges.some((e) => e.src.startsWith(entity.id))).toBe(false);
+  });
+
+  test("an entity named only in a string or a comment gets no edge", () => {
+    const ctx = contextOf({
+      "Data/Shop.cs": `namespace Shop.Data {
+  public class Invoice { public int Id { get; set; } }
+  public class Ctx : DbContext { public DbSet<Invoice> Rows { get; set; } }
+}`,
+      "Svc/Billing.cs": `namespace Shop.Svc {
+  public class Billing {
+    public string Label() { return "Invoice"; }
+    public int Note() { // Invoice is created elsewhere
+      /* Invoice */ return 1;
+    }
+    public object Make() { return new Invoice(); }
+  }
+}`,
+    });
+    expect(entityGraph(ctx).edges.map((e) => e.src)).toEqual(["Svc/Billing.cs#Billing.Make"]);
   });
 
   test("a class held by a DbSet is an entity and a symbol that touches the DbSet uses it", () => {
@@ -321,8 +366,8 @@ describe("data entities", () => {
       src: "src/services/order-service.ts#OrderService.create",
       dst: "prisma/schema.prisma#Order",
       kind: "uses_entity",
-      confidence: "high",
-      reason: "declared",
+      confidence: "low",
+      reason: "name-unique-guess",
     });
   });
 

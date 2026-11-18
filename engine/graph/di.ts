@@ -1,5 +1,6 @@
 import { paramTypes, splitTopLevel } from "../extract/util.ts";
 import type { TsParseResult } from "../typescript.ts";
+import { qualifiedMatches, visibleType } from "./resolve.ts";
 import { resolveSpec, type EntryCtx } from "./route-path.ts";
 import type { GEdge, GSymbol } from "./types.ts";
 
@@ -47,19 +48,9 @@ export function typeFinder(ctx: EntryCtx): TypeFinder {
 
   return (typeName, fromFile) => {
     const name = bareType(typeName);
-    let types = byName.get(lastSegment(name)) ?? [];
-    if (name.includes(".")) {
-      const exact = types.filter((t) => {
-        const full = `${t.module}.${t.qualified}`;
-        return full === name || full.endsWith(`.${name}`) || t.qualified === name;
-      });
-      if (exact.length) types = exact;
-    }
+    const types = qualifiedMatches(byName.get(lastSegment(name)) ?? [], name);
     if (types.length <= 1) return types[0];
-    const visible = visibleModules(fromFile);
-    const imported = importedFiles(fromFile, lastSegment(name));
-    const narrowed = types.filter((t) => t.file === fromFile || visible.has(t.module) || imported.has(t.file));
-    return narrowed.length === 1 ? narrowed[0] : undefined;
+    return visibleType(types, visibleModules(fromFile), importedFiles(fromFile, lastSegment(name)), fromFile);
   };
 }
 

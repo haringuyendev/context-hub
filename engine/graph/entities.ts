@@ -8,6 +8,8 @@ import type { GEdge, GEntity } from "./types.ts";
 const DBSET = /\bDbSet\s*<\s*([\w.]+)\s*>/;
 const PRISMA_MODEL = /^\s*model\s+(\w+)\s*\{/;
 const IDENTIFIER = /[A-Za-z_]\w*/g;
+/** Comments and string literals, which name things without using them. */
+const NOISE = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|@"(?:[^"]|"")*"|\$?"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`/g;
 const CALLABLE = new Set(["method", "ctor", "function"]);
 
 type Found = GEntity & { names: Set<string> };
@@ -76,7 +78,7 @@ function usesEntity(ctx: EntryCtx, entities: Found[]): GEdge[] {
   const edges: GEdge[] = [];
   for (const s of ctx.symbols) {
     if (!CALLABLE.has(s.kind)) continue;
-    const text = lines(s.file).slice(s.line - 1, s.end_line).join("\n");
+    const text = lines(s.file).slice(s.line - 1, s.end_line).join("\n").replace(NOISE, " ");
     const hit = new Set<string>();
     for (const token of text.match(IDENTIFIER) ?? []) {
       const list = owners.get(token);
@@ -84,7 +86,7 @@ function usesEntity(ctx: EntryCtx, entities: Found[]): GEdge[] {
       const entity = list[0]!;
       if (hit.has(entity.id) || s.id === entity.id || s.id.startsWith(`${entity.id}.`)) continue;
       hit.add(entity.id);
-      edges.push({ src: s.id, dst: entity.id, kind: "uses_entity", confidence: "high", reason: "declared" });
+      edges.push({ src: s.id, dst: entity.id, kind: "uses_entity", confidence: "low", reason: "name-unique-guess" });
     }
   }
   return edges;

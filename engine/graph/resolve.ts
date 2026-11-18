@@ -55,6 +55,22 @@ const lastSegment = (name: string): string => name.replace(/<.*$/s, "").split(".
 const fileOf = (id: string): string => id.slice(0, id.indexOf("#"));
 const withoutExt = (path: string): string => path.replace(/\.(d\.)?[cm]?[jt]sx?$/, "");
 
+/** The types a possibly qualified name can mean: those matching on a namespace boundary, else all of them. */
+export function qualifiedMatches(types: GSymbol[], typeName: string): GSymbol[] {
+  if (!typeName.includes(".")) return types;
+  const qualified = types.filter((t) => {
+    const full = `${t.module}.${t.qualified}`;
+    return full === typeName || full.endsWith(`.${typeName}`) || t.qualified === typeName;
+  });
+  return qualified.length ? qualified : types;
+}
+
+/** The single type left after keeping those in a visible module, an imported file or `fromFile`; undefined otherwise. */
+export function visibleType(types: GSymbol[], visibleModules: Set<string>, importedFiles: Set<string>, fromFile?: string): GSymbol | undefined {
+  const narrowed = types.filter((t) => visibleModules.has(t.module) || importedFiles.has(t.file) || t.file === fromFile);
+  return narrowed.length === 1 ? narrowed[0] : undefined;
+}
+
 class Index {
   private byId = new Map<string, GSymbol>();
   private byName = new Map<string, GSymbol[]>();
@@ -166,19 +182,11 @@ class Index {
    * single one left after keeping types in visible namespaces or imported files.
    */
   private typeFor(typeName: string, module: string | undefined, file: string): GSymbol | "none" | "ambiguous" {
-    let types = this.types(lastSegment(typeName));
-    if (typeName.includes(".")) {
-      const qualified = types.filter((t) => {
-        const full = `${t.module}.${t.qualified}`;
-        return full === typeName || full.endsWith(`.${typeName}`) || t.qualified === typeName;
-      });
-      if (qualified.length) types = qualified;
-    }
+    const types = qualifiedMatches(this.types(lastSegment(typeName)), typeName);
     if (types.length === 0) return "none";
     if (types.length === 1) return types[0]!;
-    const visible = this.visibleModules(module, file);
-    const narrowed = types.filter((t) => visible.has(t.module) || this.importedFiles(file, t.name).has(t.file));
-    return narrowed.length === 1 ? narrowed[0]! : "ambiguous";
+    const imported = new Set(this.importedFiles(file, types[0]!.name).keys());
+    return visibleType(types, this.visibleModules(module, file), imported) ?? "ambiguous";
   }
 
   /** Supertypes of a type that resolve to exactly one symbol from the type's own module and file. */

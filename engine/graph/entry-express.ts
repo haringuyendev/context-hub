@@ -2,12 +2,12 @@ import type { TsParseResult } from "../typescript.ts";
 import { joinRoute, lineAt, normalizeRoute, resolveSpec, type EntryCtx, type EntryExtractor } from "./route-path.ts";
 import type { GRoute } from "./types.ts";
 
-const ROUTER_DECL = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+)?=\s*(?:express\s*\(\s*\)|(?:express\.)?Router\s*\()/g;
+const ROUTER_DECL = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+)?=\s*(express\s*\(\s*\)|(?:express\.)?Router\s*\()/g;
 const VERB_CALL = /\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete)\(\s*(?:(["'])((?:(?!\3).)*)\3|`([^`$]*)`)/g;
 const IDENT = "[A-Za-z_$][\\w$]*";
-const MOUNT_CONST = new RegExp(`\\b(${IDENT})\\.use\\(\\s*(?:(["'])((?:(?!\\2).)*)\\2|\`([^\`$]*)\`)\\s*,\\s*(${IDENT})\\s*\\)`, "g");
+const MOUNT_CONST = new RegExp(`\\b(${IDENT})\\.use\\(\\s*(?:(["'])((?:(?!\\2).)*)\\2|\`([^\`$]*)\`)\\s*,\\s*(?:[^,()]+,\\s*)*(${IDENT})\\s*\\)`, "g");
 const MOUNT_BARE = new RegExp(`\\b(${IDENT})\\.use\\(\\s*(${IDENT})\\s*\\)`, "g");
-const MOUNT_DYNAMIC = new RegExp(`\\b(${IDENT})\\.use\\(\\s*[^"'\`\\s)][^,()]*,\\s*(${IDENT})\\s*\\)`, "g");
+const MOUNT_DYNAMIC = new RegExp(`\\b(${IDENT})\\.use\\(\\s*[^"'\`\\s)][^,()]*,\\s*(?:[^,()]+,\\s*)*(${IDENT})\\s*\\)`, "g");
 const MAX_DEPTH = 8;
 
 type Call = { receiver: string; verb: string; path: string; line: number; end: number; handler?: string };
@@ -24,15 +24,17 @@ export const express: EntryExtractor = {
   routes(ctx) {
     const files = new Set(ctx.parsed.keys());
     const routers = new Map<string, Set<string>>();
+    const apps = new Set<string>(); // `express()` apps: their routes keep the local path, a `Router()` needs a recognised mount
     for (const file of files) {
       if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
-      const names = [...ctx.read(file).matchAll(ROUTER_DECL)].map((m) => m[1]!);
-      if (names.length) routers.set(file, new Set(names));
+      const decls = [...ctx.read(file).matchAll(ROUTER_DECL)];
+      for (const d of decls) if (/^express\s*\(/.test(d[2]!)) apps.add(keyOf({ file, name: d[1]! }));
+      if (decls.length) routers.set(file, new Set(decls.map((d) => d[1]!)));
     }
     const mounts = mountsOf(ctx, routers, files);
     const prefixesOf = (node: Node, depth = 0): (string | null)[] => {
       const parents = mounts.filter((m) => keyOf(m.child) === keyOf(node));
-      if (parents.length === 0) return [""];
+      if (parents.length === 0) return apps.has(keyOf(node)) ? [""] : [null];
       if (depth >= MAX_DEPTH) return [null];
       return parents.flatMap((m) => prefixesOf(m.parent, depth + 1).map((p) => (p === null || m.prefix === null ? null : joinRoute(p, m.prefix))));
     };
