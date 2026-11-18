@@ -122,3 +122,34 @@ describe("bench git guard fail-closed", () => {
     expect(out.hookSpecificOutput.permissionDecision).toBe("deny");
   });
 });
+
+describe("bench git guard round 2", () => {
+  const denied = (cmds: string[]) => {
+    for (const cmd of cmds) expect([cmd, decideBash(cmd).allow]).toEqual([cmd, false]);
+  };
+
+  test("an env-var prefix before git is refused", () => {
+    denied([
+      "GIT_EXTERNAL_DIFF='git push' git diff",
+      "GIT_PAGER='git push' git log",
+      "GIT_SSH_COMMAND='git push' git log",
+      "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0='git push' git log",
+      "FOO=1 git log",
+    ]);
+  });
+
+  test("a substitution inside a git command line is refused", () => {
+    denied([
+      "git log $(echo --output=/tmp/x)",
+      "git log `echo --output=/tmp/x`",
+      'git log "$(echo --output=/tmp/x)"',
+      "git diff <(echo x)",
+      "git log $(echo a) b",
+    ]);
+  });
+
+  test("an option-looking word after -- stays allowed", () => {
+    expect(decideBash("git log -- --output=x").allow).toBe(true);
+    expect(decideBash("git log && echo $(date)").allow).toBe(true);
+  });
+});

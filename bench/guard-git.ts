@@ -16,8 +16,11 @@ const BRANCH_WITH_VALUE = new Set(["--contains", "--no-contains", "--merged", "-
 const FORBIDDEN_LONG = ["--output", "--ext-diff", "--textconv", "--open-files-in-pager"];
 
 /** Split into command segments, each a list of tokens; quotes group, `$(`, backticks and operators split. */
-function segments(command: string): string[][] {
-  const out: string[][] = [];
+type Segment = { tokens: string[]; cut: boolean }; // cut: a substitution starts or ends inside this segment
+
+function segments(command: string): Segment[] {
+  const out: Segment[] = [];
+  let cut = false;
   let tokens: string[] = [];
   let word = "";
   let hasWord = false;
@@ -31,8 +34,9 @@ function segments(command: string): string[][] {
   };
   const endSegment = () => {
     endWord();
-    if (tokens.length) out.push(tokens);
+    if (tokens.length) out.push({ tokens, cut });
     tokens = [];
+    cut = false;
   };
   for (let i = 0; i < command.length; i++) {
     const ch = command[i]!;
@@ -45,11 +49,13 @@ function segments(command: string): string[][] {
       const closingBacktick = ch === "`" && backtickResume !== null;
       if (closingBacktick) {
         endSegment();
+        cut = true;
         if (backtickResume) quote = '"';
         backtickResume = null;
         continue;
       }
       const inDouble = quote === '"';
+      cut = true;
       endSegment();
       if (ch === "`") {
         backtickResume = inDouble;
@@ -61,8 +67,15 @@ function segments(command: string): string[][] {
       }
       continue;
     }
+    if (ch === "(" && quote === null && (command[i - 1] === "<" || command[i - 1] === ">")) {
+      cut = true; // process substitution
+      endSegment();
+      resume.push(false);
+      continue;
+    }
     if (ch === ")" && resume.length) {
       endSegment();
+      cut = true;
       if (resume.pop()) quote = '"';
       continue;
     }
@@ -147,13 +160,17 @@ function checkGitArgs(args: string[]): Decision {
 /** True when any token carries the word `git` (also inside a quoted script or substitution text). */
 const mentionsGit = (tokens: string[]) => tokens.some((t) => t.split(/[\s;&|()`$"'{}<>=]+/).some((p) => basename(p) === "git"));
 
-function checkSegment(tokens: string[]): Decision {
+function checkSegment({ tokens, cut }: Segment): Decision {
   let i = 0;
   while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i]!)) i++;
   const head = tokens[i];
   if (head === undefined) return { allow: true };
   if (/[$*?[~]/.test(head)) return deny("command name built from a variable or glob is refused");
-  if (basename(head) === "git") return checkGitArgs(tokens.slice(i + 1));
+  if (basename(head) === "git") {
+    if (i > 0) return deny("an environment assignment before git is refused (GIT_PAGER, GIT_EXTERNAL_DIFF... run programs)");
+    if (cut) return deny("git with a substitution among its words is refused");
+    return checkGitArgs(tokens.slice(1));
+  }
   if (mentionsGit(tokens)) return deny("git may only appear as the command itself, not behind a wrapper, keyword, or script");
   return { allow: true };
 }
