@@ -3,7 +3,7 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: build
-next: build tiếp Task 11 (đang chạy) rồi Task 12–17; Task 18 cần Hai cho khởi động lại hub thật; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
+next: build tiếp Task 13 (đang chạy) rồi 14–17; Task 18 cần Hai cho khởi động lại hub thật; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
 blocked_by:
 test_lock: false
 approvals:
@@ -94,3 +94,6 @@ links: {}
 - Rủi ro: test plugin-latency đôi khi đỏ khi chạy chung cả bộ (máy tải), chạy riêng pass; Task 18 đụng hub thật của Hai, sẽ hỏi trước.
 - Cập nhật: Task 6–9 xong và qua review (hub_projects gọn; tách từ + bảng tìm kiếm tính năng; tên gọi từ mục tri thức; hub_features tra từ khóa có phân trang). Commits đến 4281954; plan đã tick Task 1–9. Task 10 đang chạy. Flake thêm: plugin-hooks "rebuilds when the index is older than HEAD" (đỏ khi chạy chung, pass khi chạy riêng).
 - Cập nhật: Task 10 xong (ref ngắn, hub_get theo ref; f67d709). Task 11 đang chạy. Ruling: thêm `tests/server-http.test.ts:272` vào danh sách khẳng định được phép đổi (mâu thuẫn trực tiếp R13 do trang hóa hub_search), commit ece4438 — Hai có thể bác, sửa lại một dòng.
+
+### 2026-11-19 — Hai + Claude (build, tiếp)
+- Task 11 (hub_search gọn, 28d17f6) và Task 12 (hub_feature tóm tắt trước, c736c76) xong, qua review; plan tick tới Task 12. Full suite sau Task 12: 789 pass / 0 fail. Task 13 đang chạy.
