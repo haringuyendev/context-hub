@@ -367,11 +367,11 @@ Lát 2–4:
 - Consumes: mọi tham số mới của Task 6–15.
 - Produces: `tools/list` nhỏ hơn hoặc bằng 11.005 byte (70% của 15.722). Giữ các cụm từ test đang ghim: "ambiguous", "candidates", "notes" trong mô tả `hub_symbol`; "hub chưa có thông tin này" trong mọi tool đọc; `INSTRUCTIONS` đúng 11 dòng với "hub chưa có thông tin này", "Gợi ý task cho dev", "resolution: by-name", "có thể", "hub_features", "hub_state", "hub_file", "hub_note". Mô tả nói: câu trả lời tối đa khoảng 4 KB, còn nữa thì gọi lại đúng `more`; tra tính năng bằng `hub_features` rồi `hub_feature`; đọc nguồn bằng `hub_get` với `ref`.
 
-- [ ] **Step 1: Bỏ `todo` ở test kích thước; viết thêm test thất bại** `an empty answer of each read tool gives a reason`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-tools-size.test.ts`. Expected: FAIL, kích thước lớn hơn 11.005 byte.
-- [ ] **Step 3: Rút gọn mô tả và sửa tài liệu.** `plugin/` đang chạy trong phiên Claude Code của anh Hai: chỉ sửa file skill, không để file dở dang.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS, không còn todo.
-- [ ] **Step 5: Commit.** Run: `git add src tests plugin README.md docs && git commit -m "docs: shorter tool descriptions; replies, refs and paging documented"`.
+- [x] **Step 1: Bỏ `todo` ở test kích thước; viết thêm test thất bại** `an empty answer of each read tool gives a reason`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-tools-size.test.ts`. Expected: FAIL, kích thước lớn hơn 11.005 byte.
+- [x] **Step 3: Rút gọn mô tả và sửa tài liệu.** `plugin/` đang chạy trong phiên Claude Code của anh Hai: chỉ sửa file skill, không để file dở dang.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS, không còn todo.
+- [x] **Step 5: Commit.** Run: `git add src tests plugin README.md docs && git commit -m "docs: shorter tool descriptions; replies, refs and paging documented"`.
 
 ### Task 17: Kiểm cuối trong repo
 
