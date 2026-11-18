@@ -2,9 +2,9 @@
 change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
-stage: plan
-next: Hai đọc và duyệt plan.md, chọn cách thực thi (subagent-driven hoặc inline) → ai-native-sdlc:worktree → build
-blocked_by: Hai (duyệt plan)
+stage: spec
+next: builder check xong → Hai duyệt spec sửa đổi (lát 0–4) → ai-native-sdlc:plan viết lại plan.md
+blocked_by: Hai (duyệt spec sửa đổi)
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-18 }
@@ -73,3 +73,10 @@ links: {}
 - Không có commit mã. Plan chưa được duyệt.
 - Còn dở: Hai duyệt plan và chọn cách thực thi.
 - Rủi ro: như mục Risks của plan.
+
+### 2026-11-18 — Hai + Claude (mở rộng phạm vi)
+- Hai chốt mở rộng change thành lát 0–4 ("là từ lát 0 - lát 4 á em ơi") và bỏ qua phỏng vấn ("bỏ qua").
+- Đã sửa `spec.md`: thêm R19–R27 (lát 3 index đồ thị), R28–R35 (lát 2 sổ phiên, gói chuyển giao), R36–R40 (lát 4 dẫn agent tới hub), thêm phần Design, Flagged concerns, Answers, Out of scope. Toàn bộ lát 2–4 là quyết định của Claude theo ba báo cáo nghiên cứu. Thứ tự làm: 0 → 1 → 3 → 2 → 4.
+- Stage lùi về `spec` vì spec đổi; `plan.md` 18 task hiện tại chỉ phủ lát 0–1, phải viết lại sau khi spec được duyệt.
+- Chưa commit. Builder check đang chạy.
+- Rủi ro: phạm vi lớn (ước 60–80 task); thêm gói `tree-sitter-typescript`; sổ phiên là dữ liệu nhạy cảm; R40 có thể không đạt.
