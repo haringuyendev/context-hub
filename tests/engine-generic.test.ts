@@ -57,11 +57,7 @@ describe("generic conventions", () => {
     const { index } = await buildIndex(root, {});
     expect(index.conventions).toBe("generic");
     expect(index.files).toEqual(
-      [
-      "README.md", "app/api/patients/route.ts", "docs/guide.md", "prisma/schema.prisma", "src/api/his-client.ts", "src/app.ts",
-      "src/broken.ts", "src/cart/total.test.ts", "src/cart/total.ts", "src/nest/orders.controller.ts", "src/nest/orders.module.ts",
-      "src/routes/orders.ts", "src/server.ts", "src/services/order-service.ts", "tsconfig.json",
-    ].sort(),
+      ["README.md", "docs/guide.md", "src/app.ts", "src/cart/total.test.ts", "src/cart/total.ts"].sort(),
     );
     expect(index.symbols.length).toBe(0);
     expect(index.docs.length).toBeGreaterThanOrEqual(2);

@@ -3,7 +3,7 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: build
-next: Task 16 vòng sửa 1 (mô tả hub_feature/hub_symbol bị sót chữ cũ) rồi Task 17; Task 18 cần Hai cho khởi động lại hub thật; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
+next: Task 19 vòng sửa 1 (trả hai test cũ, fixture mới tests/fixtures/mini-ts) rồi Task 20–27; Task 18 Step 1–4 (đo mốc) chờ Hai cho khởi động lại hub thật; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
 blocked_by:
 test_lock: false
 approvals:
@@ -99,3 +99,5 @@ links: {}
 - Task 11 (hub_search gọn, 28d17f6) và Task 12 (hub_feature tóm tắt trước, c736c76) xong, qua review; plan tick tới Task 12. Full suite sau Task 12: 789 pass / 0 fail. Task 13 đang chạy.
 - Task 13 (d0f2e02) và Task 14 (7ebfa4f) xong, qua review; plan tick tới Task 14. Full suite sau Task 14: 800 pass / 0 fail. Task 15: Ruling — khoảng dòng của hub_get nằm ở trường `range` riêng thay vì trong `meta` (test data-format:456 ghim khóa meta, không có phép đổi).
 - Task 15 (bcc4c78, khoảng dòng ở `range`) xong, qua review. Task 16 (139e1b6): tools/list 13 tool cũ còn 10.983 byte (≤ 11.005); review yêu cầu sửa mô tả hub_feature/hub_symbol còn sót chữ cũ — đang ở vòng sửa 1.
+- Lát 0–1 xong: Task 16 (74f20e8, tools/list 10.785 byte), Task 17 (0f4b7ad, kiểm chéo trần + chặn vòng lặp). Điểm dừng Task 18: full suite 830 pass / 0 fail; review lát (review.md "Lát 0–1") tìm I1 vượt trần ở hub_feature → sửa db00271, re-review ADDRESSED, sẵn sàng lát 3. Đo mốc (Step 1–4) chờ Hai.
+- Lát 3 bắt đầu: Task 19 (a4641f0) parser TypeScript, tree-sitter-typescript 0.23.2; Ruling — không cho sửa hai test cũ đếm file mini-web, fixture TS chuyển sang tests/fixtures/mini-ts (đang sửa).
