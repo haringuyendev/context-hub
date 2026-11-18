@@ -284,11 +284,11 @@ Lát 2–4:
 - Produces: mỗi kết quả của tool `hub_search` là `{ kind, title, snippet, score, ref, at, status? }`; `hub_search` nhận `cursor?`; phân trang trong 20 kết quả đầu.
 - Đổi khẳng định (được phép): ở các dòng nêu trên, `hit.source` thành nguồn giải từ `hit.ref` (`decodeRef`), `hub_get({ source })` thành `hub_get({ ref })`; ở `tests/data-format.test.ts` dòng 439 bỏ `...hits` khỏi danh sách `sources`. Trong `docs/data-format.md`, hàng `source` của bảng `search-hit` thành hai hàng `ref` và `at`; không thêm bảng cấp `###` mới.
 
-- [ ] **Step 1: Viết test thất bại**: `a search hit carries ref and at and no source object`; `hub_get with the ref of a hit returns its text, for each kind of hit`; `twenty hits come in pages of at most 4096 bytes that follow the ranking`; `a limit above 20 is still capped at 20`; `a knowledge hit keeps its status`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-ref.test.ts`. Expected: FAIL ở các test mới.
-- [ ] **Step 3: Viết code, sửa các khẳng định được phép, sửa tài liệu.** Ghi nguyên văn trước và sau của từng khẳng định vào báo cáo.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests docs && git commit -m "feat: hub_search hits carry a short ref instead of a source object"`.
+- [x] **Step 1: Viết test thất bại**: `a search hit carries ref and at and no source object`; `hub_get with the ref of a hit returns its text, for each kind of hit`; `twenty hits come in pages of at most 4096 bytes that follow the ranking`; `a limit above 20 is still capped at 20`; `a knowledge hit keeps its status`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-ref.test.ts`. Expected: FAIL ở các test mới.
+- [x] **Step 3: Viết code, sửa các khẳng định được phép, sửa tài liệu.** Ghi nguyên văn trước và sau của từng khẳng định vào báo cáo.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests docs && git commit -m "feat: hub_search hits carry a short ref instead of a source object"`.
 
 ### Task 12: `hub_feature` trả tóm tắt trước
 
