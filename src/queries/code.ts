@@ -3,6 +3,7 @@ import {
   at, codeScope, codeSource, empty, fold, IN_JSON, isEmpty, opt, parseJson as parse, rowsOf,
   type Empty, type RepoState, type Row, type Scope, type Source,
 } from "./common.ts";
+import { searchFeatureCodes } from "../feature-search.ts";
 import { docCounts, docsOf, tableLinks } from "./links.ts";
 
 export type FeatureSummary = {
@@ -19,7 +20,19 @@ function countByFeature(db: Database, scope: Scope, table: string): Map<string, 
   return new Map(rows.map((r) => [r.feature, r.n]));
 }
 
-/** Features of the project, merged across repos, optionally filtered by module or name/code text. */
+/** Most distinct words of a query that reach the keyword search; the rest of a long query is ignored. */
+const MAX_QUERY_TERMS = 32;
+
+function cappedQuery(query: string): string {
+  const seen = new Set<string>();
+  for (const word of query.split(/\s+/)) if (word) seen.add(word.toLowerCase());
+  return [...seen].slice(0, MAX_QUERY_TERMS).join(" ");
+}
+
+/**
+ * Features of the project, merged across repos, optionally filtered by module and a query. A query keeps every
+ * feature whose code or name contains it (by code) and adds those the keyword search finds (best score first, ahead of the rest).
+ */
 export function listFeatures(
   db: Database, project: string, opts: { module?: string; query?: string; branch?: string } = {},
 ): FeatureSummary[] | Empty {
@@ -32,9 +45,23 @@ export function listFeatures(
     else defs.set(row.code, { row, states: [state] });
   }
   const q = opts.query && fold(opts.query);
-  const picked = [...defs].sort(([a], [b]) => a.localeCompare(b)).filter(([code, { row }]) =>
-    (!opts.module || row.module?.toUpperCase() === opts.module.toUpperCase())
-    && (!q || fold(code).includes(q) || fold(row.name ?? "").includes(q)));
+  const inModule = ([, { row }]: [string, { row: Row }]) => !opts.module || row.module?.toUpperCase() === opts.module.toUpperCase();
+  const byCode = [...defs].sort(([a], [b]) => a.localeCompare(b)).filter(inModule);
+  let picked = byCode;
+  if (q) {
+    // Stale search rows can outlive their feature (a deleted code index), so only codes still in `defs` count.
+    const upper = new Map([...defs.keys()].map((c) => [c.toUpperCase(), c]));
+    const ranked = new Map<string, number>();
+    for (const hit of searchFeatureCodes(db, scope.project.id, cappedQuery(opts.query!))) {
+      const code = upper.get(hit.code.toUpperCase());
+      if (code && !ranked.has(code)) ranked.set(code, ranked.size);
+    }
+    const textual = ([code, { row }]: [string, { row: Row }]) => fold(code).includes(q) || fold(row.name ?? "").includes(q);
+    picked = [
+      ...byCode.filter(([code]) => ranked.has(code)).sort(([a], [b]) => ranked.get(a)! - ranked.get(b)!),
+      ...byCode.filter((d) => !ranked.has(d[0]) && textual(d)),
+    ];
+  }
   if (!picked.length) return empty("no_match");
 
   const endpoints = countByFeature(db, scope, "endpoints");

@@ -8,6 +8,7 @@ import { z } from "zod";
 import { HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
 import { putKnowledge, type KnowledgeInput } from "./knowledge.ts";
 import { ingestCodeIndex, ingestDocument, ingestSessionNote } from "./ingest.ts";
+import { featureNames } from "./feature-search.ts";
 import { ingestWorkNote } from "./notes.ts";
 import {
   fileHistory, getFeature, getSource, getSymbol, impact, isEmpty, listFeatures, listProjects, logTool, repoState, search, timeline,
@@ -165,10 +166,21 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     {
       project,
       module: z.string().optional().describe("lọc theo module, ví dụ M02"),
-      query: z.string().optional().describe("lọc theo mã hoặc tên tính năng (không dấu cũng được)"),
+      query: z.string().optional().describe("từ khóa: mã, tên, module, endpoint, handler, bảng, tiêu đề tài liệu hoặc tên do ghi chú đặt (không dấu cũng được); kết quả xếp theo độ khớp"),
       branch,
+      cursor: z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more"),
     },
-    ({ project: p, module, query, branch: b }) => listFeatures(db, p, { module, query, branch: b }),
+    ({ project: p, module, query, branch: b, cursor }) => {
+      const start = decodeCursor("hub_features", cursor);
+      const list = listFeatures(db, p, { module, query, branch: b });
+      if (isEmpty(list)) return list;
+      const projectId = (db.query("SELECT id FROM projects WHERE slug = ?").get(p) as { id: number }).id;
+      const items = list.map(({ code, module: m, name, counts }) => {
+        const names = [...new Set(featureNames(db, projectId, code).map((n) => n.title))];
+        return { code, module: m, name, ...(names.length ? { names } : {}), counts };
+      });
+      return pageItems(items, { tool: "hub_features", args: { project: p, module, query, branch: b } }, start);
+    },
   );
 
   readTool(
