@@ -351,11 +351,11 @@ Lát 2–4:
 - Consumes: `cutText`, `MAX_REPLY_BYTES` (Task 5); `hub_get` theo `ref` (Task 10).
 - Produces: `hub_get` nhận `from_line?: number` (bắt đầu từ 1, tính trong văn bản của nguồn) và `cursor?`; trả các dòng nguyên vẹn vừa trong trần; `meta` thêm `from_line`, `to_line`, `total_lines`; còn dòng thì `more` chỉ tới dòng kế. Một dòng dài hơn trần được cắt theo ký tự, kèm `truncated: true`.
 
-- [ ] **Step 1: Viết test thất bại**: `a source that fits is returned whole with no more key`; `a long source comes in line ranges that join back to the original text`; `from_line starts the answer at that line`; `meta carries the range and the total`; `a from_line past the end gives an empty answer with a reason`; `one line longer than the cap is cut on a character boundary and marked truncated`; `status, superseded_by and versions of a knowledge source stay on the first page`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-ref.test.ts`. Expected: FAIL ở các test mới.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: hub_get reads a source by line range within the reply cap"`.
+- [x] **Step 1: Viết test thất bại**: `a source that fits is returned whole with no more key`; `a long source comes in line ranges that join back to the original text`; `from_line starts the answer at that line`; `meta carries the range and the total`; `a from_line past the end gives an empty answer with a reason`; `one line longer than the cap is cut on a character boundary and marked truncated`; `status, superseded_by and versions of a knowledge source stay on the first page`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-ref.test.ts`. Expected: FAIL ở các test mới.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: hub_get reads a source by line range within the reply cap"`.
 
 ### Task 16: Mô tả tool ngắn và tài liệu
 
