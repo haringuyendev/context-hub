@@ -12,12 +12,13 @@ import { ingestWorkNote } from "./notes.ts";
 import {
   fileHistory, getFeature, getSource, getSymbol, impact, isEmpty, listFeatures, listProjects, logTool, repoState, search, timeline,
 } from "./queries.ts";
-import { findProject } from "./queries/common.ts";
+import { empty, findProject } from "./queries/common.ts";
+import { decodeCursor, pageItems } from "./reply.ts";
 
 export const INSTRUCTIONS = [
   "Mọi khẳng định phải dẫn nguồn (source: repo, file, dòng, commit) lấy từ kết quả tool của hub.",
   "Nếu hub không trả về dữ liệu (items rỗng kèm reason), nói rõ \"hub chưa có thông tin này\", không tự đoán.",
-  "Khi dùng dữ liệu code, nêu rõ index được lấy từ commit nào, ngày nào (xem hub_projects).",
+  "Khi dùng dữ liệu code, nêu rõ index được lấy từ commit nào, ngày nào (xem hub_state).",
   "Gọi hub_features trước khi đoán mã tính năng; không tự bịa mã tính năng.",
   "Khi người hỏi là BA hoặc PO, kết thúc câu trả lời bằng mục \"Gợi ý task cho dev\".",
   "Kết quả có resolution: by-name nghĩa là \"có thể\" liên quan hoặc bị ảnh hưởng, không phải \"chắc chắn\".",
@@ -134,9 +135,28 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_projects",
-    "Liệt kê các project trong hub, kèm các repo/nhánh đã có index, commit và thời điểm nộp. Gọi đầu tiên nếu chưa biết slug project.",
-    {},
-    () => listProjects(db),
+    "Liệt kê các project trong hub: slug, tên, nhánh mặc định và tên các repo đã có index. Gọi đầu tiên nếu chưa biết slug project. Truyền repo để xem các nhánh của repo đó (commit, thời điểm nộp); commit và ngày của index của project có ở hub_state.",
+    {
+      repo: z.string().optional().describe("tên repo; có thì trả các nhánh của repo đó"),
+      cursor: z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more"),
+    },
+    ({ repo, cursor }) => {
+      const start = decodeCursor("hub_projects", cursor);
+      const projects = listProjects(db);
+      if (repo === undefined) {
+        const defaults = new Map((db.query("SELECT slug, default_branch FROM projects").all() as { slug: string; default_branch: string }[])
+          .map((r) => [r.slug, r.default_branch]));
+        const rows = projects.map((p) => ({
+          slug: p.slug, name: p.name, default_branch: defaults.get(p.slug) ?? "main", repos: [...new Set(p.repos.map((r) => r.repo))],
+        }));
+        return pageItems(rows, { tool: "hub_projects", args: {} }, start);
+      }
+      const branches = projects.flatMap((p) => p.repos).filter((r) => r.repo === repo).map((r) => ({
+        repo: r.repo, branch: r.branch, commit: r.commit, submitted_at: r.submitted_at, divergent: r.divergent, warnings: r.warnings,
+      }));
+      if (branches.length === 0) return empty("repo_not_found");
+      return pageItems(branches, { tool: "hub_projects", args: { repo } }, start);
+    },
   );
 
   readTool(
