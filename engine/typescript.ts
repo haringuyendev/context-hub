@@ -294,7 +294,7 @@ function receiverOf(node: Node): string | undefined {
   if (node.type !== "call_expression") return undefined;
   const fn = node.childForFieldName("function");
   const object = fn?.type === "member_expression" ? fn.childForFieldName("object") : undefined;
-  return object ? object.text.replace(/\s+/g, "").slice(0, MAX_RECEIVER) : undefined;
+  return object ? object.text.replace(/\s+/g, "").replaceAll("?.", ".").slice(0, MAX_RECEIVER) : undefined;
 }
 
 /** The file's `<file>#<module>` symbol, made on the first module-level call. */

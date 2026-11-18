@@ -198,7 +198,7 @@ function withReceiver(call: RawCall, node: Node, ctx: Ctx): RawCall {
   const fn = node.childForFieldName("function");
   if (fn?.type !== "member_access_expression") return call;
   const target = fn.childForFieldName("name");
-  const receiver = (target ? ctx.source.slice(fn.startIndex, target.startIndex) : fn.text).replace(/\s+/g, "").replace(/[.?]+$/, "");
+  const receiver = (target ? ctx.source.slice(fn.startIndex, target.startIndex) : fn.text).replace(/\s+/g, "").replaceAll("?.", ".").replace(/[.?]+$/, "");
   if (!receiver) return call;
   const type = ctx.types.get(receiver) ?? (receiver.startsWith("this.") ? undefined : ctx.types.get(`this.${receiver}`));
   return { ...call, receiver: receiver.slice(0, MAX_RECEIVER), ...(type ? { receiverType: type } : {}) };

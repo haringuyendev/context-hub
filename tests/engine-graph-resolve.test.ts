@@ -152,4 +152,88 @@ describe("resolveEdges", () => {
       ["ab.cs#B.Save", "receiver-type"],
     ]);
   });
+
+  test("base calls go to the supertype and inherited members resolve through supertypes", () => {
+    const symbols = [
+      sym("p.cs", "Ns", "Parent", "class"),
+      sym("p.cs", "Ns", "Parent.Save", "method"),
+      sym("p.cs", "Ns", "Parent.Log", "method"),
+      sym("c.cs", "Ns", "Child", "class"),
+      sym("c.cs", "Ns", "Child.Save", "method"),
+      sym("o.cs", "Ns", "Other.Log", "method"),
+    ];
+    const supertypes = new Map([["c.cs#Child", ["Parent"]]]);
+    const { edges } = run(
+      symbols,
+      [
+        { from: "c.cs#Child.Save", callee: "Save", receiver: "base" },
+        { from: "c.cs#Child.Save", callee: "Log", receiver: "this" },
+        { from: "c.cs#Child.Save", callee: "Log" },
+      ],
+      { supertypes },
+    );
+    expect(edges.map((e) => [e.dst, e.confidence])).toEqual([
+      ["p.cs#Parent.Save", "high"],
+      ["p.cs#Parent.Log", "high"],
+    ]);
+    expect(edges.some((e) => e.src === e.dst)).toBe(false);
+  });
+
+  test("a supertype cycle ends as external", () => {
+    const symbols = [sym("a.cs", "Ns", "A", "class"), sym("b.cs", "Ns", "B", "class"), sym("x.cs", "Ns", "X.Run", "method")];
+    const supertypes = new Map([["a.cs#A", ["B"]], ["b.cs#B", ["A"]]]);
+    const r = run(symbols, [{ from: "x.cs#X.Run", callee: "Missing", receiver: "a", receiverType: "A" }], { supertypes });
+    expect(r.edges).toEqual([]);
+    expect(r.unresolved).toEqual([{ symbol: "x.cs#X.Run", cause: "external", count: 1 }]);
+  });
+
+  test("imports follow re-export chains through barrels", () => {
+    const symbols = [
+      sym("src/app.ts", "src", "main", "function"),
+      sym("src/lib/x.ts", "src/lib", "a", "function"),
+      sym("src/lib/y.ts", "src/lib", "b", "function"),
+      sym("src/lib/index.ts", "src/lib", "unused", "function"),
+      sym("src/z.ts", "src", "b", "function"),
+    ];
+    const imports: TsImport[] = [
+      { file: "src/app.ts", spec: "./lib", names: ["a", "b"] },
+      { file: "src/lib/index.ts", spec: "./x", names: ["a"] },
+      { file: "src/lib/index.ts", spec: "./more", names: ["*"] },
+      { file: "src/lib/more.ts", spec: "./y", names: ["*"] },
+      { file: "src/lib/more.ts", spec: "./index", names: ["*"] },
+    ];
+    const { edges } = run(symbols, [{ from: "src/app.ts#main", callee: "a" }, { from: "src/app.ts#main", callee: "b" }], { imports });
+    expect(edges.map((e) => [e.dst, e.reason])).toEqual([
+      ["src/lib/x.ts#a", "import-resolved"],
+      ["src/lib/y.ts#b", "import-resolved"],
+    ]);
+  });
+
+  test("the guess tier never makes a self-edge", () => {
+    const { edges } = run([sym("a.ts", "src", "loop", "function")], [{ from: "a.ts#loop", callee: "loop" }]);
+    expect(edges).toEqual([]);
+  });
+
+  test("a large input resolves quickly", () => {
+    const symbols: GSymbol[] = [];
+    const supertypes = new Map<string, string[]>();
+    const imports: TsImport[] = [];
+    for (let i = 0; i < 5000; i++) {
+      const f = `src/m${i}.ts`;
+      symbols.push(sym(f, "src", `C${i}`, "class"), sym(f, "src", `C${i}.run`, "method"), sym(f, "src", `f${i}`, "function"), sym(f, "src", `x${i}`, "function"));
+      if (i < 50) symbols.push(sym(f, "src", `I${i}`, "interface"), sym(f, "src", `I${i}.run`, "method"));
+      supertypes.set(`${f}#C${i}`, [`I${i % 50}`]);
+      imports.push({ file: f, spec: `./m${(i + 1) % 5000}`, names: [`f${(i + 1) % 5000}`] });
+    }
+    const calls: Call[] = [];
+    for (let i = 0; i < 50000; i++) {
+      const k = i % 5000;
+      const from = `src/m${k}.ts#C${k}.run`;
+      calls.push(i % 3 === 0 ? { from, callee: `f${(k + 1) % 5000}` } : i % 3 === 1 ? { from, callee: "run", receiver: "x", receiverType: `I${k % 50}` } : { from, callee: "nothing", receiver: "y" });
+    }
+    const t0 = performance.now();
+    const r = run(symbols, calls, { imports, supertypes });
+    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(r.edges.length).toBeGreaterThan(0);
+  });
 });

@@ -249,4 +249,13 @@ describe("TypeScript call receivers and module-level code", () => {
     ]);
     expect(exports).toEqual(["a", "c", "d"]);
   });
+
+  test("optional chaining is stripped from receivers", async () => {
+    await initTypeScript();
+    const src = "export function f(a: Alpha) { a?.go(); a?.b?.c(); }\n";
+    expect(parseTypeScript("o.ts", src, false).rawCalls.map((c) => [c.callee, c.receiver, c.receiverType])).toEqual([
+      ["go", "a", "Alpha"],
+      ["c", "a.b", undefined],
+    ]);
+  });
 });
