@@ -63,10 +63,30 @@ describe("tool declarations", () => {
     for (const name of OLD_TOOLS) expect(names).toContain(name);
   });
 
-  test.todo("tool declarations are at least 30% smaller than 15722 bytes");
+  test("tool declarations are at least 30% smaller than 15722 bytes", async () => {
+    const tools = (await listTools(syntheticHub())).filter((t) => OLD_TOOLS.includes(t.name));
+    const bytes = Buffer.byteLength(JSON.stringify(tools));
+    expect(bytes).toBeLessThanOrEqual(0.7 * BASELINE_BYTES);
+  });
 });
 
-// Enabled at Task 16:
-// const bytes = Buffer.byteLength(JSON.stringify((await listTools(hub)).filter((t) => OLD_TOOLS.includes(t.name))));
-// expect(bytes).toBeLessThanOrEqual(0.7 * BASELINE_BYTES);
-export { BASELINE_BYTES };
+describe("empty answers", () => {
+  test("an empty answer of each read tool gives a reason", async () => {
+    const hub = syntheticHub();
+    const calls: [string, Record<string, unknown>][] = [
+      ["hub_projects", { repo: "nope" }],
+      ["hub_features", { project: "nope" }],
+      ["hub_search", { query: "zzzznomatch" }],
+      ["hub_feature", { project: "nope", code: "X" }],
+      ["hub_symbol", { project: "nope", name: "Nope" }],
+      ["hub_impact", { project: "nope", target: "Nope" }],
+      ["hub_timeline", { project: "nope" }],
+      ["hub_file", { project: "nope", repo: "r", path: "a.cs" }],
+      ["hub_state", { project: "nope", repo: "r" }],
+    ];
+    for (const [name, args] of calls) {
+      const r = await hub.call(name, args);
+      expect({ name, isError: r.isError, items: r.data?.items, reason: typeof r.data?.reason }).toEqual({ name, isError: false, items: [], reason: "string" });
+    }
+  });
+});

@@ -155,14 +155,14 @@ Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <to
 
 | Tool | Mục đích |
 |------|----------|
-| `hub_projects` | Liệt kê project, repo/nhánh đã có index, commit, thời điểm nộp |
+| `hub_projects` | Liệt kê project (slug, tên, nhánh mặc định, tên repo); có `repo` thì trả các nhánh của repo. Commit và ngày index ở `hub_state` |
 | `hub_features` | Danh sách tính năng (mã, module, tên) kèm số endpoint, handler, entity, tài liệu |
 | `hub_search` | Tìm toàn văn: tài liệu, tính năng, symbol, commit, ghi chú |
 | `hub_feature` | Mọi thứ hub biết về một mã tính năng, mỗi mục có nguồn |
 | `hub_symbol` | Một class/hàm: vị trí, nơi gọi, nó gọi gì, tính năng liên quan |
 | `hub_impact` | Ảnh hưởng khi sửa một class/hàm (ghép theo tên, nên chỉ là "có thể") |
 | `hub_timeline` | Lịch sử các lần nộp và commit, lọc theo người, tính năng, ngày |
-| `hub_get` | Đọc nội dung gốc phía sau một nguồn lấy từ kết quả tool khác |
+| `hub_get` | Đọc nội dung gốc phía sau một `ref` lấy từ kết quả tool khác (`from_line` để đọc từ một dòng; kết quả có `range`). Mỗi câu trả lời tối đa khoảng 4 KB; có `more` thì gọi lại đúng `more` (`cursor`) |
 | `hub_submit_document` | Nộp tài liệu đặc tả (.md, .txt, .docx, .pdf, tối đa 10MB) |
 | `hub_submit` | Nộp index code (`kind: "code-index"`), ghi chú cuối phiên (`kind: "session-note"`) hoặc mục tri thức (`kind: "knowledge"`); chỉ dev/admin |
 

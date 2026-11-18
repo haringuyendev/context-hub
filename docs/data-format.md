@@ -139,6 +139,8 @@ Tài liệu đặc tả `.md`, `.txt`, `.docx`, `.pdf`. Gửi: tool MCP `hub_sub
 
 Phần này mô tả những gì adapter nhận lại. Cột "Có mặt": `luôn có` là khóa luôn nằm trong đối tượng; `tùy chọn` là khóa có thể vắng. Server có thể thêm khóa mới (không đổi số phiên bản); client bỏ qua khóa nó không biết. Mọi route và tool đọc trả cùng một dạng: `/api/state` và `hub_state`, `/api/file` và `hub_file`. Khi hub không có dữ liệu, tool trả `{ "items": [], "reason": "..." }` còn REST trả 404 với `reason` đó.
 
+Mỗi câu trả lời của tool đọc tối đa khoảng 4 KB. Danh sách dài được cắt gọn và kèm khóa `more`: đúng lời gọi kế tiếp (`tool`, `args` có `cursor`); gọi lại đúng như vậy để lấy phần sau. Khóa `truncated` cho biết một phần bị cắt. Mỗi mục trong danh sách mang `ref` (chuỗi ngắn đứng cho `source`; đưa cho `hub_get` để đọc nội dung gốc) và `at` (vị trí để dẫn nguồn); `hub_get` vẫn nhận nguyên đối tượng `source` (cách cũ). `hub_feature` nhận `section` để xem chi tiết từng mục; `hub_get` nhận `from_line` để đọc từ một dòng, và `range` (ở cấp ngoài cùng của kết quả, không nằm trong `meta`) cho biết phần đã đọc.
+
 `agent` xuất hiện ở `note-view` và `knowledge-version`. Dữ liệu cũ, hoặc nộp mà không đặt `agent`, không có khóa `agent` trong kết quả; client hiển thị là "không rõ".
 
 ### Trạng thái repo (`state`)
@@ -177,7 +179,7 @@ Phần tử của `state.notes`, `file.notes` và `recall-item.note`.
 
 ### Nguồn (`source`)
 
-Nơi một câu trả lời đến từ; tool `hub_get` nhận nguyên đối tượng này.
+Nơi một câu trả lời đến từ; tool `hub_get` nhận nguyên đối tượng này hoặc chuỗi `ref` ngắn đứng cho nó.
 
 | Trường | Kiểu | Có mặt | Ghi chú |
 |---|---|---|---|

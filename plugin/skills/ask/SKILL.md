@@ -16,9 +16,11 @@ Mọi câu trả lời phải dựa trên kết quả tool của MCP server `con
    - `hub_symbol`: một class/hàm. Nếu `reason: "ambiguous"` thì gọi lại với tên đầy đủ trong `candidates`.
    - `hub_impact`: sửa một class/hàm thì ảnh hưởng đâu.
    - `hub_timeline`: ai làm gì, khi nào (câu hỏi về tiến độ).
-4. `hub_get`: đọc nội dung gốc phía sau một `source` trước khi trích dẫn chi tiết.
+4. `hub_get`: đọc nội dung gốc phía sau một `ref` (lấy từ kết quả tool khác) trước khi trích dẫn chi tiết; dài thì dùng `from_line`.
 
-Khi dùng dữ liệu code, nêu index lấy từ commit nào, ngày nào (xem `hub_projects`).
+Mỗi câu trả lời của tool tối đa khoảng 4 KB. Kết quả có `more` nghĩa là còn nữa: gọi lại đúng `more` (`cursor`) để lấy phần sau, hoặc thu hẹp câu hỏi. `hub_feature` có `section` để xem chi tiết một mục.
+
+Khi dùng dữ liệu code, nêu index lấy từ commit nào, ngày nào (xem `hub_state`).
 
 ## Định dạng trả lời
 
@@ -26,7 +28,7 @@ Trả lời bằng tiếng Việt, đúng ba mục:
 
 **Kết luận**: câu trả lời ngắn gọn cho câu hỏi.
 
-**Nguồn**: mỗi ý một nguồn (repo, file, dòng, commit hoặc tài liệu) lấy từ trường `source` của kết quả tool.
+**Nguồn**: mỗi ý một nguồn (repo, file, dòng, commit hoặc tài liệu) lấy từ trường `at` (hoặc `source`) của kết quả tool.
 
 **Gợi ý task cho dev**: việc dev nên làm tiếp nếu có (bắt buộc khi người hỏi là BA hoặc PO).
 

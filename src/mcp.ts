@@ -18,7 +18,7 @@ import { decodeCursor, pageItems, pageObject } from "./reply.ts";
 import { atOf, decodeRef, encodeRef } from "./ref.ts";
 
 export const INSTRUCTIONS = [
-  "Mọi khẳng định phải dẫn nguồn (source: repo, file, dòng, commit) lấy từ kết quả tool của hub.",
+  "Mọi khẳng định phải dẫn nguồn (source: repo, file, dòng, commit) lấy từ kết quả tool của hub. Mỗi câu trả lời tối đa khoảng 4 KB; có more thì gọi lại đúng cursor đó; đọc nguồn bằng hub_get với ref; branch bỏ trống là nhánh mặc định.",
   "Nếu hub không trả về dữ liệu (items rỗng kèm reason), nói rõ \"hub chưa có thông tin này\", không tự đoán.",
   "Khi dùng dữ liệu code, nêu rõ index được lấy từ commit nào, ngày nào (xem hub_state).",
   "Gọi hub_features trước khi đoán mã tính năng; không tự bịa mã tính năng.",
@@ -37,7 +37,7 @@ export function instructionsFor(role: Role): string {
 }
 
 /** Appended to every read tool's description. */
-const EMPTY_HINT = " Nếu kết quả rỗng (items: [] kèm reason) thì trả lời \"hub chưa có thông tin này\", không đoán.";
+const EMPTY_HINT = " Rỗng: \"hub chưa có thông tin này\".";
 
 export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 /** Payload arguments logged as their size only: free text and files, never the content. */
@@ -94,9 +94,9 @@ function requireField<T>(args: Record<string, unknown>, name: string): T {
   return v as T;
 }
 
-const branch = z.string().optional().describe("nhánh git; bỏ trống = nhánh mặc định của project");
-const project = z.string().describe("slug của project (xem hub_projects)");
-const cursor = z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more");
+const branch = z.string().optional();
+const project = z.string();
+const cursor = z.string().optional();
 const sourceSchema = z.object({
   submission_id: z.number().int(),
   repo: z.string().optional(),
@@ -143,10 +143,10 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_projects",
-    "Liệt kê các project trong hub: slug, tên, nhánh mặc định và tên các repo đã có index. Gọi đầu tiên nếu chưa biết slug project. Truyền repo để xem các nhánh của repo đó (commit, thời điểm nộp); commit và ngày của index của project có ở hub_state.",
+    "Project: slug, tên, nhánh mặc định, repo. Gọi đầu tiên. Có repo thì trả các nhánh; commit và ngày index ở hub_state.",
     {
-      repo: z.string().optional().describe("tên repo; có thì trả các nhánh của repo đó"),
-      cursor: z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more"),
+      repo: z.string().optional(),
+      cursor: z.string().optional(),
     },
     ({ repo, cursor }) => {
       const start = decodeCursor("hub_projects", cursor);
@@ -169,13 +169,13 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_features",
-    "Danh sách tính năng (mã tính năng, module, tên) của project kèm số endpoint, handler, entity, tài liệu. Gọi trước khi đoán mã tính năng.",
+    "Tính năng (mã, module, tên) kèm số endpoint, handler, entity, tài liệu. Gọi trước khi đoán mã.",
     {
       project,
-      module: z.string().optional().describe("lọc theo module, ví dụ M02"),
-      query: z.string().optional().describe("từ khóa: mã, tên, module, endpoint, handler, bảng, tiêu đề tài liệu hoặc tên do ghi chú đặt (không dấu cũng được); kết quả xếp theo độ khớp"),
+      module: z.string().optional(),
+      query: z.string().optional(),
       branch,
-      cursor: z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more"),
+      cursor: z.string().optional(),
     },
     ({ project: p, module, query, branch: b, cursor }) => {
       const start = decodeCursor("hub_features", cursor);
@@ -192,14 +192,14 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_search",
-    "Tìm toàn văn trong hub: tài liệu, tính năng, symbol, commit, ghi chú, mục tri thức (kể cả mục đã bị thay thế hoặc cho nghỉ, có status). Mỗi kết quả có ref (đọc tiếp bằng hub_get) và at (vị trí để dẫn nguồn). Trả tối đa 20 kết quả khớp nhất, chia trang theo cursor; muốn kết quả khác thì thu hẹp bằng kinds, project hoặc đổi từ khóa, không tăng limit.",
+    "Tìm toàn văn: tài liệu, tính năng, symbol, commit, ghi chú, mục tri thức (có status, kể cả đã nghỉ). Mỗi kết quả có ref (đọc bằng hub_get) và at. Tối đa 20; thu hẹp bằng kinds hoặc project.",
     {
-      query: z.string().describe("từ khóa, tiếng Việt có dấu hoặc không dấu"),
-      project: z.string().optional().describe("slug project; bỏ trống = mọi project"),
-      kinds: z.array(z.enum(["doc", "feature", "symbol", "commit", "note", "file", "knowledge"])).optional().describe("chỉ lấy các loại này"),
-      limit: z.number().int().positive().optional().describe("số kết quả tối đa, mặc định và trần là 20"),
+      query: z.string(),
+      project: z.string().optional().describe("trống = mọi project"),
+      kinds: z.array(z.enum(["doc", "feature", "symbol", "commit", "note", "file", "knowledge"])).optional(),
+      limit: z.number().int().positive().optional(),
       branch,
-      cursor: z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more"),
+      cursor: z.string().optional(),
     },
     ({ query, project: p, kinds, limit, branch: b, cursor }) => {
       const start = decodeCursor("hub_search", cursor);
@@ -212,14 +212,14 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_feature",
-    "Tóm tắt một mã tính năng: tên, repo và nhánh đã đọc (other_branches là nhánh khác cũng có tính năng này), mọi endpoint (verb, route), số lượng từng mục và sections có dữ liệu. "
+    "Tóm tắt một tính năng: repo, nhánh đã đọc (other_branches: nhánh khác), endpoint, số lượng từng mục, sections có dữ liệu. Chi tiết: gọi lại với section; mỗi dòng có ref, at."
       + "Muốn xem chi tiết một mục (endpoints, handlers, services, entities, migrations, tests, reports, docs, commits) thì gọi lại với section; mỗi dòng có ref (đọc bằng hub_get) và at (để dẫn nguồn). Kết quả dài chia trang theo cursor.",
     {
       project,
-      code: z.string().describe("mã tính năng, ví dụ M02F00720 (lấy từ hub_features)"),
+      code: z.string(),
       branch,
-      section: z.string().optional().describe("một trong endpoints, handlers, services, entities, migrations, tests, reports, docs, commits; bỏ trống = bản tóm tắt"),
-      cursor: z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more"),
+      section: z.string().optional().describe("endpoints, handlers, services, entities, migrations, tests, reports, docs, commits; trống = tóm tắt"),
+      cursor: z.string().optional(),
     },
     ({ project: p, code, branch: b, section, cursor }) => {
       const start = decodeCursor("hub_feature", cursor);
@@ -239,14 +239,14 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_symbol",
-    "Thông tin một class/hàm: vị trí, nơi gọi nó (callers), nó gọi gì (callees), tính năng liên quan, và các ghi chú làm việc (notes) nhắc tới nó. "
+    "Một class/hàm: vị trí, callers, callees, tính năng, ghi chú (notes). reason: \"ambiguous\" thì gọi lại bằng tên đầy đủ (qualified) từ candidates. Mỗi mục có ref, at."
       + "Nếu kết quả có reason: \"ambiguous\" thì tên bị trùng: phải gọi lại hub_symbol với tên đầy đủ (qualified) lấy từ candidates, ví dụ Container.Name. "
       + "Mỗi mục có ref (đọc thân hàm bằng hub_get) và at (để dẫn nguồn); danh sách dài chia trang theo cursor.",
     {
       project,
-      name: z.string().describe("tên symbol, nên dùng tên đầy đủ Container.Name"),
+      name: z.string().describe("Container.Name"),
       branch,
-      cursor: z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more"),
+      cursor: z.string().optional(),
     },
     ({ project: p, name, branch: b, cursor }) => {
       const start = decodeCursor("hub_symbol", cursor);
@@ -267,13 +267,13 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_impact",
-    "Phân tích ảnh hưởng khi sửa một class/hàm: các tầng nơi gọi, endpoint và tính năng bị ảnh hưởng. Ghép theo tên (resolution: by-name) nên chỉ là \"có thể\". Mỗi mục có ref (đọc bằng hub_get) và at; danh sách dài chia trang theo cursor.",
+    "Ảnh hưởng khi sửa class/hàm: tầng nơi gọi, endpoint, tính năng. resolution: by-name nghĩa là \"có thể\". Mỗi mục có ref, at.",
     {
       project,
-      target: z.string().describe("tên symbol, nên dùng tên đầy đủ Container.Name"),
+      target: z.string().describe("Container.Name"),
       branch,
-      depth: z.number().int().min(0).max(10).optional().describe("số tầng nơi gọi, mặc định 3"),
-      cursor: z.string().optional().describe("con trỏ trang tiếp theo, lấy từ more"),
+      depth: z.number().int().min(0).max(10).optional().describe("mặc định 3"),
+      cursor: z.string().optional(),
     },
     ({ project: p, target, branch: b, depth, cursor }) => {
       const start = decodeCursor("hub_impact", cursor);
@@ -301,12 +301,12 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_timeline",
-    "Lịch sử của project: các lần nộp (index code, tài liệu, ghi chú) và commit git, mới nhất trước, lọc theo người, mã tính năng, ngày.",
+    "Lịch sử: các lần nộp và commit, mới nhất trước.",
     {
       project,
-      author: z.string().optional().describe("tên user hub hoặc một phần tên tác giả commit"),
-      feature: z.string().optional().describe("mã tính năng"),
-      since: z.string().optional().describe("từ ngày, ví dụ 2026-10-01"),
+      author: z.string().optional(),
+      feature: z.string().optional(),
+      since: z.string().optional().describe("vd 2026-10-01"),
       cursor,
     },
     ({ project: p, author, feature, since, cursor: c }) => {
@@ -319,24 +319,26 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_get",
-    "Đọc nội dung gốc phía sau một ref (đoạn code, đoạn tài liệu, ghi chú, commit, mục tri thức kèm các phiên bản) từ tool khác; dài thì from_line. Truyền đúng một trong ref hoặc source.",
+    "Đọc nội dung gốc sau một ref (code, tài liệu, ghi chú, commit, mục tri thức); from_line đọc từ dòng; còn nữa thì gọi lại đúng more (tối đa khoảng 4 KB). Truyền ref hoặc source.",
     {
-      ref: z.string().optional().describe("chuỗi ref trong kết quả của tool khác"),
-      source: sourceSchema.optional().describe("nguyên object source trong kết quả của tool khác (cách cũ)"),
-      from_line: z.number().int().min(1).optional().describe("dòng bắt đầu, từ 1"),
+      ref: z.string().optional(),
+      source: z.any().optional(),
+      from_line: z.number().int().min(1).optional(),
       cursor,
     },
     ({ ref, source, from_line, cursor: c }) => {
       if ((ref === undefined) === (source === undefined)) throw new HttpError(422, "invalid_field:ref");
+      const src = source === undefined ? undefined : sourceSchema.safeParse(source);
+      if (src && !src.success) throw new HttpError(422, "invalid_field:source");
       const from = c === undefined ? from_line ?? 1 : Math.max(1, decodeCursor("hub_get", c));
-      return getSourceLines(db, dataDir, source ?? decodeRef(ref!), from, { tool: "hub_get", args: ref === undefined ? { source } : { ref } });
+      return getSourceLines(db, dataDir, src?.data ?? decodeRef(ref!), from, { tool: "hub_get", args: ref === undefined ? { source } : { ref } });
     },
   );
 
   readTool(
     "hub_state",
-    "Tình trạng một repo trong hub: index đang có (commit, độ cũ), tối đa ba ghi chú làm dở gần nhất, các phiên chỉ có ghi chú tự động và tối đa năm mục tri thức đang hiệu lực (knowledge, chỉ tiêu đề; đọc đủ bằng hub_get). Gọi khi bắt đầu làm việc ở một repo.",
-    { project, repo: z.string().describe("tên repo trong project"), branch, cursor },
+    "Tình trạng một repo: index (commit, độ cũ), ba ghi chú làm dở gần nhất, phiên chỉ có ghi chú tự động, năm mục tri thức (knowledge, chỉ tiêu đề). Gọi khi bắt đầu làm việc.",
+    { project, repo: z.string(), branch, cursor },
     ({ project: p, repo, branch: b, cursor: c }) => {
       const start = decodeCursor("hub_state", c);
       const result = repoState(db, p, repo, b ?? findProject(db, p)?.default_branch ?? "");
@@ -348,8 +350,8 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_file",
-    "Hub biết gì về một file của repo: ghi chú nhắc tới file, mục tri thức tham chiếu file (knowledge, có dấu stale), commit đã sửa file, tính năng và symbol trong file. Gọi trước khi sửa file.",
-    { project, repo: z.string().describe("tên repo trong project"), path: z.string().describe("đường dẫn file tính từ gốc repo"), cursor },
+    "Hub biết gì về file: ghi chú, mục tri thức (knowledge, có dấu stale), commit đã sửa, tính năng và symbol. Gọi trước khi sửa file.",
+    { project, repo: z.string(), path: z.string(), cursor },
     ({ project: p, repo, path, cursor: c }) => {
       const start = decodeCursor("hub_file", c);
       const result = fileHistory(db, p, repo, path);
@@ -361,23 +363,22 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   tool(
     "hub_note",
-    "Chỉ dev/admin. Ghi chú làm việc cuối phiên: đang làm dở gì, đã xong gì, quyết định và lý do, đã thử rồi bỏ, chỗ cần biết, bước tiếp theo. "
-      + "Không dán nguyên văn hội thoại; dòng chứa mật khẩu hoặc khóa API sẽ bị che.",
+    "Chỉ dev/admin. Ghi chú cuối phiên làm việc. Không dán nguyên văn hội thoại; mật khẩu, khóa API bị che.",
     {
       project,
-      repo: z.string().describe("tên repo trong project"),
-      branch: z.string().describe("nhánh git đang làm"),
-      commit: z.string().describe("commit hiện tại"),
-      dirty: z.boolean().optional().describe("còn thay đổi chưa commit"),
-      session_id: z.string().optional().describe("mã phiên; bỏ trống thì hub tự đặt"),
-      agent: z.string().optional().describe("agent đang ghi, ví dụ claude-code, codex; chỉ để biết nguồn"),
+      repo: z.string(),
+      branch: z.string(),
+      commit: z.string(),
+      dirty: z.boolean().optional(),
+      session_id: z.string().optional(),
+      agent: z.string().optional(),
       refs: z.object({
         files: z.array(z.string()).default([]), symbols: z.array(z.string()).default([]),
         features: z.array(z.string()).default([]), tickets: z.array(z.string()).default([]),
-      }).describe("file, symbol, mã tính năng, ticket liên quan"),
+      }),
       sections: z.object({
         doing: z.string(), done: z.string(), decisions: z.string(), abandoned: z.string(), pointers: z.string(), next: z.string(),
-      }).describe("sáu mục: đang làm dở, đã xong, quyết định và lý do, đã thử rồi bỏ, chỗ cần biết, bước tiếp theo"),
+      }),
     },
     (a) => ingestWorkNote(db, dataDir, user, {
       project: a.project, repo: a.repo, branch: a.branch, commit: a.commit, dirty: a.dirty ?? false,
@@ -388,13 +389,13 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   tool(
     "hub_submit_document",
-    "Nộp một tài liệu đặc tả (.md, .txt, .docx, .pdf) vào project, tối đa 10MB. File nhị phân gửi bằng encoding \"base64\". Mọi vai đều được dùng.",
+    "Nộp tài liệu đặc tả (.md, .txt, .docx, .pdf) ≤10MB; nhị phân gửi encoding \"base64\". Mọi vai.",
     {
       project,
-      filename: z.string().describe("tên file, phần mở rộng quyết định cách đọc"),
-      content: z.string().describe("nội dung file: văn bản, hoặc base64 nếu encoding = base64"),
+      filename: z.string(),
+      content: z.string(),
       encoding: z.enum(["text", "base64"]).default("text"),
-      note: z.string().optional().describe("ghi chú ngắn về tài liệu"),
+      note: z.string().optional(),
     },
     async ({ project: p, filename, content, encoding, note }) => {
       const bytes = encoding === "base64" ? new Uint8Array(Buffer.from(content, "base64")) : new TextEncoder().encode(content);
@@ -405,33 +406,31 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   tool(
     "hub_submit",
-    "Chỉ dev/admin. kind \"code-index\": nộp index code (index_gz_base64 = index.json.gz dạng base64, kèm summary). "
-      + "kind \"session-note\": nộp ghi chú cuối phiên làm việc (repo, branch, commit, text). "
-      + "kind \"knowledge\": ghi một mục tri thức lâu dài (decision, convention, fact, guide) của project hoặc của một repo; "
-      + "ghi lại cùng key tạo phiên bản mới, phiên bản cũ vẫn đọc lại được. Dòng chứa mật khẩu hoặc khóa API sẽ bị che. "
-      + "Nếu không đặt key mà hub trả lỗi key_exists thì tiêu đề trùng khóa với một mục khác: đặt key rõ ràng (cùng key = ghi phiên bản mới, key khác = mục mới).",
+    "Chỉ dev/admin. kind \"code-index\": index_gz_base64, summary. kind \"session-note\": repo, branch, commit, text. "
+      + "kind \"knowledge\": mục tri thức (decision, convention, fact, guide); cùng key = phiên bản mới. "
+      + "Mật khẩu, khóa API bị che. Lỗi key_exists: đặt key rõ ràng.",
     {
       kind: z.enum(["code-index", "session-note", "knowledge"]),
       project,
-      index_gz_base64: z.string().optional().describe("code-index: index.json.gz mã hóa base64"),
-      summary: z.string().optional().describe("code-index: tóm tắt thay đổi"),
-      repo: z.string().optional().describe("session-note: repo"),
-      branch: z.string().optional().describe("session-note: nhánh"),
-      commit: z.string().optional().describe("session-note: commit"),
-      text: z.string().optional().describe("session-note: nội dung ghi chú"),
+      index_gz_base64: z.string().optional(),
+      summary: z.string().optional(),
+      repo: z.string().optional(),
+      branch: z.string().optional(),
+      commit: z.string().optional(),
+      text: z.string().optional(),
       knowledge: z.object({
-        repo: z.string().optional().describe("tên repo đã ghi danh; bỏ trống = mục của cả project"),
-        key: z.string().optional().describe("khóa ngắn (chữ thường, số, gạch ngang); bỏ trống thì sinh từ tiêu đề"),
+        repo: z.string().optional(),
+        key: z.string().optional().describe("trống = từ tiêu đề"),
         kind: z.enum(["decision", "convention", "fact", "guide"]),
-        title: z.string().describe("tiêu đề, tối đa 200 ký tự"),
-        body: z.string().describe("nội dung, tối đa 2.000 ký tự; không dán nguyên văn hội thoại"),
+        title: z.string().describe("≤200 ký tự"),
+        body: z.string().describe("≤2.000 ký tự"),
         refs: z.object({
           files: z.array(z.string()).optional(), features: z.array(z.string()).optional(), tickets: z.array(z.string()).optional(),
-        }).optional().describe("file, mã tính năng, ticket liên quan"),
-        supersedes: z.string().optional().describe("khóa của mục cùng phạm vi mà mục này thay thế"),
-        status: z.enum(["active", "retired"]).optional().describe("retired = cho mục nghỉ; active = đưa một mục đã nghỉ hoặc đã bị thay thế trở lại hiệu lực"),
-        agent: z.string().optional().describe("agent đang ghi, ví dụ claude-code, codex; chỉ để biết nguồn"),
-      }).optional().describe("kind knowledge: nội dung mục tri thức"),
+        }).optional(),
+        supersedes: z.string().optional(),
+        status: z.enum(["active", "retired"]).optional(),
+        agent: z.string().optional(),
+      }).optional(),
     },
     (args) => {
       requireRole(user, "dev", "admin");
