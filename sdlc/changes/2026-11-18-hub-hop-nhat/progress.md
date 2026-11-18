@@ -3,7 +3,7 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: build
-next: build tiếp từ Task 6 (ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md); Task 18 cần Hai cho khởi động lại hub thật
+next: build tiếp từ Task 10 (đang chạy; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md); Task 18 cần Hai cho khởi động lại hub thật
 blocked_by:
 test_lock: false
 approvals:
@@ -92,3 +92,4 @@ links: {}
 - Subagent-driven, implementer Sonnet. Xong Task 1–5 (lát 0 bộ đo; Task 5 hàm trần/phân trang `src/reply.ts`), mỗi task có review; Task 2 qua 2 vòng sửa (hook chặn git fail-closed), Task 3 qua 1 vòng (CODEX_HOME riêng mỗi cấu hình, dấu `[bench-guard]`). Commits df49272..31e9ea4 (+ tick commits). Full suite sau Task 4: 711 pass / 0 fail, tsc sạch.
 - Đang chạy: Task 6. Minor hoãn và Ruling ghi trong ledger.
 - Rủi ro: test plugin-latency đôi khi đỏ khi chạy chung cả bộ (máy tải), chạy riêng pass; Task 18 đụng hub thật của Hai, sẽ hỏi trước.
+- Cập nhật: Task 6–9 xong và qua review (hub_projects gọn; tách từ + bảng tìm kiếm tính năng; tên gọi từ mục tri thức; hub_features tra từ khóa có phân trang). Commits đến 4281954; plan đã tick Task 1–9. Task 10 đang chạy. Flake thêm: plugin-hooks "rebuilds when the index is older than HEAD" (đỏ khi chạy chung, pass khi chạy riêng).
