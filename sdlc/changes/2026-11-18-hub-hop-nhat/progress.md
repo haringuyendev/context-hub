@@ -82,3 +82,6 @@ links: {}
 - Rủi ro: phạm vi lớn (ước 60–80 task); thêm gói `tree-sitter-typescript`; sổ phiên là dữ liệu nhạy cảm; R40 có thể không đạt.
 - Builder check xong: 14 câu; Claude tự quyết 12 câu, ghi vào spec (mục "Trả lời câu hỏi của builder check"), sửa R29 (quyền đọc sổ phiên theo vai), R37 (hook sau tool). Còn 2 câu của Hai cộng 2 điểm flagged. Commit d58c1d3 (bản nháp spec).
 - Hai duyệt spec sửa đổi lát 0–4 ("Đồng ý em nhé!"): cho đổi các khẳng định test về số tool (13 → 14) và kích thước `tools/list` mâu thuẫn trực tiếp với R36; cho thêm gói `tree-sitter-typescript`; sổ phiên giữ 365 ngày; plan chia theo lát, review sau mỗi lát. Stage → plan.
+- Hai duyệt spec (commit 2a9134e). Đã viết lại `plan.md` cho lát 0–4: 43 task (1–17 giữ nguyên; 18, 28, 35, 42 là điểm dừng có review; 19–27 lát 3; 29–34 lát 2; 36–41 lát 4; 43 đo cuối R40). Commit 7dcc73b (bản nháp plan). Chưa có mã.
+- Còn dở: Hai duyệt plan và chọn cách thực thi (Claude khuyên Subagent-driven).
+- Rủi ro: như mục Risks của plan (WASM tree-sitter-typescript, R40, plan lớn).
