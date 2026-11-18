@@ -3,8 +3,8 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: plan
-next: ai-native-sdlc:plan → viết lại plan.md cho lát 0–4 (chia theo lát, review sau mỗi lát)
-blocked_by:
+next: Hai đọc và duyệt plan.md (43 task, lát 0 → 1 → 3 → 2 → 4) và chọn cách thực thi → ai-native-sdlc:worktree → build
+blocked_by: Hai (duyệt plan)
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-18 }
