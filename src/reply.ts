@@ -1,0 +1,159 @@
+/**
+ * The cap every read tool's reply must fit in, and the paging that keeps it there. A reply that
+ * fits is the plain list or object it always was; one that does not becomes `{ items, more }` (or
+ * the object plus a `more` key), where `more` is the exact call to make for the next page.
+ */
+import { createHmac, randomBytes } from "node:crypto";
+import { HttpError } from "./auth.ts";
+
+export const MAX_REPLY_BYTES = 4096;
+
+export type More = { tool: string; args: Record<string, unknown> };
+type Call = { tool: string; args: Record<string, unknown> };
+
+const SECRET = randomBytes(32);
+const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v));
+const invalidCursor = () => new HttpError(422, "invalid_field:cursor");
+
+function mac(tool: string, start: number): string {
+  return createHmac("sha256", SECRET).update(`${tool}\n${start}`).digest("base64url").slice(0, 16);
+}
+
+/** An opaque position in `tool`'s result: bound to the tool and tamper-evident (valid for this process only). */
+export function encodeCursor(tool: string, start: number): string {
+  return Buffer.from(JSON.stringify({ t: tool, s: start, h: mac(tool, start) })).toString("base64url");
+}
+
+/** The start offset a cursor stands for; `undefined` is the first page. */
+export function decodeCursor(tool: string, cursor: string | undefined): number {
+  if (cursor === undefined) return 0;
+  try {
+    const c = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    if (c && c.t === tool && Number.isInteger(c.s) && c.s >= 0 && typeof c.h === "string" && c.h === mac(tool, c.s)) return c.s;
+  } catch {
+    // falls through to the refusal
+  }
+  throw invalidCursor();
+}
+
+/** `text` cut to at most `maxBytes` of UTF-8, on a character (code point) boundary. */
+export function cutText(text: string, maxBytes: number): string {
+  let used = 0;
+  let out = "";
+  for (const ch of text) {
+    const n = Buffer.byteLength(ch);
+    if (used + n > maxBytes) break;
+    used += n;
+    out += ch;
+  }
+  return out;
+}
+
+type Leaf = { holder: Record<string, unknown>; key: string };
+
+function leaves(value: unknown, out: Leaf[] = []): Leaf[] {
+  if (value && typeof value === "object") {
+    const holder = value as Record<string, unknown>;
+    for (const key of Object.keys(holder)) {
+      if (typeof holder[key] === "string") out.push({ holder, key });
+      else leaves(holder[key], out);
+    }
+  }
+  return out;
+}
+
+/** A copy of `item` whose longest text fields are cut until it is at most `budget` bytes; `cut` says whether any was. */
+function shrink<T>(item: T, budget: number): { item: T; cut: boolean } {
+  const copy = structuredClone(item);
+  const all = leaves({ v: copy });
+  let cut = false;
+  for (;;) {
+    const size = bytes(copy);
+    if (size <= budget) break;
+    let longest: Leaf | undefined;
+    let longestBytes = 0;
+    for (const l of all) {
+      const n = Buffer.byteLength(l.holder[l.key] as string);
+      if (n > longestBytes) [longest, longestBytes] = [l, n];
+    }
+    if (!longest || longestBytes === 0) break;
+    longest.holder[longest.key] = cutText(longest.holder[longest.key] as string, Math.max(0, longestBytes - (size - budget)));
+    cut = true;
+  }
+  return { item: (copy as unknown) as T, cut };
+}
+
+function moreFor(call: Call, next: number): More {
+  return { tool: call.tool, args: { ...call.args, cursor: encodeCursor(call.tool, next) } };
+}
+
+/**
+ * How many of `sizes` (in order) fit in `room` bytes, each costing its size plus a comma. At least one
+ * item is always taken, so a page never stalls; `alone` says that one did not fit by itself.
+ */
+function take(sizes: number[], room: number): { count: number; alone: boolean } {
+  let used = 0;
+  let count = 0;
+  while (count < sizes.length && used + sizes[count] + (count ? 1 : 0) <= room) {
+    used += sizes[count] + (count ? 1 : 0);
+    count++;
+  }
+  return count === 0 ? { count: 1, alone: true } : { count, alone: false };
+}
+
+/** `items` from `start` on, as the plain list if all of it fits, else one page `{ items, more }`. */
+export function pageItems<T>(
+  items: T[], call: Call, start = 0,
+): T[] | { items: T[]; more?: More; truncated?: true } {
+  const rest = items.slice(start);
+  if (start === 0 && bytes(rest) <= MAX_REPLY_BYTES) return rest;
+  if (rest.length === 0 || bytes({ items: rest }) <= MAX_REPLY_BYTES) return { items: rest };
+
+  // Room for the envelope, reserving the widest `more` this page could carry.
+  const envelope = bytes({ items: [], more: moreFor(call, items.length), truncated: true });
+  const room = MAX_REPLY_BYTES - envelope;
+  const { count, alone } = take(rest.map(bytes), room);
+  const next = start + count;
+  const more = next < items.length ? moreFor(call, next) : undefined;
+  if (alone) {
+    const { item, cut } = shrink(rest[0], room);
+    return { items: [item], ...(more ? { more } : {}), ...(cut ? { truncated: true as const } : {}) };
+  }
+  return { items: rest.slice(0, count), ...(more ? { more } : {}) };
+}
+
+/**
+ * An object whose `lists` (key -> its full array) are paged as one run, in key order, from `start`.
+ * It is returned as is if it fits; otherwise each list holds only its share of the page and `more`
+ * says how to fetch the next one. Lists wholly before `start` come back empty.
+ */
+export function pageObject<T extends object>(
+  base: T, lists: Record<string, unknown[]>, call: Call, start = 0,
+): T & { more?: More } {
+  const full = { ...base, ...lists } as T & Record<string, unknown[]>;
+  if (start === 0 && bytes(full) <= MAX_REPLY_BYTES) return full;
+
+  const keys = Object.keys(lists);
+  const flat = keys.flatMap((key) => lists[key].map((item) => ({ key, item })));
+  const shell = (extra: object) => ({ ...base, ...Object.fromEntries(keys.map((k) => [k, []])), ...extra });
+  const room = MAX_REPLY_BYTES - bytes(shell({ more: moreFor(call, flat.length), truncated: true }));
+  const rest = flat.slice(start);
+  const { count, alone } = take(rest.map((e) => bytes(e.item)), room);
+  const taken = rest.slice(0, count);
+  const next = start + taken.length;
+
+  let truncated = false;
+  const page = Object.fromEntries(keys.map((k) => [k, [] as unknown[]]));
+  for (const { key, item } of taken) {
+    if (alone) {
+      const s = shrink(item, room);
+      truncated = s.cut;
+      page[key].push(s.item);
+    } else page[key].push(item);
+  }
+  return shell({
+    ...page,
+    ...(next < flat.length ? { more: moreFor(call, next) } : {}),
+    ...(truncated ? { truncated: true } : {}),
+  }) as T & { more?: More };
+}

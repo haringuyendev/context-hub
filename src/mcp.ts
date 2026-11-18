@@ -56,9 +56,11 @@ export function errorBody(e: unknown): { error: number; reason: string } {
   return { error: 500, reason: "internal" };
 }
 
-function resultCount(result: unknown): number {
+export function resultCount(result: unknown): number {
   if (Array.isArray(result)) return result.length;
   if (isEmpty(result)) return 0;
+  const items = (result as { items?: unknown } | null)?.items;
+  if (Array.isArray(items)) return items.length;
   return 1;
 }
 
