@@ -17,9 +17,9 @@ describe("bench git guard", () => {
     expect(decideBash("git status && git diff HEAD~1 | head")).toEqual({ allow: true });
   });
 
-  test("allows git -C <path> log and git --no-pager -c k=v show", () => {
+  test("allows git -C <path> log and git --no-pager -c color.ui=false show", () => {
     expect(decideBash("git -C /tmp/some/repo log")).toEqual({ allow: true });
-    expect(decideBash("git --no-pager -c k=v show HEAD")).toEqual({ allow: true });
+    expect(decideBash("git --no-pager -c color.ui=false show HEAD")).toEqual({ allow: true });
   });
 
   test("denies git -C <path> push", () => {
@@ -50,7 +50,7 @@ describe("bench git guard", () => {
   });
 
   test("leaves a command without git alone", () => {
-    expect(decideBash("ls -la && grep git README.md")).toEqual({ allow: true });
+    expect(decideBash("ls -la && grep -rn TODO src")).toEqual({ allow: true });
   });
 
   test("the script prints a deny decision for a write and nothing for a read", async () => {
@@ -71,5 +71,54 @@ describe("bench git guard quoting", () => {
     expect(decideBash('echo "`ls`"; git push').allow).toBe(false);
     expect(decideBash('echo "$(ls)"; git push').allow).toBe(false);
     expect(decideBash('echo "$(git log)" "x"').allow).toBe(true);
+  });
+});
+
+describe("bench git guard fail-closed", () => {
+  const denied = (cmds: string[]) => {
+    for (const cmd of cmds) expect([cmd, decideBash(cmd).allow]).toEqual([cmd, false]);
+  };
+
+  test("shell keywords and braces do not hide a write", () => {
+    denied(["if true; then git push; fi", "{ git push; }", "! git push", "for i in 1; do git push; done"]);
+  });
+
+  test("wrappers with value options and find -exec do not hide a write", () => {
+    denied(["env -u X git push", "sudo -u root git push", "nice -n 10 git push", "xargs -I {} git push", "find . -exec git push \;", "env sh -c 'echo $(git push)'"]);
+  });
+
+  test("bare git, git with a substitution, or a computed command name is refused", () => {
+    denied(["git $(echo push) origin", "git", "git -C /tmp", "$G push", "g?t push"]);
+  });
+
+  test("allowed subcommands cannot be made to run programs", () => {
+    denied([
+      "git -c core.fsmonitor='touch /tmp/x' status",
+      "git -c core.pager='touch x' log",
+      "git -c core.sshCommand=x log",
+      "git grep -O'touch x' foo",
+      "git grep --open-files-in-pager=x foo",
+      "git grep -nOless foo",
+      "git diff --ext-diff",
+      "git show --textconv HEAD",
+      "git --exec-path=/x log",
+      "git log --output=/tmp/x",
+      "git log --outp=/tmp/x",
+      "git diff --o=/tmp/x",
+    ]);
+  });
+
+  test("whitelisted config keys and value-taking branch flags still work", () => {
+    expect(decideBash("git -c core.quotepath=false log").allow).toBe(true);
+    expect(decideBash("git branch --contains abc123").allow).toBe(true);
+    expect(decideBash("git branch --merged main --sort committerdate").allow).toBe(true);
+  });
+
+  test("the script fails closed on malformed hook input", async () => {
+    const proc = Bun.spawn(["bun", guardPath], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    proc.stdin.write("not json");
+    proc.stdin.end();
+    const out = JSON.parse(await new Response(proc.stdout).text());
+    expect(out.hookSpecificOutput.permissionDecision).toBe("deny");
   });
 });
