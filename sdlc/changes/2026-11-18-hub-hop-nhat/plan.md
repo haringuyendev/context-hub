@@ -453,11 +453,11 @@ Lát 3: index code dạng đồ thị
 - Đường dẫn route chuẩn hóa: chữ thường, bỏ `/` cuối, tham số thành `{}` (`:id`, `{id}`, `[id]` đều thành `{}`). Route nào không chứng minh được (đường dẫn không phải chuỗi hằng) thì bỏ.
 - `entry-hisserver.ts` dùng lại kết quả của `engine/extract/endpoints.ts` để route trùng với bảng endpoint cũ.
 
-- [ ] **Step 1: Viết test thất bại**: `mini-his routes from the convention extractor equal the old endpoint table`; `an ASP.NET controller with Http and Route attributes yields its routes`; `a minimal API map yields a route`; `Express app.get and router mounted under a prefix yield the full path`; `a NestJS controller and its method decorators yield routes`; `a Next.js app/api route file yields one route per exported verb`; `a route built from a non-constant string is dropped`; `AddScoped<IOrderService, OrderService> yields an injects edge`; `a constructor parameter typed by an interface yields an injects edge`; `M02_Prescription is an entity and the handler that uses it has a uses_entity edge`; `the Prisma model Order is an entity`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-graph-entry.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine tests && git commit -m "feat(engine): convention entry points, DI and data entities"`.
+- [x] **Step 1: Viết test thất bại**: `mini-his routes from the convention extractor equal the old endpoint table`; `an ASP.NET controller with Http and Route attributes yields its routes`; `a minimal API map yields a route`; `Express app.get and router mounted under a prefix yield the full path`; `a NestJS controller and its method decorators yield routes`; `a Next.js app/api route file yields one route per exported verb`; `a route built from a non-constant string is dropped`; `AddScoped<IOrderService, OrderService> yields an injects edge`; `a constructor parameter typed by an interface yields an injects edge`; `M02_Prescription is an entity and the handler that uses it has a uses_entity edge`; `the Prisma model Order is an entity`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-graph-entry.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine tests && git commit -m "feat(engine): convention entry points, DI and data entities"`.
 
 ### Task 22: Luồng và module
 
