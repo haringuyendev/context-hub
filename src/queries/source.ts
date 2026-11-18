@@ -154,7 +154,8 @@ export function getSourceLines(
   const shrunk = shrink({ head }, KNOWLEDGE_SHARE);
   const next = (to: number) => ({ tool: call.tool, args: { ...call.args, cursor: encodeCursor(call.tool, to + 1) } });
   const shell = { text: "", meta, range: rangeTo(total), ...shrunk.item.head, more: next(total), truncated: true };
-  const room = MAX_REPLY_BYTES - bytes(shell);
+  // A head that alone passes the cap leaves no room (never less than 0, or the trim loop below could not end).
+  const room = Math.max(0, MAX_REPLY_BYTES - bytes(shell));
 
   let used = 0;
   let count = 0;
