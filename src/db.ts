@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { ensureFeatureSearch } from "./feature-search.ts";
 import { ensureKnowledgeChunks } from "./knowledge.ts";
 
 // Index tables: one row per IndexJson item; nested/array fields are JSON text (*_json).
@@ -189,6 +190,12 @@ CREATE VIRTUAL TABLE IF NOT EXISTS symbols_fts USING fts5(name, signature, body,
 -- File paths and symbol names for partial-name search: ref is files.id or symbols.id by kind.
 CREATE VIRTUAL TABLE IF NOT EXISTS paths_fts USING fts5(text, kind UNINDEXED, ref UNINDEXED, repo_state_key UNINDEXED, tokenize="trigram");
 CREATE VIRTUAL TABLE IF NOT EXISTS commits_fts USING fts5(message, ${FTS_TOKENIZE});
+-- Folded words that name a feature (code, controller, route, handler, tables, document headings); feature_search_fts shares its rowid.
+CREATE TABLE IF NOT EXISTS feature_search (
+  id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id), code TEXT NOT NULL, text TEXT NOT NULL,
+  UNIQUE (project_id, code)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS feature_search_fts USING fts5(text, ${FTS_TOKENIZE});
 `;
 
 export function openDb(path: string): Database {
@@ -209,5 +216,7 @@ export function openDb(path: string): Database {
   db.run("CREATE INDEX IF NOT EXISTS idx_chunks_knowledge ON chunks(submission_id) WHERE origin = 'knowledge'");
   // Items stored before their search text was written become searchable; nothing to do on a hub that is up to date.
   ensureKnowledgeChunks(db);
+  // Features indexed before their search text existed become findable by keyword without re-indexing.
+  ensureFeatureSearch(db);
   return db;
 }

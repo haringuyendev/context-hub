@@ -7,6 +7,7 @@ import { extractFeatureCodes } from "../engine/features.ts";
 import type { IndexJson } from "../engine/types.ts";
 import { HttpError, type AuthUser } from "./auth.ts";
 import { extractText } from "./documents.ts";
+import { rebuildFeatureSearch } from "./feature-search.ts";
 import { clearIndexRows, insertPaths, isValidIndex, TABLES } from "./ingest-rows.ts";
 import { scanSecrets, SecretFoundError, throwIfSecrets } from "./secrets.ts";
 
@@ -113,6 +114,7 @@ function record(
   db.query("UPDATE submissions SET payload_path = ? WHERE id = ?").run(writePayload(id), id);
   if (status === "stale") return { id, status };
 
+  const touched = featureCodesOf(db, t);
   replaceIndexRows(db, `${t.projectId}|${t.repo}|${t.branch}`, index);
   db.query(
     `INSERT INTO repo_state(project_id, repo, branch, submission_id, "commit", ancestors_json) VALUES (?, ?, ?, ?, ?, ?)
@@ -120,7 +122,20 @@ function record(
        ancestors_json = excluded.ancestors_json, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
   ).run(t.projectId, t.repo, t.branch, id, index.commit, JSON.stringify(index.ancestors));
   replaceChunks(db, t, id, index, sub.summary);
+  for (const f of index.features) touched.add(f.code);
+  for (const d of index.docs) for (const code of d.features ?? []) touched.add(code);
+  rebuildFeatureSearch(db, t.projectId, [...touched]);
   return { id, status };
+}
+
+/** Codes whose search text this repo-branch feeds before its data is replaced: its features and the codes in its repo docs. */
+function featureCodesOf(db: Database, t: Target): Set<string> {
+  const rows = db.query(
+    `SELECT code FROM features WHERE repo_state_key = ?1
+     UNION SELECT j.value FROM chunks c JOIN submissions s ON s.id = c.submission_id, json_each(c.features_json) j
+       WHERE c.origin = 'repo-doc' AND s.kind = 'code-index' AND s.project_id = ?2 AND s.repo = ?3 AND s.branch = ?4`,
+  ).all(`${t.projectId}|${t.repo}|${t.branch}`, t.projectId, t.repo, t.branch) as { code: string }[];
+  return new Set(rows.map((r) => r.code));
 }
 
 function replaceIndexRows(db: Database, rsk: string, index: IndexJson): void {
@@ -261,6 +276,10 @@ export function storeSubmission(db: Database, dataDir: string, n: NewSubmission)
       const add = chunkInserter(db, n.projectId, id);
       for (const c of n.chunks) add(c, n.origin);
       n.extra?.(id);
+      if (n.origin === "document") {
+        const codes = [...new Set(n.chunks.flatMap((c) => c.features))];
+        if (codes.length) rebuildFeatureSearch(db, n.projectId, codes);
+      }
       return id;
     })();
   } catch (e) {
