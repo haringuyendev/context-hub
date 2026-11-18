@@ -2,13 +2,13 @@
 change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
-stage: spec
-next: Hai trả lời 4 câu (đổi test số tool, gói tree-sitter-typescript, hạn 180 ngày sổ phiên, chia plan theo lát) và duyệt spec → ai-native-sdlc:plan viết lại plan.md
-blocked_by: Hai (duyệt spec sửa đổi)
+stage: plan
+next: ai-native-sdlc:plan → viết lại plan.md cho lát 0–4 (chia theo lát, review sau mỗi lát)
+blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-18 }
-  spec: { by: Hai, at: 2026-11-18 }
+  spec: { by: Hai, at: 2026-11-18, amended: 2026-11-18 }
 links: {}
 ---
 ## Log
@@ -81,3 +81,4 @@ links: {}
 - Chưa commit. Builder check đang chạy.
 - Rủi ro: phạm vi lớn (ước 60–80 task); thêm gói `tree-sitter-typescript`; sổ phiên là dữ liệu nhạy cảm; R40 có thể không đạt.
 - Builder check xong: 14 câu; Claude tự quyết 12 câu, ghi vào spec (mục "Trả lời câu hỏi của builder check"), sửa R29 (quyền đọc sổ phiên theo vai), R37 (hook sau tool). Còn 2 câu của Hai cộng 2 điểm flagged. Commit d58c1d3 (bản nháp spec).
+- Hai duyệt spec sửa đổi lát 0–4 ("Đồng ý em nhé!"): cho đổi các khẳng định test về số tool (13 → 14) và kích thước `tools/list` mâu thuẫn trực tiếp với R36; cho thêm gói `tree-sitter-typescript`; sổ phiên giữ 365 ngày; plan chia theo lát, review sau mỗi lát. Stage → plan.

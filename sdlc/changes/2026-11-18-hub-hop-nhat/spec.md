@@ -1,5 +1,5 @@
 # Spec: Context Hub hợp nhất, lát 0 đến lát 4 (thước đo; trả lời gọn; sổ phiên; index đồ thị; dẫn agent tới hub)
-From: intent.md (2026-11-18). Status: draft, sửa đổi lần 1 (bản lát 0–1 đã được anh Hai duyệt ngày 2026-11-18; phần lát 2–4 chờ duyệt).
+From: intent.md (2026-11-18). Status: accepted (Hai, 2026-11-18), sửa đổi lần 1 cho lát 0–4 cũng được anh Hai duyệt ngày 2026-11-18 ("Đồng ý em nhé!").
 
 Lộ trình anh Hai đã đồng ý ngày 2026-11-18 ("oke em ơi!") có sáu lát, thứ tự 0 → 5. Cũng ngày 2026-11-18, anh Hai mở rộng change này thành lát 0 đến lát 4 ("là từ lát 0 - lát 4 á em ơi"), và chọn bỏ qua phần phỏng vấn ("bỏ qua"). Vì vậy toàn bộ thiết kế của lát 2–4 dưới đây (R19–R40) là quyết định của Claude, dựa trên ba báo cáo nghiên cứu ở `.ai-sdlc/sdd/2026-11-18-hub-hop-nhat/research/`; anh Hai soát khi duyệt. Lát 5 (xuất và nhập trí nhớ) vẫn là change sau.
 
@@ -56,7 +56,7 @@ Số đo nền (hub thật của anh Hai, 2026-11-18, chỉ đọc):
 
 ### Lát 2: sổ phiên và gói chuyển giao (Claude quyết toàn bộ, theo báo cáo deja-vu; không chép mã)
 - **R28** Hook sẵn có của hub (Claude Code, Codex, Antigravity) tự ghi sổ cho mỗi phiên, không đòi agent làm gì: lời người dùng, kết luận của agent (đoạn cuối mỗi lượt trả lời), lệnh shell kèm mã thoát, file được sửa (đường dẫn và khoảng dòng, không lưu nội dung sửa), và bản tóm tắt khi nén ngữ cảnh. Sổ ở dạng bản ghi có loại, không phải nguyên văn toàn phiên: mỗi bản ghi văn bản tối đa 2.000 ký tự, phần dài hơn bị cắt có đánh dấu.
-- **R29** Mọi bản ghi qua bộ che secret trước khi lưu; không lưu nội dung đọc từ `.env`, chứng chỉ, file khóa. Log server vẫn chỉ ghi kích thước. Sổ phiên chỉ vai `dev` và `admin` đọc được (hub chưa có quyền theo repo). Bản ghi cũ hơn 180 ngày bị xóa tự động (Claude quyết; đổi được bằng cấu hình).
+- **R29** Mọi bản ghi qua bộ che secret trước khi lưu; không lưu nội dung đọc từ `.env`, chứng chỉ, file khóa. Log server vẫn chỉ ghi kích thước. Sổ phiên chỉ vai `dev` và `admin` đọc được (hub chưa có quyền theo repo). Bản ghi cũ hơn 365 ngày bị xóa tự động (anh Hai chốt 2026-11-18; đổi được bằng cấu hình). Việc xóa chỉ chạm bản ghi sổ phiên và gói chuyển giao; index code và mục tri thức đã duyệt không bị xóa theo hạn.
 - **R30** Gói chuyển giao, dựng không dùng LLM: yêu cầu đầu và yêu cầu gần nhất, chỉ dẫn lâu dài người dùng đã nói, các dòng mang quyết định, các lệnh kiểm kèm đạt/không đạt, tối đa 5 file đang làm, lệnh cuối và dòng lỗi của nó, 4 lời cuối nguyên văn. Gói tối đa 4.096 byte, chỉ cắt ở ranh giới bản ghi, cuối gói ghi đúng lời gọi để xem sâu hơn.
 - **R31** Gói được đưa vào phiên mới ở cùng repo (qua khối trạng thái lúc mở phiên) và sau khi nén ngữ cảnh, mỗi lần đúng một lần. Gói kèm kiểm độ tươi: nếu HEAD, nhánh hay cây làm việc đã đổi so với lúc ghi thì gói ghi rõ "kiểm lại, đừng tin ngay". Agent khác (Codex sau Claude Code và ngược lại) nhận cùng gói.
 - **R32** Tri thức phủ định: câu đảo ngược trong lời nói (đã revert, rollback, bỏ cách này, quay lại cách cũ; không tính "lỗi", "hỏng") được đánh dấu là ứng viên, kèm bằng chứng (lệnh, mã thoát, file sửa) nếu có. Ứng viên vào hàng chờ của repo; agent hoặc người duyệt mới thành mục tri thức với trạng thái active, rejected, superseded, stale. Mục có trạng thái rejected hiện kèm mỗi khi file liên quan được nhắc tới, dưới nhãn "tránh: …".
@@ -117,9 +117,10 @@ Repo chưa có policy skill nào (`.agents/skills/policy-*` không tồn tại).
 - **Benchmark dùng tài khoản Claude và Codex của anh Hai**: một lượt đủ (3 cấu hình × 5 câu × 3 lần × 2 agent) khoảng 90 lượt hỏi; lượt 20 câu trước tốn khoảng 1,7 USD theo số Claude Code báo. Anh Hai đã cho phép chạy theo đề nghị (2026-11-18: "theo em đề xuất!"): 3 cấu hình, 5 câu, 3 lần, 2 agent.
 - **Đáp án mẫu cho câu "ảnh hưởng"** cần người hiểu hệ thống xác nhận; Claude chỉ lập được bản nháp. Người quyết: anh Hai.
 - **Ngưỡng 4.096 byte dựa trên bản context-mode đang cài**; bản khác có thể dùng ngưỡng khác.
-- **Phạm vi lớn**: lát 0–4 trong một change là một nhánh rất lớn (ước khoảng 60–80 task); review cuối nặng, và một vấn đề ở lát 3 có thể chặn cả change. Đề nghị của Claude: plan chia theo lát với điểm dừng kiểm sau mỗi lát, review từng lát khi xong. Người quyết: anh Hai.
-- **Thêm gói npm `tree-sitter-typescript`** (R19), trái với ràng buộc "không thêm gói" của plan lát 0–1. Người quyết: anh Hai.
-- **Sổ phiên chứa gần như mọi thứ người dùng gõ** (R28): dù đã che secret, đây là dữ liệu nhạy cảm nhất hub giữ; thời hạn 180 ngày và việc chỉ ghi ở repo đã ghi danh là quyết định của Claude. Người quyết: anh Hai.
+- **Phạm vi lớn**: lát 0–4 trong một change là một nhánh rất lớn (ước khoảng 60–80 task). Anh Hai đồng ý (2026-11-18): plan chia theo lát, có điểm dừng và review sau mỗi lát.
+- **Thêm gói npm `tree-sitter-typescript`** (R19), trái với ràng buộc "không thêm gói" của plan lát 0–1. Anh Hai đồng ý (2026-11-18).
+- **Sổ phiên chứa gần như mọi thứ người dùng gõ** (R28): dù đã che secret, đây là dữ liệu nhạy cảm nhất hub giữ; anh Hai chốt thời hạn 365 ngày và đồng ý chỉ ghi ở repo đã ghi danh (2026-11-18).
+- **Thêm tool `hub` làm đổi số tool (13 → 14) và kích thước `tools/list`** (R36 so với R16, R17): anh Hai cho phép (2026-11-18) đổi các khẳng định test mâu thuẫn trực tiếp với R36, mỗi khẳng định được liệt kê trong plan và nhật ký; R16 (giảm 30% kích thước khai báo) đo trước khi thêm `hub`, R17 đọc là "13 tool cũ giữ nguyên".
 - **R40 có thể không đạt**: chưa có bằng chứng tool lối vào và hook tìm kiếm làm Claude Code chọn hub; deja-vu đo thấy dòng chỉ trỏ đường không đổi hành vi, chỉ dòng mang quyết định mới đổi.
 - **Đổi tool quảng bá trong gói cài** (R36) cần cài lại gói trên máy anh Hai cho Codex, Antigravity, Claude Desktop sau khi gộp.
 - **Intent ghi hub "giảm token như context-mode"**: số đo cho thấy cơ chế chặn đầu ra tool của context-mode không giảm chi phí, nên change này chỉ lấy kỷ luật kích thước câu trả lời. Anh Hai đã đồng ý lộ trình có ghi điểm này, nhưng chưa trả lời riêng.
