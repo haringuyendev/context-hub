@@ -3,7 +3,8 @@ import { Language, Parser, type Node } from "web-tree-sitter";
 import type { ParseResult, RawCall } from "./csharp.ts";
 import type { Loc, Symbol } from "./types.ts";
 
-export type TsImport = { file: string; spec: string; names: string[]; default?: string };
+/** `aliases` (re-exports only): exported name -> source name, for `export { b as c } from`. */
+export type TsImport = { file: string; spec: string; names: string[]; default?: string; aliases?: Record<string, string> };
 export type TsParseResult = ParseResult & { imports: TsImport[]; exports: string[] };
 
 const MAX_BYTES = 512 * 1024;
@@ -414,7 +415,10 @@ function reexportOf(node: Node, file: string): TsImport | undefined {
   if (!clause) imp.names.push("*");
   for (const spec of clause?.namedChildren ?? []) {
     const name = spec?.childForFieldName("name");
-    if (name) imp.names.push(name.text);
+    if (!name) continue;
+    imp.names.push(name.text);
+    const alias = spec?.childForFieldName("alias");
+    if (alias) imp.aliases = { ...imp.aliases, [alias.text]: name.text };
   }
   return imp;
 }

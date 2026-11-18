@@ -236,4 +236,54 @@ describe("resolveEdges", () => {
     expect(performance.now() - t0).toBeLessThan(3000);
     expect(r.edges.length).toBeGreaterThan(0);
   });
+
+  test("a renamed re-export through a barrel resolves to the source name", () => {
+    const symbols = [sym("src/app.ts", "src", "main", "function"), sym("src/lib/x.ts", "src/lib", "b", "function")];
+    const imports: TsImport[] = [
+      { file: "src/app.ts", spec: "./lib", names: ["c"] },
+      { file: "src/lib/index.ts", spec: "./x", names: ["b"], aliases: { c: "b" } },
+    ];
+    const { edges } = run(symbols, [{ from: "src/app.ts#main", callee: "c" }], { imports });
+    expect(edges.map((e) => [e.dst, e.reason])).toEqual([["src/lib/x.ts#b", "import-resolved"]]);
+  });
+
+  test("an interface name shared by two namespaces fans out only within the visible one", () => {
+    const symbols = [sym("a.cs", "App", "A", "class"), sym("a.cs", "App", "A.Run", "method")];
+    const supertypes = new Map<string, string[]>();
+    for (const ns of ["One", "Two"]) {
+      symbols.push(sym(`${ns}/i.cs`, ns, "IRepository", "interface"), sym(`${ns}/i.cs`, ns, "IRepository.Save", "method"));
+      symbols.push(sym(`${ns}/r.cs`, ns, "Repo", "class"), sym(`${ns}/r.cs`, ns, "Repo.Save", "method"));
+      supertypes.set(`${ns}/r.cs#Repo`, ["IRepository"]);
+    }
+    const call = { from: "a.cs#A.Run", callee: "Save", receiver: "_r", receiverType: "IRepository" };
+    const seen = run(symbols, [call], { supertypes, usings: new Map([["a.cs", ["Two"]]]) });
+    expect(seen.edges.map((e) => [e.dst, e.reason])).toEqual([
+      ["Two/i.cs#IRepository.Save", "receiver-type"],
+      ["Two/r.cs#Repo.Save", "interface-fanout"],
+    ]);
+    const blind = run(symbols, [call], { supertypes });
+    expect(blind.edges).toEqual([]);
+    expect(blind.unresolved).toEqual([{ symbol: "a.cs#A.Run", cause: "unknown-receiver", count: 1 }]);
+  });
+
+  test("100 same-named interfaces with 32 implementations each resolve fast and only within the visible namespace", () => {
+    const symbols: GSymbol[] = [sym("app.cs", "App", "A", "class"), sym("app.cs", "App", "A.Run", "method")];
+    const supertypes = new Map<string, string[]>();
+    for (let n = 0; n < 100; n++) {
+      const ns = `Ns${n}`;
+      symbols.push(sym(`${ns}/i.cs`, ns, "IRepository", "interface"), sym(`${ns}/i.cs`, ns, "IRepository.Save", "method"));
+      for (let k = 0; k < 32; k++) {
+        const f = `${ns}/r${k}.cs`;
+        symbols.push(sym(f, ns, `Repo${k}`, "class"), sym(f, ns, `Repo${k}.Save`, "method"));
+        supertypes.set(`${f}#Repo${k}`, ["IRepository"]);
+      }
+    }
+    const calls: Call[] = [];
+    for (let i = 0; i < 50000; i++) calls.push({ from: "app.cs#A.Run", callee: "Save", receiver: `r${i}`, receiverType: "IRepository" });
+    const t0 = performance.now();
+    const { edges } = run(symbols, calls, { supertypes, usings: new Map([["app.cs", ["Ns7"]]]) });
+    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(edges.length).toBe(33);
+    expect(edges.every((e) => e.dst.startsWith("Ns7/"))).toBe(true);
+  });
 });

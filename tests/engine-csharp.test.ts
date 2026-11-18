@@ -153,3 +153,12 @@ test("with receivers on, raw calls carry the receiver and its type from fields, 
 test("without the receivers option raw calls keep their old shape", () => {
   for (const c of parseCSharp(CONTROLLER, read(CONTROLLER)).rawCalls) expect(Object.keys(c).sort()).toEqual(["callee", "from", "loc"]);
 });
+
+test("with receivers on, a null-conditional call keeps its callee and receiver", () => {
+  const src = "class A { void R(Repo a) { a?.Foo(); a?.B.Go(); } }";
+  const calls = parseCSharp("a.cs", src, { receivers: true }).rawCalls.map((c) => [c.callee, c.receiver, c.receiverType]);
+  expect(calls).toEqual([
+    ["Foo", "a", "Repo"],
+    ["Go", "a.B", undefined],
+  ]);
+});

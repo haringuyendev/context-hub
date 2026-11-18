@@ -61,9 +61,10 @@ class Index {
 
   private files = new Set<string>();
   private importsByFile = new Map<string, TsImport[]>();
-  /** simple supertype name -> classes naming it as a supertype */
-  private implsByName = new Map<string, GSymbol[]>();
-  private importCache = new Map<string, Set<string>>();
+  /** interface symbol id -> classes whose supertype names resolve to it */
+  private implsById = new Map<string, GSymbol[]>();
+  private supertypeCache = new Map<string, GSymbol[]>();
+  private importCache = new Map<string, Map<string, string>>();
   /** file path without extension -> files */
   private byBarePath = new Map<string, string[]>();
   private aliasCache = new Map<string, string[]>();
@@ -76,21 +77,19 @@ class Index {
     }
     for (const imp of input.imports) push(this.importsByFile, imp.file, imp);
     for (const file of new Set([...this.files, ...this.importsByFile.keys()])) push(this.byBarePath, withoutExt(file), file);
-    for (const [id, sups] of input.supertypes) {
+    for (const id of input.supertypes.keys()) {
       const impl = this.byId.get(id);
       if (impl?.kind !== "class") continue;
-      for (const name of new Set(sups.map(lastSegment))) push(this.implsByName, name, impl);
+      for (const sup of this.supertypesOf(impl)) if (sup.kind === "interface") push(this.implsById, sup.id, impl);
     }
   }
 
   /** `name` declared on a supertype of `owner` (never on `owner` itself). */
   private inheritedMember(owner: GSymbol, name: string): GSymbol | undefined {
     const visited = new Set([owner.id]);
-    for (const sup of this.input.supertypes.get(owner.id) ?? []) {
-      for (const t of this.types(lastSegment(sup))) {
-        const m = this.memberOf(t, name, visited);
-        if (m) return m;
-      }
+    for (const t of this.supertypesOf(owner)) {
+      const m = this.memberOf(t, name, visited);
+      if (m) return m;
     }
     return undefined;
   }
@@ -120,12 +119,12 @@ class Index {
     const key = recv === undefined ? name : recv.split(".")[0]!;
     const imported = this.importedFiles(file, key);
     if (imported.size) {
-      const found = this.named(name).filter((s) => imported.has(s.file));
+      const found = [...imported].flatMap(([f, local]) => this.named(recv === undefined ? local : name).filter((s) => s.file === f));
       if (found.length) return found.map((s) => ({ dst: s.id, reason: "import-resolved" }));
     }
 
     if (recv !== undefined && !SELF.has(recv)) {
-      const visible = this.visibleModules(from, file);
+      const visible = this.visibleModules(from?.module, file);
       const members = this.types(lastSegment(recv))
         .filter((t) => visible.has(t.module))
         .map((t) => this.byId.get(`${t.id}.${name}`))
@@ -158,26 +157,51 @@ class Index {
     return owner && TYPE_KINDS.has(owner.kind) ? owner : undefined;
   }
 
-  private visibleModules(from: GSymbol | undefined, file: string): Set<string> {
-    return new Set([...(from ? [from.module] : []), ...(this.input.usings.get(file) ?? [])]);
+  private visibleModules(module: string | undefined, file: string): Set<string> {
+    return new Set([...(module !== undefined ? [module] : []), ...(this.input.usings.get(file) ?? [])]);
+  }
+
+  /**
+   * The one type `typeName` means where `module`/`file` use it: a single same-named type, or the
+   * single one left after keeping types in visible namespaces or imported files.
+   */
+  private typeFor(typeName: string, module: string | undefined, file: string): GSymbol | "none" | "ambiguous" {
+    let types = this.types(lastSegment(typeName));
+    if (typeName.includes(".")) {
+      const qualified = types.filter((t) => `${t.module}.${t.qualified}`.endsWith(typeName) || t.qualified === typeName);
+      if (qualified.length) types = qualified;
+    }
+    if (types.length === 0) return "none";
+    if (types.length === 1) return types[0]!;
+    const visible = this.visibleModules(module, file);
+    const narrowed = types.filter((t) => visible.has(t.module) || this.importedFiles(file, t.name).has(t.file));
+    return narrowed.length === 1 ? narrowed[0]! : "ambiguous";
+  }
+
+  /** Supertypes of a type that resolve to exactly one symbol from the type's own module and file. */
+  private supertypesOf(type: GSymbol): GSymbol[] {
+    const cached = this.supertypeCache.get(type.id);
+    if (cached) return cached;
+    const found: GSymbol[] = [];
+    for (const sup of this.input.supertypes.get(type.id) ?? []) {
+      const t = this.typeFor(sup, type.module, type.file);
+      if (typeof t !== "string" && t.id !== type.id) found.push(t);
+    }
+    this.supertypeCache.set(type.id, found);
+    return found;
   }
 
   private byReceiverType(typeName: string, name: string, from: GSymbol | undefined, file: string): Hit {
-    let types = this.types(lastSegment(typeName));
-    if (types.length > 1) {
-      const visible = this.visibleModules(from, file);
-      const narrowed = types.filter((t) => visible.has(t.module) || this.importedFiles(file, t.name).has(t.file));
-      if (narrowed.length) types = narrowed;
-    }
+    const type = this.typeFor(typeName, from?.module, file);
+    if (type === "none") return "external";
+    if (type === "ambiguous") return "unknown-receiver";
     const out: { dst: string; reason: EdgeReason }[] = [];
-    for (const type of types) {
-      const own = this.memberOf(type, name, new Set());
-      if (own) out.push({ dst: own.id, reason: "receiver-type" });
-      if (type.kind === "interface") {
-        for (const impl of this.implementations(type).slice(0, MAX_FANOUT)) {
-          const m = this.memberOf(impl, name, new Set());
-          if (m) out.push({ dst: m.id, reason: "interface-fanout" });
-        }
+    const own = this.memberOf(type, name, new Set());
+    if (own) out.push({ dst: own.id, reason: "receiver-type" });
+    if (type.kind === "interface") {
+      for (const impl of (this.implsById.get(type.id) ?? []).slice(0, MAX_FANOUT)) {
+        const m = this.memberOf(impl, name, new Set());
+        if (m) out.push({ dst: m.id, reason: "interface-fanout" });
       }
     }
     return out.length ? out : "external";
@@ -189,41 +213,39 @@ class Index {
     visited.add(type.id);
     const own = this.byId.get(`${type.id}.${name}`);
     if (own) return own;
-    for (const sup of this.input.supertypes.get(type.id) ?? []) {
-      for (const t of this.types(lastSegment(sup))) {
-        const m = this.memberOf(t, name, visited);
-        if (m) return m;
-      }
+    for (const t of this.supertypesOf(type)) {
+      const m = this.memberOf(t, name, visited);
+      if (m) return m;
     }
     return undefined;
   }
 
-  private implementations(iface: GSymbol): GSymbol[] {
-    return this.implsByName.get(iface.name) ?? [];
-  }
-
   /**
-   * Files an import in `file` brings `name` from, following re-exports (`export { a } from`,
-   * `export * from`) through barrels up to MAX_REEXPORT_DEPTH hops, cycle-safe.
+   * Files an import in `file` brings `name` from, each with the name it has there, following
+   * re-exports (`export { a } from`, `export { b as c } from`, `export * from`) through barrels up to
+   * MAX_REEXPORT_DEPTH hops, cycle-safe.
    */
-  private importedFiles(file: string, name: string): Set<string> {
+  private importedFiles(file: string, name: string): Map<string, string> {
     const cacheKey = `${file}\0${name}`;
     const cached = this.importCache.get(cacheKey);
     if (cached) return cached;
-    const out = new Set<string>();
-    const visited = new Set<string>([file]);
-    let frontier = [file];
+    const out = new Map<string, string>();
+    const visited = new Set<string>([`${file}\0${name}`]);
+    let frontier: [string, string][] = [[file, name]];
     for (let depth = 0; depth <= MAX_REEXPORT_DEPTH && frontier.length; depth++) {
-      const next: string[] = [];
-      for (const f of frontier) {
+      const next: [string, string][] = [];
+      for (const [f, n] of frontier) {
         for (const imp of this.importsByFile.get(f) ?? []) {
-          const forwards = imp.names.includes(name) || imp.default === name || (depth > 0 && imp.names.includes("*"));
+          const aliased = depth > 0 ? imp.aliases?.[n] : undefined;
+          const local = aliased ?? n;
+          const forwards = aliased !== undefined || imp.names.includes(n) || imp.default === n || (depth > 0 && imp.names.includes("*"));
           if (!forwards) continue;
           for (const target of this.filesFor(f, imp.spec)) {
-            if (visited.has(target)) continue;
-            visited.add(target);
-            out.add(target);
-            next.push(target);
+            const key = `${target}\0${local}`;
+            if (visited.has(key)) continue;
+            visited.add(key);
+            if (!out.has(target)) out.set(target, local);
+            next.push([target, local]);
           }
         }
       }

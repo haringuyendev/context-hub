@@ -244,7 +244,7 @@ describe("TypeScript call receivers and module-level code", () => {
     const src = 'export { a, b as c } from "./x";\nexport * from "./y";\nexport { d };\n';
     const { imports, exports } = parseTypeScript("src/index.ts", src, false);
     expect(imports).toEqual([
-      { file: "src/index.ts", spec: "./x", names: ["a", "b"] },
+      { file: "src/index.ts", spec: "./x", names: ["a", "b"], aliases: { c: "b" } },
       { file: "src/index.ts", spec: "./y", names: ["*"] },
     ]);
     expect(exports).toEqual(["a", "c", "d"]);

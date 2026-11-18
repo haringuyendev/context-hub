@@ -176,7 +176,9 @@ function calleeOf(node: Node): string | undefined {
   if (node.type !== "invocation_expression") return undefined;
   const fn = node.childForFieldName("function");
   if (!fn) return undefined;
-  const target = fn.type === "identifier" || fn.type === "generic_name" ? fn : fn.childForFieldName("name");
+  const target = fn.type === "identifier" || fn.type === "generic_name" ? fn
+    : fn.type === "conditional_access_expression" ? fn.namedChildren.find((c) => c?.type === "member_binding_expression")?.childForFieldName("name")
+    : fn.childForFieldName("name");
   return target ? stripTypeArgs(target.text) : undefined;
 }
 
@@ -196,8 +198,8 @@ const MAX_RECEIVER = 120;
 function withReceiver(call: RawCall, node: Node, ctx: Ctx): RawCall {
   if (!ctx.types || node.type !== "invocation_expression") return call;
   const fn = node.childForFieldName("function");
-  if (fn?.type !== "member_access_expression") return call;
-  const target = fn.childForFieldName("name");
+  if (fn?.type !== "member_access_expression" && fn?.type !== "conditional_access_expression") return call;
+  const target = fn.type === "conditional_access_expression" ? fn.namedChildren.find((c) => c?.type === "member_binding_expression") : fn.childForFieldName("name");
   const receiver = (target ? ctx.source.slice(fn.startIndex, target.startIndex) : fn.text).replace(/\s+/g, "").replaceAll("?.", ".").replace(/[.?]+$/, "");
   if (!receiver) return call;
   const type = ctx.types.get(receiver) ?? (receiver.startsWith("this.") ? undefined : ctx.types.get(`this.${receiver}`));
