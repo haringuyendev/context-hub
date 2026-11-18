@@ -1,0 +1,155 @@
+import { describe, expect, test } from "bun:test";
+import { resolveEdges } from "../engine/graph/resolve.ts";
+import type { GSymbol } from "../engine/graph/types.ts";
+import type { TsImport } from "../engine/typescript.ts";
+
+type Kind = GSymbol["kind"];
+
+/** `sym("a.cs", "Ns", "A.run", "method")` -> id `a.cs#A.run`, name `run`, qualified `A.run`. */
+function sym(file: string, module: string, qualified: string, kind: Kind): GSymbol {
+  const name = qualified.split(".").pop()!;
+  return { id: `${file}#${qualified}`, kind, name, qualified, file, line: 1, end_line: 1, module };
+}
+
+type Call = { from: string; callee: string; receiver?: string; receiverType?: string };
+
+function run(symbols: GSymbol[], calls: Call[], extra: { imports?: TsImport[]; usings?: Map<string, string[]>; supertypes?: Map<string, string[]> } = {}) {
+  return resolveEdges({
+    symbols,
+    rawCalls: calls.map((c) => ({ ...c, loc: { file: c.from.split("#")[0]!, line: 1 } })),
+    imports: extra.imports ?? [],
+    usings: extra.usings ?? new Map(),
+    supertypes: extra.supertypes ?? new Map(),
+  });
+}
+
+describe("resolveEdges", () => {
+  test("a call to a method of the same class resolves as same-class", () => {
+    const symbols = [sym("a.cs", "Ns", "A", "class"), sym("a.cs", "Ns", "A.Run", "method"), sym("a.cs", "Ns", "A.Save", "method")];
+    const { edges, unresolved } = run(symbols, [{ from: "a.cs#A.Run", callee: "Save" }]);
+    expect(edges).toEqual([{ src: "a.cs#A.Run", dst: "a.cs#A.Save", kind: "calls", confidence: "high", reason: "same-class" }]);
+    expect(unresolved).toEqual([]);
+    const self = run(symbols, [{ from: "a.cs#A.Run", callee: "Save", receiver: "this" }]);
+    expect(self.edges.map((e) => e.reason)).toEqual(["same-class"]);
+  });
+
+  test("a call to a function of the same file resolves as same-file", () => {
+    const symbols = [sym("a.ts", "src", "main", "function"), sym("a.ts", "src", "helper", "function"), sym("b.ts", "src", "helper", "function")];
+    const { edges } = run(symbols, [{ from: "a.ts#main", callee: "helper" }]);
+    expect(edges).toEqual([{ src: "a.ts#main", dst: "a.ts#helper", kind: "calls", confidence: "high", reason: "same-file" }]);
+  });
+
+  test("a call on a parameter of a known type resolves as receiver-type", () => {
+    const symbols = [
+      sym("a.cs", "Ns", "A", "class"),
+      sym("a.cs", "Ns", "A.Run", "method"),
+      sym("repo.cs", "Ns.Data", "Repo", "class"),
+      sym("repo.cs", "Ns.Data", "Repo.Save", "method"),
+    ];
+    const { edges } = run(symbols, [{ from: "a.cs#A.Run", callee: "Save", receiver: "repo", receiverType: "Repo" }]);
+    expect(edges).toEqual([{ src: "a.cs#A.Run", dst: "repo.cs#Repo.Save", kind: "calls", confidence: "high", reason: "receiver-type" }]);
+  });
+
+  test("an imported function resolves as import-resolved", () => {
+    const symbols = [
+      sym("src/api/client.ts", "src/api", "send", "function"),
+      sym("src/services/order-service.ts", "src/services", "summarize", "function"),
+      sym("src/other/x.ts", "src/other", "summarize", "function"),
+      sym("src/services/order-service.ts", "src/services", "OrderService", "class"),
+      sym("src/services/order-service.ts", "src/services", "OrderService.list", "method"),
+      sym("src/other/x.ts", "src/other", "Other.list", "method"),
+    ];
+    const imports: TsImport[] = [
+      { file: "src/api/client.ts", spec: "@/services/order-service", names: ["summarize", "orderService"] },
+    ];
+    const { edges } = run(
+      symbols,
+      [
+        { from: "src/api/client.ts#send", callee: "summarize" },
+        { from: "src/api/client.ts#send", callee: "list", receiver: "orderService" },
+      ],
+      { imports },
+    );
+    expect(edges).toEqual([
+      { src: "src/api/client.ts#send", dst: "src/services/order-service.ts#summarize", kind: "calls", confidence: "high", reason: "import-resolved" },
+      { src: "src/api/client.ts#send", dst: "src/services/order-service.ts#OrderService.list", kind: "calls", confidence: "high", reason: "import-resolved" },
+    ]);
+    const relative: TsImport[] = [{ file: "src/api/client.ts", spec: "../other/x", names: ["summarize"] }];
+    expect(run(symbols, [{ from: "src/api/client.ts#send", callee: "summarize" }], { imports: relative }).edges.map((e) => e.dst)).toEqual([
+      "src/other/x.ts#summarize",
+    ]);
+  });
+
+  test("a type visible through using resolves as using-visible", () => {
+    const symbols = [
+      sym("a.cs", "App", "A", "class"),
+      sym("a.cs", "App", "A.Run", "method"),
+      sym("h1.cs", "Lib.One", "Helper", "class"),
+      sym("h1.cs", "Lib.One", "Helper.Format", "method"),
+      sym("h2.cs", "Lib.Two", "Helper", "class"),
+      sym("h2.cs", "Lib.Two", "Helper.Format", "method"),
+    ];
+    const usings = new Map([["a.cs", ["Lib.Two"]]]);
+    const { edges } = run(symbols, [{ from: "a.cs#A.Run", callee: "Format", receiver: "Helper" }], { usings });
+    expect(edges).toEqual([{ src: "a.cs#A.Run", dst: "h2.cs#Helper.Format", kind: "calls", confidence: "high", reason: "using-visible" }]);
+  });
+
+  test("a call on an interface fans out to its implementations, at most 32", () => {
+    const symbols = [
+      sym("a.cs", "Ns", "A", "class"),
+      sym("a.cs", "Ns", "A.Run", "method"),
+      sym("i.cs", "Ns", "IRepo", "interface"),
+      sym("i.cs", "Ns", "IRepo.Save", "method"),
+    ];
+    const supertypes = new Map<string, string[]>();
+    for (let i = 0; i < 40; i++) {
+      symbols.push(sym(`r${i}.cs`, "Ns", `Repo${i}`, "class"), sym(`r${i}.cs`, "Ns", `Repo${i}.Save`, "method"));
+      supertypes.set(`r${i}.cs#Repo${i}`, ["IRepo"]);
+    }
+    const { edges } = run(symbols, [{ from: "a.cs#A.Run", callee: "Save", receiver: "_repo", receiverType: "IRepo" }], { supertypes });
+    expect(edges[0]).toEqual({ src: "a.cs#A.Run", dst: "i.cs#IRepo.Save", kind: "calls", confidence: "high", reason: "receiver-type" });
+    const fan = edges.filter((e) => e.reason === "interface-fanout");
+    expect(fan.length).toBe(32);
+    expect(fan.every((e) => e.confidence === "high" && /^r\d+\.cs#Repo\d+\.Save$/.test(e.dst))).toBe(true);
+  });
+
+  test("a unique name with no other evidence becomes a low-confidence guess", () => {
+    const symbols = [sym("a.cs", "Ns", "A.Run", "method"), sym("b.cs", "Other", "B.Compute", "method")];
+    const { edges } = run(symbols, [{ from: "a.cs#A.Run", callee: "Compute" }]);
+    expect(edges).toEqual([{ src: "a.cs#A.Run", dst: "b.cs#B.Compute", kind: "calls", confidence: "low", reason: "name-unique-guess" }]);
+  });
+
+  test("an unknown receiver adds to unresolved and adds no edge", () => {
+    const symbols = [sym("a.cs", "Ns", "A.Run", "method"), sym("b.cs", "Ns", "B.Compute", "method")];
+    const { edges, unresolved } = run(symbols, [
+      { from: "a.cs#A.Run", callee: "Compute", receiver: "thing" },
+      { from: "a.cs#A.Run", callee: "Compute", receiver: "other" },
+      { from: "a.cs#A.Run", callee: "Compute", receiver: "make()" },
+      { from: "a.cs#A.Run", callee: "Send", receiver: "_http", receiverType: "HttpClient" },
+    ]);
+    expect(edges).toEqual([]);
+    expect(unresolved).toEqual([
+      { symbol: "a.cs#A.Run", cause: "unknown-receiver", count: 2 },
+      { symbol: "a.cs#A.Run", cause: "dynamic", count: 1 },
+      { symbol: "a.cs#A.Run", cause: "external", count: 1 },
+    ]);
+  });
+
+  test("two methods with the same name in different classes are not confused", () => {
+    const symbols = [
+      sym("ab.cs", "Ns", "A", "class"),
+      sym("ab.cs", "Ns", "A.Run", "method"),
+      sym("ab.cs", "Ns", "A.Save", "method"),
+      sym("ab.cs", "Ns", "B", "class"),
+      sym("ab.cs", "Ns", "B.Save", "method"),
+    ];
+    const { edges } = run(symbols, [
+      { from: "ab.cs#A.Run", callee: "Save" },
+      { from: "ab.cs#A.Run", callee: "Save", receiver: "b", receiverType: "B" },
+    ]);
+    expect(edges.map((e) => [e.dst, e.reason])).toEqual([
+      ["ab.cs#A.Save", "same-class"],
+      ["ab.cs#B.Save", "receiver-type"],
+    ]);
+  });
+});

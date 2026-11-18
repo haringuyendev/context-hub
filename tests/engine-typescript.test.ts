@@ -167,3 +167,86 @@ describe("walk", () => {
     expect(await walk(root, loadConfig(root))).toEqual(["app/page.tsx", "src/a.ts", "src/b.tsx", "src/readme.md"]);
   });
 });
+
+describe("TypeScript call receivers and module-level code", () => {
+  test("raw calls carry the receiver and the type read from parameters, locals and constructor properties", async () => {
+    await initTypeScript();
+    const ctl = "src/nest/orders.controller.ts";
+    const list = parseTypeScript(ctl, read(ctl), false).rawCalls.find((c) => c.callee === "list")!;
+    expect(list).toMatchObject({ receiver: "this.orders", receiverType: "OrderService" });
+
+    const src = [
+      "class C {",
+      "  repo: Repo;",
+      "  run(a: Alpha, b?: Box<Item>) {",
+      "    a.go();",
+      "    b.open();",
+      "    this.repo.save();",
+      "    const s: Store = make();",
+      "    s.put();",
+      "    const h = new Helper();",
+      "    h.help();",
+      "    this.local();",
+      "    unknown.thing();",
+      "    res.status(201).json();",
+      "  }",
+      "}",
+    ].join("\n");
+    const calls = parseTypeScript("c.ts", src, false).rawCalls.map((c) => [c.callee, c.receiver, c.receiverType]);
+    expect(calls).toEqual([
+      ["go", "a", "Alpha"],
+      ["open", "b", "Box"],
+      ["save", "this.repo", "Repo"],
+      ["make", undefined, undefined],
+      ["put", "s", "Store"],
+      ["Helper", undefined, undefined],
+      ["help", "h", "Helper"],
+      ["local", "this", undefined],
+      ["thing", "unknown", undefined],
+      ["json", "res.status(201)", undefined],
+      ["status", "res", undefined],
+    ]);
+  });
+
+  test("module-level calls are recorded under a synthetic <module> symbol", async () => {
+    await initTypeScript();
+    const file = "src/server.ts";
+    const { symbols, rawCalls } = parseTypeScript(file, read(file), false);
+    const mod = symbols.find((s) => s.id === `${file}#<module>`)!;
+    expect(mod).toMatchObject({ kind: "function", name: "<module>" });
+    expect(symbols.filter((s) => s.name === "<module>").length).toBe(1);
+    expect(rawCalls.filter((c) => c.from === mod.id).map((c) => [c.callee, c.receiver])).toEqual([
+      ["use", "app"],
+      ["json", "express"],
+      ["use", "app"],
+      ["get", "app"],
+    ]);
+    // a file with no module-level call gets no <module> symbol
+    const svc = "src/services/order-service.ts";
+    expect(parseTypeScript(svc, read(svc), false).symbols.some((s) => s.name === "<module>")).toBe(false);
+  });
+
+  test("an inline Express handler's call to orderService reaches the service as a raw call from the handler symbol", async () => {
+    await initTypeScript();
+    const file = "src/routes/orders.ts";
+    const { symbols, rawCalls } = parseTypeScript(file, read(file), false);
+    const getId = `${file}#<module>.get /:6`;
+    const postId = `${file}#<module>.post /:10`;
+    expect(symbols.find((s) => s.id === getId)).toMatchObject({ kind: "function", loc: { file, line: 6, end_line: 8 } });
+    expect(symbols.find((s) => s.id === postId)).toMatchObject({ kind: "function" });
+    expect(rawCalls).toContainEqual({ from: getId, callee: "list", receiver: "orderService", loc: { file, line: 7 } });
+    expect(rawCalls.find((c) => c.from === postId && c.callee === "create")).toMatchObject({ receiver: "orderService" });
+    expect(rawCalls.filter((c) => c.from === `${file}#<module>`).map((c) => c.callee)).toEqual(["get", "post"]);
+  });
+
+  test("re-exports are recorded as imports so barrels can be followed", async () => {
+    await initTypeScript();
+    const src = 'export { a, b as c } from "./x";\nexport * from "./y";\nexport { d };\n';
+    const { imports, exports } = parseTypeScript("src/index.ts", src, false);
+    expect(imports).toEqual([
+      { file: "src/index.ts", spec: "./x", names: ["a", "b"] },
+      { file: "src/index.ts", spec: "./y", names: ["*"] },
+    ]);
+    expect(exports).toEqual(["a", "c", "d"]);
+  });
+});
