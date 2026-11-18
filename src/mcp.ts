@@ -212,8 +212,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_feature",
-    "Tóm tắt một tính năng: repo, nhánh đã đọc (other_branches: nhánh khác), endpoint, số lượng từng mục, sections có dữ liệu. Chi tiết: gọi lại với section; mỗi dòng có ref, at."
-      + "Muốn xem chi tiết một mục (endpoints, handlers, services, entities, migrations, tests, reports, docs, commits) thì gọi lại với section; mỗi dòng có ref (đọc bằng hub_get) và at (để dẫn nguồn). Kết quả dài chia trang theo cursor.",
+    "Tóm tắt một tính năng: repo, nhánh đã đọc (other_branches: nhánh khác), endpoint, số lượng từng mục, sections có dữ liệu. Chi tiết: gọi lại với section; mỗi dòng có ref, at.",
     {
       project,
       code: z.string(),
@@ -239,9 +238,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_symbol",
-    "Một class/hàm: vị trí, callers, callees, tính năng, ghi chú (notes). reason: \"ambiguous\" thì gọi lại bằng tên đầy đủ (qualified) từ candidates. Mỗi mục có ref, at."
-      + "Nếu kết quả có reason: \"ambiguous\" thì tên bị trùng: phải gọi lại hub_symbol với tên đầy đủ (qualified) lấy từ candidates, ví dụ Container.Name. "
-      + "Mỗi mục có ref (đọc thân hàm bằng hub_get) và at (để dẫn nguồn); danh sách dài chia trang theo cursor.",
+    "Một class/hàm: vị trí, callers, callees, tính năng, ghi chú (notes). reason: \"ambiguous\" thì gọi lại bằng tên đầy đủ (qualified) từ candidates. Mỗi mục có ref, at.",
     {
       project,
       name: z.string().describe("Container.Name"),
@@ -322,7 +319,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     "Đọc nội dung gốc sau một ref (code, tài liệu, ghi chú, commit, mục tri thức); from_line đọc từ dòng; còn nữa thì gọi lại đúng more (tối đa khoảng 4 KB). Truyền ref hoặc source.",
     {
       ref: z.string().optional(),
-      source: z.any().optional(),
+      source: sourceSchema.optional(),
       from_line: z.number().int().min(1).optional(),
       cursor,
     },
