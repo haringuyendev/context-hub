@@ -303,11 +303,11 @@ Lát 2–4:
 - Endpoint trong bản tóm tắt chỉ có verb và đường dẫn (44 endpoint kèm `ref` sẽ vượt trần); `ref` của từng endpoint nằm ở `section: "endpoints"`.
 - Đổi khẳng định (được phép): `tests/server-http.test.ts` dòng 261–263 lấy `ref` của endpoint đầu từ `hub_feature` với `section: "endpoints"` rồi gọi `hub_get({ ref })`, thay cho `hub_get({ source: r.data.endpoints[0].source })`.
 
-- [ ] **Step 1: Viết test thất bại**: `the summary of a feature with 17 endpoints holds all of them in one reply under 4096 bytes`; `a feature with 44 endpoints fits in one reply`; `counts equal the lengths getFeature returns`; `a feature present on three branches of one repo is answered from one branch and names the other two`; `the branch asked for wins, then the project default, then the latest`; `each section pages under 4096 bytes and covers every row once`; `a doc section row carries a ref that hub_get resolves`; `an unknown section is refused naming the field`; `names given by knowledge items appear in the summary`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-features-tool.test.ts`. Expected: FAIL ở các test mới.
-- [ ] **Step 3: Viết code, sửa khẳng định được phép.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: hub_feature answers with a summary; sections on request"`.
+- [x] **Step 1: Viết test thất bại**: `the summary of a feature with 17 endpoints holds all of them in one reply under 4096 bytes`; `a feature with 44 endpoints fits in one reply`; `counts equal the lengths getFeature returns`; `a feature present on three branches of one repo is answered from one branch and names the other two`; `the branch asked for wins, then the project default, then the latest`; `each section pages under 4096 bytes and covers every row once`; `a doc section row carries a ref that hub_get resolves`; `an unknown section is refused naming the field`; `names given by knowledge items appear in the summary`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-features-tool.test.ts`. Expected: FAIL ở các test mới.
+- [x] **Step 3: Viết code, sửa khẳng định được phép.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: hub_feature answers with a summary; sections on request"`.
 
 ### Task 13: Trần cho `hub_symbol` và `hub_impact`
 
