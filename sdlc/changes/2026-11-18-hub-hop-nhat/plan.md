@@ -319,11 +319,11 @@ Lát 2–4:
 - Consumes: `pageObject`, `encodeRef`, `atOf` (Task 5, 10). `getSymbol`, `impact` không đổi.
 - Produces: `hub_symbol` và `hub_impact` nhận `cursor?`; các danh sách bên trong (`candidates`, `callers`, `callees`, `notes`; `symbols`, `endpoints`, `features` của từng mức) được xếp vào trang theo thứ tự hiện có; các khóa cấp trên (`reason`, `resolution`, `target`, `feature`) có mặt ở mọi trang; mỗi mục mang `ref` và `at` thay cho `source`; thân hàm (`body`) không nằm trong câu trả lời của `hub_symbol`, lấy bằng `hub_get`.
 
-- [ ] **Step 1: Viết test thất bại**: `a symbol with 200 callers is answered in pages under 4096 bytes that cover each caller once`; `an ambiguous name with many candidates is paged and keeps reason "ambiguous" on each page`; `impact pages keep target and resolution and cover each level's symbols once`; `a small answer has no more key`; `the symbol body is fetched with hub_get by its ref`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-read-caps.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: hub_symbol and hub_impact answer within the reply cap"`.
+- [x] **Step 1: Viết test thất bại**: `a symbol with 200 callers is answered in pages under 4096 bytes that cover each caller once`; `an ambiguous name with many candidates is paged and keeps reason "ambiguous" on each page`; `impact pages keep target and resolution and cover each level's symbols once`; `a small answer has no more key`; `the symbol body is fetched with hub_get by its ref`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-read-caps.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: hub_symbol and hub_impact answer within the reply cap"`.
 
 ### Task 14: Trần cho `hub_timeline`, `hub_state`, `hub_file`
 
