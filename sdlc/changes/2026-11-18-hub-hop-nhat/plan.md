@@ -200,11 +200,11 @@ Lát 2–4:
 - Spec R9 nói chi tiết một repo lấy bằng `hub_state`, nhưng `hub_state` không liệt kê nhánh và phải giữ bằng `GET /api/state`; vì vậy danh sách nhánh lấy bằng `hub_projects` kèm `repo` (Claude quyết).
 - `tests/server-tools-size.test.ts` ghi `BASELINE_BYTES = 15722` (đo tại commit d98756f bằng `Buffer.byteLength(JSON.stringify(result.tools))`) và khẳng định `bytes <= 0.7 * BASELINE_BYTES`, đặt trong `test.todo` cho tới Task 16; test thứ hai chạy ngay: 13 tên tool cũ có mặt (viết dạng "chứa", để Task 36 thêm `hub` không làm đỏ). Phép đo kích thước chỉ tính 13 tool cũ.
 
-- [ ] **Step 1: Viết test thất bại**: `hub_projects lists each repo name once, without per-branch detail`; `a hub with 23 repos on 37 branches answers in under 1500 bytes`; `hub_projects with a repo lists its branches without a source object`; `an unknown repo gives an empty answer with a reason`; `the 13 old tool names are present`; `test.todo: tool declarations are at least 30% smaller than 15722 bytes`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-tools-size.test.ts`. Expected: FAIL ở ba test `hub_projects`.
-- [ ] **Step 3: Sửa `hub_projects` trong `src/mcp.ts`.** Dòng trong `INSTRUCTIONS` nhắc "xem hub_projects" để lấy commit và ngày đổi thành `hub_state`; giữ 11 dòng và các cụm từ test đang ghim.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS, 1 todo.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: hub_projects answers with repo names; branches on request"`.
+- [x] **Step 1: Viết test thất bại**: `hub_projects lists each repo name once, without per-branch detail`; `a hub with 23 repos on 37 branches answers in under 1500 bytes`; `hub_projects with a repo lists its branches without a source object`; `an unknown repo gives an empty answer with a reason`; `the 13 old tool names are present`; `test.todo: tool declarations are at least 30% smaller than 15722 bytes`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-tools-size.test.ts`. Expected: FAIL ở ba test `hub_projects`.
+- [x] **Step 3: Sửa `hub_projects` trong `src/mcp.ts`.** Dòng trong `INSTRUCTIONS` nhắc "xem hub_projects" để lấy commit và ngày đổi thành `hub_state`; giữ 11 dòng và các cụm từ test đang ghim.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS, 1 todo.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: hub_projects answers with repo names; branches on request"`.
 
 ### Task 7: Tách từ và bảng tìm kiếm tính năng
 
