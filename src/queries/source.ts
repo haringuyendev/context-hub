@@ -10,8 +10,10 @@ import { empty, isEmpty, type Empty, type Row, type Source } from "./common.ts";
 export type SourceText = {
   text: string; meta: Source & { current: boolean; row?: Record<string, unknown> };
   /** Knowledge item only: where it stands now and every version, oldest first. */
-  status?: KnowledgeStatus; superseded_by?: string; versions?: KnowledgeVersion[];
+  status?: KnowledgeStatus; superseded_by?: string; versions?: KnowledgeVersion[]; versions_total?: number;
 };
+/** A knowledge item's reply lists at most this many versions (the newest); the rest are counted in `versions_total`. */
+const VERSIONS_MAX = 10;
 type Found = { text: string; row?: Record<string, unknown> } | undefined;
 
 /**
@@ -60,7 +62,8 @@ function knowledgeText(db: Database, sub: Row, src: Source): SourceText | Empty 
   if (!item) return empty("no_match");
   return {
     text: `# ${item.title}\n\n${item.body}`, meta: { ...src, current: item.source.submission_id === sub.id },
-    status: item.status, ...(item.superseded_by ? { superseded_by: item.superseded_by } : {}), versions: item.versions,
+    status: item.status, ...(item.superseded_by ? { superseded_by: item.superseded_by } : {}), versions: item.versions.slice(-VERSIONS_MAX),
+    ...(item.versions.length > VERSIONS_MAX ? { versions_total: item.versions.length } : {}),
   };
 }
 
@@ -146,7 +149,7 @@ export function getSourceLines(
   if (from > total) return empty("from_line_past_end");
 
   const { text: _whole, meta, ...parts } = found;
-  const head: Pick<SourceLines, "status" | "superseded_by" | "versions"> = from === 1 ? parts : {};
+  const head: Pick<SourceLines, "status" | "superseded_by" | "versions" | "versions_total"> = from === 1 ? parts : {};
   const rangeTo = (to: number) => ({ from_line: from, to_line: to, total_lines: total });
   const whole: SourceLines = { text: from === 1 ? found.text : lines.slice(from - 1).join("\n"), meta, range: rangeTo(total), ...head };
   if (bytes(whole) <= MAX_REPLY_BYTES) return whole;

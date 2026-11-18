@@ -8,6 +8,9 @@ import { HttpError } from "./auth.ts";
 
 export const MAX_REPLY_BYTES = 4096;
 
+/** Room kept for list items when the base of an object page is too big: the base is cut to leave this much. */
+const MIN_ITEM_ROOM = 1024;
+
 export type More = { tool: string; args: Record<string, unknown> };
 type Call = { tool: string; args: Record<string, unknown> };
 
@@ -135,19 +138,23 @@ export function pageObject<T extends object>(
 
   const keys = Object.keys(lists);
   const flat = keys.flatMap((key) => lists[key].map((item) => ({ key, item })));
-  const shell = (extra: object) => ({ ...base, ...Object.fromEntries(keys.map((k) => [k, []])), ...extra });
+  const shellOf = (b: T) => (extra: object) => ({ ...b, ...Object.fromEntries(keys.map((k) => [k, []])), ...extra });
+  // A base that alone leaves no room for a list item has its text cut first, so a page never passes the cap.
+  const reserve = bytes(shellOf(base)({ more: moreFor(call, flat.length), truncated: true }));
+  const fitted = reserve > MAX_REPLY_BYTES - MIN_ITEM_ROOM ? shrink(base, Math.max(0, MAX_REPLY_BYTES - MIN_ITEM_ROOM - (reserve - bytes(base)))) : undefined;
+  const shell = shellOf(fitted ? fitted.item : base);
   const room = MAX_REPLY_BYTES - bytes(shell({ more: moreFor(call, flat.length), truncated: true }));
   const rest = flat.slice(start);
   const { count, alone } = take(rest.map((e) => bytes(e.item)), room);
   const taken = rest.slice(0, count);
   const next = start + taken.length;
 
-  let truncated = false;
+  let truncated = fitted?.cut ?? false;
   const page = Object.fromEntries(keys.map((k) => [k, [] as unknown[]]));
   for (const { key, item } of taken) {
     if (alone) {
       const s = shrink(item, room);
-      truncated = s.cut;
+      truncated = truncated || s.cut;
       page[key].push(s.item);
     } else page[key].push(item);
   }

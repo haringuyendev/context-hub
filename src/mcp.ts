@@ -14,7 +14,8 @@ import {
   featureSection, featureSummary, fileHistory, getSourceLines, getSymbol, impact, isEmpty, isFeatureSection, listFeatures, listProjects, logTool, repoState, search, timeline,
 } from "./queries.ts";
 import { empty, findProject, type Source } from "./queries/common.ts";
-import { decodeCursor, pageItems, pageObject } from "./reply.ts";
+import { cutText, decodeCursor, pageItems, pageObject } from "./reply.ts";
+import { cappedQuery } from "./queries/code.ts";
 import { atOf, decodeRef, encodeRef } from "./ref.ts";
 
 export const INSTRUCTIONS = [
@@ -44,6 +45,16 @@ export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 export const PAYLOAD_ARGS = ["content", "index_gz_base64", "text", "summary", "note"];
 /** Object arguments logged as their size only (the knowledge item of `hub_submit`, the sections of `hub_note`). */
 export const PAYLOAD_OBJECT_ARGS = ["knowledge", "sections"];
+
+/** The longest `query` hub_search accepts (hub_features cuts it instead): it is echoed in `more.args`, which must not push a page over the cap. */
+const MAX_QUERY_CHARS = 500;
+/** A query for `more.args`: as sent if short, else the part of it the keyword search reads (hub_features accepts any length). */
+function echoQuery(query: string | undefined): string | undefined {
+  return query !== undefined && query.length > MAX_QUERY_CHARS ? cutText(cappedQuery(query), MAX_QUERY_CHARS) : query;
+}
+function checkQuery(query: string | undefined): void {
+  if (query !== undefined && query.length > MAX_QUERY_CHARS) throw new HttpError(422, "invalid_field:query");
+}
 
 /** An item with its `source` object swapped for the short `ref` (read with hub_get) and the citation `at`. */
 function withRef<T extends { source: Source }>({ source, ...rest }: T): Omit<T, "source"> & { ref: string; at: string } {
@@ -186,7 +197,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
         const names = [...new Set(featureNames(db, projectId, code).map((n) => n.title))];
         return { code, module: m, name, ...(names.length ? { names } : {}), counts };
       });
-      return pageItems(items, { tool: "hub_features", args: { project: p, module, query, branch: b } }, start);
+      return pageItems(items, { tool: "hub_features", args: { project: p, module, query: echoQuery(query), branch: b } }, start);
     },
   );
 
@@ -203,6 +214,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     },
     ({ query, project: p, kinds, limit, branch: b, cursor }) => {
       const start = decodeCursor("hub_search", cursor);
+      checkQuery(query);
       const hits = search(db, query, { project: p, kinds, limit, branch: b });
       if (isEmpty(hits)) return hits;
       const items = hits.map(({ source, status, ...hit }) => ({ ...hit, ref: encodeRef(source), at: atOf(source), ...(status ? { status } : {}) }));

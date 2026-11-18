@@ -25,7 +25,7 @@ function countByFeature(db: Database, scope: Scope, table: string): Map<string, 
 /** Most distinct words of a query that reach the keyword search; the rest of a long query is ignored. */
 const MAX_QUERY_TERMS = 32;
 
-function cappedQuery(query: string): string {
+export function cappedQuery(query: string): string {
   const seen = new Set<string>();
   for (const word of query.split(/\s+/)) if (word) seen.add(word.toLowerCase());
   return [...seen].slice(0, MAX_QUERY_TERMS).join(" ");
@@ -151,6 +151,9 @@ function otherBranches(db: Database, scope: Scope, code: string, repo: string, b
   return branches.map((b) => b.branch).filter((b) => keys.has(`${scope.project.id}|${repo}|${b}`));
 }
 
+/** The summary lists names and other branches without limit in the data; the reply keeps this many (names: the newest). */
+const SUMMARY_LIST_MAX = 5;
+
 /**
  * What a reader needs first about a feature: its names, the branch each repo was read from, every endpoint
  * as verb and route, and how many rows each other section holds. The rows come from `featureSection`.
@@ -163,8 +166,14 @@ export function featureSummary(db: Database, project: string, rawCode: string, b
   const { feature } = full;
   const names = [...new Set(featureNames(db, scope.project.id, feature.code).map((n) => n.title))];
   return {
-    feature: { code: feature.code, module: feature.module, name: feature.name, ...(names.length ? { names } : {}) },
-    repos: feature.repos.map((r) => ({ ...r, other_branches: otherBranches(db, scope, feature.code, r.repo, r.branch) })),
+    feature: {
+      code: feature.code, module: feature.module, name: feature.name,
+      ...(names.length ? { names: names.slice(-SUMMARY_LIST_MAX) } : {}), ...(names.length > SUMMARY_LIST_MAX ? { names_total: names.length } : {}),
+    },
+    repos: feature.repos.map((r) => {
+      const other = otherBranches(db, scope, feature.code, r.repo, r.branch);
+      return { ...r, other_branches: other.slice(0, SUMMARY_LIST_MAX), ...(other.length > SUMMARY_LIST_MAX ? { other_branches_total: other.length } : {}) };
+    }),
     endpoints: full.endpoints.map((e) => ({ verb: e.verb as string, route: e.route as string })),
     counts: {
       handlers: full.handlers.length, services: full.services.length, entities: full.entities.length, migrations: full.migrations.length,

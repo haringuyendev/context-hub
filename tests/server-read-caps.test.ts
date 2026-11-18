@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import type { Call, Endpoint, Symbol as Sym } from "../engine/types";
 import { listFeatures, listProjects } from "../src/queries";
 import { fileHistory } from "../src/queries/memory";
-import { MAX_REPLY_BYTES } from "../src/reply";
+import { MAX_REPLY_BYTES, pageObject } from "../src/reply";
+import { enrollRepo } from "../src/repos";
+import { putKnowledge } from "../src/knowledge";
+import type { AuthUser } from "../src/auth";
 import { syntheticHub, type HubCall } from "./hub-synthetic";
 
 const TARGET_ID = "Target.cs#Target.Run";
@@ -381,5 +384,81 @@ describe("hub_get with almost no room left", () => {
     expect(r.data.range.from_line).toBe(1);
     expect(r.data.truncated).toBe(true);
     expect(r.data.text).toBe("");
+  });
+});
+
+describe("hub_feature summary and hub_get versions stay within the cap", () => {
+  function hubWithKnowledgeNames(opts: Parameters<typeof syntheticHub>[0]) {
+    const hub = syntheticHub(opts);
+    const dev = hub.db.query("SELECT id, name, role FROM users WHERE name = 'dev1'").get() as AuthUser;
+    enrollRepo(hub.db, dev, {
+      project: "syn", repo: "synthetic", origin: "git@example.com:org/synthetic.git", conventions: "generic",
+      default_branch: "main", exclude: [], feature_regex: "",
+    });
+    return { ...hub, dev };
+  }
+
+  test("a feature with 100 names and 100 branches is summarised under 4096 bytes and its endpoints are still reachable", async () => {
+    const hub = hubWithKnowledgeNames({ features: 1, endpointsPerFeature: 17, branchesPerRepo: 100 });
+    for (let i = 0; i < 100; i++) {
+      putKnowledge(hub.db, hub.dataDir, hub.dev, {
+        project: "syn", repo: "synthetic", kind: "fact", title: `Tên gọi thứ ${i} của tính năng kê đơn thuốc ngoại trú`, body: "b", key: `ten-${i}`,
+        refs: { features: ["M01F00001"] },
+      });
+    }
+    const pages = await pagesOf(hub.call, "hub_feature", { project: "syn", code: "M01F00001" });
+    for (const p of pages) expect(bytes(p.text)).toBeLessThanOrEqual(MAX_REPLY_BYTES);
+    const first = pages[0].data;
+    expect(first.feature.names).toHaveLength(5);
+    expect(first.feature.names[4]).toContain("thứ 99 ");
+    expect(first.feature.names_total).toBe(100);
+    expect(first.repos[0].other_branches).toHaveLength(5);
+    expect(first.repos[0].other_branches_total).toBe(99);
+    expect(pages.flatMap((p) => p.data.endpoints)).toHaveLength(17);
+  });
+
+  test("a small feature carries no names_total or other_branches_total", async () => {
+    const { call } = syntheticHub({ features: 1, endpointsPerFeature: 2 });
+    const r = await call("hub_feature", { project: "syn", code: "M01F00001" });
+    expect(r.data.feature.names_total).toBeUndefined();
+    expect(r.data.repos[0].other_branches_total).toBeUndefined();
+  });
+
+  test("pageObject shrinks a base that leaves no room instead of overflowing", () => {
+    const out = pageObject({ title: "x".repeat(6000) }, { rows: [{ n: 1 }, { n: 2 }] }, { tool: "t", args: {} });
+    expect(bytes(JSON.stringify(out))).toBeLessThanOrEqual(MAX_REPLY_BYTES);
+    expect((out as any).truncated).toBe(true);
+  });
+
+  test("hub_get on a knowledge item with 60 versions answers under 4096 bytes with the newest 10 and versions_total", async () => {
+    const hub = hubWithKnowledgeNames({ features: 1 });
+    for (let v = 1; v <= 60; v++) {
+      putKnowledge(hub.db, hub.dataDir, hub.dev, {
+        project: "syn", repo: "synthetic", kind: "decision", title: "Dùng PostgreSQL", body: `bản ${v}`, key: "dung-postgres", refs: {},
+      });
+    }
+    const sub = hub.db.query("SELECT id FROM submissions WHERE kind = 'knowledge' ORDER BY id DESC LIMIT 1").get() as { id: number };
+    const r = await hub.call("hub_get", { source: { submission_id: sub.id, file: "dung-postgres", kind: "knowledge" } });
+    expect(r.isError).toBe(false);
+    expect(bytes(r.text)).toBeLessThanOrEqual(MAX_REPLY_BYTES);
+    expect(r.data.versions.map((x: { version: number }) => x.version)).toEqual(Array.from({ length: 10 }, (_, i) => 51 + i));
+    expect(r.data.versions_total).toBe(60);
+  });
+
+  test("a hub_search query over 500 characters is refused naming the field", async () => {
+    const { call } = syntheticHub({ features: 2 });
+    const r = await call("hub_search", { query: "q".repeat(501), project: "syn" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("invalid_field:query");
+    expect((await call("hub_search", { query: "q".repeat(500), project: "syn" })).isError).toBe(false);
+  });
+
+  test("a hub_features query of 5000 characters pages under 4096 bytes with a short query in more.args", async () => {
+    const { call } = syntheticHub({ features: 300 });
+    const query = `action1${" action1".repeat(1000)}`; // the same word, so the keyword search sees one term
+    const pages = await pagesOf(call, "hub_features", { project: "syn", query });
+    expect(pages.length).toBeGreaterThan(1);
+    for (const p of pages) expect(bytes(p.text)).toBeLessThanOrEqual(MAX_REPLY_BYTES);
+    expect(bytes(JSON.stringify(pages[0].data.more.args.query))).toBeLessThanOrEqual(502);
   });
 });
