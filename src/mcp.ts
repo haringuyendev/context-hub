@@ -15,6 +15,7 @@ import {
 } from "./queries.ts";
 import { empty, findProject } from "./queries/common.ts";
 import { decodeCursor, pageItems } from "./reply.ts";
+import { decodeRef } from "./ref.ts";
 
 export const INSTRUCTIONS = [
   "Mọi khẳng định phải dẫn nguồn (source: repo, file, dòng, commit) lấy từ kết quả tool của hub.",
@@ -237,9 +238,15 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_get",
-    "Đọc nội dung gốc phía sau một source (đoạn code, đoạn tài liệu, ghi chú, commit, mục tri thức kèm các phiên bản) lấy từ kết quả của tool khác.",
-    { source: sourceSchema.describe("nguyên object source trong kết quả của tool khác") },
-    ({ source }) => getSource(db, dataDir, source),
+    "Đọc nội dung gốc phía sau một ref (đoạn code, đoạn tài liệu, ghi chú, commit, mục tri thức kèm các phiên bản) lấy từ kết quả của tool khác. Truyền đúng một trong ref hoặc source.",
+    {
+      ref: z.string().optional().describe("chuỗi ref trong kết quả của tool khác"),
+      source: sourceSchema.optional().describe("nguyên object source trong kết quả của tool khác (cách cũ)"),
+    },
+    ({ ref, source }) => {
+      if ((ref === undefined) === (source === undefined)) throw new HttpError(422, "invalid_field:ref");
+      return getSource(db, dataDir, source ?? decodeRef(ref!));
+    },
   );
 
   readTool(

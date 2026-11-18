@@ -25,6 +25,7 @@ export function getSource(db: Database, dataDir: string, src: Source): SourceTex
   if (!sub) return empty("no_match");
   const current = sub.kind !== "code-index"
     || !!db.query("SELECT 1 FROM repo_state WHERE submission_id = ?").get(sub.id);
+  src = withOrigin(sub, src);
   const answer = (found: Found): SourceText | Empty =>
     found ? { text: found.text, meta: { ...src, current, ...(found.row ? { row: found.row } : {}) } } : empty("no_match");
 
@@ -39,6 +40,14 @@ export function getSource(db: Database, dataDir: string, src: Source): SourceTex
   if (current) return answer(fromTables(db, `${sub.project_id}|${sub.repo}|${sub.branch}`, src));
   const index = readPayload(dataDir, sub);
   return index ? answer(fromPayload(index, src)) : empty("source_pruned");
+}
+
+/** A source from a ref carries no repo, branch or commit: they come from the submission row. */
+function withOrigin(sub: Row, src: Source): Source {
+  return {
+    ...src,
+    repo: src.repo ?? sub.repo ?? undefined, branch: src.branch ?? sub.branch ?? undefined, commit: src.commit ?? sub.commit ?? undefined,
+  };
 }
 
 /**
