@@ -3,5 +3,6 @@
     "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler",
     "strict": true, "skipLibCheck": true, "types": ["bun-types"], "noEmit": true, "allowImportingTsExtensions": true
   },
-  "include": ["src", "engine", "tests", "plugin"]
+  "include": ["src", "engine", "tests", "plugin"],
+  "exclude": ["tests/fixtures"]
 }

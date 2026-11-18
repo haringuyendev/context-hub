@@ -3,7 +3,15 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { CtxhubConfig } from "./config.ts";
 
-const EXTENSIONS = [".cs", ".sql", ".md", ".repx"];
+const EXTENSIONS = [".cs", ".sql", ".md", ".repx", ".ts", ".tsx"];
+
+const TS_BUILD_DIRS = new Set(["node_modules", "dist", ".next"]);
+
+/** Declaration files and TypeScript under dependency or build-output folders are never source. */
+function isTypeScriptNoise(rel: string): boolean {
+  if (!/\.tsx?$/.test(rel)) return false;
+  return rel.endsWith(".d.ts") || rel.split("/").slice(0, -1).some((dir) => TS_BUILD_DIRS.has(dir));
+}
 
 /**
  * Exclude patterns are gitignore-like: a pattern with no "/" matches the file
@@ -41,7 +49,10 @@ export async function walk(
         if (excluded(childRel) || excluded(`${childRel}/x`)) continue;
         await visit(childRel);
       } else if (e.isFile()) {
-        if (!opts.allExtensions && !EXTENSIONS.some((x) => e.name.endsWith(x))) continue;
+        if (!opts.allExtensions) {
+          if (!EXTENSIONS.some((x) => e.name.endsWith(x))) continue;
+          if (isTypeScriptNoise(childRel)) continue;
+        }
         if (excluded(childRel)) continue;
         out.push(childRel);
       }

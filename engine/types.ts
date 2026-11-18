@@ -2,7 +2,7 @@ export type Loc = { file: string; line: number; end_line?: number };
 
 export type Symbol = {
   id: string; // <file>#<container>.<name>
-  kind: "class" | "interface" | "method" | "ctor" | "property";
+  kind: "class" | "interface" | "method" | "ctor" | "property" | "function";
   name: string;
   container?: string;
   signature: string;

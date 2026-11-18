@@ -57,7 +57,7 @@ beforeAll(async () => {
   const webDir = tempDir();
   cpSync(join(FIXTURES, "mini-web"), webDir, { recursive: true });
   writeFileSync(join(webDir, "ctxhub.json"), JSON.stringify({ conventions: "generic" }));
-  await initRepo(webDir, "mini-web", "chore: import", "ctxhub.json"); // config stays untracked: the file list is the fixture's 5
+  await initRepo(webDir, "mini-web", "chore: import", "ctxhub.json"); // config stays untracked: the file list is the fixture's 15
   web = (await buildIndex(webDir, {})).index;
   unlinkSync(join(webDir, "src", "cart", "total.test.ts"));
   await git(webDir, "commit", "-q", "-am", "chore: drop test");
@@ -84,7 +84,7 @@ describe("memory ingest: generic index, file list, partial path and name search"
   test("ingests a generic index", () => {
     expect(web.conventions).toBe("generic");
     expect(ingest(web).status).toBe("replaced");
-    expect(count("SELECT COUNT(*) n FROM files")).toBe(5);
+    expect(count("SELECT COUNT(*) n FROM files")).toBe(15);
   });
 
   test("old index without files still ingests", () => {
@@ -114,7 +114,7 @@ describe("memory ingest: generic index, file list, partial path and name search"
     ingest(web);
     expect(count("SELECT COUNT(*) n FROM files WHERE path = 'src/cart/total.test.ts'")).toBe(1);
     expect(ingest(web2).status).toBe("replaced");
-    expect(count("SELECT COUNT(*) n FROM files")).toBe(4);
+    expect(count("SELECT COUNT(*) n FROM files")).toBe(14);
     expect(count("SELECT COUNT(*) n FROM files WHERE path = 'src/cart/total.test.ts'")).toBe(0);
     expect(count("SELECT COUNT(*) n FROM paths_fts WHERE paths_fts MATCH '\"total.test\"'")).toBe(0);
     const found = hits(search(db, "total.test", { project: "p", kinds: ["file"] }));
