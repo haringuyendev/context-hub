@@ -250,11 +250,11 @@ Lát 2–4:
 - Consumes: `searchFeatureCodes`, `featureNames` (Task 7, 8); `pageItems` (Task 5); `syntheticHub` (Task 5).
 - Produces: `listFeatures(db, project, opts)` giữ chữ ký và vẫn trả đủ danh sách; khi có `query`, thứ tự theo điểm của `searchFeatureCodes`, và phép lọc cũ theo mã và tên vẫn chạy để không mất kết quả nào trước đây có. Ở lớp tool, mỗi mục là `{ code, module?, name?, names?: string[], counts }` (không có `source`), `hub_features` nhận thêm `cursor?`.
 
-- [ ] **Step 1: Viết test thất bại**: `"prescription" returns M02F00720 among the first five`; `"kê đơn" finds nothing before a name exists and finds the feature after`; `"ke don" without diacritics finds the Vietnamese name`; `a code query still works`; `no query keeps the order by code`; `300 features come in pages of at most 4096 bytes that together hold each feature once`; `items carry no source object`; `an empty answer still gives a reason`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-features-tool.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS (test 300 tính năng ở `tests/server-queries.test.ts` vẫn xanh).
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: hub_features finds a feature by keyword and pages its list"`.
+- [x] **Step 1: Viết test thất bại**: `"prescription" returns M02F00720 among the first five`; `"kê đơn" finds nothing before a name exists and finds the feature after`; `"ke don" without diacritics finds the Vietnamese name`; `a code query still works`; `no query keeps the order by code`; `300 features come in pages of at most 4096 bytes that together hold each feature once`; `items carry no source object`; `an empty answer still gives a reason`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-features-tool.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS (test 300 tính năng ở `tests/server-queries.test.ts` vẫn xanh).
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: hub_features finds a feature by keyword and pages its list"`.
 
 ### Task 10: `ref` và `hub_get` theo `ref`
 
