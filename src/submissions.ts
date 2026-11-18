@@ -3,7 +3,8 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { HttpError } from "./auth.ts";
 import { clearIndexRows } from "./ingest-rows.ts";
-import { ensureKnowledgeChunks } from "./knowledge.ts";
+import { rebuildFeatureSearch } from "./feature-search.ts";
+import { ensureKnowledgeChunks, latestFeatureRefs } from "./knowledge.ts";
 
 /**
  * Admin removal of one submission: its chunks (and FTS rows), the row itself and, when it is the
@@ -22,6 +23,13 @@ export function deleteSubmission(
   if (!sub) throw new HttpError(404, "submission_not_found");
 
   const clearedRepoState = db.transaction(() => {
+    // Features that lose a heading or a name with this submission.
+    const affected = new Set<string>();
+    for (const c of db.query("SELECT features_json FROM chunks WHERE submission_id = ?").all(id) as { features_json: string }[]) {
+      for (const code of JSON.parse(c.features_json) as string[]) affected.add(code);
+    }
+    const named = db.query("SELECT key, refs_json FROM knowledge WHERE submission_id = ?").get(id) as { key: string; refs_json: string } | null;
+    for (const code of (named ? (JSON.parse(named.refs_json).features as string[] | undefined) : undefined) ?? []) affected.add(code);
     db.query("DELETE FROM chunks_fts WHERE rowid IN (SELECT id FROM chunks WHERE submission_id = ?)").run(id);
     db.query("DELETE FROM chunks WHERE submission_id = ?").run(id);
 
@@ -37,7 +45,12 @@ export function deleteSubmission(
     db.query("DELETE FROM note_refs WHERE submission_id = ?").run(id);
     db.query("DELETE FROM submissions WHERE id = ?").run(id);
     // The version that is newest now may have lost its search text when the deleted one was written.
-    if (item) ensureKnowledgeChunks(db, { projectId: sub.project_id, scope: sub.repo, key: item.key });
+    if (item) {
+      ensureKnowledgeChunks(db, { projectId: sub.project_id, scope: sub.repo, key: item.key });
+      // The version that is newest now names its own features.
+      for (const code of latestFeatureRefs(db, sub.project_id, sub.repo, item.key)) affected.add(code);
+    }
+    if (affected.size) rebuildFeatureSearch(db, sub.project_id, [...affected]);
     return !!current;
   })();
 

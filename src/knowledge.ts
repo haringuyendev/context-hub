@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { redactLines, scanSecrets } from "../engine/secrets.ts";
 import { HttpError, requireRole, type AuthUser } from "./auth.ts";
 import { chunkInserter, storeSubmission } from "./ingest.ts";
+import { rebuildFeatureSearch } from "./feature-search.ts";
 import { agentField, redactionMarker } from "./notes.ts";
 import { findProject, type RepoState, type Source, type Stale } from "./queries/common.ts";
 import { listRepos } from "./repos.ts";
@@ -159,6 +160,8 @@ export function putKnowledge(db: Database, dataDir: string, user: AuthUser, inpu
       // A submission that supersedes another item is the replacement: it is written active (validate refuses it with a non-active status).
       const status = k.status ?? (k.supersedes ? "active" : latest?.status ?? "active");
       const supersededBy = status === "superseded" ? latest?.superseded_by ?? null : null;
+      // Features whose name changes: those the item named before, those the replaced item named, and those it names now.
+      const affected = new Set([...latestFeatureRefs(db, project.id, scope, key), ...(k.supersedes ? latestFeatureRefs(db, project.id, scope, k.supersedes) : []), ...refs.features]);
       dropSearchableText(db, project.id, scope, key);
       if (k.supersedes) supersede(db, project.id, scope, k.supersedes, key);
       db.query(
@@ -169,6 +172,7 @@ export function putKnowledge(db: Database, dataDir: string, user: AuthUser, inpu
       for (const [field, refKind] of Object.entries(REF_KINDS)) {
         for (const value of refs[field as keyof KnowledgeRefs]) addRef.run(submissionId, scope, refKind, value);
       }
+      if (affected.size) rebuildFeatureSearch(db, project.id, [...affected]);
     },
   });
   return { key, version, created: version === 1 };
@@ -201,6 +205,13 @@ export function ensureKnowledgeChunks(db: Database, only?: { projectId: number; 
       chunkInserter(db, m.project_id, m.submission_id)(chunkOf(m.key, m.title, m.body), "knowledge");
     }
   }).immediate();
+}
+
+/** Feature codes the newest version of an item references, as written (empty when there is no such item). */
+export function latestFeatureRefs(db: Database, projectId: number, scope: string, key: string): string[] {
+  const row = db.query("SELECT refs_json FROM knowledge WHERE project_id = ? AND repo = ? AND key = ? ORDER BY version DESC LIMIT 1")
+    .get(projectId, scope, key) as { refs_json: string } | null;
+  return row ? (JSON.parse(row.refs_json) as KnowledgeRefs).features ?? [] : [];
 }
 
 /** Removes the search chunks of the older versions of an item, so only the version being written can match. */

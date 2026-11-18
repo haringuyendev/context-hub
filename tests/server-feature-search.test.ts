@@ -7,8 +7,10 @@ import { buildIndex } from "../engine/build";
 import type { IndexJson } from "../engine/types";
 import { createUser } from "../src/auth";
 import { openDb } from "../src/db";
-import { ensureFeatureSearch, searchFeatureCodes } from "../src/feature-search";
+import { ensureFeatureSearch, featureNames, searchFeatureCodes } from "../src/feature-search";
 import { ingestCodeIndex, ingestDocument } from "../src/ingest";
+import { putKnowledge, type KnowledgeInput } from "../src/knowledge";
+import { deleteSubmission } from "../src/submissions";
 
 const CODE = "M02F00720";
 const dirs: string[] = [];
@@ -111,5 +113,120 @@ describe("feature search", () => {
     expect(searchFeatureCodes(h.db, pid(h.db, "his"), "prescription").length).toBeGreaterThan(0);
     expect(searchFeatureCodes(h.db, pid(h.db, "other"), "prescription")).toEqual([]);
     expect(textOf(h.db, "other", CODE)).toBeUndefined();
+  });
+});
+
+describe("feature names from knowledge items", () => {
+  const NAME = "Kê đơn thuốc";
+  const find = (h: ReturnType<typeof hub>, q: string, project = "his") => searchFeatureCodes(h.db, pid(h.db, project), q).map((r) => r.code);
+  const put = (h: ReturnType<typeof hub>, dataDir: string, input: Partial<KnowledgeInput> & { title: string }) =>
+    putKnowledge(h.db, dataDir, h.user as any, { project: "his", kind: "fact", body: "Tên gọi của tính năng.", refs: { features: [CODE] }, ...input });
+  const seeded = () => {
+    const h = hub();
+    const dataDir = tempDir("ctxhub-fs-data-");
+    submit(h, dataDir);
+    return { h, dataDir };
+  };
+
+  test("a knowledge item that references a feature makes its title find the feature", () => {
+    const { h, dataDir } = seeded();
+    expect(find(h, "ke don thuoc")).not.toContain(CODE);
+    put(h, dataDir, { title: NAME });
+    expect(find(h, "ke don thuoc")).toContain(CODE);
+  });
+
+  test("two items by two agents with two titles both find it", () => {
+    const { h, dataDir } = seeded();
+    put(h, dataDir, { title: NAME, key: "ten-a", agent: "claude-code" });
+    put(h, dataDir, { title: "Đơn ngoại trú", key: "ten-b", agent: "codex" });
+    expect(find(h, "ke don thuoc")).toContain(CODE);
+    expect(find(h, "ngoai tru")).toContain(CODE);
+  });
+
+  test("featureNames returns each title with its agent and time", () => {
+    const { h, dataDir } = seeded();
+    put(h, dataDir, { title: NAME, key: "ten-a", agent: "claude-code" });
+    put(h, dataDir, { title: "Đơn ngoại trú", key: "ten-b" });
+    const names = featureNames(h.db, pid(h.db, "his"), CODE);
+    expect(names.map((n) => n.title).sort()).toEqual([NAME, "Đơn ngoại trú"].sort());
+    expect(names.find((n) => n.title === NAME)?.agent).toBe("claude-code");
+    expect(names.find((n) => n.title === "Đơn ngoại trú")).not.toHaveProperty("agent");
+    for (const n of names) expect(n.updated_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(featureNames(h.db, pid(h.db, "his"), "M99F99999")).toEqual([]);
+  });
+
+  test("a superseded item stops matching and its successor matches", () => {
+    const { h, dataDir } = seeded();
+    put(h, dataDir, { title: NAME, key: "ten-cu" });
+    put(h, dataDir, { title: "Chỉ định đơn", key: "ten-moi", supersedes: "ten-cu" });
+    expect(find(h, "thuoc")).not.toContain(CODE);
+    expect(find(h, "chi dinh don")).toContain(CODE);
+    expect(featureNames(h.db, pid(h.db, "his"), CODE).map((n) => n.title)).toEqual(["Chỉ định đơn"]);
+  });
+
+  test("a retired item stops matching", () => {
+    const { h, dataDir } = seeded();
+    put(h, dataDir, { title: NAME, key: "ten-a" });
+    expect(find(h, "ke don thuoc")).toContain(CODE);
+    put(h, dataDir, { title: NAME, key: "ten-a", status: "retired" });
+    expect(find(h, "ke don thuoc")).not.toContain(CODE);
+  });
+
+  test("a new version that drops the reference stops matching", () => {
+    const { h, dataDir } = seeded();
+    put(h, dataDir, { title: NAME, key: "ten-a" });
+    put(h, dataDir, { title: NAME, key: "ten-a", refs: { features: [] } });
+    expect(find(h, "ke don thuoc")).not.toContain(CODE);
+  });
+
+  test("a lower-case code in refs still attaches", () => {
+    const { h, dataDir } = seeded();
+    put(h, dataDir, { title: NAME, refs: { features: [CODE.toLowerCase()] } });
+    expect(find(h, "ke don thuoc")).toContain(CODE);
+    expect(featureNames(h.db, pid(h.db, "his"), CODE).map((n) => n.title)).toEqual([NAME]);
+  });
+
+  test("a newly submitted document that carries the code adds its heading", async () => {
+    const { h, dataDir } = seeded();
+    const md = `# Quy trình kê đơn\n\nBước đầu của ${CODE}.\n`;
+    await ingestDocument(h.db, dataDir, { user: h.user as any, project: "his", filename: "quy-trinh.md", bytes: new TextEncoder().encode(md) });
+    expect(find(h, "quy trinh")).toContain(CODE);
+  });
+
+  test("deleting the submission removes its name", async () => {
+    const { h, dataDir } = seeded();
+    const item = put(h, dataDir, { title: NAME, key: "ten-a" });
+    const submissionId = (h.db.query("SELECT submission_id AS id FROM knowledge WHERE key = ?").get(item.key) as { id: number }).id;
+    expect(find(h, "ke don thuoc")).toContain(CODE);
+    deleteSubmission(h.db, dataDir, submissionId);
+    expect(find(h, "ke don thuoc")).not.toContain(CODE);
+
+    const md = `# Quy trình kê đơn\n\nBước đầu của ${CODE}.\n`;
+    const doc = await ingestDocument(h.db, dataDir, { user: h.user as any, project: "his", filename: "quy-trinh.md", bytes: new TextEncoder().encode(md) });
+    expect(find(h, "quy trinh")).toContain(CODE);
+    deleteSubmission(h.db, dataDir, doc.id);
+    expect(find(h, "quy trinh")).not.toContain(CODE);
+    expect(textOf(h.db, "his", CODE)).toContain("prescription");
+  });
+
+  test("deleting the newest version brings the older title back", () => {
+    const { h, dataDir } = seeded();
+    put(h, dataDir, { title: NAME, key: "ten-a" });
+    put(h, dataDir, { title: "Đơn ngoại trú", key: "ten-a" });
+    expect(find(h, "thuoc")).not.toContain(CODE);
+    const newest = (h.db.query("SELECT submission_id AS id FROM knowledge WHERE key = 'ten-a' AND version = 2").get() as { id: number }).id;
+    deleteSubmission(h.db, dataDir, newest);
+    expect(find(h, "thuoc")).toContain(CODE);
+    expect(find(h, "ngoai tru")).not.toContain(CODE);
+  });
+
+  test("a name set on one project does not find a feature of another", () => {
+    const h = hub(":memory:", ["his", "other"]);
+    const dataDir = tempDir("ctxhub-fs-data-");
+    submit(h, dataDir);
+    submit(h, dataDir, "other");
+    putKnowledge(h.db, dataDir, h.user as any, { project: "other", kind: "fact", title: NAME, body: "x", refs: { features: [CODE] } });
+    expect(find(h, "ke don thuoc", "other")).toContain(CODE);
+    expect(find(h, "ke don thuoc", "his")).not.toContain(CODE);
   });
 });

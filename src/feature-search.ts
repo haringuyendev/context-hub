@@ -24,7 +24,8 @@ function addWords(words: Words, code: string | null, ...identifiers: (string | n
 
 /**
  * Search text of the features of one project (only `codes` when given), written to `feature_search`:
- * code, module, controller, method, route segments, handler, request, entity tables and document headings.
+ * code, module, controller, method, route segments, handler, request, entity tables, document headings and the
+ * titles of the active knowledge items that reference the feature. `codes` match case-insensitively.
  * Features that no longer exist lose their row.
  */
 export function rebuildFeatureSearch(db: Database, projectId: number, codes?: string[]): void {
@@ -36,7 +37,7 @@ export function rebuildFeatureSearch(db: Database, projectId: number, codes?: st
       const read = (table: string, cols: string, codeCol: string) =>
         db.query(
           `SELECT ${cols} FROM ${table} WHERE repo_state_key IN (SELECT value FROM json_each(?1))
-           AND (?2 IS NULL OR ${codeCol} IN (SELECT value FROM json_each(?2)))`,
+           AND (?2 IS NULL OR upper(${codeCol}) IN (SELECT upper(value) FROM json_each(?2)))`,
         ).all(scope.rsks, only) as Row[];
       const features = read("features", "code, module", "code");
       for (const f of features) if (!words.has(f.code)) words.set(f.code, new Set());
@@ -50,14 +51,20 @@ export function rebuildFeatureSearch(db: Database, projectId: number, codes?: st
     const texts = new Map<string, string>();
     const headings = db.query(
       `SELECT DISTINCT j.value AS code, c.heading FROM chunks c, json_each(c.features_json) j
-       WHERE c.project_id = ?1 AND c.origin IN ('document', 'repo-doc') AND c.heading != '' AND (?2 IS NULL OR j.value IN (SELECT value FROM json_each(?2)))
+       WHERE c.project_id = ?1 AND c.origin IN ('document', 'repo-doc') AND c.heading != '' AND (?2 IS NULL OR upper(j.value) IN (SELECT upper(value) FROM json_each(?2)))
        ORDER BY c.id`,
     ).all(projectId, only) as Row[];
     const headingOf = new Map<string, string[]>();
     for (const h of headings) headingOf.set(h.code, [...(headingOf.get(h.code) ?? []), foldText(h.heading)]);
-    for (const [code, set] of words) texts.set(code, [...set, ...(headingOf.get(code) ?? [])].join(" "));
+    const titleOf = new Map<string, string[]>();
+    const byUpper = new Map([...words.keys()].map((c) => [c.toUpperCase(), c]));
+    for (const n of activeNames(db, projectId)) {
+      const code = byUpper.get(n.ref.toUpperCase());
+      if (code) titleOf.set(code, [...(titleOf.get(code) ?? []), foldText(n.title)]);
+    }
+    for (const [code, set] of words) texts.set(code, [...set, ...(headingOf.get(code) ?? []), ...(titleOf.get(code) ?? [])].join(" "));
 
-    const stale = db.query("SELECT id, code FROM feature_search WHERE project_id = ?1 AND (?2 IS NULL OR code IN (SELECT value FROM json_each(?2)))")
+    const stale = db.query("SELECT id, code FROM feature_search WHERE project_id = ?1 AND (?2 IS NULL OR upper(code) IN (SELECT upper(value) FROM json_each(?2)))")
       .all(projectId, only) as { id: number; code: string }[];
     const dropRow = db.prepare("DELETE FROM feature_search WHERE id = ?");
     const dropFts = db.prepare("DELETE FROM feature_search_fts WHERE rowid = ?");
@@ -114,4 +121,20 @@ export function searchFeatureCodes(db: Database, projectId: number, query: strin
      WHERE feature_search_fts MATCH ? AND s.project_id = ? ORDER BY rank, s.code`,
   ).all(terms, projectId) as { code: string; rank: number }[];
   return rows.map((r) => ({ code: r.code, score: -r.rank }));
+}
+
+/** Newest version of every knowledge item of a project that is active, once for each feature code in its refs (as written). */
+function activeNames(db: Database, projectId: number, code?: string): { ref: string; title: string; agent: string | null; updated_at: string }[] {
+  return db.query(
+    `SELECT j.value AS ref, k.title AS title, k.agent AS agent, s.created_at AS updated_at
+     FROM knowledge k JOIN submissions s ON s.id = k.submission_id, json_each(k.refs_json, '$.features') j
+     WHERE k.project_id = ?1 AND k.status = 'active' AND (?2 IS NULL OR upper(j.value) = upper(?2))
+       AND k.version = (SELECT max(m.version) FROM knowledge m WHERE m.project_id = k.project_id AND m.repo = k.repo AND m.key = k.key)
+     ORDER BY s.created_at, k.submission_id`,
+  ).all(projectId, code ?? null) as { ref: string; title: string; agent: string | null; updated_at: string }[];
+}
+
+/** The names knowledge items give a feature: title, the agent that wrote it (when known) and when, oldest first. */
+export function featureNames(db: Database, projectId: number, code: string): { title: string; agent?: string; updated_at: string }[] {
+  return activeNames(db, projectId, code).map((n) => ({ title: n.title, ...(n.agent ? { agent: n.agent } : {}), updated_at: n.updated_at }));
 }
