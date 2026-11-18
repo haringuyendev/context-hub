@@ -182,11 +182,11 @@ Lát 2–4:
 - `resultCount` đếm `items` của dạng `{ items, more }`.
 - `tests/hub-synthetic.ts`: `syntheticHub(opts: { features?: number; endpointsPerFeature?: number; repos?: number; branchesPerRepo?: number }): { db: Database; app: ReturnType<typeof createApp>; token: string; call: (name: string, args?: object) => Promise<{ data: any; isError: boolean; text: string }> }` (dựng mới, theo mẫu `syntheticIndex` ở `tests/server-queries.test.ts`; không sửa file test cũ).
 
-- [ ] **Step 1: Viết test thất bại**: `a list that fits is returned as the plain list`; `a reply never exceeds 4096 bytes of JSON`; `no item is cut`; `more holds the same tool and arguments plus a cursor`; `two pages in a row neither repeat nor skip an item`; `a cursor made for another tool is refused naming the field`; `a cursor that was tampered with is refused naming the field`; `Vietnamese text is counted in bytes, not characters`; `one item larger than the cap comes alone, cut on a character boundary, marked truncated`; `an object that fits gains no key`; `resultCount counts the items of a paged reply`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-reply.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết `src/reply.ts`, `tests/hub-synthetic.ts`, sửa `resultCount`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: reply cap, paging and cursors for read tools"`.
+- [x] **Step 1: Viết test thất bại**: `a list that fits is returned as the plain list`; `a reply never exceeds 4096 bytes of JSON`; `no item is cut`; `more holds the same tool and arguments plus a cursor`; `two pages in a row neither repeat nor skip an item`; `a cursor made for another tool is refused naming the field`; `a cursor that was tampered with is refused naming the field`; `Vietnamese text is counted in bytes, not characters`; `one item larger than the cap comes alone, cut on a character boundary, marked truncated`; `an object that fits gains no key`; `resultCount counts the items of a paged reply`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-reply.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết `src/reply.ts`, `tests/hub-synthetic.ts`, sửa `resultCount`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: reply cap, paging and cursors for read tools"`.
 
 ### Task 6: Mốc kích thước khai báo tool và `hub_projects` gọn
 
