@@ -113,11 +113,11 @@ Lát 2–4:
 **Interfaces:**
 - Produces: `scoreAnswer(answer: string, expected: string[] | undefined): { score: number; found: string[]; missing: string[] } | { score: null }`; `type RunStats = { wallSeconds: number; rounds: number; inputTokens: number; cachedTokens: number; outputTokens: number; cost: number; costKind: "usd" | "tokens"; toolCalls: Record<string, number>; gitDenied: number; broken: boolean; answer: string }`; `summarize(values: number[]): { median: number; min: number; max: number }`; `renderTable(rows: { agent: string; config: string; question: string; runs: RunStats[]; scores: (number | null)[] }[]): string`.
 
-- [ ] **Step 1: Viết test thất bại**: `scores the share of expected items present` (3 mục, câu trả lời có 2 → 2/3); `matches without regard to case or Vietnamese diacritics`; `a question without an answer key is not scored`; `median with min and max of an even and an odd count`; `the table prints "chưa chấm" for an unscored question`; `the table flags a broken run`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/bench-score.test.ts tests/bench-report.test.ts`. Expected: FAIL, không tìm thấy module.
-- [ ] **Step 3: Viết `bench/score.ts` và `bench/report.ts`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test tests/bench-score.test.ts tests/bench-report.test.ts && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add bench tests && git commit -m "feat(bench): score answers and print a summary table"`.
+- [x] **Step 1: Viết test thất bại**: `scores the share of expected items present` (3 mục, câu trả lời có 2 → 2/3); `matches without regard to case or Vietnamese diacritics`; `a question without an answer key is not scored`; `median with min and max of an even and an odd count`; `the table prints "chưa chấm" for an unscored question`; `the table flags a broken run`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/bench-score.test.ts tests/bench-report.test.ts`. Expected: FAIL, không tìm thấy module.
+- [x] **Step 3: Viết `bench/score.ts` và `bench/report.ts`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test tests/bench-score.test.ts tests/bench-report.test.ts && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add bench tests && git commit -m "feat(bench): score answers and print a summary table"`.
 
 ### Task 2: Hook chặn `git` ghi
 
