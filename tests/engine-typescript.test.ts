@@ -7,7 +7,7 @@ import { initParser, parseCSharp } from "../engine/csharp.ts";
 import { initTypeScript, parseTypeScript } from "../engine/typescript.ts";
 import { walk } from "../engine/walk.ts";
 
-const WEB = join(import.meta.dir, "fixtures", "mini-web");
+const WEB = join(import.meta.dir, "fixtures", "mini-ts");
 const read = (rel: string) => readFileSync(join(WEB, rel), "utf8");
 const dirs: string[] = [];
 
