@@ -234,11 +234,11 @@ Lát 2–4:
 - Consumes: `rebuildFeatureSearch` (Task 7).
 - Produces: văn bản của tính năng gồm thêm tiêu đề của mọi mục tri thức đang active, phiên bản mới nhất, có `refs.features` chứa mã đó (so mã không phân biệt hoa thường); `featureNames(db: Database, projectId: number, code: string): { title: string; agent?: string; updated_at: string }[]`.
 
-- [ ] **Step 1: Viết test thất bại**: `a knowledge item that references a feature makes its title find the feature`; `two items by two agents with two titles both find it`; `featureNames returns each title with its agent and time`; `a superseded item stops matching and its successor matches`; `a retired item stops matching`; `a lower-case code in refs still attaches`; `a newly submitted document that carries the code adds its heading`; `deleting the submission removes its name`; `a name set on one project does not find a feature of another`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-feature-search.test.ts`. Expected: FAIL ở các test mới.
-- [ ] **Step 3: Viết code**: gọi `rebuildFeatureSearch` cho đúng các mã bị ảnh hưởng tại ba nơi ghi.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: a feature is found by the names knowledge items give it"`.
+- [x] **Step 1: Viết test thất bại**: `a knowledge item that references a feature makes its title find the feature`; `two items by two agents with two titles both find it`; `featureNames returns each title with its agent and time`; `a superseded item stops matching and its successor matches`; `a retired item stops matching`; `a lower-case code in refs still attaches`; `a newly submitted document that carries the code adds its heading`; `deleting the submission removes its name`; `a name set on one project does not find a feature of another`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-feature-search.test.ts`. Expected: FAIL ở các test mới.
+- [x] **Step 3: Viết code**: gọi `rebuildFeatureSearch` cho đúng các mã bị ảnh hưởng tại ba nơi ghi.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: a feature is found by the names knowledge items give it"`.
 
 ### Task 9: `hub_features` tra theo từ khóa, có phân trang
 
