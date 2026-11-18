@@ -48,25 +48,25 @@ describe("parse claude stream", () => {
   test("a denied read-only git command marks the run broken", () => {
     const readOnly = parseClaudeStream(lines(
       toolUse("1", "Bash", { command: "git log --oneline -5" }),
-      toolResult("1", "PreToolUse:Bash hook blocked this command", true),
+      toolResult("1", "[bench-guard] guard-git could not read the hook input; refusing (fail closed)", true),
       claudeResult,
     ));
     expect(readOnly.gitDenied).toBe(1);
     expect(readOnly.broken).toBe(true);
 
-    // the guard rightly refused a write: counted, but the run is sound
+    // the guard rightly refused a write: not a misfire, the run is sound
     const write = parseClaudeStream(lines(
       toolUse("1", "Bash", { command: "git push origin main" }),
-      toolResult("1", "denied: git push is not read-only", true),
+      toolResult("1", "[bench-guard] git push is not read-only", true),
       claudeResult,
     ));
-    expect(write.gitDenied).toBe(1);
+    expect(write.gitDenied).toBe(0);
     expect(write.broken).toBe(false);
 
-    // an ordinary failing command is not a denial
+    // an ordinary git error is not a guard denial, even if it says permission or hook
     const failed = parseClaudeStream(lines(
       toolUse("1", "Bash", { command: "git show nope" }),
-      toolResult("1", "fatal: bad object nope", true),
+      toolResult("1", "fatal: permission denied, hook blocked: bad object nope", true),
       claudeResult,
     ));
     expect(failed.gitDenied).toBe(0);

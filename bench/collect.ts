@@ -1,5 +1,5 @@
 // Turns the JSON-lines output of `claude -p --output-format stream-json` and `codex exec --json` into RunStats.
-import { decideBash } from "./guard-git";
+import { GUARD_MARKER, decideBash } from "./guard-git";
 import type { RunStats } from "./report";
 
 function events(text: string): any[] {
@@ -18,13 +18,12 @@ const blank = (): RunStats => ({
   costKind: "usd", toolCalls: {}, gitDenied: 0, broken: false, answer: "",
 });
 
-const DENIAL = /denied|blocked|refus|not allowed|hook|permission/i;
 const asText = (content: unknown) => (typeof content === "string" ? content : JSON.stringify(content ?? ""));
 
 /**
  * Claude Code: cost is the reported `total_cost_usd`; input is fresh plus cache-write tokens, cache reads are kept apart.
- * A Bash call that mentions git and comes back denied counts in `gitDenied`; if the guard itself would have
- * allowed that command (read-only git) the run is `broken`, since the guard or the allow-list misfired.
+ * A Bash tool_result carrying the guard marker is a guard denial. If the guard would have allowed that command
+ * (read-only git) the guard misfired: `gitDenied` counts it and the run is `broken`. Correct refusals of writes are not counted.
  */
 export function parseClaudeStream(text: string): RunStats {
   const stats = blank();
@@ -41,9 +40,11 @@ export function parseClaudeStream(text: string): RunStats {
       for (const c of e.message?.content ?? []) {
         if (c.type !== "tool_result" || !c.is_error) continue;
         const command = bashCommands.get(c.tool_use_id);
-        if (command === undefined || !/\bgit\b/.test(command) || !DENIAL.test(asText(c.content))) continue;
-        stats.gitDenied++;
-        if (decideBash(command).allow) stats.broken = true;
+        if (command === undefined || !asText(c.content).includes(GUARD_MARKER)) continue;
+        if (decideBash(command).allow) {
+          stats.gitDenied++;
+          stats.broken = true;
+        }
       }
     } else if (e.type === "result") result = e;
   }

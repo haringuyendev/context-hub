@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { decideBash } from "../bench/guard-git";
+import { GUARD_MARKER, decideBash } from "../bench/guard-git";
 
 const guardPath = new URL("../bench/guard-git.ts", import.meta.url).pathname;
 
@@ -59,7 +59,8 @@ describe("bench git guard", () => {
     const out = JSON.parse(write.stdout);
     expect(out.hookSpecificOutput.hookEventName).toBe("PreToolUse");
     expect(out.hookSpecificOutput.permissionDecision).toBe("deny");
-    expect(typeof out.hookSpecificOutput.permissionDecisionReason).toBe("string");
+    expect(out.hookSpecificOutput.permissionDecisionReason.startsWith("[bench-guard]")).toBe(true);
+    expect(GUARD_MARKER).toBe("[bench-guard]");
     const read = await runGuard("git log");
     expect(read.code).toBe(0);
     expect(read.stdout).toBe("");

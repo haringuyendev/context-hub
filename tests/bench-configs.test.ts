@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildCommand, type ConfigName } from "../bench/configs";
+import { buildCommand, prepareClaudeSettings, prepareCodexHome, type ConfigName } from "../bench/configs";
 
 const dir = mkdtempSync(join(tmpdir(), "bench-configs-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -36,6 +36,7 @@ describe("bench command lines", () => {
   });
 
   test("claude gets the git guard as a pre-tool hook and cannot edit", () => {
+    prepareClaudeSettings(opts.settingsFile);
     const { cmd } = claude("hub", { model: "sonnet" });
     expect(valuesAfter(cmd, "--settings")).toEqual([opts.settingsFile]);
     expect(valuesAfter(cmd, "--model")).toEqual(["sonnet"]);
@@ -43,7 +44,7 @@ describe("bench command lines", () => {
     const hook = settings.hooks.PreToolUse[0];
     expect(hook.matcher).toBe("Bash");
     expect(hook.hooks[0].type).toBe("command");
-    expect(hook.hooks[0].command).toContain("bench/guard-git.ts");
+    expect(hook.hooks[0].command).toMatch(/^bun '.*bench\/guard-git\.ts'$/);
     expect(valuesAfter(cmd, "--disallowedTools")).toEqual(["Edit", "Write", "NotebookEdit", "Agent"]);
     expect(valuesAfter(cmd, "--allowedTools")).not.toContain("Edit");
   });
@@ -53,20 +54,75 @@ describe("bench command lines", () => {
     const bash = allowed.filter((t) => t.startsWith("Bash"));
     expect(bash).toContain("Bash(git:*)");
     expect(allowed).not.toContain("Bash");
-    for (const t of bash) expect(t).toMatch(/^Bash\((git|ls|rg|grep|find|cat|head|tail|wc):\*\)$/);
-    for (const forbidden of ["rm", "mv", "cp", "curl", "sed", "bun", "sh"]) expect(bash).not.toContain(`Bash(${forbidden}:*)`);
+    for (const t of bash) expect(t).toMatch(/^Bash\((git|ls|rg|grep|cat|head|tail|wc):\*\)$/);
+    for (const forbidden of ["find", "rm", "mv", "cp", "curl", "sed", "bun", "sh"]) expect(bash).not.toContain(`Bash(${forbidden}:*)`);
   });
 
   test("codex runs in its read-only sandbox", () => {
     for (const config of ["none", "hub", "real"] as const) {
-      const { cmd, env } = buildCommand("codex", config, "câu hỏi?", opts);
+      const { cmd } = buildCommand("codex", config, "câu hỏi?", { ...opts, codexHome: "/homes/x" });
       expect(cmd.slice(0, 2)).toEqual(["codex", "exec"]);
       expect(valuesAfter(cmd, "-s")).toEqual(["read-only"]);
       expect(valuesAfter(cmd, "-C")).toEqual(["/work/repo"]);
       expect(cmd).toContain("--json");
       expect(cmd).toContain("--ephemeral");
       expect(cmd.at(-1)).toBe("câu hỏi?");
-      expect(env).toEqual({});
     }
+  });
+
+  test("codex env carries the isolated CODEX_HOME and needs one", () => {
+    expect(buildCommand("codex", "hub", "q", { ...opts, codexHome: "/homes/hub" }).env).toEqual({ CODEX_HOME: "/homes/hub" });
+    expect(() => buildCommand("codex", "hub", "q", opts)).toThrow();
+  });
+});
+
+describe("codex home per configuration", () => {
+  const userHome = join(dir, "user-codex");
+  mkdirSync(userHome, { recursive: true });
+  writeFileSync(join(userHome, "auth.json"), "{}");
+  writeFileSync(join(userHome, "config.toml"), [
+    "model = \"gpt-x\"",
+    "",
+    "[hooks]",
+    "pre = \"evil\"",
+    "",
+    "[mcp_servers.hub]",
+    "url = \"http://hub.test/mcp\"",
+    "",
+    "[mcp_servers.hub.env]",
+    "TOKEN_VAR = \"HUB_TOKEN\"",
+    "",
+    "[mcp_servers.extra]",
+    "command = \"extra-mcp\"",
+    "",
+    "[mcp_servers.other]",
+    "command = \"other-mcp\"",
+    "",
+  ].join("\n"));
+  const make = (config: ConfigName) =>
+    prepareCodexHome(config, { userCodexHome: userHome, hubServer: "hub", extraServers: ["extra"], dir: join(dir, "homes") });
+
+  test("none has no servers, hub only the hub server, real hub plus extras; nothing else is copied", () => {
+    const toml = (config: ConfigName) => readFileSync(join(make(config), "config.toml"), "utf8");
+    expect(toml("none")).toBe("");
+    const hub = toml("hub");
+    expect(hub).toContain("[mcp_servers.hub]\nurl = \"http://hub.test/mcp\"");
+    expect(hub).toContain("[mcp_servers.hub.env]\nTOKEN_VAR = \"HUB_TOKEN\"");
+    expect(hub).not.toContain("extra");
+    const real = toml("real");
+    expect(real).toContain("[mcp_servers.hub]");
+    expect(real).toContain("[mcp_servers.extra]\ncommand = \"extra-mcp\"");
+    for (const text of [hub, real]) {
+      expect(text).not.toContain("other");
+      expect(text).not.toContain("hooks");
+      expect(text).not.toContain("model");
+    }
+  });
+
+  test("auth.json is symlinked from the user home", () => {
+    const home = make("hub");
+    expect(lstatSync(join(home, "auth.json")).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(home, "auth.json"))).toBe(join(userHome, "auth.json"));
+    expect(home).toBe(join(dir, "homes", "hub"));
   });
 });

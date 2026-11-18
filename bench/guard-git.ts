@@ -103,7 +103,9 @@ function segments(command: string): Segment[] {
   endSegment();
   return out;
 }
-const deny = (reason: string): Decision => ({ allow: false, reason });
+/** Every refusal starts with this marker so the runner can tell a guard denial from any other tool error. */
+export const GUARD_MARKER = "[bench-guard]";
+const deny = (reason: string): Decision => ({ allow: false, reason: `${GUARD_MARKER} ${reason}` });
 const basename = (s: string) => s.slice(s.lastIndexOf("/") + 1);
 const isAbbrev = (name: string, full: string) => name.length >= 3 && full.startsWith(name);
 
@@ -198,6 +200,6 @@ if (import.meta.main) {
       if (!d.allow) denyOutput(d.reason);
     }
   } catch {
-    denyOutput("guard-git could not read the hook input; refusing (fail closed)");
+    denyOutput(`${GUARD_MARKER} guard-git could not read the hook input; refusing (fail closed)`);
   }
 }
