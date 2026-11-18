@@ -218,11 +218,11 @@ Lát 2–4:
 - Produces (`src/feature-search.ts`): bảng `feature_search(id INTEGER PRIMARY KEY, project_id, code, text, UNIQUE(project_id, code))` và `feature_search_fts(text)` cùng rowid; `rebuildFeatureSearch(db: Database, projectId: number, codes?: string[]): void`; `ensureFeatureSearch(db: Database): void` (không có gì thiếu thì trả về mà không mở giao dịch ghi; theo mẫu `ensureKnowledgeChunks`); `searchFeatureCodes(db: Database, projectId: number, query: string): { code: string; score: number }[]`.
 - Văn bản của một tính năng, đã gấp dấu: mã, module, tên controller và method đã tách từ, các đoạn của route, tên handler và request đã tách từ, tên bảng của entity gắn với tính năng, tiêu đề (`heading`) của các đoạn tài liệu mang mã đó. `src/feature-search.ts` không import `src/db.ts`.
 
-- [ ] **Step 1: Viết test thất bại**: bốn test tách từ nêu trên; `text with and without Vietnamese diacritics folds to the same string, đ included`; `a query of punctuation only gives null`; `quotes, stars, colons and brackets in a query do not break the search`; `ingesting an index builds search text for each of its features`; `"prescription" finds M02F00720 on mini-his through its endpoint and handler names`; `"chi dinh" finds M02F00720 through its document title`; `a database from before the table gets it on open, without re-indexing`; `opening twice rebuilds nothing`; `a project's features do not appear in another project's search`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-text.test.ts tests/server-feature-search.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.** Nếu lấy tên entity qua `tableLinks` làm test độ trễ hoặc test quy mô chậm đi rõ rệt, bỏ tên entity khỏi văn bản và ghi lại trong báo cáo.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: per-feature search text, built on ingest and backfilled on open"`.
+- [x] **Step 1: Viết test thất bại**: bốn test tách từ nêu trên; `text with and without Vietnamese diacritics folds to the same string, đ included`; `a query of punctuation only gives null`; `quotes, stars, colons and brackets in a query do not break the search`; `ingesting an index builds search text for each of its features`; `"prescription" finds M02F00720 on mini-his through its endpoint and handler names`; `"chi dinh" finds M02F00720 through its document title`; `a database from before the table gets it on open, without re-indexing`; `opening twice rebuilds nothing`; `a project's features do not appear in another project's search`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-text.test.ts tests/server-feature-search.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.** Nếu lấy tên entity qua `tableLinks` làm test độ trễ hoặc test quy mô chậm đi rõ rệt, bỏ tên entity khỏi văn bản và ghi lại trong báo cáo.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: per-feature search text, built on ingest and backfilled on open"`.
 
 ### Task 8: Tên gọi tính năng và giữ văn bản tìm kiếm đúng
 
