@@ -11,7 +11,7 @@ import { ingestCodeIndex, ingestDocument, ingestSessionNote } from "./ingest.ts"
 import { featureNames } from "./feature-search.ts";
 import { ingestWorkNote } from "./notes.ts";
 import {
-  featureSection, featureSummary, fileHistory, getSource, getSymbol, impact, isEmpty, isFeatureSection, listFeatures, listProjects, logTool, repoState, search, timeline,
+  featureSection, featureSummary, fileHistory, getSourceLines, getSymbol, impact, isEmpty, isFeatureSection, listFeatures, listProjects, logTool, repoState, search, timeline,
 } from "./queries.ts";
 import { empty, findProject, type Source } from "./queries/common.ts";
 import { decodeCursor, pageItems, pageObject } from "./reply.ts";
@@ -319,14 +319,17 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_get",
-    "Đọc nội dung gốc phía sau một ref (đoạn code, đoạn tài liệu, ghi chú, commit, mục tri thức kèm các phiên bản) lấy từ kết quả của tool khác. Truyền đúng một trong ref hoặc source.",
+    "Đọc nội dung gốc phía sau một ref (đoạn code, đoạn tài liệu, ghi chú, commit, mục tri thức kèm các phiên bản) từ tool khác; dài thì from_line. Truyền đúng một trong ref hoặc source.",
     {
       ref: z.string().optional().describe("chuỗi ref trong kết quả của tool khác"),
       source: sourceSchema.optional().describe("nguyên object source trong kết quả của tool khác (cách cũ)"),
+      from_line: z.number().int().min(1).optional().describe("dòng bắt đầu, từ 1"),
+      cursor,
     },
-    ({ ref, source }) => {
+    ({ ref, source, from_line, cursor: c }) => {
       if ((ref === undefined) === (source === undefined)) throw new HttpError(422, "invalid_field:ref");
-      return getSource(db, dataDir, source ?? decodeRef(ref!));
+      const from = c === undefined ? from_line ?? 1 : Math.max(1, decodeCursor("hub_get", c));
+      return getSourceLines(db, dataDir, source ?? decodeRef(ref!), from, { tool: "hub_get", args: ref === undefined ? { source } : { ref } });
     },
   );
 

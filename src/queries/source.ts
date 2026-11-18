@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { IndexJson } from "../../engine/types.ts";
 import { readKnowledge, type KnowledgeStatus, type KnowledgeVersion } from "../knowledge.ts";
-import { empty, type Empty, type Row, type Source } from "./common.ts";
+import { encodeCursor, MAX_REPLY_BYTES, shrink, cutText } from "../reply.ts";
+import { empty, isEmpty, type Empty, type Row, type Source } from "./common.ts";
 
 /** `meta.row` is set when the source is a report or test file: that index row. */
 export type SourceText = {
@@ -116,4 +117,64 @@ function readPayload(dataDir: string, sub: Row): IndexJson | null {
   const file = join(dataDir, sub.payload_path, "index.json.gz");
   if (!existsSync(file)) return null;
   return JSON.parse(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(readFileSync(file)))));
+}
+
+/** A source read from `from` (a line, counted from 1): whole lines that fit the reply cap, and `more` when lines are left. */
+export type SourceLines = SourceText & {
+  range: { from_line: number; to_line: number; total_lines: number };
+  more?: { tool: string; args: Record<string, unknown> }; truncated?: true;
+};
+
+const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v));
+/** What a string costs inside a JSON string: its escaped length without the quotes. */
+const jsonBytes = (s: string): number => bytes(s) - 2;
+/** The knowledge parts (status, versions) may take at most this share of the cap, so lines always get room. */
+const KNOWLEDGE_SHARE = MAX_REPLY_BYTES / 2;
+
+/**
+ * `getSource` split by line. A source that fits is returned whole; otherwise the lines from `from` that fit, with
+ * `more` (same call plus a cursor) at the next line. One line longer than the room is cut on a character boundary
+ * and marked `truncated`. The knowledge parts (status, superseded_by, versions) come with line 1 only.
+ */
+export function getSourceLines(
+  db: Database, dataDir: string, src: Source, from: number, call: { tool: string; args: Record<string, unknown> },
+): SourceLines | Empty {
+  const found = getSource(db, dataDir, src);
+  if (isEmpty(found)) return found;
+  const lines = found.text.split("\n");
+  const total = lines.length;
+  if (from > total) return empty("from_line_past_end");
+
+  const { text: _whole, meta, ...parts } = found;
+  const head: Pick<SourceLines, "status" | "superseded_by" | "versions"> = from === 1 ? parts : {};
+  const rangeTo = (to: number) => ({ from_line: from, to_line: to, total_lines: total });
+  const whole: SourceLines = { text: from === 1 ? found.text : lines.slice(from - 1).join("\n"), meta, range: rangeTo(total), ...head };
+  if (bytes(whole) <= MAX_REPLY_BYTES) return whole;
+
+  const shrunk = shrink({ head }, KNOWLEDGE_SHARE);
+  const next = (to: number) => ({ tool: call.tool, args: { ...call.args, cursor: encodeCursor(call.tool, to + 1) } });
+  const shell = { text: "", meta, range: rangeTo(total), ...shrunk.item.head, more: next(total), truncated: true };
+  const room = MAX_REPLY_BYTES - bytes(shell);
+
+  let used = 0;
+  let count = 0;
+  while (from - 1 + count < total) {
+    const cost = jsonBytes(lines[from - 1 + count]) + (count ? 2 : 0);
+    if (used + cost > room) break;
+    used += cost;
+    count++;
+  }
+  let text: string;
+  let cut = shrunk.cut;
+  if (count === 0) {
+    count = 1;
+    cut = true;
+    text = cutText(lines[from - 1], room);
+    while (jsonBytes(text) > room) text = cutText(text, Math.max(0, Buffer.byteLength(text) - (jsonBytes(text) - room)));
+  } else text = lines.slice(from - 1, from - 1 + count).join("\n");
+  const to = from - 1 + count;
+  return {
+    text, meta, range: rangeTo(to), ...shrunk.item.head,
+    ...(to < total ? { more: next(to) } : {}), ...(cut ? { truncated: true as const } : {}),
+  };
 }

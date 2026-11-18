@@ -247,3 +247,104 @@ describe("hub_search hits", () => {
     expect(Object.keys(byTitle["Mới"]).slice(-1)).toEqual(["status"]);
   });
 });
+
+describe("hub_get by line range", () => {
+  /** A hub with one document whose only chunk reads `body`; the source is that chunk. */
+  async function hubWithBody(body: string) {
+    const h = hubWithKnowledge();
+    await ingestDocument(h.db, h.dataDir, { project: "syn", filename: "dai.md", bytes: new TextEncoder().encode("# Dài\n\nx"), user: h.dev });
+    const row = h.db.query("SELECT submission_id AS id FROM chunks WHERE file = 'dai.md' LIMIT 1").get() as { id: number };
+    h.db.query("UPDATE chunks SET text = ? WHERE submission_id = ?").run(body, row.id);
+    const source: Source = { submission_id: row.id, file: "dai.md", kind: "doc" };
+    return { ...h, source, ref: encodeRef(source) };
+  }
+  const longBody = Array.from({ length: 300 }, (_, i) => `dòng ${i + 1} ${"x".repeat(40)}`).join("\n");
+  const size = (data: unknown) => Buffer.byteLength(JSON.stringify(data));
+
+  /** Every page of the item, following `more` until it ends. */
+  async function allPages(h: Awaited<ReturnType<typeof hubWithBody>>) {
+    const pages: any[] = [];
+    let args: Record<string, unknown> = { ref: h.ref };
+    for (;;) {
+      const r = await h.call("hub_get", args);
+      expect(r.isError).toBe(false);
+      pages.push(r.data);
+      if (!r.data.more) return pages;
+      expect(r.data.more.tool).toBe("hub_get");
+      args = r.data.more.args;
+      expect(pages.length).toBeLessThan(100);
+    }
+  }
+
+  test("a source that fits is returned whole with no more key", async () => {
+    const h = await hubWithBody("một\nhai\nba");
+    const r = await h.call("hub_get", { ref: h.ref });
+    expect(r.data.text).toBe("một\nhai\nba");
+    expect("more" in r.data).toBe(false);
+    expect("truncated" in r.data).toBe(false);
+  });
+
+  test("a long source comes in line ranges that join back to the original text", async () => {
+    const h = await hubWithBody(longBody);
+    const pages = await allPages(h);
+    expect(pages.length).toBeGreaterThan(1);
+    for (const p of pages) expect(size(p)).toBeLessThanOrEqual(4096);
+    expect(pages.map((p) => p.text).join("\n")).toBe(longBody);
+    expect(pages.some((p) => p.truncated)).toBe(false);
+  });
+
+  test("from_line starts the answer at that line", async () => {
+    const h = await hubWithBody(longBody);
+    const r = await h.call("hub_get", { ref: h.ref, from_line: 53 });
+    expect(r.data.text.startsWith("dòng 53 ")).toBe(true);
+    expect(r.data.range.from_line).toBe(53);
+  });
+
+  test("range carries the lines shown and the total", async () => {
+    const h = await hubWithBody(longBody);
+    const first = await h.call("hub_get", { ref: h.ref });
+    const total = longBody.split("\n").length;
+    expect(first.data.range.from_line).toBe(1);
+    expect(first.data.range.total_lines).toBe(total);
+    const shown = first.data.text.split("\n").length;
+    expect(first.data.range.to_line).toBe(shown);
+    const next = await h.call("hub_get", first.data.more.args);
+    expect(next.data.range.from_line).toBe(shown + 1);
+  });
+
+  test("a from_line past the end gives an empty answer with a reason", async () => {
+    const h = await hubWithBody("một\nhai");
+    const r = await h.call("hub_get", { ref: h.ref, from_line: 99 });
+    expect(r.isError).toBe(false);
+    expect(r.data.items).toEqual([]);
+    expect(r.data.reason).toBe("from_line_past_end");
+  });
+
+  test("one line longer than the cap is cut on a character boundary and marked truncated", async () => {
+    const h = await hubWithBody(`ngắn\n${"đ".repeat(5000)}\ncuối`);
+    const r = await h.call("hub_get", { ref: h.ref, from_line: 2 });
+    expect(r.data.truncated).toBe(true);
+    expect(size(r.data)).toBeLessThanOrEqual(4096);
+    expect(r.data.text).toMatch(/^đ+$/);
+    expect(r.data.more.args.cursor).toBeDefined();
+    const after = await h.call("hub_get", r.data.more.args);
+    expect(after.data.text).toBe("cuối");
+  });
+
+  test("status, superseded_by and versions of a knowledge source stay on the first page", async () => {
+    const h = hubWithKnowledge();
+    for (let v = 1; v <= 4; v++) {
+      putKnowledge(h.db, h.dataDir, h.dev, {
+        project: "syn", repo: "synthetic", kind: "decision", title: "Dùng PostgreSQL",
+        body: Array.from({ length: 30 }, (_, i) => `bản ${v} dòng ${i} ${"y".repeat(40)}`).join("\n"), key: "dung-postgres", refs: {},
+      });
+    }
+    const first = await h.call("hub_get", { ref: encodeRef(h.source) });
+    expect(first.data.status).toBeDefined();
+    expect(first.data.versions.length).toBe(5);
+    expect(size(first.data)).toBeLessThanOrEqual(4096);
+    expect(first.data.more).toBeDefined();
+    const next = await h.call("hub_get", first.data.more.args);
+    for (const key of ["status", "versions", "superseded_by"]) expect(key in next.data).toBe(false);
+  });
+});

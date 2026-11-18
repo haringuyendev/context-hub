@@ -63,7 +63,7 @@ function leaves(value: unknown, out: Leaf[] = []): Leaf[] {
 }
 
 /** A copy of `item` whose longest text fields are cut until it is at most `budget` bytes; `cut` says whether any was. */
-function shrink<T>(item: T, budget: number): { item: T; cut: boolean } {
+export function shrink<T>(item: T, budget: number): { item: T; cut: boolean } {
   const copy = structuredClone(item);
   const all = leaves({ v: copy });
   let cut = false;

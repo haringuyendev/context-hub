@@ -198,6 +198,9 @@ Kết quả của `hub_get`.
 |---|---|---|---|
 | `text` | string | luôn có | |
 | `meta` | object | luôn có | các khóa của `source` cộng `current` (boolean, lần nộp còn là bản hiện hành) và `row` (object, chỉ với report hoặc test) |
+| `range` | object | luôn có | `from_line`, `to_line` (dòng đầu và cuối của phần trả về, tính từ 1) và `total_lines` (số dòng của cả nguồn) |
+| `more` | object | tùy chọn | còn dòng sau `to_line`: lời gọi `hub_get` kế tiếp (`tool`, `args` có `cursor`) |
+| `truncated` | boolean | tùy chọn | `true` khi một dòng dài hơn trần bị cắt theo ký tự |
 | `status` | string | tùy chọn | chỉ mục tri thức: `active`, `superseded` hoặc `retired` |
 | `superseded_by` | string | tùy chọn | chỉ mục tri thức đã bị thay thế: `key` của mục thay nó |
 | `versions` | knowledge-version[] | tùy chọn | chỉ mục tri thức, từ cũ đến mới |

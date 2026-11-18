@@ -8,4 +8,4 @@ export {
 export { fileHistory, recall, repoState, type FileView, type NoteView, type RecallItem, type RepoStateView, type Stale } from "./queries/memory.ts";
 export { getSymbol, impact, type Ambiguous, type ImpactLevel, type SymbolAnswer } from "./queries/symbols.ts";
 export { listProjects, logTool, timeline, type TimelineCommit, type TimelineFilter, type TimelineSubmission } from "./queries/history.ts";
-export { getSource, type SourceText } from "./queries/source.ts";
+export { getSource, getSourceLines, type SourceLines, type SourceText } from "./queries/source.ts";
