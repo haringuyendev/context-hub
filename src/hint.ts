@@ -102,6 +102,8 @@ function shellSegments(text: string): string[][] {
   return out.filter((s) => s.length);
 }
 
+const SQL_CLIENTS = new Set(["sqlite3", "psql", "sqlcmd", "mysql", "mariadb"]);
+const SQL_DESTRUCTIVE = /\b(?:drop\s+(?:table|database|schema)\b|truncate(?:\s+table)?\s+\S|delete\s+from\b)/i;
 const base = (w: string) => w.split("/").pop() ?? w;
 const WRAPPERS = new Set(["powershell", "pwsh", "sudo", "env", "time", "nice", "nohup", "command", "exec", "xargs", "builtin"]);
 const PROGRAM_RUNNERS = new Set(["powershell", "pwsh", "sh", "bash", "zsh", "dash", "eval", "watch", "ssh"]);
@@ -122,7 +124,7 @@ function destructiveSegment(words: string[]): boolean {
   const rest = words.slice(i + 1);
   if (cmd === "rm") return rest.some((w) => w === "--recursive" || hasShortFlag(w, "rR"));
   if (cmd === "find") return rest.some((w, k) => w === "-delete" || ((w === "-exec" || w === "-execdir" || w === "-ok") && /^(rm|rmdir|unlink|shred)$/.test(base(rest[k + 1] ?? ""))));
-  if (cmd === "truncate" || cmd === "shred") return true;
+  if (cmd === "truncate" || cmd === "shred") return true; // as a command word only: `grep truncate` is a search
   if (cmd === "rmdir" || cmd === "rd" || cmd === "del" || cmd === "erase") return rest.some((w) => /^\/s$/i.test(w));
   if (cmd === "remove-item" || cmd === "ri") return rest.some((w) => /^-r(e(c(u(r(s(e)?)?)?)?)?)?$/i.test(w));
   if (cmd === "dotnet") return rest.includes("ef") && rest.includes("database") && rest.includes("drop");
@@ -135,8 +137,8 @@ function destructiveSegment(words: string[]): boolean {
   if (sub === "reset") return args.includes("--hard");
   if (sub === "push") return args.some((w) => w.startsWith("--force") || hasShortFlag(w, "f") || w.startsWith("+") || /^:\S/.test(w) || w === "--mirror" || w === "--delete");
   if (sub === "clean") return args.some((w) => w === "--force" || hasShortFlag(w, "f"));
-  if (sub === "checkout") return args.some((w) => w === "." || w === "--force" || hasShortFlag(w, "f")) || (args.includes("--") && args.slice(args.indexOf("--") + 1).some((w) => w === "." || /[*?]/.test(w)));
-  if (sub === "branch") return args.some((w) => w === "--delete" ? args.includes("--force") : hasShortFlag(w, "D"));
+  if (sub === "checkout") return args.some((w) => w === "." || w === "--force" || hasShortFlag(w, "f")) || (args.includes("--") && args.indexOf("--") < args.length - 1); // `-- <path>` throws away uncommitted changes
+  if (sub === "branch") return args.some((w) => hasShortFlag(w, "D")) || (args.some((w) => w === "--delete" || hasShortFlag(w, "d")) && args.some((w) => w === "--force" || hasShortFlag(w, "f")));
   if (sub === "stash") return args[0] === "drop" || args[0] === "clear";
   return false;
 }
@@ -147,8 +149,10 @@ function destructiveSegment(words: string[]): boolean {
  */
 export function isDestructive(text: string): boolean {
   if (/git (merge|push --force|push -f|reset --hard)|rm -r/.test(text)) return true;
-  if (/\bdrop\s+(table|database|schema)\b|\btruncate\b|\bdelete\s+from\b/i.test(text)) return true;
-  for (const seg of shellSegments(text)) {
+  const segments = shellSegments(text);
+  // SQL counts only when a SQL client runs it, not when the words sit in a grep pattern or a commit message
+  if (segments.some((seg) => SQL_CLIENTS.has(base(seg[0] ?? "").toLowerCase())) && SQL_DESTRUCTIVE.test(text)) return true;
+  for (const seg of segments) {
     if (destructiveSegment(seg)) return true;
     // `bash -c "git push -f"`: the quoted program is a word of its own
     if (PROGRAM_RUNNERS.has(base(seg[0] ?? "")) && seg.some((w) => /\s/.test(w) && isDestructive(w))) return true;

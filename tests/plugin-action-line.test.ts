@@ -138,8 +138,8 @@ describe("failing command", () => {
     expect(JSON.parse(run.stdout).hookSpecificOutput.hookEventName).toBe("PostToolUseFailure");
     // the failing command is still recorded
     expect(journalOf().records.some((r: any) => r.kind === "command" && r.text === "dotnet build\nerror CS0999: The type or namespace name 'Foo' could not be found" && r.exit_code === 1)).toBe(true);
-    // shown once: the same signature again, in a new number and name, adds nothing
-    const again = await h.runHook(failed(root, "dotnet build", "Exit code 1\nerror CS0111: The type or namespace name 'Bar' could not be found"));
+    // shown once: the same signature again (a new error number and file, the same quoted name) adds nothing
+    const again = await h.runHook(failed(root, "dotnet build", "Exit code 1\nerror CS0111: The type or namespace name 'Foo' could not be found in /src/Other.cs(9,2)"));
     expect(again.stdout).toBe("");
     expect(journalOf().injected.some((k: string) => k.startsWith("action:error:"))).toBe(true);
   });
