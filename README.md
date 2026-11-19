@@ -7,7 +7,7 @@ Context Hub là kho ngữ cảnh dự án dùng chung cho BA, PO và dev. Dev ch
 ┌───────────────────┐  submit  ┌─────────────────────────┐   MCP    ┌──────────────────┐
 │ repo C#           │ ───────▶ │ Bun + Hono + SQLite     │ ◀─────── │ Claude           │
 │ ctxhub-index      │ index    │ POST /api/submit        │  /mcp    │ (hỏi bằng tiếng  │
-│ (che secret)      │ .json.gz │ /mcp  (10 tool, token)  │ bearer   │  Việt, có nguồn) │
+│ (che secret)      │ .json.gz │ /mcp  (14 tool, token)  │ bearer   │  Việt, có nguồn) │
 └───────────────────┘          │ $CTXHUB_DATA/hub.sqlite │          └──────────────────┘
                                └─────────────────────────┘
 ```
@@ -159,6 +159,8 @@ Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <to
 | `hub_note` | Ghi chú cuối phiên làm việc; chỉ dev/admin |
 | `hub_submit_document` | Nộp tài liệu đặc tả (.md, .txt, .docx, .pdf, tối đa 10MB) |
 | `hub_submit` | Nộp index code (`kind: "code-index"`), ghi chú cuối phiên (`kind: "session-note"`) hoặc mục tri thức (`kind: "knowledge"`); chỉ dev/admin |
+
+13 tool cũ (đọc từng loại dữ liệu riêng, cộng các tool ghi) vẫn chạy như trước; gói cài chỉ nhắc `hub` và các tool ghi.
 
 Dữ liệu hub nhận (index, ghi chú công việc, mục tri thức, ghi danh repo, tài liệu) theo một chuẩn chung cho mọi agent, có số phiên bản: xem [docs/data-format.md](docs/data-format.md).
 

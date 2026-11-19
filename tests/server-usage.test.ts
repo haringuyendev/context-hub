@@ -70,20 +70,44 @@ describe("usage", () => {
   });
 
   test("stats reports calls, saved ratio and reuse over the window", () => {
-    const rec = (served: number, source: number, tool = "hub", session?: string) =>
-      recordUsage(db, { user: userId, session, tool, mode: "find", served, source });
-    rec(100, 400, "hub", "s1");
-    rec(100, 600, "hub", "s1");
-    rec(300, 300, "hub_get", "s2");
+    const other = (db.query("INSERT INTO users(name, role, token_hash) VALUES ('an', 'ba', 'h') RETURNING id").get() as { id: number }).id;
+    const rec = (served: number, source: number, tool = "hub", user = userId) =>
+      recordUsage(db, { user, tool, mode: "find", served, source });
+    rec(100, 400);
+    rec(100, 600);
+    rec(300, 300, "hub_get");
+    rec(50, 50, "hub", other);
     db.run("INSERT INTO usage(at, user_id, tool, served_bytes, source_bytes) VALUES ('2000-01-01T00:00:00.000Z', ?, 'hub', 9999, 9999)", [userId]);
     const s = usageStats(db, 30);
-    expect(s.calls).toBe(3);
-    expect(s.served).toBe(500);
-    expect(s.source).toBe(1300);
-    expect(s.saved_ratio).toBeCloseTo(1 - 500 / 1300, 5);
-    expect(s.by_tool).toEqual({ hub: 2, hub_get: 1 });
-    expect(s.reuse).toBe(1); // s1 came back once
-    expect(usageStats(db, 36500).calls).toBe(4);
+    expect(s.calls).toBe(4);
+    expect(s.served).toBe(550);
+    expect(s.source).toBe(1350);
+    expect(s.saved_ratio).toBeCloseTo(1 - 550 / 1350, 5);
+    expect(s.by_tool).toEqual({ hub: 3, hub_get: 1 });
+    expect(s.reuse).toBe(2); // the first user came back twice on the same day; the second did not
+    expect(usageStats(db, 36500).calls).toBe(5);
+  });
+
+  test("reading every page of a paged answer saves nothing", async () => {
+    const { pageItems } = require("../src/reply") as typeof import("../src/reply");
+    const { sourceBytesOf } = require("../src/usage") as typeof import("../src/usage");
+    const big = Array.from({ length: 120 }, (_, i) => ({ i, text: "x".repeat(200) }));
+    let cursor: string | undefined;
+    let start = 0;
+    let pages = 0;
+    for (;;) {
+      const { decodeCursor } = require("../src/reply") as typeof import("../src/reply");
+      start = decodeCursor("t", cursor);
+      const page = pageItems(big, { tool: "t", args: {} }, start) as { items: unknown[]; more?: { args: { cursor: string } } };
+      const served = Buffer.byteLength(JSON.stringify(page));
+      recordUsage(db, { user: userId, tool: "t", served, source: sourceBytesOf(page) ?? served });
+      pages++;
+      if (!page.more) break;
+      cursor = page.more.args.cursor;
+    }
+    expect(pages).toBeGreaterThan(5);
+    const s = usageStats(db);
+    expect(Math.abs(s.saved_ratio)).toBeLessThan(0.1);
   });
 
   test("stats on an empty table is zeros", () => {

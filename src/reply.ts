@@ -112,8 +112,10 @@ export function pageItems<T>(
 ): T[] | { items: T[]; more?: More; truncated?: true } {
   const rest = items.slice(start);
   const fullBytes = bytes(items);
+  // The full size is credited as the source on the first page only; later pages count 0 source, so reading them all nets out.
+  const credit = start === 0 ? fullBytes : 0;
   if (start === 0 && fullBytes <= cap) return noteSource(rest, fullBytes);
-  if (rest.length === 0 || bytes({ items: rest }) <= cap) return noteSource({ items: rest }, fullBytes);
+  if (rest.length === 0 || bytes({ items: rest }) <= cap) return noteSource({ items: rest }, credit);
 
   // Room for the envelope, reserving the widest `more` this page could carry.
   const envelope = bytes({ items: [], more: moreFor(call, items.length), truncated: true });
@@ -123,9 +125,9 @@ export function pageItems<T>(
   const more = next < items.length ? moreFor(call, next) : undefined;
   if (alone) {
     const { item, cut } = shrink(rest[0], room);
-    return noteSource({ items: [item], ...(more ? { more } : {}), ...(cut ? { truncated: true as const } : {}) }, fullBytes);
+    return noteSource({ items: [item], ...(more ? { more } : {}), ...(cut ? { truncated: true as const } : {}) }, credit);
   }
-  return noteSource({ items: rest.slice(0, count), ...(more ? { more } : {}) }, fullBytes);
+  return noteSource({ items: rest.slice(0, count), ...(more ? { more } : {}) }, credit);
 }
 
 /**
@@ -166,5 +168,5 @@ export function pageObject<T extends object>(
     ...page,
     ...(next < flat.length ? { more: moreFor(call, next) } : {}),
     ...(truncated ? { truncated: true } : {}),
-  }) as T & { more?: More }, fullBytes);
+  }) as T & { more?: More }, start === 0 ? fullBytes : 0);
 }
