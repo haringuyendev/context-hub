@@ -10,10 +10,40 @@ export type ContractCtx = {
   read: (file: string) => string;
 };
 
-const TS_CALL = /\b(?:(fetch)|axios\s*\.\s*(get|post|put|patch|delete|head))\s*(?:<[^>(]*>)?\s*\(/g;
+// A bare `fetch(` or window/globalThis/self.fetch; any other receiver (cache.fetch) is not HTTP.
+const TS_CALL = /(?:(?<![\w$.])(fetch)|\b(?:window|globalThis|self)\s*\.\s*(fetch)|\baxios\s*\.\s*(get|post|put|patch|delete|head))\s*(?:<[^>(]*>)?\s*\(/g;
 const CS_CALL = /\.\s*(Get|Post|Put|Patch|Delete)(?:String|FromJson|AsJson|ByteArray|Stream)?Async\s*(?:<[^>(]*>)?\s*\(/g;
 const TS_CONST = /\bconst\s+([A-Za-z_$][\w$]*)\s*(?::\s*string\s*)?=\s*(["'`])((?:\\.|(?!\2)[^\\])*)\2\s*(?:as\s+const\s*)?[;\n]/g;
 const CS_CONST = /\b(?:const|static\s+readonly)\s+string\s+([A-Za-z_]\w*)\s*=\s*(\$?@?"(?:[^"\\]|\\.)*")\s*;/g;
+
+/** The text with // and block comments blanked out (strings kept, newlines kept so line numbers hold). */
+function blankComments(text: string, csharp: boolean): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    const next = text[i + 1];
+    if (ch === "/" && next === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (ch === "/" && next === "*") {
+      const stop = text.indexOf("*/", i + 2);
+      const end = stop < 0 ? text.length : stop + 2;
+      out += text.slice(i, end).replace(/[^\n]/g, " ");
+      i = end - 1;
+    } else if (ch === '"' || ch === "'" || ch === "`") {
+      const verbatim = csharp && ch === '"' && text[i - 1] === "@";
+      let j = i + 1;
+      for (; j < text.length && text[j] !== ch; j++) {
+        if (verbatim && text[j] === '"' && text[j + 1] === '"') j++;
+        else if (!verbatim && text[j] === "\\") j++;
+        else if (ch !== "`" && text[j] === "\n") break;
+      }
+      out += text.slice(i, j + 1);
+      i = j;
+    } else out += ch;
+  }
+  return out;
+}
 
 /** Index of the character that ends the first argument (top-level `,` or the closing `)`), string aware. */
 function argEnd(text: string, from: number): { end: number; close: number } {
@@ -96,6 +126,8 @@ function evalUrl(expr: string, consts: Map<string, string>, csharp: boolean): st
   // An unknown value at the start means the base address is configuration; later unknowns are path parameters.
   if (pieces.length === 0 || pieces[0] === UNKNOWN) return undefined;
   let url = pieces.map((p) => (p === UNKNOWN ? "{}" : p)).join("");
+  // A cache key or id such as "user-profile" is not a URL: it must at least contain a slash.
+  if (!url.includes("/")) return undefined;
   url = url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").replace(/[?#].*$/, "");
   if (!/[A-Za-z0-9{}_-]/.test(url) || /^\s*\{\}\s*$/.test(url)) return undefined;
   return normalizeRoute(url);
@@ -130,6 +162,17 @@ function enclosing(symbols: GSymbol[], line: number): GSymbol | undefined {
   return best;
 }
 
+/** HTTP verb of a fetch call from its options argument; undefined when it cannot be known statically. */
+function fetchVerb(options: string, present: boolean): string | undefined {
+  if (!present || options.trim() === "") return "GET";
+  const body = options.trim();
+  if (!body.startsWith("{") || /\.\.\./.test(body)) return undefined;
+  const literal = /[{,]\s*method\s*:\s*(["'`])(\w+)\1/.exec(body);
+  if (literal) return literal[2]!.toUpperCase();
+  if (/[{,]\s*method\s*[:,}]/.test(body)) return undefined;
+  return "GET";
+}
+
 /** Provider contracts (every route) and consumer contracts (HTTP calls whose URL is built from constants) of one repo. */
 export function extractContracts(ctx: ContractCtx): GContract[] {
   const out: GContract[] = ctx.routes.map((r) => ({ role: "provider", verb: r.verb, path: r.path, symbol: r.handler }));
@@ -138,7 +181,7 @@ export function extractContracts(ctx: ContractCtx): GContract[] {
   const seen = new Set<string>();
   for (const file of [...ctx.parsed.keys()].sort()) {
     const csharp = file.endsWith(".cs");
-    const text = ctx.read(file);
+    const text = blankComments(ctx.read(file), csharp);
     const consts = constsOf(text, csharp);
     const calls = csharp ? CS_CALL : TS_CALL;
     calls.lastIndex = 0;
@@ -147,10 +190,11 @@ export function extractContracts(ctx: ContractCtx): GContract[] {
       const { end, close } = argEnd(text, start);
       const path = evalUrl(text.slice(start, end), consts, csharp);
       if (!path) continue;
-      let verb: string;
+      let verb: string | undefined;
       if (csharp) verb = m[1]!.toUpperCase();
-      else if (m[2]) verb = m[2].toUpperCase();
-      else verb = (/\bmethod\s*:\s*["'`](\w+)["'`]/.exec(text.slice(end, close))?.[1] ?? "GET").toUpperCase();
+      else if (m[3]) verb = m[3].toUpperCase();
+      else verb = fetchVerb(text.slice(end + 1, close), end < close);
+      if (!verb) continue;
       const line = lineAt(text, m.index);
       const symbol = enclosing(byFile.get(file) ?? [], line)?.id ?? file;
       const key = `${verb} ${path} ${symbol}`;

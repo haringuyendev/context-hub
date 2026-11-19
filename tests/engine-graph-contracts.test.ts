@@ -126,3 +126,62 @@ describe("extractContracts", () => {
     for (const c of consumers(ctx)) expect(ctx.symbols.find((s) => s.id === c.symbol)?.name).toBe("Send");
   });
 });
+
+describe("extractContracts false positives", () => {
+  const pairs = (ctx: EntryCtx) => consumers(ctx).map((c) => `${c.verb} ${c.path}`).sort();
+
+  test("a constant that is not path-like is not a URL", () => {
+    const ctx = contextOf({
+      "S.cs": 'class S { async Task A(ICache cache, Db db, HttpClient h) { await cache.GetStringAsync("user-profile"); await db.DeleteAsync("abc"); await h.GetAsync("/api/ok"); } }',
+      "s.ts": 'export async function f() { await fetch("user-profile"); await axios.get("abc"); await fetch("/api/ts"); }',
+    });
+    expect(pairs(ctx)).toEqual(["GET /api/ok", "GET /api/ts"]);
+  });
+
+  test("calls inside comments are ignored and line numbers hold", () => {
+    const ctx = contextOf({
+      "c.ts": [
+        '// fetch("/api/line")',
+        '/* fetch("/api/block")',
+        '   axios.get("/api/block2") */',
+        "export async function real() {",
+        '  return fetch("/api/real"); // fetch("/api/trail")',
+        "}",
+      ].join("\n"),
+      "C.cs": ['class C {', '  // await h.GetAsync("/api/cs-comment");', '  async Task M(HttpClient h) { await h.GetAsync("/api/cs-real"); }', "}"].join("\n"),
+    });
+    expect(pairs(ctx)).toEqual(["GET /api/cs-real", "GET /api/real"]);
+    const real = consumers(ctx).find((c) => c.path === "/api/real")!;
+    expect(ctx.symbols.find((s) => s.id === real.symbol)?.name).toBe("real");
+  });
+
+  test("a fetch whose method is not a literal is dropped, plain fetch stays GET", () => {
+    const ctx = contextOf({
+      "m.ts": [
+        'export async function a(m: string, opts: RequestInit) {',
+        '  await fetch("/api/dyn", { method: m });',
+        '  await fetch("/api/short", { method });',
+        '  await fetch("/api/opts", opts);',
+        '  await fetch("/api/spread", { ...opts });',
+        '  await fetch("/api/plain");',
+        '  await fetch("/api/del", { method: "delete", headers: {} });',
+        "}",
+      ].join("\n"),
+    });
+    expect(pairs(ctx)).toEqual(["DELETE /api/del", "GET /api/plain"]);
+  });
+
+  test("a member fetch is not HTTP unless the receiver is window, globalThis or self", () => {
+    const ctx = contextOf({
+      "f.ts": [
+        "export async function a(cache: any) {",
+        '  await cache.fetch("/api/cache");',
+        '  await window.fetch("/api/win");',
+        '  await globalThis.fetch("/api/glob", { method: "PUT" });',
+        '  await self.fetch("/api/self");',
+        "}",
+      ].join("\n"),
+    });
+    expect(pairs(ctx)).toEqual(["GET /api/self", "GET /api/win", "PUT /api/glob"]);
+  });
+});
