@@ -744,11 +744,11 @@ Lát 4: dẫn agent tới hub
 - Consumes: mục tri thức, ghi chú (hiện có); `session_record` (Task 30); `frameBlock` (Task 34).
 - Produces: `hintForFile(db, user, q: { project; repo; file }): { line: string } | null`: một dòng ≤ 480 byte mang một quyết định hoặc một mục `rejected` nhắc tới file hoặc thư mục của nó, hoặc khi ít nhất hai phiên trước đã sửa file đó thì lệnh kiểm mà các phiên đó chạy và đạt; không có thì `null`. `errorSignature(line: string): string` (bỏ số, đường dẫn, chuỗi trong ngoặc kép); `hintForError(db, user, q: { project; repo; error_line }): { lines: string[] } | null`: tối đa hai dòng, mỗi dòng là lệnh mà phiên trước chạy ngay sau cùng chữ ký lỗi và sau đó lỗi không lặp tới cuối phiên; loại bỏ mọi lệnh khớp `git (merge|push --force|push -f|reset --hard)`, `rm -r`, `rm -rf`. Dòng file đi kèm gợi ý file sẵn có ở lần chạm đầu (Read hoặc Edit), tức là trước phần lớn lần sửa; mỗi dòng chỉ một lần mỗi phiên.
 
-- [ ] **Step 1: Viết test thất bại**: `a decision naming the file gives one line under 480 bytes`; `a rejected item about the folder gives an avoid line`; `two earlier sessions that edited the file and ran a passing test give that test command`; `a file with nothing specific gives no line`; `after a failing command the fix command from an earlier session is offered`; `a force push, hard reset or recursive delete is never offered`; `the same line is not shown twice in a session`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-hint.test.ts tests/plugin-action-line.test.ts`. Expected: FAIL ở các test mới.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit && bun test tests/plugin-latency.test.ts`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src plugin tests && git commit -m "feat: one decision line at the point of action"`.
+- [x] **Step 1: Viết test thất bại**: `a decision naming the file gives one line under 480 bytes`; `a rejected item about the folder gives an avoid line`; `two earlier sessions that edited the file and ran a passing test give that test command`; `a file with nothing specific gives no line`; `after a failing command the fix command from an earlier session is offered`; `a force push, hard reset or recursive delete is never offered`; `the same line is not shown twice in a session`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-hint.test.ts tests/plugin-action-line.test.ts`. Expected: FAIL ở các test mới.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit && bun test tests/plugin-latency.test.ts`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src plugin tests && git commit -m "feat: one decision line at the point of action"`.
 
 ### Task 39: Hướng dẫn ngắn, số đo sử dụng, gói cài
 

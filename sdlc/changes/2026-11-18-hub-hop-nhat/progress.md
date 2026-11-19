@@ -3,7 +3,7 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: build
-next: Task 37, 38 (lát 4: gợi ý sau lệnh tìm, dòng tại điểm hành động) rồi 41, 42; Task 18 và 43 cần máy và tài khoản Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
+next: Task 41 (kiểm cuối trong repo) rồi 42 (review lát 4); Task 18 và 43 cần máy và tài khoản Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
 blocked_by:
 test_lock: false
 approvals:
@@ -122,3 +122,4 @@ links: {}
 - Task 34 commit 45e8467 (1091 pass). Review: nhãn nguồn giả qua được, số năm gây gợi ý tràn → vòng sửa 1 đang chạy.
 - Task 34 vòng 1 (eb82bfc, 1096 pass): nhãn thật mọi dòng, số thuần không gợi ý. Vòng 2 đang chạy: dòng tiếp nối trong đuôi gói chuyển giao giả được [người] → sửa ở renderHandoff.
 - Lát 2 xong: Task 34 (f700611), Task 35 test độ trễ (312ef32), review lát 2 sửa S2-I1 (bd729df). 1106 pass / 0 fail.
+- Task 37 xong (dcbb1e9, gợi ý cạnh lệnh tìm). Task 38 xong sau 3 vòng (b466665): dòng quyết định/tránh ở lần chạm file đầu, lệnh sửa lỗi từ phiên trước khi lệnh fail, lọc lệnh phá hoại kể cả sau sudo/docker exec.
