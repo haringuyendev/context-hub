@@ -2,8 +2,8 @@
 change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
-stage: build
-next: review cuối toàn nhánh (ai-native-sdlc:review) rồi fix-review; Task 18 và 43 cần máy và tài khoản Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
+stage: review
+next: ai-native-sdlc:fix-review (F1 Important, F2–F4 Nit) rồi Task 18 và 43 trên máy Hai, rồi finish
 blocked_by:
 test_lock: false
 approvals:
@@ -127,3 +127,4 @@ links: {}
 - Quyết định của Hai đã commit (b57786c: hub chỉ đọc, bỏ mode note; tool_log chỉ ghi kích thước). Vòng sửa cuối lát 4 đang chạy: danh sách lệnh gợi ý sửa lỗi chỉ còn build/test/setup.
 - bc35619: gợi ý sửa lỗi chỉ còn build/test/setup cho npm/bun run (1151 pass). Đang thu hẹp nốt danh sách make (bỏ clean/migrate/run/start/dev).
 - Lát 4 xong (Task 42): sửa review lát 4 tới 1fb9f9e; full suite 1151/0.
+- Review cuối toàn nhánh (Opus): merge sau khi sửa; F1 Important (bộ đo nhiễm phiên, ghi vào hub thật), 3 Nit. review.md đã ghi.

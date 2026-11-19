@@ -50,11 +50,23 @@ Kết luận lát: sẵn sàng cho lát 3. Phần đo mốc (Task 18 Step 1–4)
 
 Kiểm: full suite 1151 pass / 0 fail, tsc sạch (load 2,9).
 
+## Review cuối toàn nhánh
+
+Range: aa7a8f3..bf92c83 · Reviewer: Claude Opus 5.5 (subagent) · 2026-11-19 · tsc sạch, bun test 1151 pass / 0 fail.
+
 ## Findings
-Review cuối toàn nhánh chưa chạy. Finding theo lát nằm ở các mục "Lát 0–1" và "Lát 3" phía trên; minor hoãn và ruling ở ledger `.ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md`.
+
+| # | Pass | Mức | File:line | Vấn đề | Status |
+|---|---|---|---|---|---|
+| F1 | Bugs | Important | bench/configs.ts:41-43,94-105; plugin/core/events/session-start.ts:153-196 | Cấu hình hub/real của bộ đo nạp plugin có sổ phiên bật: lần chạy trước gửi bản ghi vào hub thật và lần sau nhận gói chuyển giao của lần trước, làm sai số đo R1/R2/R4/R5 và Task 43 | open |
+| F2 | Security | Nit | bench/configs.ts:24-25 | Hứa chỉ đọc của bộ đo còn hở ngoài git: \`rg --pre\` chạy chương trình, redirect \`>\` ghi file | open |
+| F3 | Bugs | Nit | src/usage.ts | Bảng usage không bao giờ được dọn | open |
+| F4 | Compliance | Nit | bench/README.md:27 | Câu "hub URL/token chỉ dùng để seed" sai khi plugin chạy | open |
 
 ## Declined to judge
-Chưa có (điền khi review cuối toàn nhánh).
+- Độ chính xác của bộ index đồ thị (C#/TS, DI, MediatR, hợp đồng) trên repo thật: cần chạy thật (Task 18, 43).
+- Định dạng transcript của Codex và cách Claude Code so quyền \`Bash(x:*)\` với redirect: hành vi bên ngoài, không chạy được ở đây.
+- Đọc từng dòng 156 commit: reviewer đọc theo khu vực.
 
 ## Verdict
-Đang build: lát 0–1, 3, 2 và 4 đã qua điểm dừng (S3-I1 đã sửa ở 6aea5dd). Kết luận toàn nhánh chờ review cuối sau Task 43.
+**Merge sau khi sửa.** Mã chạy đúng và có test đầy đủ; riêng bộ đo đang để phiên của lần chạy trước lọt vào lần sau và ghi vào hub thật, phải sửa (nhỏ) trước khi đo Task 43 và merge.
