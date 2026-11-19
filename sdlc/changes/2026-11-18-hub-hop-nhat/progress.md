@@ -3,8 +3,8 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: build
-next: Task 39 vòng sửa 1 (số đo trung thực); chờ Hai quyết 2 nhóm khẳng định (matcher Task 29; khung/nhãn Task 34: plugin-multi-repo.test.ts:88,203, plugin-knowledge.test.ts:39,79,81,108,164,258,260,266) rồi Task 34, 35, 37, 38, 41, 42; Task 18 và 43 cần máy và tài khoản Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
-blocked_by:
+next: chờ Hai quyết 2 nhóm khẳng định (matcher Task 29; khung/nhãn Task 34: plugin-multi-repo.test.ts:88,203, plugin-knowledge.test.ts:39,79,81,108,164,258,260,266) rồi Task 34, 35, 37, 38, 41, 42; Task 18 và 43 cần máy và tài khoản Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
+blocked_by: Hai — cho đổi khẳng định matcher (Task 29) và khung/nhãn (Task 34); mọi task còn lại phụ thuộc
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-18 }
@@ -114,3 +114,4 @@ links: {}
 - Task 30 vòng 3 (5e393f2) chưa đóng: luật connection_string của engine bậc ba trên 16k ký tự, lọt đuôi secret ở mép cửa sổ → vòng 4 giao implementer Opus mới.
 - Task 30 xong (7aa315a, 4 vòng sửa: bộ che riêng cho sổ phiên, giới hạn đầu vào, luật tuyến tính, không lấy đuôi cửa sổ). Task 31 xong (143cd77, gói chuyển giao). Task 32 xong (60ecb96, gói vào phiên mới và sau nén). Task 33 (67842b3, đề xuất phủ định, trạng thái rejected; migration bảng knowledge đã thử trên bản sao DB thật) đang vòng sửa 1: CLI candidate crash, người duyệt chưa rõ, chưa giới hạn theo project. Đã tick plan tới Task 32.
 - Task 33 xong (bfd42a5). Task 34 chặn: khung <hub-data> và nhãn nguồn làm đỏ khẳng định cũ, đã hỏi Hai. Đổi thứ tự: Task 36 xong (5fa7a61, tool hub), Task 40 xong (d06d647, phiên giả cho bộ đo), Task 39 (538374d) đang vòng sửa 1 (saved_ratio thổi phồng khi lật trang, reuse không có id phiên). Đã tick 33, 36, 40.
+- Task 39 xong (99ce47e; INSTRUCTIONS < 1 KB, bảng usage, gói cài trỏ về hub). Mọi task còn lại (34, 35, 37, 38, 41, 42, 43) chờ Hai.
