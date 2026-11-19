@@ -710,11 +710,11 @@ Lát 4: dẫn agent tới hub
 - Produces: `type HubMode = "find" | "symbol" | "impact" | "changes" | "recall" | "get" | "note"`; `MODE_BYTES: Record<HubMode, number>` (`get` và `recall` 8.192, còn lại 4.096); `hubTool(db, user, args: { mode: HubMode; q?: string; ref?: string; head?: string; repo?: string; branch?: string; cursor?: string; note?: object }): unknown`. Bí danh `mode`: `search` → `find`, `read` → `get`, `history` → `changes`. `find`: luồng (`findFlows`) rồi tính năng (`hub_features`) rồi tìm kiếm chung, gộp trong trần. `recall`: gói chuyển giao và sổ phiên theo `q` hoặc id phiên. `note`: chuyển tiếp sang `hub_note`, mang `readOnlyHint: false`; tool `hub` vì thế không mang `readOnlyHint: true` (ghi rõ trong mô tả rằng chỉ mode `note` ghi).
 - Mô tả theo thời điểm dùng, đúng nguyên văn: "Gọi trước lần sửa đầu tiên, trước khi lập kế hoạch, trước khi nói X không tồn tại, trước khi gỡ lại một lỗi cũ. Không gọi cho câu hỏi lập trình chung." cộng một dòng về `more`.
 
-- [ ] **Step 1: Viết test thất bại**: `mode find on "prescription" returns the flow, the feature and hits in one reply under 4096 bytes`; `mode get may return up to 8192 bytes`; `aliases search, read and history map to their modes`; `an unknown mode is refused naming the field`; `mode recall returns the latest handoff for the repo`; `mode note writes a note like hub_note`; `mode impact passes head and returns staleness`; `the description holds the trigger sentence`; `tools/list has the 13 old tools plus hub`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-hub-tool.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code; đổi các khẳng định "13 tool" được phép, ghi nguyên văn trước và sau vào báo cáo.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS (`tests/server-tools-size.test.ts` vẫn đạt R16 trên 13 tool cũ).
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: single hub entry tool with modes"`.
+- [x] **Step 1: Viết test thất bại**: `mode find on "prescription" returns the flow, the feature and hits in one reply under 4096 bytes`; `mode get may return up to 8192 bytes`; `aliases search, read and history map to their modes`; `an unknown mode is refused naming the field`; `mode recall returns the latest handoff for the repo`; `mode note writes a note like hub_note`; `mode impact passes head and returns staleness`; `the description holds the trigger sentence`; `tools/list has the 13 old tools plus hub`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-hub-tool.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code; đổi các khẳng định "13 tool" được phép, ghi nguyên văn trước và sau vào báo cáo.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS (`tests/server-tools-size.test.ts` vẫn đạt R16 trên 13 tool cũ).
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: single hub entry tool with modes"`.
 
 ### Task 37: `GET /api/hint` và hook sau lệnh tìm kiếm
 
