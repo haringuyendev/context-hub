@@ -2,7 +2,7 @@ import { closeSync, linkSync, mkdirSync, openSync, readdirSync, statSync, unlink
 import { dirname, join } from "node:path";
 import { hub } from "./hub.ts";
 import { gitQuick, type RepoContext } from "./repo.ts";
-import type { SessionRecord } from "./session-log.ts";
+import { flushRecords, type SessionRecord } from "./session-log.ts";
 import type { WorkNoteInput } from "./types.ts";
 
 export type Journal = {
@@ -11,6 +11,8 @@ export type Journal = {
   last_note_at?: string; noted_files: string[]; noted_head?: string;
   /** Typed session records (session-log.ts), newest last; absent in a journal written before this field existed. */
   records?: SessionRecord[];
+  /** How many records this session has produced so far; the record at index i of `records` has seq next_seq - records.length + i + 1. */
+  next_seq?: number;
 };
 
 /** Only `[A-Za-z0-9_-]`, at most 100 characters, so a session id can never leave its directory. */
@@ -85,7 +87,7 @@ const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuf
  * (read-only folder, disk full, no handles) ends at once. When the lock cannot be taken in time `fn` is skipped and
  * null returned: a hook never blocks.
  */
-function withLock<T>(lock: string, fn: () => T | null): T | null {
+export function withLock<T>(lock: string, fn: () => T | null): T | null {
   const end = Date.now() + LOCK_WAIT_MS;
   const token = `${process.pid}.${Math.random().toString(36).slice(2)}.${Date.now()}`;
   try { mkdirSync(dirname(lock), { recursive: true }); } catch { return null; }
@@ -140,15 +142,21 @@ export function outboxAdd(ctx: RepoContext, note: WorkNoteInput): void {
   } catch { /* a lost note must not break a hook */ }
 }
 
-/** Sends the queued notes; returns how many the hub accepted. Failures stay queued. */
+/** Sends the queued notes, then the queued session records; returns how many notes the hub accepted. Failures stay queued. */
 export async function outboxFlush(ctx: RepoContext): Promise<number> {
+  const started = Date.now();
+  const sent = await flushNotes(ctx, started);
+  await flushRecords(ctx, started + 2000).catch(() => 0); // the same two seconds cover notes and records
+  return sent;
+}
+
+async function flushNotes(ctx: RepoContext, started: number): Promise<number> {
   let names: string[];
   try {
     names = readdirSync(outboxDir(ctx)).filter((n) => n.endsWith(".json")).sort();
   } catch {
     return 0;
   }
-  const started = Date.now();
   let sent = 0;
   for (const name of names) {
     const left = 2000 - (Date.now() - started); // a hook has two seconds at most, across all notes

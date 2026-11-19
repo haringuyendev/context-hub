@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { ensureFeatureSearch } from "./feature-search.ts";
 import { ensureGraphSchema } from "./graph-db.ts";
 import { ensureKnowledgeChunks } from "./knowledge.ts";
+import { ensureSessionSchema, purgeExpired, sessionDays } from "./sessions.ts";
 
 // Index tables: one row per IndexJson item; nested/array fields are JSON text (*_json).
 // repo_state_key = "<project_id>|<repo>|<branch>". FTS tables are standalone: Task 9 inserts
@@ -220,5 +221,8 @@ export function openDb(path: string): Database {
   ensureKnowledgeChunks(db);
   // Features indexed before their search text existed become findable by keyword without re-indexing.
   ensureFeatureSearch(db);
+  // Session log: created beside the rest, and records past the retention window go when the hub opens.
+  ensureSessionSchema(db);
+  purgeExpired(db, new Date(), sessionDays());
   return db;
 }

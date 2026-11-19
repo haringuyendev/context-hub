@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { CUT_MARKER, MAX_RECORD_BYTES, MAX_RECORD_CHARS, MAX_RECORDS_PER_JOURNAL, pushRecords, toRecord } from "../plugin/core/session-log";
+import { BATCH_RECORDS, CUT_MARKER, flushRecords, MAX_QUEUE_BYTES, MAX_RECORD_BYTES, MAX_RECORD_CHARS, MAX_RECORDS_PER_JOURNAL, pushRecords, toRecord } from "../plugin/core/session-log";
 import { updateJournal, type Journal } from "../plugin/core/journal";
 import { startHarness, type Harness } from "./plugin-hook-harness";
 
@@ -231,5 +231,86 @@ describe("session log records", () => {
     expect(updateJournal({ workdir: h.workdir } as any, "sess-a", () => {})).toBeNull();
     expect(performance.now() - t).toBeLessThan(600);
     expect(readFileSync(lock, "utf8")).toBe("someone-else");
+  });
+});
+
+describe("sending the session log", () => {
+  // in-process flushes read the config like a hook does: point them at the harness hub, never at the real one
+  const savedConfigDir = process.env.CTXHUB_CONFIG_DIR;
+  beforeEach(() => { process.env.CTXHUB_CONFIG_DIR = h.configDir; delete process.env.CTXHUB_TOKEN; });
+  afterEach(() => { if (savedConfigDir === undefined) delete process.env.CTXHUB_CONFIG_DIR; else process.env.CTXHUB_CONFIG_DIR = savedConfigDir; });
+  const queuePath = () => join(h.workdir, "session-outbox.jsonl");
+  const queued = (): any[] => (existsSync(queuePath()) ? readFileSync(queuePath(), "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l)) : []);
+
+  test("the plugin queues records while the hub is down and sends them once when it is back", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    h.writeConfig("http://127.0.0.1:1"); // nothing listens here
+    await h.runHook(h.prompt(root, "Sửa lỗi in đơn thuốc"));
+    await h.runHook(h.prompt(root, "Thêm cột ngày kê"));
+    expect(queued().map((q) => [q.seq, q.rec.text])).toEqual([[1, "Sửa lỗi in đơn thuốc"], [2, "Thêm cột ngày kê"]]);
+    await h.runHook(h.sessionStart(root)); // flush attempt, hub still down
+    expect(queued()).toHaveLength(2);
+
+    h.writeConfig(); // the hub is back
+    await h.runHook(h.sessionStart(root));
+    expect(queued()).toHaveLength(0);
+    const view = await h.call<any>("GET", "/api/session/1");
+    expect(view.agent).toBe("claude-code");
+    expect(view.agent_session).toBe("sess-a");
+    expect(view.records.map((r: any) => [r.seq, r.text])).toEqual([[1, "Sửa lỗi in đơn thuốc"], [2, "Thêm cột ngày kê"]]);
+    await h.runHook(h.sessionStart(root)); // nothing left to send, nothing stored twice
+    expect((await h.call<any>("GET", "/api/session/1")).records).toHaveLength(2);
+  });
+
+  test("seq keeps increasing across hook processes", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    h.writeConfig("http://127.0.0.1:1");
+    for (const text of ["one", "two", "three"]) await h.runHook(h.prompt(root, text));
+    expect(queued().map((q) => q.seq)).toEqual([1, 2, 3]);
+  });
+
+  test("a hub that refuses the batch for good does not keep it forever, one that is only busy does", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    h.writeConfig("http://127.0.0.1:1");
+    await h.runHook(h.prompt(root, "hello"));
+    const ctx = { workdir: h.workdir } as any;
+    for (const [status, kept] of [[500, 1], [403, 1], [422, 0]] as const) {
+      const fake = Bun.serve({ port: 0, fetch: () => new Response("{}", { status }) });
+      try {
+        h.writeConfig(`http://127.0.0.1:${fake.port}`);
+        await flushRecords(ctx);
+        expect(queued()).toHaveLength(kept);
+      } finally { fake.stop(true); }
+    }
+  });
+
+  test("a flush sends at most 200 records per request", async () => {
+    const sizes: number[] = [];
+    const fake = Bun.serve({ port: 0, fetch: async (req) => { const b = await req.json() as any; sizes.push(b.records.length); return Response.json({ stored: b.records.length, duplicates: 0 }); } });
+    try {
+      h.writeConfig(`http://127.0.0.1:${fake.port}`);
+      mkdirSync(h.workdir, { recursive: true });
+      const rec = { kind: "user", label: "human", text: "x", at: new Date().toISOString() };
+      const lines = Array.from({ length: 450 }, (_, i) => JSON.stringify({ session: "s", seq: i + 1, agent: "claude-code", project: "medviet", repo: "his", branch: "main", head: "h", rec }));
+      writeFileSync(queuePath(), lines.join("\n") + "\n");
+      expect(await flushRecords({ workdir: h.workdir } as any)).toBe(450);
+      expect(sizes).toEqual([BATCH_RECORDS, BATCH_RECORDS, 50]);
+      expect(queued()).toHaveLength(0);
+    } finally { fake.stop(true); }
+  });
+
+  test("the queue never grows past 1 MiB", () => {
+    const ctx = { workdir: h.workdir, branch: "main", head: "h", cfg: { project: "medviet", repo: "his" } } as any;
+    const j = { session_id: "big" } as any;
+    const text = "y".repeat(1900);
+    for (let i = 0; i < 1500; i++) pushRecords(j, [toRecord("user", { text: `${i} ${text}` })!], ctx);
+    expect(Bun.file(queuePath()).size).toBeLessThanOrEqual(MAX_QUEUE_BYTES);
+    const rows = queued();
+    expect(rows[rows.length - 1].seq).toBe(1500); // the newest is kept
+    expect(rows[0].seq).toBeGreaterThan(1); // the oldest went first
+    expect(rows.map((r) => r.seq)).toEqual(Array.from({ length: rows.length }, (_, i) => rows[0].seq + i));
   });
 });

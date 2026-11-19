@@ -12,6 +12,7 @@ import { FIELDS, FORMAT_VERSION } from "./format.ts";
 import { ingestWorkNote, type WorkNoteInput } from "./notes.ts";
 import { fileHistory, isEmpty, recall, repoState } from "./queries.ts";
 import { findProject } from "./queries/common.ts";
+import { getSession, ingestRecords, type RecordsBody } from "./sessions.ts";
 import { enrollRepo, findRepoByOrigin, findRepoByPath, type RepoConfig } from "./repos.ts";
 
 export type ApiEnv = { Variables: { user: AuthUser } };
@@ -21,6 +22,9 @@ export const API_JSON_MAX_BYTES = 256 * 1024;
 
 const tooLarge = (c: Context) => c.json({ error: 413, reason: "too_large" }, 413 as ContentfulStatusCode);
 const limited = bodyLimit({ maxSize: API_JSON_MAX_BYTES, onError: tooLarge });
+/** A batch of 200 session records may be larger than the other JSON bodies. */
+export const SESSION_RECORDS_MAX_BYTES = 4 * 1024 * 1024;
+const limitedRecords = bodyLimit({ maxSize: SESSION_RECORDS_MAX_BYTES, onError: tooLarge });
 
 async function jsonBody(c: Context): Promise<Record<string, unknown>> {
   const body = await c.req.json().catch(() => {
@@ -97,5 +101,19 @@ export function registerApiRoutes(app: Hono<ApiEnv>, db: Database, dataDir: stri
   app.post("/api/note", devOnly, limited, async (c) => {
     const body = await jsonBody(c);
     return c.json(ingestWorkNote(db, dataDir, c.get("user"), body as unknown as WorkNoteInput));
+  });
+
+  app.post("/api/session/records", devOnly, limitedRecords, async (c) => {
+    const body = await jsonBody(c);
+    return c.json(ingestRecords(db, c.get("user"), body as unknown as RecordsBody));
+  });
+
+  app.get("/api/session/:id", devOnly, (c) => {
+    const id = Number(c.req.param("id"));
+    if (!Number.isInteger(id) || id < 1) throw new HttpError(422, "invalid_field:id");
+    const from = Number(c.req.query("from") ?? 0);
+    const found = getSession(db, c.get("user"), id, Number.isInteger(from) && from > 0 ? from : 0);
+    if (!found) throw new HttpError(404, "session_not_found");
+    return c.json(found);
   });
 }

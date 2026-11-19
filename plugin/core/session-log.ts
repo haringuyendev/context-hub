@@ -1,5 +1,7 @@
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { updateJournal, type Journal } from "./journal.ts";
+import { appendFileSync, closeSync, fstatSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { hubCall } from "./hub.ts";
+import { updateJournal, withLock, type Journal } from "./journal.ts";
 import { realPath, resolveRepoAnswer, rootOfDir, type RepoContext } from "./repo.ts";
 import { markUnknown, recentlyUnknown } from "./session-index.ts";
 
@@ -59,9 +61,12 @@ export function toRecord(kind: RecordKind, raw: Partial<SessionRecord>): Session
   return rec;
 }
 
-/** Adds `recs` to a journal in place, keeping the newest `MAX_RECORDS_PER_JOURNAL`. */
-export function pushRecords(j: Journal, recs: SessionRecord[]): void {
+/** Adds `recs` to a journal in place, keeping the newest `MAX_RECORDS_PER_JOURNAL`. With `ctx` the records also join the send queue. */
+export function pushRecords(j: Journal, recs: SessionRecord[], ctx?: RepoContext): void {
   if (recs.length === 0) return;
+  const base = j.next_seq ?? (j.records?.length ?? 0);
+  j.next_seq = base + recs.length;
+  if (ctx) enqueueRecords(ctx, j.session_id, base, recs); // under the journal lock the caller holds, so a seq is never handed out twice
   const all = [...(j.records ?? []), ...recs].slice(-MAX_RECORDS_PER_JOURNAL);
   let bytes = all.reduce((n, r) => n + (r.text ? Buffer.byteLength(r.text) : 0), 0);
   let drop = 0;
@@ -75,7 +80,7 @@ export function pushRecords(j: Journal, recs: SessionRecord[]): void {
 /** Never throws; the session's journal must exist (a hook that is not sure starts it first). */
 export function appendRecords(ctx: RepoContext, sessionId: string, recs: SessionRecord[]): void {
   if (recs.length === 0) return;
-  try { updateJournal(ctx, sessionId, (j) => pushRecords(j, recs)); } catch { /* a lost record must not break a hook */ }
+  try { updateJournal(ctx, sessionId, (j) => pushRecords(j, recs, ctx)); } catch { /* a lost record must not break a hook */ }
 }
 
 /**
@@ -140,4 +145,122 @@ export function lastAssistantText(path: string): string | null {
   } finally {
     if (fd !== null) try { closeSync(fd); } catch { /* nothing to close */ }
   }
+}
+
+// ---- sending: a queue file beside the journals, flushed with the work-note outbox ----
+
+/** The queue file is cut from the front (oldest first) past this size. */
+export const MAX_QUEUE_BYTES = 1024 * 1024;
+/** Records per request. */
+export const BATCH_RECORDS = 200;
+/** Bytes of records per request, so 200 long records do not make one huge body. */
+const BATCH_BYTES = 1024 * 1024;
+
+type Queued = { session: string; seq: number; agent: string; project: string; repo: string; branch: string; head: string; rec: SessionRecord };
+
+const queueFile = (ctx: RepoContext) => join(ctx.workdir, "session-outbox.jsonl");
+
+/** The agent whose hook this process is: `--agent <id>`, else Claude Code (like the stop hook). */
+function agentId(): string {
+  const i = process.argv.indexOf("--agent");
+  return i < 0 ? "claude-code" : (process.argv[i + 1] ?? "unknown");
+}
+
+/** Appends one line per record (seq = base + 1 + index). Never throws. */
+function enqueueRecords(ctx: RepoContext, sessionId: string, base: number, recs: SessionRecord[]): void {
+  try {
+    const agent = agentId();
+    const lines = recs.map((rec, i) => JSON.stringify({
+      session: sessionId, seq: base + 1 + i, agent, project: ctx.cfg.project, repo: ctx.cfg.repo, branch: ctx.branch, head: ctx.head, rec,
+    } satisfies Queued) + "\n").join("");
+    const file = queueFile(ctx);
+    withLock(`${file}.lock`, () => {
+      appendFileSync(file, lines);
+      if (statSync(file).size > MAX_QUEUE_BYTES) trimQueue(file);
+      return true;
+    });
+  } catch { /* a lost record must not break a hook */ }
+}
+
+/** Drops the oldest lines until the file fits; written to a temp file and renamed. Call under the queue lock. */
+function trimQueue(file: string): void {
+  const lines = readFileSync(file, "utf8").split("\n").filter((l) => l !== "");
+  let bytes = lines.reduce((n, l) => n + Buffer.byteLength(l) + 1, 0);
+  let drop = 0;
+  while (bytes > MAX_QUEUE_BYTES && drop < lines.length - 1) bytes -= Buffer.byteLength(lines[drop++]!) + 1;
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, lines.slice(drop).map((l) => l + "\n").join(""));
+  renameSync(tmp, file);
+}
+
+function readQueue(file: string): Queued[] {
+  let raw: string;
+  try { raw = readFileSync(file, "utf8"); } catch { return []; }
+  const out: Queued[] = [];
+  for (const line of raw.split("\n")) {
+    if (line === "") continue;
+    try {
+      const q = JSON.parse(line) as Queued;
+      if (typeof q.session === "string" && Number.isInteger(q.seq) && q.rec && typeof q.rec === "object") out.push(q);
+    } catch { /* a half-written last line */ }
+  }
+  return out;
+}
+
+/** Removes the sent entries, keeping everything queued since the queue was read. */
+function dropSent(file: string, sent: Set<string>): void {
+  withLock(`${file}.lock`, () => {
+    const rest = readQueue(file).filter((q) => !sent.has(`${q.session}\u0000${q.seq}`));
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, rest.map((q) => JSON.stringify(q) + "\n").join(""));
+    renameSync(tmp, file);
+    return true;
+  });
+}
+
+/** 4xx answers that retrying cannot fix (the batch itself is refused); auth, rate and unknown-project answers keep the batch. */
+const refused = (status: number | null): boolean => status !== null && status >= 400 && status < 500 && ![401, 403, 404, 408, 429].includes(status);
+
+/**
+ * Sends the queued records to the hub in batches of at most 200 (one session per request, in `seq` order) and returns how
+ * many it accepted. A batch the hub does not take stays queued for the next flush; the hub skips a `seq` it already
+ * holds, so a resend after a lost answer stores nothing twice. Stops at `deadline` (epoch ms).
+ */
+export async function flushRecords(ctx: RepoContext, deadline = Date.now() + 2000): Promise<number> {
+  const file = queueFile(ctx);
+  const queued = readQueue(file);
+  if (queued.length === 0) return 0;
+  const groups = new Map<string, Queued[]>();
+  for (const q of queued) {
+    const key = [q.session, q.agent, q.project, q.repo, q.branch, q.head].join("\u0000");
+    (groups.get(key) ?? groups.set(key, []).get(key)!).push(q);
+  }
+  const done = new Set<string>();
+  let accepted = 0;
+  outer: for (const items of groups.values()) {
+    items.sort((a, b) => a.seq - b.seq);
+    for (let at = 0; at < items.length;) {
+      const left = deadline - Date.now();
+      if (left <= 0) break outer;
+      let end = at, bytes = 0;
+      while (end < items.length && end - at < BATCH_RECORDS && (end === at || bytes + JSON.stringify(items[end]!.rec).length <= BATCH_BYTES)) {
+        bytes += JSON.stringify(items[end]!.rec).length;
+        end++;
+      }
+      const batch = items.slice(at, end);
+      const f = batch[0]!;
+      const body = {
+        agent: f.agent, session: f.session, project: f.project, repo: f.repo, branch: f.branch, head: f.head,
+        records: batch.map((q) => ({ ...q.rec, seq: q.seq })),
+      };
+      const res = await hubCall("POST", "/api/session/records", body, left);
+      if (res.body !== null) accepted += batch.length;
+      else if (res.status === null) break outer; // no answer at all: the hub is down, the rest waits for the next flush
+      else if (!refused(res.status)) break; // hub busy or not allowing this one: keep this and the rest of the session for later
+      for (const q of batch) done.add(`${q.session}\u0000${q.seq}`);
+      at = end;
+    }
+  }
+  if (done.size > 0) try { dropSent(file, done); } catch { /* sent twice at worst, and the hub ignores repeats */ }
+  return accepted;
 }

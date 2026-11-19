@@ -78,7 +78,7 @@ async function record(
   const journal = updateJournal(ctx, sessionId, (j) => {
     if (touched.kind === "edit" && !j.edited.includes(rel)) j.edited.push(rel);
     const edit = touched.kind === "edit" ? toRecord("edit", { file: rel, line: touched.line, end_line: touched.end_line }) : null;
-    if (edit) pushRecords(j, [edit]); // the file and line range only, never what changed
+    if (edit) pushRecords(j, [edit], ctx); // the file and line range only, never what changed
   });
   return journal ? { ctx, root, rel, journal } : null;
 }
