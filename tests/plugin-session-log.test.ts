@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { appendRecords, BATCH_RECORDS, CUT_MARKER, flushRecords, MAX_QUEUE_BYTES, MAX_RECORD_BYTES, MAX_RECORD_CHARS, MAX_RECORDS_PER_JOURNAL, pushRecords, toRecord } from "../plugin/core/session-log";
+import { appendRecords, BATCH_RECORDS, MAX_PENDING_FILES, CUT_MARKER, flushRecords, MAX_QUEUE_BYTES, MAX_RECORD_BYTES, MAX_RECORD_CHARS, MAX_RECORDS_PER_JOURNAL, pushRecords, toRecord } from "../plugin/core/session-log";
 import { updateJournal, type Journal } from "../plugin/core/journal";
 import { startHarness, type Harness } from "./plugin-hook-harness";
 
@@ -514,4 +514,35 @@ describe("merging appended records never drops one", () => {
       expect(sessionsFiles().filter((n) => n.startsWith(id) && n !== `${id}.json`)).toEqual([]);
     }
   }, 20000);
+
+  const fillPending = (id: string, n: number) => {
+    const dir = join(h.workdir, "sessions");
+    for (let i = 0; i < n; i++) writeFileSync(join(dir, `${id}.rec.${String(i + 1).padStart(13, "0")}-1-${String(i).padStart(6, "0")}-zzzzz-s10.jsonl`), rec("p" + i));
+  };
+  const pendingOf = (id: string) => sessionsFiles().filter((n) => n.startsWith(`${id}.rec.`) && n.endsWith(".jsonl"));
+
+  test("at the pending file cap an append adds no file, and the next merge reports records_dropped", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    expect(MAX_PENDING_FILES).toBe(500);
+    fillPending("sess-a", 500);
+    appendRecords(ctxOf(), "sess-a", [toRecord("user", { text: "over" })!]);
+    expect(pendingOf("sess-a")).toHaveLength(500);
+    const j = updateJournal(ctxOf(), "sess-a", () => {})!;
+    expect(j.records_dropped).toBeGreaterThanOrEqual(1);
+    expect(JSON.parse(readFileSync(journalPath("sess-a"), "utf8")).records_dropped).toBeGreaterThanOrEqual(1);
+    expect(pendingOf("sess-a")).toEqual([]);
+    expect(sessionsFiles().filter((n) => n.includes(".dropped"))).toEqual([]);
+  });
+
+  test("an append with 499 pending files stays cheap (< 50 ms)", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    fillPending("sess-a", 499);
+    const t0 = performance.now();
+    appendRecords(ctxOf(), "sess-a", [toRecord("user", { text: "last" })!]);
+    const ms = performance.now() - t0;
+    expect(pendingOf("sess-a")).toHaveLength(500);
+    expect(ms).toBeLessThan(50);
+  });
 });

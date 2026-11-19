@@ -105,12 +105,18 @@ export function commitStaged(ctx: RepoContext, j: Journal): void {
 }
 
 const sessionsDir = (ctx: RepoContext) => join(ctx.workdir, "sessions");
-/** One file per appended batch: `<id>.rec.<ms13>-<pid>-<n>-<rand>.jsonl`, written as `.tmp` and renamed when complete. */
+/** One file per appended batch: `<id>.rec.<ms13>-<pid>-<n>-<rand>-s<bytes>.jsonl`, written as `.tmp` and renamed when complete. */
 const recPrefix = (sessionId: string) => `${safeSessionId(sessionId)}.rec.`;
 /** Files of builds before one-file-per-batch: `<id>.records.jsonl` and its `.merging` asides. Read once, then removed. */
 const LEGACY = (id: string) => (n: string) => n === `${id}.records.jsonl` || (n.startsWith(`${id}.records.jsonl.`) && n.endsWith(".merging"));
 /** A session whose records nobody merges (no later prompt, edit or stop) takes no more than this on disk. */
 const MAX_PENDING_BYTES = 512 * 1024;
+/** ...and no more than this many pending batch files, so the one readdir every append does stays short. */
+export const MAX_PENDING_FILES = 500;
+/** Records refused by either cap: one "<count>\n" line per refused batch, appended (O_APPEND, no lock); the merge adds them to `records_dropped`. */
+const droppedFile = (dir: string, id: string) => join(dir, `${id}.dropped`);
+/** The batch's byte size, carried in its file name (`-s<bytes>`); 0 for a name from before sizes were in it. */
+const sizeOfName = (n: string): number => { const m = /-s(\d+)\.jsonl$/.exec(n); return m ? Number(m[1]) : 0; };
 const ABANDONED_TMP_MS = 60_000;
 let appendCount = 0;
 
@@ -130,12 +136,19 @@ export function appendRecords(ctx: RepoContext, sessionId: string, recs: Session
   const stem = `${id}.rec.${String(Date.now()).padStart(13, "0")}-${process.pid}-${String(appendCount++).padStart(6, "0")}-${Math.random().toString(36).slice(2, 7)}`;
   try {
     if (!existsSync(join(dir, `${id}.json`))) return;
-    let pending = 0;
-    for (const n of dirNames(dir)) if (n.startsWith(recPrefix(id)) && n.endsWith(".jsonl")) try { pending += statSync(join(dir, n)).size; } catch { /* merged meanwhile */ }
-    if (pending > MAX_PENDING_BYTES) return;
+    // Both caps from one readdir and the names alone, never a stat per file: each batch file carries its byte size in its
+    // name, so the pending size is a sum over names. Cost stays one short directory listing (at most MAX_PENDING_FILES
+    // entries for this session) per append, however long the session runs without a merge.
+    const body = recs.map((r) => JSON.stringify(r) + "\n").join("");
+    let count = 0, pending = 0;
+    for (const n of dirNames(dir)) if (n.startsWith(recPrefix(id)) && n.endsWith(".jsonl")) { count++; pending += sizeOfName(n); }
+    if (count >= MAX_PENDING_FILES || pending > MAX_PENDING_BYTES) {
+      try { appendFileSync(droppedFile(dir, id), `${recs.length}\n`); } catch { /* the count is best effort */ }
+      return;
+    }
     const tmp = join(dir, `${stem}.tmp`);
-    writeFileSync(tmp, recs.map((r) => JSON.stringify(r) + "\n").join(""));
-    renameSync(tmp, join(dir, `${stem}.jsonl`));
+    writeFileSync(tmp, body);
+    renameSync(tmp, join(dir, `${stem}-s${Buffer.byteLength(body)}.jsonl`));
   } catch { /* a lost record must not break a hook */ }
 }
 
@@ -162,7 +175,17 @@ export function mergePending(ctx: RepoContext, j: Journal): (() => void) | null 
     ...names.filter(LEGACY(id)).sort(),
     ...names.filter((n) => n.startsWith(recPrefix(id)) && n.endsWith(".jsonl")).sort(),
   ];
-  if (files.length === 0) return null;
+  // Dropped-record counts: the live file is renamed aside under the lock and read; an aside left by a failed save is read
+  // first and the live file waits, so no count is read twice or lost.
+  const dropAside = `${id}.dropped.merging`;
+  let dropped = 0;
+  if (!names.includes(dropAside) && names.includes(`${id}.dropped`)) try { renameSync(droppedFile(dir, id), join(dir, dropAside)); names.push(dropAside); } catch { /* gone */ }
+  if (names.includes(dropAside)) {
+    try { for (const l of readFileSync(join(dir, dropAside), "utf8").split("\n")) { const n = Number(l); if (Number.isInteger(n) && n > 0) dropped += n; } } catch { /* unreadable */ }
+    if (dropped > 0) j.records_dropped = (j.records_dropped ?? 0) + dropped;
+  }
+  const aside = names.includes(dropAside) ? [dropAside] : [];
+  if (files.length === 0 && aside.length === 0) return null;
   const recs: SessionRecord[] = [];
   for (const name of files) {
     let raw = "";
@@ -176,14 +199,14 @@ export function mergePending(ctx: RepoContext, j: Journal): (() => void) | null 
     }
   }
   stageRecords(j, recs);
-  return () => { for (const name of files) try { unlinkSync(join(dir, name)); } catch { /* already gone */ } };
+  return () => { for (const name of [...files, ...aside]) try { unlinkSync(join(dir, name)); } catch { /* already gone */ } };
 }
 
 /** Merges every session's pending records into its journal; for the flush, which must see them all. */
 function mergeAllPending(ctx: RepoContext): void {
   const ids = new Set<string>();
   for (const n of dirNames(sessionsDir(ctx))) {
-    const m = /^([A-Za-z0-9_-]+)\.(?:rec\.[^.]+\.jsonl|records\.jsonl(?:\..+\.merging)?)$/.exec(n);
+    const m = /^([A-Za-z0-9_-]+)\.(?:rec\.[^.]+\.jsonl|dropped(?:\.merging)?|records\.jsonl(?:\..+\.merging)?)$/.exec(n);
     if (m) ids.add(m[1]!);
   }
   for (const id of ids) updateJournal(ctx, id, () => {});

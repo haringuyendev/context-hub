@@ -15,6 +15,8 @@ export type Journal = {
   next_seq?: number;
   /** A random id made with the journal. A journal that is lost and started again restarts `next_seq`, so the hub tells its records from the old ones by epoch + seq. */
   epoch?: string;
+  /** Records refused by the pending-file caps of session-log.ts (count or size) since the journal began. */
+  records_dropped?: number;
 };
 
 /** Only `[A-Za-z0-9_-]`, at most 100 characters, so a session id can never leave its directory. */
