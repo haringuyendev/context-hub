@@ -15,6 +15,8 @@ export type CommandOptions = {
   /** Codex home for this configuration (see prepareCodexHome); required for codex. */
   codexHome?: string;
   model?: string;
+  /** The question has a seed: its run keeps the plugin session log on so the seeded handoff is delivered. */
+  seeded?: boolean;
 };
 
 const GUARD_PATH = fileURLToPath(new URL("./guard-git.ts", import.meta.url));
@@ -101,6 +103,10 @@ export function buildCommand(agent: Agent, config: ConfigName, question: string,
       "--settings", opts.settingsFile,
       ...pluginDirs(config, opts),
     ],
-    env: { ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
+    env: {
+      ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+      // a run must neither fill the real session log nor read an earlier run's handoff; only a seeded question needs the log
+      ...(opts.seeded ? {} : { CTXHUB_SESSION_LOG: "0" }),
+    },
   };
 }

@@ -161,4 +161,14 @@ describe("bench seed every run (R40)", () => {
     expect(seen).toEqual(seeds.map((p) => idOf(p.session)));
     expect(pluginSession).toBe(2);
   });
+
+  test("the spawned env keeps the session log off for a plain question and on for a seeded one", async () => {
+    const url = fakeHub(ok, []);
+    const envs: Record<string, string>[] = [];
+    const spawn: Spawn = async (cmd, env) => { envs.push(env); return { stdout: claudeStream("a"), code: 0, seconds: 1 }; };
+    await runBench({ questionsFile: questionsFile(), outDir: join(dir, "o-env"), cwd: dir, runs: 1, agents: ["claude"], configs: ["none"], spawn, hubUrl: url, hubToken: "tok" });
+    expect(envs.length).toBeGreaterThanOrEqual(2);
+    expect(envs.filter((e) => e.CTXHUB_SESSION_LOG === "0").length).toBeGreaterThanOrEqual(1);
+    expect(envs.filter((e) => e.CTXHUB_SESSION_LOG === undefined).length).toBe(1);
+  });
 });

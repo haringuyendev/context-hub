@@ -10,6 +10,8 @@ export type SessionRecord = {
   kind: RecordKind; label: SourceLabel; text?: string; file?: string; line?: number; end_line?: number; exit_code?: number; at: string;
 };
 
+/** `CTXHUB_SESSION_LOG=0` turns the session log off: no records are written or sent, no handoff packet is asked for (the bench sets it so a run neither fills the real log nor reads an earlier run). */
+export const sessionLogEnabled = (): boolean => process.env.CTXHUB_SESSION_LOG !== "0";
 export const MAX_RECORD_CHARS = 2000;
 export const CUT_MARKER = "…[cắt]";
 /** The journal keeps the newest records only, so a very long session cannot make every hook rewrite a huge file. */
@@ -91,13 +93,14 @@ const staged = new WeakMap<Journal, { epoch: string; base: number; recs: Session
  * next update would hand to a different record.
  */
 export function stageRecords(j: Journal, recs: SessionRecord[]): void {
-  if (recs.length === 0) return;
+  if (recs.length === 0 || !sessionLogEnabled()) return;
   const { base, epoch } = place(j, recs);
   (staged.get(j) ?? staged.set(j, []).get(j)!).push({ epoch, base, recs });
 }
 
 /** Queues what `stageRecords` staged; call after a successful save, under the journal lock. */
 export function commitStaged(ctx: RepoContext, j: Journal): void {
+  if (!sessionLogEnabled()) return;
   const items = staged.get(j);
   if (!items) return;
   staged.delete(j);
@@ -130,7 +133,7 @@ const dirNames = (dir: string): string[] => { try { return readdirSync(dir); } c
  * skipped: a lost record must not break a hook. Never throws.
  */
 export function appendRecords(ctx: RepoContext, sessionId: string, recs: SessionRecord[]): void {
-  if (recs.length === 0) return;
+  if (recs.length === 0 || !sessionLogEnabled()) return;
   const dir = sessionsDir(ctx);
   const id = safeSessionId(sessionId);
   const stem = `${id}.rec.${String(Date.now()).padStart(13, "0")}-${process.pid}-${String(appendCount++).padStart(6, "0")}-${Math.random().toString(36).slice(2, 7)}`;
@@ -163,6 +166,7 @@ export function appendRecords(ctx: RepoContext, sessionId: string, recs: Session
  * first. A `.tmp` file is a batch still being written and is left alone, unless it is over a minute old (abandoned).
  */
 export function mergePending(ctx: RepoContext, j: Journal): (() => void) | null {
+  if (!sessionLogEnabled()) return null;
   const dir = sessionsDir(ctx);
   const id = safeSessionId(j.session_id);
   const names = dirNames(dir);
@@ -365,6 +369,7 @@ function logSend(ctx: RepoContext, message: string): void {
  * holds, so a resend after a lost answer stores nothing twice. Stops at `deadline` (epoch ms).
  */
 export async function flushRecords(ctx: RepoContext, deadline = Date.now() + 2000): Promise<number> {
+  if (!sessionLogEnabled()) return 0;
   const file = queueFile(ctx);
   mergeAllPending(ctx); // appended records reach the queue before it is read
   const queued = readQueue(file);

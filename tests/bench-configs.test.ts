@@ -8,7 +8,7 @@ const dir = mkdtempSync(join(tmpdir(), "bench-configs-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const opts = { cwd: "/work/repo", hubPlugin: "/plugins/hub", extraPlugins: ["/plugins/a", "/plugins/b"], settingsFile: join(dir, "settings.json") };
-const claude = (config: ConfigName, extra: Partial<typeof opts> & { model?: string } = {}) => buildCommand("claude", config, "câu hỏi?", { ...opts, ...extra });
+const claude = (config: ConfigName, extra: Partial<typeof opts> & { model?: string; seeded?: boolean } = {}) => buildCommand("claude", config, "câu hỏi?", { ...opts, ...extra });
 const valuesAfter = (cmd: string[], flag: string) => {
   const rest = cmd.slice(cmd.indexOf(flag) + 1);
   const end = rest.findIndex((x) => /^-{1,2}[A-Za-z]/.test(x));
@@ -124,5 +124,13 @@ describe("codex home per configuration", () => {
     expect(lstatSync(join(home, "auth.json")).isSymbolicLink()).toBe(true);
     expect(readlinkSync(join(home, "auth.json"))).toBe(join(userHome, "auth.json"));
     expect(home).toBe(join(dir, "homes", "hub"));
+  });
+
+  test("a run of a question without a seed keeps the plugin session log off; a seeded one keeps it on", () => {
+    for (const config of ["hub", "real"] as const) {
+      expect(claude(config, { seeded: false }).env.CTXHUB_SESSION_LOG).toBe("0");
+      expect(claude(config, {}).env.CTXHUB_SESSION_LOG).toBe("0");
+      expect(claude(config, { seeded: true }).env.CTXHUB_SESSION_LOG).toBeUndefined();
+    }
   });
 });

@@ -24,7 +24,7 @@ bun bench/run.ts --questions <file> --out <dir> --cwd <dir> [--runs 3] [--agents
 | `--runs` | Runs per question, default 3. |
 | `--agents` | `claude`, `codex` or both (default both). |
 | `--configs` | Subset of `none,hub,real` (default all). |
-| `--hub-url`, `--hub-token` | Hub base URL and a dev/admin bearer token, used only to seed sessions (defaults: env `CTXHUB_URL`, `CTXHUB_TOKEN`). |
+| `--hub-url`, `--hub-token` | Hub base URL and a dev/admin bearer token, used to seed sessions. Runs of a question without `seed` get `CTXHUB_SESSION_LOG=0` in the environment, so the plugin's session log stays off (nothing is recorded or sent to the hub, no handoff packet is injected) and the run neither fills the real log nor sees an earlier run; runs of a seeded question keep the session log on so the seeded handoff is delivered (defaults: env `CTXHUB_URL`, `CTXHUB_TOKEN`). |
 | `--seed` | Seed file that replaces the `seed` of every seeded question (see below). |
 | `--hub-plugin` | Claude plugin directory of the hub. Required for `hub` and `real` with claude. |
 | `--extra-plugins` | Comma-separated Claude plugin directories added in `real`. |

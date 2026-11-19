@@ -9,6 +9,7 @@ import { pendingNoteFile } from "./stop.ts";
 import { renderState } from "../render.ts";
 import { ensureServer } from "../server.ts";
 import { cachedContext, gitQuick, resolveRepo, type RepoContext } from "../repo.ts";
+import { sessionLogEnabled } from "../session-log.ts";
 import { handoffShown, markHandoffShown, markStateShown, nextCompaction, sessionRoots, touchRepo } from "../session-index.ts";
 import type { SourceLabel } from "../session-log.ts";
 import type { RepoStateView } from "../types.ts";
@@ -150,7 +151,7 @@ export async function onSessionStart(a: AgentAdapter, input: any): Promise<strin
   // a compaction is its own event: it earns the session's own packet once; any other start earns the previous session's once
   if (compacted) resetShown(ctx, sessionId); // the compaction dropped what was shown: it may be shown again
   const kind = compacted ? `compact:${nextCompaction(sessionId)}` : "previous";
-  const handoff = sessionId === NO_SESSION || handoffShown(sessionId, kind) ? undefined : { kind, self: compacted, agent: a.id };
+  const handoff = !sessionLogEnabled() || sessionId === NO_SESSION || handoffShown(sessionId, kind) ? undefined : { kind, self: compacted, agent: a.id };
   const block = await repoStateBlock(ctx, sessionId, handoff);
   if (!block) return null;
   markStateShown(sessionId, ctx.root);

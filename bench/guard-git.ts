@@ -162,7 +162,62 @@ function checkGitArgs(args: string[]): Decision {
 /** True when any token carries the word `git` (also inside a quoted script or substitution text). */
 const mentionsGit = (tokens: string[]) => tokens.some((t) => t.split(/[\s;&|()`$"'{}<>=]+/).some((p) => basename(p) === "git"));
 
+/** `rg --pre <prog>` runs a program on every file (and a config file can set it); both are refused. */
+function checkRg(tokens: string[]): Decision {
+  if (tokens.some((t) => t.startsWith("RIPGREP_CONFIG_PATH"))) return deny("RIPGREP_CONFIG_PATH can make rg run a program");
+  if (!tokens.some((t) => basename(t) === "rg")) return { allow: true };
+  const bad = tokens.find((t) => t === "--pre" || t === "--pre-glob" || t.startsWith("--pre=") || t.startsWith("--pre-glob="));
+  return bad ? deny(`rg ${bad.split("=")[0]} runs a program`) : { allow: true };
+}
+
+const BOUNDARY = String.raw`(?=$|[\s;&|)])`;
+const FD_DUP = new RegExp(String.raw`^&1` + BOUNDARY);
+const TO_NULL = new RegExp(String.raw`^\s*/dev/null` + BOUNDARY);
+
+/**
+ * Refuses any unquoted `>` or `>>` (a write to a file) except `2>&1`, `>/dev/null`, `2>/dev/null`. Scans the raw command, so a
+ * redirect inside `$(...)`, backticks, or a process substitution is seen; inside double quotes a `>` is refused only when the
+ * quotes hold a substitution.
+ */
+function checkRedirects(command: string): Decision {
+  let quote: "'" | '"' | null = null;
+  let subst = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') {
+        quote = null;
+        subst = false;
+      } else if (ch === "`" || (ch === "$" && command[i + 1] === "(")) subst = true;
+      else if (ch === ">" && subst) return deny("a redirect inside a substitution is refused");
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      subst = false;
+      continue;
+    }
+    if (ch !== ">") continue;
+    const fd = /\d/.test(command[i - 1] ?? "") && (i < 2 || /[\s;&|(]/.test(command[i - 2]!)) ? command[i - 1]! : "";
+    const rest = command.slice(i + 1);
+    if (fd === "2" && FD_DUP.test(rest)) continue;
+    if ((fd === "" || fd === "1" || fd === "2") && TO_NULL.test(rest)) continue;
+    return deny("a > or >> redirect writes a file and is refused (only 2>&1 and >/dev/null are allowed)");
+  }
+  return { allow: true };
+}
+
 function checkSegment({ tokens, cut }: Segment): Decision {
+  const rg = checkRg(tokens);
+  if (!rg.allow) return rg;
   let i = 0;
   while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i]!)) i++;
   const head = tokens[i];
@@ -178,6 +233,8 @@ function checkSegment({ tokens, cut }: Segment): Decision {
 }
 
 export function decideBash(command: string): Decision {
+  const redirect = checkRedirects(command);
+  if (!redirect.allow) return redirect;
   for (const seg of segments(command)) {
     const d = checkSegment(seg);
     if (!d.allow) return d;

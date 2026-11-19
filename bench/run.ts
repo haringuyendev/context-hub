@@ -126,6 +126,7 @@ export async function runBench(opts: BenchOptions): Promise<string> {
             settingsFile,
             codexHome: codexHomes.get(config),
             model: opts.model,
+            seeded: !!question.seed,
           });
           const result = await spawn(cmd, env, opts.cwd);
           writeFileSync(join(rawDir, `${agent}-${config}-${question.key}-run${n}.txt`), result.stdout);

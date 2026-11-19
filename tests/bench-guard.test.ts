@@ -153,4 +153,26 @@ describe("bench git guard round 2", () => {
     expect(decideBash("git log -- --output=x").allow).toBe(true);
     expect(decideBash("git log && echo $(date)").allow).toBe(true);
   });
+
+  test("refuses rg --pre and --pre-glob, spaced or joined with =", () => {
+    for (const c of ["rg --pre ./evil.sh foo", "rg --pre=./evil.sh foo", "rg -n --pre-glob '*.gz' --pre x foo", "rg --pre-glob=*.gz foo", "ls | rg --pre x foo", "/usr/bin/rg --pre x foo", "echo hi; rg foo --pre sh"]) {
+      const d = decideBash(c);
+      expect(d.allow).toBe(false);
+      if (!d.allow) expect(d.reason).toContain(GUARD_MARKER);
+    }
+  });
+
+  test("refuses unquoted > and >> redirects in any segment", () => {
+    for (const c of ["echo x > out.txt", "cat a >> b", "ls>out", "git log > log.txt", "rg foo | head >f", "ls && echo x 1>f", "cat a 2>err.txt", "echo x >/dev/null > f", "cat a >| f", "echo x &> f", "cat a >(tee f)", "echo $(echo x > f)", "echo \"$(echo x > f)\"", "cat a >/dev/nullx", "cat a >> /dev/null"]) {
+      const d = decideBash(c);
+      expect(d.allow).toBe(false);
+      if (!d.allow) expect(d.reason).toContain(GUARD_MARKER);
+    }
+  });
+
+  test("still allows rg, git log, and the harmless redirects", () => {
+    for (const c of ["rg -n foo src", "git log --oneline", "cmd 2>&1 | head", "ls 2>/dev/null", "cat a >/dev/null", "cat a > /dev/null 2>&1", "rg 'a>b' src", "rg \"x > y\" src", "grep -n \"--pre\" README.md", "rg foo; ls 2>&1"]) {
+      expect(decideBash(c)).toEqual({ allow: true });
+    }
+  });
 });
