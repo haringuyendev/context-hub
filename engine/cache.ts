@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseCSharp, type ParseResult } from "./csharp.ts";
+import type { GraphPrev, ParseStore } from "./graph/build.ts";
+import type { Graph } from "./graph/types.ts";
 
 /** All engine state lives here: `CTXHUB_WORKDIR`, default `<repoRoot>/.ctxhub`. */
 export function workdirOf(repoRoot: string): string {
@@ -55,4 +57,55 @@ function placeAt(r: ParseResult, file: string): ParseResult {
   }
   if (r.warning) r.warning.file = file;
   return r;
+}
+
+/** The graph of the previous run and the hash of each file behind it; kept under `<workdir>/graph/`. */
+export class GraphCache {
+  private readonly dir: string;
+  private readonly parseDir: string;
+
+  constructor(workdir: string, private readonly engineVersion: string) {
+    this.dir = join(workdir, "graph");
+    this.parseDir = join(this.dir, "parsed");
+    mkdirSync(this.parseDir, { recursive: true });
+  }
+
+  /** Nothing when there is no earlier run, it was made by another engine version, or the file is unreadable. */
+  load(): GraphPrev | undefined {
+    try {
+      const raw = JSON.parse(readFileSync(join(this.dir, "state.json"), "utf8")) as { engine_version: string; hashes: Record<string, string>; graph: Graph };
+      if (raw.engine_version !== this.engineVersion || !raw.graph || !raw.hashes) return undefined;
+      return { graph: raw.graph, hashes: new Map(Object.entries(raw.hashes)) };
+    } catch {
+      return undefined;
+    }
+  }
+
+  save(graph: Graph, hashes: Map<string, string>): void {
+    const file = join(this.dir, "state.json");
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ engine_version: this.engineVersion, hashes: Object.fromEntries(hashes), graph }));
+    renameSync(tmp, file);
+  }
+
+  /** Per-file parse results, content-addressed (file path and hash) and tied to the engine version. */
+  get store(): ParseStore {
+    const path = (key: string) => join(this.parseDir, `${createHash("sha1").update(`${this.engineVersion}\0${key}`).digest("hex")}.json`);
+    return {
+      get: (key) => {
+        try {
+          return JSON.parse(readFileSync(path(key), "utf8"));
+        } catch {
+          return undefined;
+        }
+      },
+      put: (key, value) => {
+        try {
+          writeFileSync(path(key), JSON.stringify(value));
+        } catch {
+          // a full disk costs only the next run a reparse
+        }
+      },
+    };
+  }
 }

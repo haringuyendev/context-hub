@@ -1,3 +1,5 @@
+import type { Graph } from "./graph/types.ts";
+
 export type Loc = { file: string; line: number; end_line?: number };
 
 export type Symbol = {
@@ -103,4 +105,6 @@ export type IndexJson = {
   commits: Commit[];
   docs: DocChunk[];
   warnings: Warning[];
+  /** Code graph (symbols, edges, routes, entities, flows, contracts); absent in indexes from older engines. */
+  graph?: Graph;
 };

@@ -50,6 +50,17 @@ Gửi: tool MCP `hub_submit` với `kind: "code-index"` (`index_gz_base64` là `
 
 `loc` là `{ "file": string, "line": number, "end_line"?: number }`. Hình dạng đầy đủ của từng phần tử trong các danh sách nằm ở `engine/types.ts` (`IndexJson` và các kiểu nó dùng); tài liệu này không chép lại.
 
+Trường tùy chọn `graph` (đồ thị mã, thêm từ engine có `graph`; index cũ không có trường này và vẫn đọc được, server bỏ qua nó). Đồ thị chỉ lưu con trỏ (file, dòng) và tên, không lưu nội dung mã. Các phần tử:
+
+- `graph.files`: `{ path, language: "csharp" | "typescript", hash }`; `hash` là 16 ký tự hex đầu của sha256 nội dung file.
+- `graph.symbols`: `{ id, kind, name, qualified, file, line, end_line, summary?, module }`.
+- `graph.edges`: `{ src, dst, kind, confidence: "high" | "low", reason }`; `kind` là `calls`, `imports`, `extends`, `implements`, `injects`, `handles_route` hoặc `uses_entity`; `src`, `dst` là `id` của symbol.
+- `graph.routes`: `{ verb, path, handler, framework }`; `graph.entities`: `{ id, name, table?, file, line }`.
+- `graph.flows`: `{ id, label, entry, terminal, kind: "data" | "http" | "queue" | "leaf", steps }` (`steps` là danh sách `id` symbol).
+- `graph.unresolved`: `{ symbol, cause: "unknown-receiver" | "dynamic" | "external", count }`; `graph.contracts`: `{ role: "provider" | "consumer", verb, path, symbol }`.
+
+File C#/TypeScript lỗi cú pháp không có trong `graph.symbols` (C#) hoặc chỉ có phần đọc được (TypeScript) và được ghi vào `warnings` với `reason: "parse_error"`. Engine index lại theo phần: chỉ parse lại file đổi hoặc xóa, file TypeScript import nó và file C# cùng project; quá nửa số file bị ảnh hưởng (repo từ 50 file) thì dựng lại toàn bộ. Kết quả luôn bằng một lần dựng đầy đủ.
+
 ## Ghi chú công việc (`work-note`)
 
 Gửi: tool MCP `hub_note`; REST `POST /api/note`. Vai dev hoặc admin. Qua MCP `session_id` bỏ trống thì hub tự đặt và `auto` luôn là `false`.
