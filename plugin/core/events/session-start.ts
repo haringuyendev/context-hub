@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import type { AgentAdapter } from "../adapters.ts";
 import { readConfig } from "../config.ts";
 import { hub } from "../hub.ts";
-import { frameItems } from "../frame.ts";
+import { frameItems, ownLabel, type FrameLine } from "../frame.ts";
 import { loadJournal, outboxFlush, startJournal, updateJournal } from "../journal.ts";
 import { pendingNoteFile } from "./stop.ts";
 import { renderState } from "../render.ts";
@@ -105,6 +105,19 @@ function handoffLabel(line: string): SourceLabel {
   return "tool";
 }
 
+/**
+ * The packet as framed lines. The server labels only the records of its tail (after "Lời cuối:"), so only there is a
+ * leading label kept (as the line's label, not as text); every other line is labelled by what it starts with.
+ */
+export function handoffLines(title: string, packet: string): FrameLine[] {
+  let inTail = false;
+  return [title, ...packet.split(/\r?\n/)].map((text, i): FrameLine => {
+    if (i > 0 && text === "Lời cuối:") { inTail = true; return { label: "tool", text }; }
+    const own = inTail ? ownLabel(text) : null;
+    return own ?? { label: handoffLabel(text), text };
+  });
+}
+
 /** After a compaction the session no longer holds what the hub showed earlier: forget the items and file hints, in this repo and every repo the session touched. */
 function resetShown(ctx: RepoContext, sessionId: string): void {
   const all = new Map<string, RepoContext>([[ctx.root, ctx]]);
@@ -172,7 +185,7 @@ export async function repoStateBlock(ctx: RepoContext, sessionId: string, handof
   if (!state) return null;
   const title = `${handoff?.self ? "Gói chuyển giao của chính phiên này (trước khi nén ngữ cảnh)" : "Gói chuyển giao của phiên trước"}:`;
   const section = packet
-    ? frameItems("handoff", [title, ...packet.split(/\r?\n/)].map((text) => ({ label: handoffLabel(text), text })), PACKET_BYTES, "", 1)
+    ? frameItems("handoff", handoffLines(title, packet), PACKET_BYTES, "", 1)
     : null;
   const reserve = section ? Buffer.byteLength(section) + 2 : 0;
   const block = await renderState(ctx, state, indexNotice(ctx, state), pendingNoteFile(ctx, sessionId), reserve);
