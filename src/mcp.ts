@@ -32,7 +32,7 @@ export const INSTRUCTIONS = [
   "resolution: by-name nghĩa là \"có thể\", không phải \"chắc chắn\".",
   "Trả lời tiếng Việt; BA/PO dùng ngôn ngữ nghiệp vụ, tên file và hàm chỉ ghi ở phần nguồn; dev được nêu trực tiếp.",
   "Vào repo: hub_state (ghi chú làm dở, tri thức đang hiệu lực).",
-  "Trước khi sửa file: hub_file.",
+  "Trước khi sửa file: `hub` mode find với đường dẫn file (hoặc hub_file).",
   "Cuối phiên có thay đổi: hub_note; quyết định lâu dài: hub_submit kind \"knowledge\".",
 ].join("\n");
 
@@ -47,8 +47,8 @@ const EMPTY_HINT = " Rỗng: \"hub chưa có thông tin này\".";
 export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 /** Payload arguments logged as their size only: free text and files, never the content. */
 export const PAYLOAD_ARGS = ["content", "index_gz_base64", "text", "summary", "note"];
-/** Object arguments logged as their size only (the knowledge item of `hub_submit`, the sections of `hub_note`). */
-export const PAYLOAD_OBJECT_ARGS = ["knowledge", "sections"];
+/** Object arguments logged as their size only (the knowledge item of `hub_submit`, the sections of `hub_note`, the note of `hub` mode note). */
+export const PAYLOAD_OBJECT_ARGS = ["knowledge", "sections", "note"];
 
 /** The longest `query` hub_search accepts (hub_features cuts it instead): it is echoed in `more.args`, which must not push a page over the cap. */
 const MAX_QUERY_CHARS = 500;
@@ -89,13 +89,13 @@ export function resultCount(result: unknown): number {
 
 export function loggedArgs(args: Record<string, unknown>): Record<string, unknown> {
   const out = { ...args };
-  for (const key of PAYLOAD_OBJECT_ARGS) {
-    if (out[key] && typeof out[key] === "object") out[key] = { bytes: Buffer.byteLength(JSON.stringify(out[key])) };
-  }
   // A recall query searches what people said in their sessions: its size is logged, not the words.
   if (out.mode === "recall" && typeof out.q === "string") out.q = { bytes: Buffer.byteLength(out.q) };
-  for (const key of PAYLOAD_ARGS) {
-    if (typeof out[key] === "string") out[key] = { bytes: Buffer.byteLength(out[key] as string) };
+  // Free text, whether sent as a string or as an object/array (the `note` of `hub` mode note), is logged as its size only.
+  for (const key of new Set([...PAYLOAD_ARGS, ...PAYLOAD_OBJECT_ARGS])) {
+    const v = out[key];
+    if (typeof v === "string") out[key] = { bytes: Buffer.byteLength(v) };
+    else if (v !== null && typeof v === "object") out[key] = { bytes: Buffer.byteLength(JSON.stringify(v)) };
   }
   return out;
 }

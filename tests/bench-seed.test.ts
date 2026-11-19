@@ -5,6 +5,10 @@ import { join } from "node:path";
 import { loadQuestions, runBench, type Spawn } from "../bench/run";
 import { seedSession, type SeedSpec } from "../bench/seed-session";
 import { scoreAnswer } from "../bench/score";
+import { createUser, authenticate } from "../src/auth";
+import { openDb } from "../src/db";
+import { latestHandoff } from "../src/handoff";
+import { ingestRecords } from "../src/sessions";
 
 let dir: string;
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -116,5 +120,45 @@ describe("bench seed", () => {
     const seed = JSON.parse(readFileSync(seedFile, "utf8")) as SeedSpec;
     const history = seed.records.map((r) => `${r.text ?? ""} ${r.file ?? ""}`).join("\n");
     expect(scoreAnswer(history, q!.expected).score).toBe(1);
+  });
+});
+
+describe("bench seed every run (R40)", () => {
+  test("two consecutive runs of the seeded question each see the seed as the latest handoff", async () => {
+    const db = openDb(":memory:");
+    db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('p', 'P', 'main')");
+    const { token } = createUser(db, "dev", "dev");
+    const user = authenticate(db, token)!;
+    const posts: any[] = [];
+    server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const body = await req.json();
+        posts.push(body);
+        return Response.json(ingestRecords(db, user, body)); // the hub's own dedupe (session_id, epoch, seq) decides
+      },
+    });
+    const url = `http://localhost:${server.port}`;
+    const seen: (string | null)[] = [];
+    let pluginSession = 0;
+    const spawn: Spawn = async (cmd) => {
+      if (cmd.join(" ").includes("continue?")) {
+        seen.push(latestHandoff(db, user, { project: "p", repo: "r", branch: "main" })?.session ?? null);
+        // the plugin records the bench run itself: it becomes newer than the seed
+        ingestRecords(db, user, { agent: "claude-code", session: `run-${++pluginSession}`, project: "p", repo: "r", branch: "main", head: "h1",
+          records: [{ seq: 1, epoch: "e", kind: "user", label: "human", text: "continue?", at: new Date().toISOString() }] } as any);
+        await Bun.sleep(5); // the next seed is posted strictly later than this recording
+      }
+      return { stdout: claudeStream("a"), code: 0, seconds: 1 };
+    };
+    await runBench({ questionsFile: questionsFile(), outDir: join(dir, "o"), cwd: dir, runs: 2, agents: ["claude"], configs: ["none"], spawn, hubUrl: url, hubToken: "tok" });
+    const seeds = posts.filter((p) => p.agent === "bench");
+    expect(seeds).toHaveLength(2);
+    expect(new Set(seeds.map((p) => p.session)).size).toBe(2);
+    expect(new Set(seeds.map((p) => p.records[0].epoch)).size).toBe(2);
+    expect(seen).toHaveLength(2);
+    const idOf = (session: string) => String((db.query("SELECT id FROM session WHERE agent = 'bench' AND agent_session = ?").get(session) as { id: number }).id);
+    expect(seen).toEqual(seeds.map((p) => idOf(p.session)));
+    expect(pluginSession).toBe(2);
   });
 });

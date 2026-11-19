@@ -294,6 +294,43 @@ export function hintForFile(db: Database, user: AuthUser, q: { project: string; 
  * signature, the command that ran right after its last such failure and passed, so the error did not come back. At most two,
  * the most common first; never a destructive command. `signature` is the key the plugin shows each line once under.
  */
+/** Package-manager subcommands that restore, build, check or run the project. */
+const PM_SAFE = new Set(["install", "i", "add", "ci", "test", "run", "start", "build", "lint", "format", "fmt", "typecheck", "check", "dev"]);
+/** Per-tool subcommands that restore, build, check or run; anything else (publish, remove, down...) is not offered. */
+const TOOL_SAFE: Record<string, Set<string>> = {
+  dotnet: new Set(["restore", "build", "test", "run", "format", "clean", "watch"]),
+  cargo: new Set(["build", "test", "check", "run", "fmt", "clippy", "fetch"]),
+  go: new Set(["build", "test", "vet", "run", "generate", "fmt"]),
+  mvn: new Set(["test", "compile", "package", "verify", "install", "clean"]),
+  gradle: new Set(["test", "build", "assemble", "check", "clean"]),
+  make: new Set(["build", "test", "check", "all", "lint", "setup", "bootstrap", "deps", "restore", "install", "run", "dev", "start", "fmt", "format", "migrate", "clean"]),
+};
+const PACKAGE_MANAGERS = new Set(["bun", "npm", "pnpm", "yarn"]);
+const DIRECT_TOOLS = new Set(["tsc", "eslint", "prettier", "jest", "vitest", "pytest", "biome"]);
+
+/** One shell segment that only restores, installs, builds, formats, checks, migrates up or runs tests or the app. */
+function fixSegment(words: string[]): boolean {
+  if (!words.length) return false;
+  const [tool, sub, third, fourth] = [base(words[0]!), words[1], words[2], words[3]];
+  if (isCheckCommand(words.join(" ")) && !/^sudo$/.test(tool)) return true;
+  if (DIRECT_TOOLS.has(tool)) return true;
+  if ((tool === "bunx" || tool === "npx") && sub !== undefined) return DIRECT_TOOLS.has(base(sub));
+  if (PACKAGE_MANAGERS.has(tool)) return sub === undefined ? tool === "bun" || tool === "yarn" || tool === "npm" : PM_SAFE.has(sub);
+  if (tool === "dotnet" && sub === "ef") return third === "database" && fourth === "update";
+  if (tool === "dotnet" && sub === "tool") return third === "restore";
+  if (tool === "go" && sub === "mod") return third === "download" || third === "tidy";
+  const safe = TOOL_SAFE[tool];
+  if (safe) return sub === undefined ? tool === "make" : safe.has(sub);
+  return false;
+}
+
+/** True when every part of the command is a restore, install, build, check, test or app run: the only commands offered as a fix. */
+export function isFixCommand(command: string): boolean {
+  const bare = command.replace(/"[^"]*"|'[^']*'/g, " ");
+  const segments = bare.split(/&&|\|\||;|\|/).map((seg) => seg.trim().split(/\s+/).filter((w) => w && !/^[A-Za-z_]\w*=/.test(w)));
+  return segments.length > 0 && segments.every(fixSegment);
+}
+
 export function hintForError(db: Database, user: AuthUser, q: { project: string; repo: string; error_line: string }): { lines: string[]; signature: string } | null {
   if (!canReadSessions(user)) return null;
   const line = oneLine(q.error_line ?? "");
@@ -317,7 +354,7 @@ export function hintForError(db: Database, user: AuthUser, q: { project: string;
     const fix = at >= 0 ? commands[at + 1] : undefined;
     if (!fix || fix.exit_code !== 0) continue;
     const command = oneLine(fix.text!.split("\n")[0]!);
-    if (!command || command.length > MAX_COMMAND_CHARS || command === oneLine(commands[at]!.text!.split("\n")[0]!) || isDestructive(fix.text!)) continue;
+    if (!command || command.length > MAX_COMMAND_CHARS || command === oneLine(commands[at]!.text!.split("\n")[0]!) || !isFixCommand(command) || isDestructive(fix.text!)) continue;
     const t = tally.get(command) ?? { sessions: 0, last: 0 };
     t.sessions++;
     t.last = Math.max(t.last, fix.id);

@@ -238,6 +238,21 @@ describe("action lines", () => {
     session([{ kind: "edit", file: "src/D.cs" }, { kind: "command", text: "bun test\nrm -rf node_modules", exit_code: 0 }]);
     expect(file(user, "src/D.cs")).toBeNull();
   });
+
+  test("only restores, installs, builds, checks and runs are offered as a fix (allowlist)", () => {
+    const never = [
+      "rm -f data/hub.sqlite", "docker compose down -v", "kubectl delete ns x", "git switch -f main", "git worktree remove --force x",
+      "dd if=/dev/zero of=x", "redis-cli flushall", "dotnet ef migrations remove", "npm publish", "sudo bash -c \"psql -c 'drop table x'\"",
+    ];
+    for (const [i, command] of never.entries()) {
+      session([failing("bun run build", `error: allow gate ${"abcdefghijklmn"[i]}word`), ran(command)]);
+      expect(err(user, `error: allow gate ${"abcdefghijklmn"[i]}word`)).toBeNull();
+    }
+    for (const [i, command] of ["bun install", "dotnet restore", "bun test", "dotnet build", "dotnet ef database update", "npm ci", "bun run seed"].entries()) {
+      session([failing("bun run build", `error: allow ok ${"abcdefghijklmn"[i]}word`), ran(command)]);
+      expect(err(user, `error: allow ok ${"abcdefghijklmn"[i]}word`)!.lines).toEqual([command]);
+    }
+  });
 });
 
 describe("GET /api/hint kind=file and kind=error", () => {

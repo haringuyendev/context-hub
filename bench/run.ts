@@ -81,28 +81,27 @@ export async function runBench(opts: BenchOptions): Promise<string> {
     }
   }
 
-  // Each seeded question is seeded once, before its first run; a failure is remembered and not retried.
-  const seeded = new Map<string, string | null>();
-  const seedOnce = async (q: Question): Promise<string | null> => {
+  // A seeded question is seeded again before every run, under a fresh session and epoch, so the seed is always the
+  // newest session of the repo: earlier runs and the plugin's own recording would otherwise be "the last session".
+  const benchId = Date.now().toString(36);
+  let seedNo = 0;
+  const seedRun = async (q: Question): Promise<string | null> => {
     if (!q.seed) return null;
-    if (seeded.has(q.key)) return seeded.get(q.key)!;
-    let error: string | null = null;
     try {
       if (!opts.hubUrl || !opts.hubToken) throw new Error("--hub-url and --hub-token are required for a question with a seed");
       const file = opts.seed ? resolve(opts.seed) : q.seed;
-      await seedSession(opts.hubUrl, opts.hubToken, JSON.parse(readFileSync(file, "utf8")) as SeedSpec);
+      await seedSession(opts.hubUrl, opts.hubToken, JSON.parse(readFileSync(file, "utf8")) as SeedSpec, `${benchId}-${++seedNo}`);
+      return null;
     } catch (err) {
-      error = String((err as Error)?.message ?? err).replace(/^seed failed: /, "");
+      return String((err as Error)?.message ?? err).replace(/^seed failed: /, "");
     }
-    seeded.set(q.key, error);
-    return error;
   };
 
   const rows: ReportRow[] = [];
   for (const agent of opts.agents) {
     for (const config of opts.configs) {
       for (const question of questions) {
-        const seedError = await seedOnce(question);
+        const seedError = await seedRun(question);
         if (seedError) {
           const answer = `seed failed: ${seedError}`;
           writeFileSync(join(rawDir, `${agent}-${config}-${question.key}-run1.txt`), answer + "\n");
@@ -112,6 +111,14 @@ export async function runBench(opts: BenchOptions): Promise<string> {
         const stats: RunStats[] = [];
         const scores: (number | null)[] = [];
         for (let n = 1; n <= runs; n++) {
+          const later = n > 1 ? await seedRun(question) : null;
+          if (later) {
+            const answer = `seed failed: ${later}`;
+            writeFileSync(join(rawDir, `${agent}-${config}-${question.key}-run${n}.txt`), answer + "\n");
+            stats.push({ ...EMPTY_STATS, broken: true, answer });
+            scores.push(null);
+            continue;
+          }
           const { cmd, env } = buildCommand(agent, config, question.text, {
             cwd: opts.cwd,
             hubPlugin: opts.hubPlugin ?? "",

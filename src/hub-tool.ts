@@ -12,7 +12,7 @@ import { empty, findProject, selectStates } from "./queries/common.ts";
 import { findFlows, type FlowAnswer } from "./queries/flows.ts";
 import { impactReply } from "./queries/impact-reply.ts";
 import { staleness as stalenessOf, type GraphImpact } from "./queries/graph-impact.ts";
-import { getSourceLines, getSymbol, isEmpty, listFeatures, search, timeline } from "./queries.ts";
+import { fileHistory, getSourceLines, getSymbol, isEmpty, listFeatures, search, timeline } from "./queries.ts";
 import { decodeRef, withRef } from "./ref.ts";
 import { cutText, decodeCursor, pageObject } from "./reply.ts";
 import { canReadSessions, purgeIfDue } from "./sessions.ts";
@@ -125,6 +125,12 @@ export function hubTool(db: Database, dataDir: string, user: AuthUser, args: Hub
     const q = need(args, "q");
     checkQ(q);
     const flowCall = callOf({ q, ...scope });
+    // A repo file path answers what hub_file answers (notes, knowledge incl. "tránh:", commits), so "find before you edit" works.
+    const file = looksLikePath(q) ? fileFor(db, project, args.repo, q) : null;
+    if (file) {
+      const { notes, knowledge, commits, features, symbols, path } = file.view;
+      return pageObject({ staleness, file: { repo: file.repo, path } }, { notes, ...(knowledge ? { knowledge } : {}), commits, features, symbols }, flowCall, start, cap);
+    }
     const flowsAnswer = findFlows(db, project, q, { repo: args.repo, branch: args.branch, call: flowCall, maxBytes: Number.MAX_SAFE_INTEGER });
     const f: Partial<FlowAnswer> = isEmpty(flowsAnswer) ? {} : (flowsAnswer as FlowAnswer);
     const projectId = findProject(db, project)?.id;
@@ -177,6 +183,25 @@ export function hubTool(db: Database, dataDir: string, user: AuthUser, args: Hub
   );
 }
 
+const SOURCE_EXT = /\.(cs|ts|tsx|js|jsx|mjs|cjs|json|sql|md|cshtml|razor|csproj|sln|xml|yml|yaml|config|py|go|java|vue|html|css|scss)$/i;
+/** A `q` that reads as a repo file path: one word with a slash, or ending in a known source extension. */
+function looksLikePath(q: string): boolean {
+  const t = q.trim();
+  return t !== "" && !/\s/.test(t) && (t.includes("/") || SOURCE_EXT.test(t));
+}
+
+/** The hub_file view of `path` in the named repo, else in the first repo of the project that knows it; null when none does. */
+function fileFor(db: Database, project: string, repo: string | undefined, path: string) {
+  const clean = path.trim().replace(/^\.\//, "");
+  const repos = repo !== undefined ? [repo]
+    : (db.query("SELECT DISTINCT s.repo FROM submissions s JOIN projects p ON p.id = s.project_id WHERE p.slug = ? AND s.repo IS NOT NULL AND s.repo != '' ORDER BY s.repo").all(project) as { repo: string }[]).map((r) => r.repo);
+  for (const r of repos) {
+    const view = fileHistory(db, project, r, clean);
+    if (!isEmpty(view)) return { repo: r, view };
+  }
+  return null;
+}
+
 /** The items of several lists taken in turn: first of each, second of each, and so on. */
 function interleave<T>(lists: T[][]): T[] {
   const out: T[] = [];
@@ -205,13 +230,14 @@ function recall(
     const handoff = buildHandoff(db, id, args.head);
     const records = db
       .query("SELECT seq, kind, label, text, file, line, end_line, exit_code, at FROM session_record WHERE session_id = ? ORDER BY id")
-      .all(id);
+      .all(id) as { text: string | null }[];
+    const cut = records.map((r) => ({ ...r, text: r.text === null ? r.text : cutText(r.text, 300) }));
     return pageObject(
       {
         session: { id: s.id, agent: s.agent, repo: s.repo, branch: s.branch, started_at: s.started_at, last_at: s.last_at },
         ...(handoff ? { handoff: renderHandoff(handoff, packetBytes) } : {}),
       },
-      { records }, callOf({ q }), start, cap,
+      { records: cut }, callOf({ q }), start, cap,
     );
   }
 

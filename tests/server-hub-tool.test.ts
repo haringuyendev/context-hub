@@ -386,3 +386,63 @@ describe("final checks: logs and old tools", () => {
     expect(keys(doc.data)).toEqual(expect.arrayContaining(["chunks", "id"]));
   });
 });
+
+describe("slice 4 fixes", () => {
+  test("hub mode note logs the note as its size only, never the section text", async () => {
+    db.run("DELETE FROM tool_log");
+    const SECRET = "password=Sup3rS3cretVal9", DOING = "NOTEMARK-4b1e doing text";
+    const res = await call("hub", {
+      mode: "note",
+      note: {
+        project: "his", repo: repoOf(), branch: "main", commit: commitOf(),
+        refs: { files: ["src/a.cs"], symbols: [], features: [], tickets: [] },
+        sections: { doing: `${DOING} ${SECRET}`, done: "đã xong NOTEMARK-done", decisions: "", abandoned: "", pointers: "", next: "NOTEMARK-next" },
+      },
+    });
+    expect(res.isError).toBe(false);
+    const rows = db.query("SELECT args_json FROM tool_log WHERE tool = 'hub'").all() as { args_json: string }[];
+    expect(rows.length).toBe(1);
+    const logged = JSON.parse(rows[0]!.args_json);
+    for (const m of ["NOTEMARK", "Sup3rS3cretVal9", "password", "đã xong", "src/a.cs"]) expect({ m, found: rows[0]!.args_json.includes(m) }).toEqual({ m, found: false });
+    expect(logged.note).toEqual({ bytes: expect.any(Number) });
+    expect(logged.mode).toBe("note");
+  });
+
+  test("hub find with a repo file path returns the same notes and knowledge as hub_file", async () => {
+    const repo = repoOf();
+    const path = his.symbols.find((x) => x.name.includes("Prescription"))!.loc.file;
+    const noted = await call("hub", {
+      mode: "note",
+      note: {
+        project: "his", repo, branch: "main", commit: commitOf(),
+        refs: { files: [path], symbols: [], features: [], tickets: [] },
+        sections: { doing: "sửa kê đơn", done: "", decisions: "", abandoned: "", pointers: "", next: "" },
+      },
+    });
+    expect(noted.isError).toBe(false);
+    const kn = await call("hub_submit", { kind: "knowledge", project: "his", knowledge: { kind: "decision", title: "Giữ hàm Save cũ", body: "tránh: đổi chữ ký Save", refs: { files: [path] } } });
+    expect(kn.isError).toBe(false);
+    const viaFile = await call("hub_file", { project: "his", repo, path });
+    const viaFind = await call("hub", { mode: "find", q: path, project: "his" });
+    expect(viaFile.isError).toBe(false);
+    expect(viaFind.isError).toBe(false);
+    expect(viaFind.data.file).toEqual({ repo, path });
+    expect(viaFind.data.notes.length).toBeGreaterThan(0);
+    expect(viaFind.data.knowledge.length).toBeGreaterThan(0);
+    expect(viaFind.data.notes).toEqual(viaFile.data.notes);
+    expect(viaFind.data.knowledge).toEqual(viaFile.data.knowledge);
+    expect(JSON.stringify(viaFind.data)).toContain("Giữ hàm Save cũ");
+    expect(Object.keys(viaFind.data)).toEqual(expect.arrayContaining(["notes", "knowledge", "commits"]));
+    expect(bytes(viaFind.data)).toBeLessThanOrEqual(MODE_BYTES.find);
+    // a plain word still runs the normal find
+    expect(hub({ mode: "find", q: "prescription" }).file).toBeUndefined();
+  });
+
+  test("recall by session id cuts each record text", () => {
+    putRecords([rec({ text: "x".repeat(2000) })], "s-long");
+    const id = (db.query("SELECT id FROM session WHERE agent_session = 's-long'").get() as { id: number }).id;
+    const got = hub({ mode: "recall", q: String(id) });
+    for (const r of got.records) if (r.text) expect(r.text.length).toBeLessThanOrEqual(310);
+    expect(got.records.length).toBeGreaterThan(0);
+  });
+});
