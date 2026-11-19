@@ -33,6 +33,8 @@ export type AgentAdapter = {
   conclusion?(input: any): string | null;
   /** The summary (or, failing that, the instructions) of a context compaction; null for any other event. */
   compaction?(input: any): string | null;
+  /** True when a session-start event is the start that follows a context compaction; absent for an agent whose payload does not say. */
+  compacted?(input: any): boolean;
   /** False for an agent whose tool hook has no way to hand context to the model: the tool event then only records. */
   toolContext?: boolean;
 };
@@ -85,6 +87,8 @@ const compactionText = (input: any): string | null => {
   return text(input?.compact_summary) || text(input?.summary) || text(input?.custom_instructions) || (text(input?.trigger) ? `compaction: ${text(input.trigger)}` : null);
 };
 
+const compactedStart = (input: any): boolean => text(input?.hook_event_name) === "SessionStart" && text(input?.source) === "compact";
+
 const own = <T>(table: Record<string, T>, key: string): T | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
 
 // Output shapes verified in docs/hook-contract.md.
@@ -113,6 +117,7 @@ const claudeCode: AgentAdapter = {
   },
   conclusion: finalAnswer,
   compaction: compactionText,
+  compacted: compactedStart,
   context(event, body) {
     const hookEventName = CONTEXT_EVENT[event];
     return hookEventName ? JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: body } }) : "";
@@ -172,6 +177,7 @@ const codex: AgentAdapter = {
   },
   conclusion: finalAnswer,
   compaction: compactionText,
+  compacted: compactedStart,
   context(event, body, input) {
     const hookEventName = event === "tool" && text(input?.hook_event_name) === "PreToolUse" ? "PreToolUse" : CONTEXT_EVENT[event];
     return hookEventName ? JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: body } }) : "";

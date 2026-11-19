@@ -121,8 +121,8 @@ async function renderNote(ctx: RepoContext, n: NoteView): Promise<string> {
   return lines.join("\n");
 }
 
-/** `noteFile`: where this session's work note is written; it sits in the header so the cap never drops it. */
-export async function renderState(ctx: RepoContext, s: RepoStateView, indexing: string | null, noteFile?: string): Promise<string> {
+/** `noteFile`: where this session's work note is written; it sits in the header so the cap never drops it. `reserveBytes`: room kept for text the caller appends (the handoff packet). */
+export async function renderState(ctx: RepoContext, s: RepoStateView, indexing: string | null, noteFile?: string, reserveBytes = 0): Promise<string> {
   const header = [
     `# Context Hub: ${s.project}/${s.repo}${ctx.git === false ? "" : ` nhánh ${s.branch}`}`,
     ...(noteFile ? [`ghi chú làm việc của phiên này: viết vào ${noteFile} (skill note), nộp ở lần dừng lượt kế tiếp`] : []),
@@ -135,7 +135,7 @@ export async function renderState(ctx: RepoContext, s: RepoStateView, indexing: 
   // last, so the cap drops them before any note; the heading rides on the first one so it never stands alone
   const knowledge = (s.knowledge ?? []).slice(0, STATE_KNOWLEDGE_LINES).map((k, i) =>
     `${i === 0 ? "Tri thức (hỏi hub để đọc nội dung):\n" : ""}${knowledgeTitle(k)}\n  ${sourceLine(k.source)}`);
-  return capItems(header, [...notes, ...unwritten, ...knowledge], STATE_BYTES, MORE);
+  return capItems(header, [...notes, ...unwritten, ...knowledge], STATE_BYTES - reserveBytes, MORE);
 }
 
 const knowledgeTitle = (k: { kind: string; title: string }, max = SECTION_CHARS) => `- [${k.kind}] ${oneLine(k.title, max)}`;

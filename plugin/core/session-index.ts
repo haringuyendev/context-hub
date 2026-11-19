@@ -10,6 +10,8 @@ import { safeSessionId } from "./journal.ts";
 type SessionIndex = {
   roots: Record<string, { touched_at: string; state_shown: boolean; state_tried_at?: string }>;
   unknown?: Record<string, string>;
+  handoff_shown?: Record<string, boolean>;
+  compactions?: number;
 };
 
 /** How long a root the hub did not know stays unasked: a repo enrolled meanwhile is picked up after this. */
@@ -96,4 +98,21 @@ export function recentlyUnknown(sessionId: string, root: string, now: Date): boo
 
 export function markUnknown(sessionId: string, root: string, now: Date): void {
   update(sessionId, (ix) => { (ix.unknown ??= {})[root] = now.toISOString(); });
+}
+
+/**
+ * Which handoff packets this session was already shown, by kind: `previous` (the last session at session start) and
+ * `compact:<n>` (its own packet after its n-th compaction). Kept beside the roots, per session.
+ */
+export function handoffShown(sessionId: string, kind: string): boolean {
+  return load(sessionId).handoff_shown?.[kind] === true;
+}
+
+export function markHandoffShown(sessionId: string, kind: string): void {
+  update(sessionId, (ix) => { (ix.handoff_shown ??= {})[kind] = true; });
+}
+
+/** Counts one more compaction of the session and returns its number; a hub that was down at one compaction does not make the next one the same. */
+export function nextCompaction(sessionId: string): number {
+  return update(sessionId, (ix) => (ix.compactions = (ix.compactions ?? 0) + 1));
 }

@@ -12,7 +12,7 @@ import { FIELDS, FORMAT_VERSION } from "./format.ts";
 import { ingestWorkNote, type WorkNoteInput } from "./notes.ts";
 import { fileHistory, isEmpty, recall, repoState } from "./queries.ts";
 import { findProject } from "./queries/common.ts";
-import { latestHandoff } from "./handoff.ts";
+import { latestHandoff, ownHandoff, renderHandoff } from "./handoff.ts";
 import { getSession, ingestRecords, type RecordsBody } from "./sessions.ts";
 import { enrollRepo, findRepoByOrigin, findRepoByPath, type RepoConfig } from "./repos.ts";
 
@@ -21,6 +21,9 @@ export type ApiEnv = { Variables: { user: AuthUser } };
 /** Body limit of the JSON write/recall routes. */
 export const API_JSON_MAX_BYTES = 256 * 1024;
 
+/** The packet text a caller may ask for: at most the default, at least enough for the closing `more` line and a record. */
+const HANDOFF_DEFAULT_BYTES = 4096;
+const HANDOFF_MIN_BYTES = 256;
 const tooLarge = (c: Context) => c.json({ error: 413, reason: "too_large" }, 413 as ContentfulStatusCode);
 const limited = bodyLimit({ maxSize: API_JSON_MAX_BYTES, onError: tooLarge });
 /** A batch of 200 session records may be larger than the other JSON bodies. */
@@ -110,12 +113,16 @@ export function registerApiRoutes(app: Hono<ApiEnv>, db: Database, dataDir: stri
   });
 
   app.get("/api/handoff", devOnly, (c) => {
-    const found = latestHandoff(db, c.get("user"), {
-      project: query(c, "project"), repo: query(c, "repo"), branch: query(c, "branch"),
-      head: c.req.query("head") || undefined, excludeAgentSession: c.req.query("agent_session") || undefined,
-    });
+    const base = { project: query(c, "project"), repo: query(c, "repo"), branch: query(c, "branch"), head: c.req.query("head") || undefined };
+    const agentSession = c.req.query("agent_session") || undefined;
+    const agent = c.req.query("agent") || undefined;
+    const asked = Number(c.req.query("max_bytes") ?? HANDOFF_DEFAULT_BYTES);
+    const maxBytes = Number.isInteger(asked) ? Math.min(HANDOFF_DEFAULT_BYTES, Math.max(HANDOFF_MIN_BYTES, asked)) : HANDOFF_DEFAULT_BYTES;
+    const found = c.req.query("self") === "1"
+      ? (agentSession ? ownHandoff(db, c.get("user"), { ...base, agentSession, agent }) : null)
+      : latestHandoff(db, c.get("user"), { ...base, excludeAgentSession: agentSession, excludeAgent: agent });
     if (!found) throw new HttpError(404, "no_handoff");
-    return c.json(found);
+    return c.json({ ...found, text: renderHandoff(found, maxBytes) });
   });
 
   app.get("/api/session/:id", devOnly, (c) => {

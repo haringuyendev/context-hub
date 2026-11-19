@@ -187,4 +187,36 @@ describe("handoff packet", () => {
     expect(g.last_command).toEqual({ command: "bun test" });
     expect(renderHandoff(g)).toContain("chưa rõ mã thoát");
   });
+
+  test("max_bytes shortens the rendered text and the text keeps more last", async () => {
+    const h = hub();
+    fullSession(h);
+    const small = (await (await h.send(h.dev, "/api/handoff?project=medviet&repo=his&branch=main&max_bytes=2048")).json()) as any;
+    const full = (await (await h.send(h.dev, "/api/handoff?project=medviet&repo=his&branch=main")).json()) as any;
+    expect(Buffer.byteLength(small.text)).toBeLessThanOrEqual(2048);
+    expect(Buffer.byteLength(full.text)).toBeLessThanOrEqual(4096);
+    expect(small.text.split("\n").pop()).toBe(small.more);
+    expect(full.text).toBe(renderHandoff(buildHandoff(h.db, Number(full.session))!));
+  });
+
+  test("self=1 returns the packet of the session named by agent_session, not the latest other one", async () => {
+    const h = hub();
+    put(h, [rec({ text: "phiên cũ" })], { session: "old" });
+    put(h, [rec({ text: "phiên đang chạy" })], { session: "running" });
+    const other = (await (await h.send(h.dev, "/api/handoff?project=medviet&repo=his&branch=main&agent_session=running")).json()) as any;
+    expect(other.first_request).toBe("phiên cũ");
+    const own = (await (await h.send(h.dev, "/api/handoff?project=medviet&repo=his&branch=main&agent_session=running&agent=claude-code&self=1")).json()) as any;
+    expect(own.first_request).toBe("phiên đang chạy");
+    expect(own.text).toContain("phiên đang chạy");
+    const none = await h.send(h.dev, "/api/handoff?project=medviet&repo=his&branch=main&agent_session=missing&self=1");
+    expect(none.status).toBe(404);
+  });
+
+  test("a session of another agent with the same id is still the latest handoff", () => {
+    const h = hub();
+    put(h, [rec({ text: "từ claude" })], { session: "same-id", agent: "claude-code" });
+    put(h, [rec({ text: "từ codex" })], { session: "same-id", agent: "codex" });
+    expect(latestHandoff(h.db, h.devUser, { ...Q, excludeAgentSession: "same-id", excludeAgent: "codex" })!.first_request).toBe("từ claude");
+    expect(latestHandoff(h.db, h.devUser, { ...Q, excludeAgentSession: "same-id", excludeAgent: "claude-code" })!.first_request).toBe("từ codex");
+  });
 });

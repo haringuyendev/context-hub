@@ -8,7 +8,7 @@ import { pendingNoteFile } from "./stop.ts";
 import { renderState } from "../render.ts";
 import { ensureServer } from "../server.ts";
 import { gitQuick, resolveRepo, type RepoContext } from "../repo.ts";
-import { markStateShown, touchRepo } from "../session-index.ts";
+import { handoffShown, markHandoffShown, markStateShown, nextCompaction, touchRepo } from "../session-index.ts";
 import type { RepoStateView } from "../types.ts";
 
 export const NO_SESSION = "no-session";
@@ -108,19 +108,47 @@ export async function onSessionStart(a: AgentAdapter, input: any): Promise<strin
   touchRepo(sessionId, ctx.root, new Date()); // a touch in the session folder's own repo never shows a block again
   await startJournal(ctx, sessionId);
   await outboxFlush(ctx);
-  const block = await repoStateBlock(ctx, sessionId);
+  const compacted = a.compacted?.(input) === true;
+  // a compaction is its own event: it earns the session's own packet once; any other start earns the previous session's once
+  const kind = compacted ? `compact:${nextCompaction(sessionId)}` : "previous";
+  const handoff = sessionId === NO_SESSION || handoffShown(sessionId, kind) ? undefined : { kind, self: compacted, agent: a.id };
+  const block = await repoStateBlock(ctx, sessionId, handoff);
   if (!block) return null;
   markStateShown(sessionId, ctx.root);
   return a.context("session_start", block);
 }
 
+/** The packet a session start asks the hub for: `self` is the session's own (after a compaction), else the latest other session's. */
+export type HandoffAsk = { kind: string; self: boolean; agent: string };
+/** The packet is rendered by the hub within this many bytes, and the state block shares 4,096 with it. */
+const PACKET_BYTES = 2048;
+
+async function fetchPacket(ctx: RepoContext, sessionId: string, ask: HandoffAsk): Promise<string | null> {
+  const query = new URLSearchParams({
+    project: ctx.cfg.project, repo: ctx.cfg.repo, branch: ctx.branch, agent: ask.agent, agent_session: sessionId, max_bytes: String(PACKET_BYTES),
+  });
+  if (ctx.head) query.set("head", ctx.head);
+  if (ask.self) query.set("self", "1");
+  const found = await hub<{ text?: unknown }>("GET", `/api/handoff?${query}`);
+  return typeof found?.text === "string" && found.text.trim() ? found.text : null;
+}
+
 /**
  * The state block a session start in this repo shows (with this session's note file line), starting the background
- * index job when the hub's index is behind. Null when the hub does not answer.
+ * index job when the hub's index is behind. Null when the hub does not answer. With `handoff`, the packet is asked in
+ * parallel with the state (no extra wait) and follows the state, which gives up room for it; no packet is no error.
  */
-export async function repoStateBlock(ctx: RepoContext, sessionId: string): Promise<string | null> {
+export async function repoStateBlock(ctx: RepoContext, sessionId: string, handoff?: HandoffAsk): Promise<string | null> {
   const query = new URLSearchParams({ project: ctx.cfg.project, repo: ctx.cfg.repo, branch: ctx.branch });
-  const state = await hub<RepoStateView>("GET", `/api/state?${query}`);
+  const [state, packet] = await Promise.all([
+    hub<RepoStateView>("GET", `/api/state?${query}`),
+    handoff ? fetchPacket(ctx, sessionId, handoff) : Promise.resolve(null),
+  ]);
   if (!state) return null;
-  return renderState(ctx, state, indexNotice(ctx, state), pendingNoteFile(ctx, sessionId));
+  const section = packet ? `${handoff!.self ? "Gói chuyển giao của chính phiên này (trước khi nén ngữ cảnh)" : "Gói chuyển giao của phiên trước"}:\n${packet}` : null;
+  const reserve = section ? Buffer.byteLength(section) + 2 : 0;
+  const block = await renderState(ctx, state, indexNotice(ctx, state), pendingNoteFile(ctx, sessionId), reserve);
+  if (!section) return block;
+  markHandoffShown(sessionId, handoff!.kind);
+  return `${block}\n\n${section}`;
 }

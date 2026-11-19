@@ -126,17 +126,36 @@ export function buildHandoff(db: Database, sessionId: number, currentHead?: stri
 /** The latest session of a repo and branch other than the running one; null for a role that may not read sessions. */
 export function latestHandoff(
   db: Database, user: AuthUser,
-  q: { project: string; repo: string; branch: string; head?: string; excludeAgentSession?: string },
+  q: { project: string; repo: string; branch: string; head?: string; excludeAgentSession?: string; excludeAgent?: string },
+): Handoff | null {
+  if (!canReadSessions(user)) return null;
+  const project = findProject(db, q.project);
+  if (!project) return null;
+  // with the agent known, only that agent's session of that id is excluded: another agent may reuse the id
+  const row = db
+    .query(
+      `SELECT id FROM session WHERE project_id = ? AND repo = ? AND branch = ?
+         AND NOT (agent_session = ? AND (? = '' OR agent = ?))
+       ORDER BY last_at DESC, id DESC LIMIT 1`,
+    )
+    .get(project.id, q.repo, q.branch, q.excludeAgentSession ?? "\u0000", q.excludeAgent ?? "", q.excludeAgent ?? "") as { id: number } | null;
+  return row ? buildHandoff(db, row.id, q.head) : null;
+}
+
+/** The packet of the session itself (after a context compaction); null when it has no stored session or the role may not read sessions. */
+export function ownHandoff(
+  db: Database, user: AuthUser,
+  q: { project: string; repo: string; branch: string; head?: string; agentSession: string; agent?: string },
 ): Handoff | null {
   if (!canReadSessions(user)) return null;
   const project = findProject(db, q.project);
   if (!project) return null;
   const row = db
     .query(
-      `SELECT id FROM session WHERE project_id = ? AND repo = ? AND branch = ? AND agent_session != ?
+      `SELECT id FROM session WHERE project_id = ? AND repo = ? AND agent_session = ? AND (? = '' OR agent = ?)
        ORDER BY last_at DESC, id DESC LIMIT 1`,
     )
-    .get(project.id, q.repo, q.branch, q.excludeAgentSession ?? "") as { id: number } | null;
+    .get(project.id, q.repo, q.agentSession, q.agent ?? "", q.agent ?? "") as { id: number } | null;
   return row ? buildHandoff(db, row.id, q.head) : null;
 }
 

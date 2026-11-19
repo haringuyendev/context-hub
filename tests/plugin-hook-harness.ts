@@ -87,13 +87,13 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
   const state = () => call<{ index: { commit: string } | null; notes: unknown[] }>("GET", "/api/state?project=medviet&repo=his&branch=main");
 
   /** Runs `hook.ts --agent claude-code` with `input` on stdin. Asynchronous, so the hub in this process keeps answering. */
-  const runHook = async (input: unknown, extraEnv: Record<string, string> = {}, raw?: string): Promise<HookRun> => {
+  const runHook = async (input: unknown, extraEnv: Record<string, string> = {}, raw?: string, agent = "claude-code"): Promise<HookRun> => {
     const env: Record<string, string | undefined> = {
       ...process.env, CTXHUB_CONFIG_DIR: configDir, CTXHUB_WORKDIR: workdir, ...extraEnv,
     };
     delete env.CTXHUB_TOKEN;
     const started = performance.now();
-    const proc = Bun.spawn(["bun", HOOK, "--agent", "claude-code"], {
+    const proc = Bun.spawn(["bun", HOOK, "--agent", agent], {
       env: env as Record<string, string>, stdin: new TextEncoder().encode(raw ?? JSON.stringify(input)), stdout: "pipe", stderr: "pipe",
     });
     const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
