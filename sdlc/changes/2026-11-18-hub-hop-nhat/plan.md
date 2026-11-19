@@ -778,11 +778,11 @@ Lát 4: dẫn agent tới hub
 - Consumes: `ingestRecords` (Task 30) qua `POST /api/session/records`; `runBench` (Task 4).
 - Produces: `seedSession(hubUrl: string, token: string, spec: { project: string; repo: string; branch: string; head: string; records: SessionRecord[] }): Promise<void>`; `Question` thêm `seed?: string` (đường dẫn file JSON phiên giả, nằm ngoài repo với dữ liệu MedViet). Câu mẫu: phiên giả đã sửa `M02F00720Service.cs`, đã thử rồi revert một cách làm, lệnh test cuối đạt; đáp án mẫu gồm tên file, cách đã bỏ và lệnh test.
 
-- [ ] **Step 1: Viết test thất bại**: `seeding posts the records to the hub before the question runs`; `a question with seed runs only after seeding succeeds`; `the sample "continue" question has an answer key naming the file, the dropped approach and the test command`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/bench-seed.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add bench tests && git commit -m "feat(bench): seeded session for the continue question"`.
+- [x] **Step 1: Viết test thất bại**: `seeding posts the records to the hub before the question runs`; `a question with seed runs only after seeding succeeds`; `the sample "continue" question has an answer key naming the file, the dropped approach and the test command`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/bench-seed.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add bench tests && git commit -m "feat(bench): seeded session for the continue question"`.
 
 ### Task 41: Kiểm cuối trong repo
 
