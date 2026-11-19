@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, statSync, unlinkSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hub } from "./hub.ts";
 import { gitQuick, type RepoContext } from "./repo.ts";
@@ -63,12 +63,37 @@ export async function dirtyFiles(root: string): Promise<string[]> {
  * Hooks are separate processes and take no lock; the window left is the few milliseconds of one read plus one write.
  */
 export function updateJournal(ctx: RepoContext, sessionId: string, change: (j: Journal) => void): Journal | null {
-  const j = loadJournal(ctx, sessionId);
-  if (!j) return null;
-  j.file_hinted ??= []; // a journal written before this field existed
-  change(j);
-  saveJournal(ctx, j);
-  return j;
+  return withLock(`${journalFile(ctx, sessionId)}.lock`, () => {
+    const j = loadJournal(ctx, sessionId);
+    if (!j) return null;
+    j.file_hinted ??= []; // a journal written before this field existed
+    change(j);
+    saveJournal(ctx, j);
+    return j;
+  });
+}
+
+const LOCK_WAIT_MS = 200;
+const LOCK_STALE_MS = 2000;
+const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Runs `fn` while holding an exclusive lock file (cross-process: hooks are separate processes). Waits up to ~200 ms,
+ * takes over a lock older than 2 s, always releases. When the lock cannot be taken in time, `fn` is skipped and null
+ * returned: a hook never blocks.
+ */
+function withLock<T>(lock: string, fn: () => T | null): T | null {
+  const end = Date.now() + LOCK_WAIT_MS;
+  let held = false;
+  try { mkdirSync(dirname(lock), { recursive: true }); } catch { return null; }
+  for (;;) {
+    try { closeSync(openSync(lock, "wx")); held = true; break; } catch {
+      try { if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) { unlinkSync(lock); continue; } } catch { continue; } // gone or stolen: try again
+      if (Date.now() >= end) return null;
+      sleepSync(2 + Math.floor(Math.random() * 6));
+    }
+  }
+  try { return fn(); } finally { if (held) try { unlinkSync(lock); } catch { /* already gone */ } }
 }
 
 /** The session's journal; an existing one is returned untouched (a resumed session or a hook that runs twice). */

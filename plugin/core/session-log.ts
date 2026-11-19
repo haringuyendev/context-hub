@@ -12,15 +12,17 @@ export type SessionRecord = {
 export const MAX_RECORD_CHARS = 2000;
 export const CUT_MARKER = "…[cắt]";
 /** The journal keeps the newest records only, so a very long session cannot make every hook rewrite a huge file. */
-export const MAX_RECORDS_PER_JOURNAL = 1000;
+export const MAX_RECORDS_PER_JOURNAL = 300;
+/** ...and their text at about 256 KB in all; the oldest go first. */
+export const MAX_RECORD_BYTES = 256 * 1024;
 
 const LABEL: Record<RecordKind, SourceLabel> = { user: "human", conclusion: "agent", command: "tool", edit: "tool", compaction: "agent" };
 
-/** `.env*`, `*.pem`, `*.key`, `*.pfx`, `id_rsa*` (by file name, whatever the folder). */
-const sensitiveName = (name: string): boolean => /^\.env/i.test(name) || /\.(pem|key|pfx)$/i.test(name) || /^id_rsa/i.test(name);
+/** `.env*`, `*.pem`, `*.key`, `*.pfx`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*` (by file name, whatever the folder). */
+const sensitiveName = (name: string): boolean => /^\.env/i.test(name) || /\.(pem|key|pfx)$/i.test(name) || /^id_(rsa|ed25519|ecdsa)/i.test(name);
 const sensitivePath = (path: string): boolean => sensitiveName(path.split(/[\\/]/).pop() ?? "");
 /** A shell command that names such a file anywhere (reads it, copies it, prints it). */
-const sensitiveCommand = (command: string): boolean => command.split(/[\s'"<>|;&()=,]+/).some((t) => t !== "" && sensitivePath(t));
+const sensitiveCommand = (command: string): boolean => command.split(/[\s'"<>|;&()=,`{}\\]+/).some((t) => t !== "" && sensitivePath(t));
 
 const positive = (n: unknown): number | undefined => (typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined);
 
@@ -60,7 +62,14 @@ export function toRecord(kind: RecordKind, raw: Partial<SessionRecord>): Session
 /** Adds `recs` to a journal in place, keeping the newest `MAX_RECORDS_PER_JOURNAL`. */
 export function pushRecords(j: Journal, recs: SessionRecord[]): void {
   if (recs.length === 0) return;
-  j.records = [...(j.records ?? []), ...recs].slice(-MAX_RECORDS_PER_JOURNAL);
+  const all = [...(j.records ?? []), ...recs].slice(-MAX_RECORDS_PER_JOURNAL);
+  let bytes = all.reduce((n, r) => n + (r.text ? Buffer.byteLength(r.text) : 0), 0);
+  let drop = 0;
+  while (bytes > MAX_RECORD_BYTES && drop < all.length - 1) {
+    bytes -= all[drop]!.text ? Buffer.byteLength(all[drop]!.text!) : 0;
+    drop++;
+  }
+  j.records = all.slice(drop);
 }
 
 /** Never throws; the session's journal must exist (a hook that is not sure starts it first). */

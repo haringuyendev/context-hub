@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { CUT_MARKER, MAX_RECORD_CHARS, toRecord } from "../plugin/core/session-log";
+import { CUT_MARKER, MAX_RECORD_BYTES, MAX_RECORD_CHARS, MAX_RECORDS_PER_JOURNAL, pushRecords, toRecord } from "../plugin/core/session-log";
+import type { Journal } from "../plugin/core/journal";
 import { startHarness, type Harness } from "./plugin-hook-harness";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -99,6 +100,9 @@ describe("session log records", () => {
       expect(toRecord("edit", { file })).toBeNull();
       expect(toRecord("command", { text: `cat ${file}`, exit_code: 0 })).toBeNull();
     }
+    for (const text of ["echo `cat key.pem`", "cat config/{.env,a}", "cat .env\\ ", "cat ~/.ssh/id_ed25519", "cat ~/.ssh/id_ecdsa.pub"]) {
+      expect(toRecord("command", { text, exit_code: 0 })).toBeNull();
+    }
     expect(toRecord("command", { text: "bun test", exit_code: 0 })).not.toBeNull();
     const root = h.makeRepo();
     await h.runHook(h.sessionStart(root));
@@ -161,5 +165,35 @@ describe("session log records", () => {
     expect(shape("s-agy")).toEqual(claude.slice(0, 3));
     expect(recordsOf("s-codex").find((r) => r.kind === "command").exit_code).toBe(0);
     expect(recordsOf("s-agy").find((r) => r.kind === "command").exit_code).toBeUndefined();
+  });
+
+  test("concurrent hooks each keep their record", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    const N = 12;
+    const code = `import { updateJournal } from "${join(ROOT, "plugin/core/journal.ts")}";
+      import { pushRecords, toRecord } from "${join(ROOT, "plugin/core/session-log.ts")}";
+      const i = process.argv[1];
+      for (let k = 0; k < 3; k++) updateJournal({ workdir: process.env.W } as any, "sess-a", (j) => pushRecords(j, [toRecord("user", { text: "r" + i + "-" + k })!]));`;
+    const procs = Array.from({ length: N }, (_, i) =>
+      Bun.spawn([process.execPath, "-e", code, String(i)], { env: { ...process.env, W: h.workdir }, stdout: "pipe", stderr: "pipe" }));
+    await Promise.all(procs.map((p) => p.exited));
+    const texts = recordsOf().map((r) => r.text);
+    expect(new Set(texts).size).toBe(N * 3);
+  });
+
+  test("the record caps hold: newest 300, about 256 KB of text, oldest dropped first", () => {
+    const j = { records: [] } as unknown as Journal;
+    pushRecords(j, Array.from({ length: MAX_RECORDS_PER_JOURNAL + 100 }, (_, i) => toRecord("user", { text: `n${i}` })!));
+    expect(j.records!.length).toBe(MAX_RECORDS_PER_JOURNAL);
+    expect(j.records![0]!.text).toBe("n100");
+    expect(j.records!.at(-1)!.text).toBe(`n${MAX_RECORDS_PER_JOURNAL + 99}`);
+
+    const big = { records: [] } as unknown as Journal;
+    pushRecords(big, Array.from({ length: 250 }, (_, i) => toRecord("user", { text: String(i).padEnd(MAX_RECORD_CHARS, "x") })!));
+    const bytes = big.records!.reduce((n, r) => n + Buffer.byteLength(r.text!), 0);
+    expect(bytes).toBeLessThanOrEqual(MAX_RECORD_BYTES);
+    expect(big.records!.length).toBeLessThan(250);
+    expect(big.records!.at(-1)!.text!.startsWith("249")).toBe(true);
   });
 });
