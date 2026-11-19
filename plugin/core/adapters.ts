@@ -1,7 +1,9 @@
 import { isAbsolute } from "node:path";
+import { lastAssistantText } from "./session-log.ts";
 
 export type CanonicalEvent = "session_start" | "prompt" | "tool" | "stop" | "session_end";
-export type ToolTouch = { kind: "read" | "edit"; path: string };
+/** `line`/`end_line` only for an agent whose tool event says where the edit landed (1-based, the new file). */
+export type ToolTouch = { kind: "read" | "edit"; path: string; line?: number; end_line?: number };
 
 /** Everything that knows one agent's hook vocabulary; the handlers in `events/` see only canonical events. */
 export type AgentAdapter = {
@@ -25,6 +27,12 @@ export type AgentAdapter = {
    * stop hook reads `stop_hook_active`.
    */
   stopContinued?(input: any): boolean;
+  /** The shell command a tool event ran, with its exit code when the event carries one (after the command ran); null for any other event. */
+  command?(input: any): { command: string; exit_code?: number } | null;
+  /** The agent's last answer of the turn, at Stop (from the event or its transcript); null when the agent gives none. */
+  conclusion?(input: any): string | null;
+  /** The summary (or, failing that, the instructions) of a context compaction; null for any other event. */
+  compaction?(input: any): string | null;
   /** False for an agent whose tool hook has no way to hand context to the model: the tool event then only records. */
   toolContext?: boolean;
 };
@@ -44,6 +52,39 @@ const CONTEXT_EVENT: Partial<Record<CanonicalEvent, string>> = {
 const TOOLS: Record<string, "read" | "edit"> = { Read: "read", Edit: "edit", Write: "edit" };
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
+/** The first and last new-file line that a Claude Code `structuredPatch` (unified hunks) added or removed; null without hunks. */
+function changedRange(patch: unknown): { line: number; end_line: number } | null {
+  if (!Array.isArray(patch)) return null;
+  let lo = Infinity;
+  let hi = 0;
+  for (const h of patch) {
+    let n = Number(h?.newStart);
+    if (!Number.isInteger(n) || !Array.isArray(h?.lines)) continue;
+    for (const l of h.lines) {
+      const c = typeof l === "string" ? l[0] : "";
+      if (c === "+") { lo = Math.min(lo, n); hi = Math.max(hi, n); n++; }
+      else if (c === "-") { lo = Math.min(lo, n); hi = Math.max(hi, n); } // a removal sits at the line that took its place
+      else n++;
+    }
+  }
+  return hi > 0 ? { line: lo, end_line: hi } : null;
+}
+
+/** `Exit code: N` (Codex's shell output, Claude Code's failure text) as a number. */
+const exitCodeIn = (v: unknown): number | undefined => {
+  const m = typeof v === "string" ? /Exit code:?\s*(-?\d+)/i.exec(v) : null;
+  return m ? Number(m[1]) : undefined;
+};
+
+/** Claude Code's `last_assistant_message`, else the end of the transcript file. */
+const finalAnswer = (input: any): string | null => text(input?.last_assistant_message) || lastAssistantText(text(input?.transcript_path)) || null;
+
+const compactionText = (input: any): string | null => {
+  const name = text(input?.hook_event_name);
+  if (name !== "PreCompact" && name !== "PostCompact") return null;
+  return text(input?.compact_summary) || text(input?.summary) || text(input?.custom_instructions) || (text(input?.trigger) ? `compaction: ${text(input.trigger)}` : null);
+};
+
 const own = <T>(table: Record<string, T>, key: string): T | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
 
 // Output shapes verified in docs/hook-contract.md.
@@ -56,8 +97,22 @@ const claudeCode: AgentAdapter = {
   tool(input) {
     const kind = own(TOOLS, text(input?.tool_name));
     const path = text(input?.tool_input?.file_path);
-    return kind && path ? { kind, path } : null;
+    if (!kind || !path) return null;
+    const range = kind === "edit" ? changedRange(input?.tool_response?.structuredPatch) : null;
+    return range ? { kind, path, ...range } : { kind, path };
   },
+  command(input) {
+    const name = text(input?.hook_event_name);
+    if (text(input?.tool_name) !== "Bash" || (name !== "PostToolUse" && name !== "PostToolUseFailure")) return null;
+    const command = text(input?.tool_input?.command);
+    if (!command) return null;
+    const r = input?.tool_response;
+    const code = [r?.exit_code, r?.exitCode].find((c) => Number.isInteger(c)) ?? exitCodeIn(input?.error) ?? exitCodeIn(r);
+    // PostToolUse runs only when the command succeeded; a failure arrives as PostToolUseFailure
+    return { command, ...(code !== undefined ? { exit_code: code } : name === "PostToolUse" ? { exit_code: 0 } : {}) };
+  },
+  conclusion: finalAnswer,
+  compaction: compactionText,
   context(event, body) {
     const hookEventName = CONTEXT_EVENT[event];
     return hookEventName ? JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: body } }) : "";
@@ -108,6 +163,15 @@ const codex: AgentAdapter = {
     return touches;
   },
   tool(input) { return codex.tools!(input)[0] ?? null; },
+  command(input) {
+    if (text(input?.hook_event_name) !== "PostToolUse" || text(input?.tool_name) !== "Bash") return null;
+    const command = text(input?.tool_input?.command);
+    if (!command) return null;
+    const code = exitCodeIn(input?.tool_response);
+    return { command, ...(code !== undefined ? { exit_code: code } : {}) };
+  },
+  conclusion: finalAnswer,
+  compaction: compactionText,
   context(event, body, input) {
     const hookEventName = event === "tool" && text(input?.hook_event_name) === "PreToolUse" ? "PreToolUse" : CONTEXT_EVENT[event];
     return hookEventName ? JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: body } }) : "";
@@ -140,6 +204,13 @@ const antigravity: AgentAdapter = {
     const path = text(input?.toolCall?.args?.Path);
     return kind && isAbsolute(path) ? { kind, path } : null;
   },
+  command(input) {
+    if (text(input?.hookEventName) !== "PostToolUse" || input?.error || text(input?.toolCall?.name) !== "run_command") return null;
+    const command = text(input?.toolCall?.args?.CommandLine);
+    return command ? { command } : null; // the hook input has no exit code
+  },
+  conclusion: () => null, // Stop carries no answer, and the transcript format is not in the hook contract
+  compaction: () => null,
   context(event, body) {
     return event === "session_start" || event === "prompt" ? JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: body } }] }) : "";
   },

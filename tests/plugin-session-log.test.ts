@@ -1,0 +1,165 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { CUT_MARKER, MAX_RECORD_CHARS, toRecord } from "../plugin/core/session-log";
+import { startHarness, type Harness } from "./plugin-hook-harness";
+
+const ROOT = resolve(import.meta.dir, "..");
+const HOOK = join(ROOT, "plugin", "hooks", "hook.ts");
+const STOP = join(ROOT, "plugin", "hooks", "stop.ts");
+
+let h: Harness;
+beforeEach(async () => { h = await startHarness(); });
+afterEach(() => h.stop());
+
+/** Runs a hook script as the given agent would, the event JSON on stdin. */
+async function run(script: string, agent: string, input: unknown) {
+  const env: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir, CTXHUB_WORKDIR: h.workdir };
+  delete env.CTXHUB_TOKEN;
+  const proc = Bun.spawn([process.execPath, script, "--agent", agent], {
+    env: env as Record<string, string>, stdout: "pipe", stderr: "pipe", stdin: new TextEncoder().encode(JSON.stringify(input)),
+  });
+  const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+  return { stdout, code };
+}
+const stopHook = (input: unknown, agent = "claude-code") => run(STOP, agent, input);
+
+const journalPath = (id: string) => join(h.workdir, "sessions", `${id}.json`);
+const recordsOf = (id = "sess-a"): any[] => JSON.parse(readFileSync(journalPath(id), "utf8")).records ?? [];
+
+// Claude Code shapes (docs/hook-contract.md)
+const tool = (cwd: string, tool_name: string, tool_input: unknown, tool_response: unknown = {}, hook_event_name = "PostToolUse", extra = {}) =>
+  ({ session_id: "sess-a", cwd, hook_event_name, tool_name, tool_input, tool_response, ...extra });
+const patchOf = (newStart: number, lines: string[]) => [{ oldStart: newStart, oldLines: 3, newStart, newLines: lines.length, lines }];
+
+describe("session log records", () => {
+  test("a user prompt becomes a human record", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    await h.runHook(h.prompt(root, "Sửa lỗi in đơn thuốc"));
+    expect(recordsOf()).toEqual([{ kind: "user", label: "human", text: "Sửa lỗi in đơn thuốc", at: expect.any(String) }]);
+  });
+
+  test("a Bash call becomes a command record with its exit code", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    await h.runHook(tool(root, "Bash", { command: "bun test" }, { stdout: "ok", stderr: "", interrupted: false }));
+    await h.runHook(tool(root, "Bash", { command: "bun run build" }, undefined, "PostToolUseFailure", { error: "Exit code 2\nboom" }));
+    expect(recordsOf()).toEqual([
+      { kind: "command", label: "tool", text: "bun test", exit_code: 0, at: expect.any(String) },
+      { kind: "command", label: "tool", text: "bun run build", exit_code: 2, at: expect.any(String) },
+    ]);
+  });
+
+  test("an Edit becomes an edit record with file and line range and no content", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    const response = { filePath: join(root, "src", "b.cs"), structuredPatch: patchOf(10, [" keep", "+SECRET-NEW-1", "+SECRET-NEW-2", " keep"]) };
+    await h.runHook(tool(root, "Edit", { file_path: join(root, "src", "b.cs"), old_string: "SECRET-OLD", new_string: "SECRET-NEW-1" }, response));
+    expect(recordsOf()).toEqual([{ kind: "edit", label: "tool", file: "src/b.cs", line: 11, end_line: 12, at: expect.any(String) }]);
+    const raw = readFileSync(journalPath("sess-a"), "utf8");
+    expect(raw).not.toContain("SECRET-NEW");
+    expect(raw).not.toContain("SECRET-OLD");
+  });
+
+  test("the last paragraph of the final answer becomes a conclusion record at Stop", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    const transcript = join(h.tmp("tr"), "t.jsonl");
+    const line = (o: unknown) => JSON.stringify(o);
+    writeFileSync(transcript, [
+      line({ type: "user", message: { role: "user", content: "làm đi" } }),
+      line({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Đoạn đầu.\n\nĐã sửa xong, test xanh." }] } }),
+    ].join("\n") + "\n");
+    const r = await stopHook({ session_id: "sess-a", cwd: root, hook_event_name: "Stop", stop_hook_active: true, transcript_path: transcript });
+    expect(r.code).toBe(0);
+    expect(recordsOf()).toEqual([{ kind: "conclusion", label: "agent", text: "Đã sửa xong, test xanh.", at: expect.any(String) }]);
+  });
+
+  test("a compaction summary becomes a compaction record", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    await h.runHook({ session_id: "sess-a", cwd: root, hook_event_name: "PreCompact", trigger: "auto", compact_summary: "Đang sửa in đơn thuốc, còn test" });
+    expect(recordsOf()).toEqual([{ kind: "compaction", label: "agent", text: "Đang sửa in đơn thuốc, còn test", at: expect.any(String) }]);
+  });
+
+  test("text over 2000 characters is cut and marked", async () => {
+    const rec = toRecord("user", { text: "x".repeat(MAX_RECORD_CHARS + 500) })!;
+    expect(rec.text).toBe("x".repeat(MAX_RECORD_CHARS) + CUT_MARKER);
+    expect(CUT_MARKER).toBe("…[cắt]");
+    expect(toRecord("user", { text: "x".repeat(MAX_RECORD_CHARS) })!.text).toBe("x".repeat(MAX_RECORD_CHARS));
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    await h.runHook(h.prompt(root, "y".repeat(5000)));
+    expect(recordsOf()[0].text).toBe("y".repeat(MAX_RECORD_CHARS) + CUT_MARKER);
+  });
+
+  test("reading .env or a key file records nothing", async () => {
+    for (const file of [".env", ".env.local", "tls/server.pem", "k/app.key", "c.pfx", "~/.ssh/id_rsa", "id_rsa.pub"]) {
+      expect(toRecord("edit", { file })).toBeNull();
+      expect(toRecord("command", { text: `cat ${file}`, exit_code: 0 })).toBeNull();
+    }
+    expect(toRecord("command", { text: "bun test", exit_code: 0 })).not.toBeNull();
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    await h.runHook(tool(root, "Read", { file_path: join(root, ".env") }));
+    await h.runHook(tool(root, "Bash", { command: "cat .env && echo done" }, { stdout: "" }));
+    await h.runHook(tool(root, "Bash", { command: "openssl x509 -in './certs/site.pem'" }, { stdout: "" }));
+    await h.runHook(tool(root, "Edit", { file_path: join(root, "deploy.key") }, { structuredPatch: patchOf(1, ["+a"]) }));
+    expect(recordsOf()).toEqual([]);
+  });
+
+  test("an unenrolled folder records nothing", async () => {
+    const root = h.makeRepo("git@example.com:org/not-enrolled.git");
+    await h.runHook(h.sessionStart(root));
+    await h.runHook(h.prompt(root, "xin chào"));
+    await h.runHook(tool(root, "Bash", { command: "ls" }, { stdout: "" }));
+    await h.runHook(tool(root, "Edit", { file_path: join(root, "a.txt") }, { structuredPatch: patchOf(1, ["+a"]) }));
+    await h.runHook({ session_id: "sess-a", cwd: root, hook_event_name: "PreCompact", trigger: "auto", compact_summary: "tóm tắt" });
+    await stopHook({ session_id: "sess-a", cwd: root, hook_event_name: "Stop", stop_hook_active: true, last_assistant_message: "xong" });
+    expect(existsSync(join(h.workdir, "sessions"))).toBe(false);
+  });
+
+  test("Codex and Antigravity payloads produce the same records where they carry the fields", async () => {
+    const root = h.makeRepo();
+    const file = join(root, "src", "b.cs");
+    const PROMPT = "Sửa lỗi in đơn thuốc";
+    const claudeBase = { session_id: "s-claude", cwd: root };
+    const codexBase = { session_id: "s-codex", transcript_path: null, cwd: root, model: "gpt-6.1-sol", permission_mode: "bypassPermissions", turn_id: "t1" };
+    const agyBase = { conversationId: "s-agy", cwd: root, workspacePaths: [root], lastUserInput: PROMPT, transcriptPath: "/nonexistent/t.jsonl", modelName: "m" };
+    const agyTool = (name: string, args: unknown) => ({ ...agyBase, hookEventName: "PostToolUse", stepIdx: 1, toolCall: { id: "t", name, args }, error: "" });
+    const patch = `*** Begin Patch\n*** Update File: ${file}\n@@\n-a\n+b\n*** End Patch\n`;
+
+    await run(HOOK, "claude-code", { ...claudeBase, hook_event_name: "SessionStart", source: "startup" });
+    await run(HOOK, "claude-code", { ...claudeBase, hook_event_name: "UserPromptSubmit", prompt: PROMPT });
+    await run(HOOK, "claude-code", { ...claudeBase, hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: file }, tool_response: {} });
+    await run(HOOK, "claude-code", { ...claudeBase, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "bun test" }, tool_response: { stdout: "" } });
+    await stopHook({ ...claudeBase, hook_event_name: "Stop", stop_hook_active: true, last_assistant_message: "Một.\n\nXong rồi." });
+
+    await run(HOOK, "codex", { ...codexBase, hook_event_name: "SessionStart", source: "startup" });
+    await run(HOOK, "codex", { ...codexBase, hook_event_name: "UserPromptSubmit", prompt: PROMPT });
+    await run(HOOK, "codex", { ...codexBase, hook_event_name: "PostToolUse", tool_name: "apply_patch", tool_input: { command: patch }, tool_use_id: "c", tool_response: "Exit code: 0" });
+    await run(HOOK, "codex", { ...codexBase, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "bun test" }, tool_use_id: "c", tool_response: "Exit code: 0\nWall time: 1s\nOutput:\nok" });
+    await stopHook({ ...codexBase, hook_event_name: "Stop", stop_hook_active: true, last_assistant_message: "Một.\n\nXong rồi." }, "codex");
+
+    await run(HOOK, "antigravity", { ...agyBase, hookEventName: "SessionStart" });
+    await run(HOOK, "antigravity", { ...agyBase, hookEventName: "PreInvocation", invocationNum: 0, initialNumSteps: 1 });
+    await run(HOOK, "antigravity", agyTool("edit_file", { Path: file, Target: "a", Replacement: "b" }));
+    await run(HOOK, "antigravity", agyTool("run_command", { CommandLine: "bun test" }));
+    await stopHook({ ...agyBase, hookEventName: "Stop", executionNum: 0, continuationActive: false, terminationReason: "NO_TOOL_CALL", fullyIdle: true, error: "" }, "antigravity");
+
+    const shape = (id: string) => recordsOf(id).map(({ at: _at, exit_code: _x, ...rest }) => rest);
+    const claude = shape("s-claude");
+    expect(claude).toEqual([
+      { kind: "user", label: "human", text: PROMPT },
+      { kind: "edit", label: "tool", file: "src/b.cs" },
+      { kind: "command", label: "tool", text: "bun test" },
+      { kind: "conclusion", label: "agent", text: "Xong rồi." },
+    ]);
+    expect(shape("s-codex")).toEqual(claude);
+    // no answer in Antigravity's Stop, so no conclusion; everything else it carries is the same
+    expect(shape("s-agy")).toEqual(claude.slice(0, 3));
+    expect(recordsOf("s-codex").find((r) => r.kind === "command").exit_code).toBe(0);
+    expect(recordsOf("s-agy").find((r) => r.kind === "command").exit_code).toBeUndefined();
+  });
+});

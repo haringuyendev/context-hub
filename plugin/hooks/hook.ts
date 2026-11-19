@@ -1,5 +1,6 @@
 import { ADAPTERS, type AgentAdapter, type CanonicalEvent } from "../core/adapters.ts";
 import { onPrompt } from "../core/events/prompt.ts";
+import { recordSignals } from "../core/events/record.ts";
 import { onSessionEnd, runSessionEndJob } from "../core/events/session-end.ts";
 import { onSessionStart, runIndexJob } from "../core/events/session-start.ts";
 import { onTool } from "../core/events/tool.ts";
@@ -32,7 +33,9 @@ async function main(): Promise<string | null> {
   const input = JSON.parse((await Bun.stdin.text()) || "{}");
   const event = adapter.eventOf(input);
   const handler = event ? HANDLERS[event] : undefined;
-  return handler ? handler(adapter, input) : null;
+  // the session log is written beside the handler: commands and compactions are no event of its own, and a failure here costs nothing
+  const [out] = await Promise.all([handler ? handler(adapter, input) : null, recordSignals(adapter, input).catch(() => {})]);
+  return out;
 }
 
 const isJob = process.argv.includes("--index-job") || process.argv.includes("--session-end-job");

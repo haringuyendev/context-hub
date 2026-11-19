@@ -2,12 +2,15 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { hub } from "./hub.ts";
 import { gitQuick, type RepoContext } from "./repo.ts";
+import type { SessionRecord } from "./session-log.ts";
 import type { WorkNoteInput } from "./types.ts";
 
 export type Journal = {
   session_id: string; started_at: string; start_head: string; start_dirty: string[];
   edited: string[]; injected: string[]; file_hinted: string[];
   last_note_at?: string; noted_files: string[]; noted_head?: string;
+  /** Typed session records (session-log.ts), newest last; absent in a journal written before this field existed. */
+  records?: SessionRecord[];
 };
 
 /** Only `[A-Za-z0-9_-]`, at most 100 characters, so a session id can never leave its directory. */

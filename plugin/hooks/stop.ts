@@ -12,6 +12,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { ADAPTERS, type AgentAdapter } from "../core/adapters.ts";
+import { recordSignals } from "../core/events/record.ts";
 import { stopWork, workNoteAskFor, type DueNote } from "../core/events/stop.ts";
 import { NO_SESSION } from "../core/events/session-start.ts";
 import { folderRoot } from "../core/repo.ts";
@@ -97,6 +98,7 @@ async function main(): Promise<Outcome> {
   const input = JSON.parse((await Bun.stdin.text()) || "{}");
   const cwd = typeof input.cwd === "string" ? input.cwd : ADAPTER.cwd(input) || process.cwd();
   const active = ADAPTER.stopContinued ? ADAPTER.stopContinued(input) : input.stop_hook_active === true;
+  await recordSignals(ADAPTER, input, true).catch(() => {}); // the answer's last paragraph, before the ask below
   let work: { due: DueNote[]; flush: () => Promise<void> } = { due: [], flush: NOTHING_TO_SEND };
   try {
     const sessionId = ADAPTER.sessionId(input) || NO_SESSION;

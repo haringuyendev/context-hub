@@ -3,6 +3,7 @@ import { hub } from "../hub.ts";
 import { loadJournal, startJournal, updateJournal } from "../journal.ts";
 import { renderRecall } from "../render.ts";
 import { cachedContext, resolveRepo, type RepoContext } from "../repo.ts";
+import { appendRecords, toRecord } from "../session-log.ts";
 import { sessionRoots } from "../session-index.ts";
 import type { RecallItem } from "../types.ts";
 import { NO_SESSION } from "./session-start.ts";
@@ -21,6 +22,8 @@ export async function onPrompt(a: AgentAdapter, input: any): Promise<string | nu
     return text ? a.context("prompt", text) : null;
   }
   const journal = loadJournal(ctx, sessionId) ?? (await startJournal(ctx, sessionId));
+  const said = toRecord("user", { text: prompt });
+  if (said) appendRecords(ctx, sessionId, [said]); // before the recall: a silent hub still leaves the prompt in the log
   const found = await recall(ctx.cfg.project, ctx.cfg.repo, prompt, journal.injected);
   if (!found?.items?.length) return null;
   const text = await renderRecall(ctx, found.items);
