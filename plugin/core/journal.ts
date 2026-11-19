@@ -40,10 +40,11 @@ export function loadJournal(ctx: RepoContext, sessionId: string): Journal | null
 }
 
 /** Never throws: every hook calls it and none may fail. */
-export function saveJournal(ctx: RepoContext, j: Journal): void {
+export function saveJournal(ctx: RepoContext, j: Journal): boolean {
   try {
     writeAtomic(journalFile(ctx, j.session_id), JSON.stringify(j));
-  } catch { /* a lost journal write must not break a hook */ }
+    return true;
+  } catch { return false; /* a lost journal write must not break a hook */ }
 }
 
 /** Plain repo-relative paths git reports as modified or untracked right now (NUL-separated, so no quoting). */
@@ -72,9 +73,9 @@ export function updateJournal(ctx: RepoContext, sessionId: string, change: (j: J
     const j = loadJournal(ctx, sessionId);
     if (!j) return null;
     j.file_hinted ??= []; // a journal written before this field existed
-    mergePending(ctx, j); // records hooks appended without the lock join the journal here
+    const finishMerge = mergePending(ctx, j); // records hooks appended without the lock join the journal here
     change(j);
-    saveJournal(ctx, j);
+    if (saveJournal(ctx, j)) finishMerge?.(); // the appended files go only once the journal that holds their records is saved
     return j;
   });
 }

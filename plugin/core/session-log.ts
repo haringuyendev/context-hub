@@ -99,38 +99,60 @@ export function appendRecords(ctx: RepoContext, sessionId: string, recs: Session
   } catch { /* a lost record must not break a hook */ }
 }
 
+const MERGING = ".merging";
+const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 /**
- * Moves the session's appended records into `j`. Call it only under the journal lock (`updateJournal` does), so the `seq`
- * numbers `pushRecords` hands out come from one place at a time and stay increasing per journal epoch; they are assigned here,
- * not at append time, because an append holds no lock and a counter file would need its own. The file is renamed aside
- * before it is read, so a hook appending meanwhile starts a fresh file instead of writing into one that is about to go.
+ * Moves the session's appended records into `j` and returns the step that finishes the move, or null when nothing was
+ * appended. Call it only under the journal lock (`updateJournal` does), then save `j`, and call the returned function only
+ * if the save worked: it removes the files the records were read from. A failed save leaves them, and the next merge reads
+ * them again and hands out the same `seq` values (`next_seq` was not saved either), which the hub drops as repeats.
+ *
+ * `seq` is assigned here, under the lock, not at append time: one serialised assigner keeps it increasing per epoch, where
+ * a counter file would need a lock of its own. The file is renamed aside to a name no other merge uses
+ * (`<id>.records.jsonl.<ms>-<pid>-<rand>.merging`, sorted by time), so a hook appending meanwhile starts a fresh file; a
+ * writer that had the old file open gets 5 ms to finish before it is read. Asides a crashed merge left behind are read
+ * too, oldest first, so a retry keeps the same order.
  */
-export function mergePending(ctx: RepoContext, j: Journal): void {
+export function mergePending(ctx: RepoContext, j: Journal): (() => void) | null {
+  const dir = sessionsDir(ctx);
   const file = pendingFile(ctx, j.session_id);
-  const aside = `${file}.merging`;
+  const base = file.slice(dir.length + 1);
+  let renamed = false;
   try {
-    renameSync(file, aside);
-  } catch { return; } // nothing appended
-  try {
-    const recs: SessionRecord[] = [];
-    for (const line of readFileSync(aside, "utf8").split("\n")) {
+    renameSync(file, `${file}.${String(Date.now()).padStart(13, "0")}-${process.pid}-${Math.random().toString(36).slice(2, 8)}${MERGING}`);
+    renamed = true;
+  } catch { /* nothing appended */ }
+  let asides: string[];
+  try { asides = readdirSync(dir).filter((n) => n.startsWith(`${base}.`) && n.endsWith(MERGING)).sort(); } catch { return null; }
+  if (asides.length === 0) return null;
+  if (renamed) sleepSync(5); // a writer that opened the file before the rename may still be writing into it
+  const recs: SessionRecord[] = [];
+  for (const name of asides) {
+    let raw = "";
+    try { raw = readFileSync(join(dir, name), "utf8"); } catch { /* unreadable: nothing to merge from it */ }
+    for (const line of raw.split("\n")) {
       if (line === "") continue;
       try {
         const r = JSON.parse(line);
         if (r && typeof r.kind === "string" && typeof r.at === "string") recs.push(r as SessionRecord);
       } catch { /* a half-written line */ }
     }
-    pushRecords(j, recs, ctx);
-  } catch { /* unreadable: dropped */ } finally {
-    try { unlinkSync(aside); } catch { /* already gone */ }
   }
+  pushRecords(j, recs, ctx);
+  return () => { for (const name of asides) try { unlinkSync(join(dir, name)); } catch { /* already gone */ } };
 }
 
-/** Merges every session's appended records into its journal; for the flush, which must see them all. */
+/** Merges every session's appended records (and leftovers of a crashed merge) into its journal; for the flush, which must see them all. */
 function mergeAllPending(ctx: RepoContext): void {
   let names: string[];
-  try { names = readdirSync(sessionsDir(ctx)).filter((n) => n.endsWith(PENDING_SUFFIX)); } catch { return; }
-  for (const n of names) updateJournal(ctx, n.slice(0, -PENDING_SUFFIX.length), () => {});
+  try { names = readdirSync(sessionsDir(ctx)); } catch { return; }
+  const ids = new Set<string>();
+  for (const n of names) {
+    const at = n.indexOf(PENDING_SUFFIX);
+    if (at > 0 && (n.length === at + PENDING_SUFFIX.length || n.endsWith(MERGING))) ids.add(n.slice(0, at));
+  }
+  for (const id of ids) updateJournal(ctx, id, () => {});
 }
 
 /**

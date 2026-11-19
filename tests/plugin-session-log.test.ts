@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BATCH_RECORDS, CUT_MARKER, flushRecords, MAX_QUEUE_BYTES, MAX_RECORD_BYTES, MAX_RECORD_CHARS, MAX_RECORDS_PER_JOURNAL, pushRecords, toRecord } from "../plugin/core/session-log";
 import { updateJournal, type Journal } from "../plugin/core/journal";
@@ -442,4 +442,60 @@ describe("shell events stay cheap and truthful", () => {
     expect(JSON.parse(readFileSync(journalPath("sess-a"), "utf8")).edited).toEqual(before.edited);
     expect(recordsOf().filter((r) => r.kind === "command").map((r) => r.text)).toEqual([command]);
   });
+});
+
+describe("merging appended records never drops one", () => {
+  const ctxOf = () => ({ workdir: h.workdir } as any);
+  const sessionsFiles = () => readdirSync(join(h.workdir, "sessions"));
+  const rec = (text: string) => JSON.stringify({ kind: "user", label: "human", text, at: new Date().toISOString() }) + "\n";
+
+  test("a leftover .merging file from a crashed merge is merged by the next update and by a flush", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    await h.runHook(h.sessionStart(root, "sess-b"));
+    writeFileSync(join(h.workdir, "sessions", "sess-a.records.jsonl.0000000000001-1-aaa.merging"), rec("left a"));
+    writeFileSync(join(h.workdir, "sessions", "sess-b.records.jsonl.0000000000001-1-bbb.merging"), rec("left b")); // no main file at all
+    expect(recordsOf("sess-a").map((r) => r.text)).toEqual(["left a"]);
+    await h.runHook(h.sessionStart(root)); // the flush finds sess-b by its leftover alone
+    expect(JSON.parse(readFileSync(journalPath("sess-b"), "utf8")).records.map((r: any) => r.text)).toEqual(["left b"]);
+    expect(sessionsFiles().filter((n) => n.endsWith(".merging"))).toEqual([]);
+  });
+
+  test("a save that fails leaves the aside; the next merge stores the records once, with no seq reused", async () => {
+    if (process.platform !== "darwin") return; // needs chflags to make the journal unwritable
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    const journal = journalPath("sess-a");
+    expect(Bun.spawnSync(["chflags", "uchg", journal]).exitCode).toBe(0);
+    try {
+      writeFileSync(join(h.workdir, "sessions", "sess-a.records.jsonl"), rec("one") + rec("two"));
+      updateJournal(ctxOf(), "sess-a", () => {});
+      expect(sessionsFiles().filter((n) => n.endsWith(".merging"))).toHaveLength(1); // kept for the next merge
+    } finally { Bun.spawnSync(["chflags", "nouchg", journal]); }
+    expect(JSON.parse(readFileSync(journal, "utf8")).records ?? []).toEqual([]);
+    writeFileSync(join(h.workdir, "sessions", "sess-a.records.jsonl"), rec("three"));
+    const texts = recordsOf().map((r) => r.text);
+    expect(texts).toEqual(["one", "two", "three"]);
+    expect(JSON.parse(readFileSync(journal, "utf8")).next_seq).toBe(3);
+    expect(sessionsFiles().filter((n) => n.endsWith(".merging"))).toEqual([]);
+  });
+
+  test("writers appending while merges run lose nothing (3 runs)", async () => {
+    const root = h.makeRepo();
+    const code = `import { appendRecords, toRecord } from "${join(ROOT, "plugin/core/session-log.ts")}";
+      const [id, w] = [process.argv[1], process.argv[2]];
+      for (let k = 0; k < 400; k++) appendRecords({ workdir: process.env.W } as any, id, [toRecord("user", { text: w + "-" + k })!]);`;
+    for (let run = 0; run < 3; run++) {
+      const id = `stress-${run}`;
+      await h.runHook(h.sessionStart(root, id));
+      const writers = Array.from({ length: 4 }, (_, w) =>
+        Bun.spawn([process.execPath, "-e", code, id, String(w)], { env: { ...process.env, W: h.workdir }, stdout: "pipe", stderr: "pipe" }));
+      let alive = true;
+      void Promise.all(writers.map((p) => p.exited)).then(() => { alive = false; });
+      while (alive) { updateJournal(ctxOf(), id, () => {}); await Bun.sleep(1); }
+      updateJournal(ctxOf(), id, () => {});
+      expect(JSON.parse(readFileSync(journalPath(id), "utf8")).next_seq).toBe(1600);
+      expect(sessionsFiles().filter((n) => n.startsWith(id) && n !== `${id}.json`)).toEqual([]);
+    }
+  }, 20000);
 });
