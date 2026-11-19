@@ -2,7 +2,7 @@ import { closeSync, linkSync, mkdirSync, openSync, readdirSync, statSync, unlink
 import { dirname, join } from "node:path";
 import { hub } from "./hub.ts";
 import { gitQuick, type RepoContext } from "./repo.ts";
-import { flushRecords, mergePending, newEpoch, type SessionRecord } from "./session-log.ts";
+import { commitStaged, flushRecords, mergePending, newEpoch, type SessionRecord } from "./session-log.ts";
 import type { WorkNoteInput } from "./types.ts";
 
 export type Journal = {
@@ -75,7 +75,10 @@ export function updateJournal(ctx: RepoContext, sessionId: string, change: (j: J
     j.file_hinted ??= []; // a journal written before this field existed
     const finishMerge = mergePending(ctx, j); // records hooks appended without the lock join the journal here
     change(j);
-    if (saveJournal(ctx, j)) finishMerge?.(); // the appended files go only once the journal that holds their records is saved
+    if (saveJournal(ctx, j)) { // the appended files go, and the records are queued, only once the journal that holds their seq is saved
+      finishMerge?.();
+      commitStaged(ctx, j);
+    }
     return j;
   });
 }

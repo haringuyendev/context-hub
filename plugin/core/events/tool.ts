@@ -4,7 +4,7 @@ import { hub } from "../hub.ts";
 import { loadJournal, startJournal, updateJournal, type Journal } from "../journal.ts";
 import { renderFileHint } from "../render.ts";
 import { realPath, repoRootOf, resolveRepoAnswer, rootOfDir, type RepoContext } from "../repo.ts";
-import { pushRecords, toRecord } from "../session-log.ts";
+import { stageRecords, toRecord } from "../session-log.ts";
 import { claimStateAttempt, markStateShown, markUnknown, recentlyUnknown, touchRepo } from "../session-index.ts";
 import type { FileView } from "../types.ts";
 import { NO_SESSION, repoStateBlock } from "./session-start.ts";
@@ -78,7 +78,7 @@ async function record(
   const journal = updateJournal(ctx, sessionId, (j) => {
     if (touched.kind === "edit" && !j.edited.includes(rel)) j.edited.push(rel);
     const edit = touched.kind === "edit" ? toRecord("edit", { file: rel, line: touched.line, end_line: touched.end_line }) : null;
-    if (edit) pushRecords(j, [edit], ctx); // the file and line range only, never what changed
+    if (edit) stageRecords(j, [edit]); // the file and line range only, never what changed
   });
   return journal ? { ctx, root, rel, journal } : null;
 }

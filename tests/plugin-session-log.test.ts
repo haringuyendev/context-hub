@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { BATCH_RECORDS, CUT_MARKER, flushRecords, MAX_QUEUE_BYTES, MAX_RECORD_BYTES, MAX_RECORD_CHARS, MAX_RECORDS_PER_JOURNAL, pushRecords, toRecord } from "../plugin/core/session-log";
+import { appendRecords, BATCH_RECORDS, CUT_MARKER, flushRecords, MAX_QUEUE_BYTES, MAX_RECORD_BYTES, MAX_RECORD_CHARS, MAX_RECORDS_PER_JOURNAL, pushRecords, toRecord } from "../plugin/core/session-log";
 import { updateJournal, type Journal } from "../plugin/core/journal";
 import { startHarness, type Harness } from "./plugin-hook-harness";
 
@@ -184,7 +184,7 @@ describe("session log records", () => {
     const texts = recordsOf().map((r) => r.text);
     expect(new Set(texts).size).toBe(N * 3);
     expect(recordsOf()).toHaveLength(N * 3); // merged once, not again
-    expect(existsSync(join(h.workdir, "sessions", "sess-a.records.jsonl"))).toBe(false);
+    expect(readdirSync(join(h.workdir, "sessions")).filter((n) => n.includes(".rec."))).toEqual([]);
     const j = JSON.parse(readFileSync(journalPath("sess-a"), "utf8"));
     expect(j.next_seq).toBe(N * 3);
   });
@@ -461,23 +461,39 @@ describe("merging appended records never drops one", () => {
     expect(sessionsFiles().filter((n) => n.endsWith(".merging"))).toEqual([]);
   });
 
-  test("a save that fails leaves the aside; the next merge stores the records once, with no seq reused", async () => {
-    if (process.platform !== "darwin") return; // needs chflags to make the journal unwritable
+  test.skipIf(process.platform !== "darwin")("a save that fails leaves the files; the next merge stores the records once, with no seq reused", async () => {
+    // needs chflags to make the journal unwritable
     const root = h.makeRepo();
     await h.runHook(h.sessionStart(root));
     const journal = journalPath("sess-a");
+    const pendingFiles = () => sessionsFiles().filter((n) => n.includes(".rec.") && n.endsWith(".jsonl"));
+    const user = (text: string) => [toRecord("user", { text })!];
+    appendRecords(ctxOf(), "sess-a", user("one"));
+    appendRecords(ctxOf(), "sess-a", user("two"));
     expect(Bun.spawnSync(["chflags", "uchg", journal]).exitCode).toBe(0);
     try {
-      writeFileSync(join(h.workdir, "sessions", "sess-a.records.jsonl"), rec("one") + rec("two"));
       updateJournal(ctxOf(), "sess-a", () => {});
-      expect(sessionsFiles().filter((n) => n.endsWith(".merging"))).toHaveLength(1); // kept for the next merge
+      expect(pendingFiles()).toHaveLength(2); // kept for the next merge
     } finally { Bun.spawnSync(["chflags", "nouchg", journal]); }
     expect(JSON.parse(readFileSync(journal, "utf8")).records ?? []).toEqual([]);
-    writeFileSync(join(h.workdir, "sessions", "sess-a.records.jsonl"), rec("three"));
-    const texts = recordsOf().map((r) => r.text);
-    expect(texts).toEqual(["one", "two", "three"]);
+    appendRecords(ctxOf(), "sess-a", user("three"));
+    expect(recordsOf().map((r) => r.text)).toEqual(["one", "two", "three"]);
     expect(JSON.parse(readFileSync(journal, "utf8")).next_seq).toBe(3);
-    expect(sessionsFiles().filter((n) => n.endsWith(".merging"))).toEqual([]);
+    expect(pendingFiles()).toEqual([]);
+  });
+
+  test("a .tmp batch still being written is left alone, an abandoned one is deleted, files seen later wait", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    const dir = join(h.workdir, "sessions");
+    const fresh = join(dir, "sess-a.rec.0000000000001-1-000000-aaaaa.tmp");
+    const old = join(dir, "sess-a.rec.0000000000002-1-000000-bbbbb.tmp");
+    writeFileSync(fresh, rec("half"));
+    writeFileSync(old, rec("lost"));
+    utimesSync(old, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
+    expect(recordsOf()).toEqual([]);
+    expect(existsSync(fresh)).toBe(true);
+    expect(existsSync(old)).toBe(false);
   });
 
   test("writers appending while merges run lose nothing (3 runs)", async () => {

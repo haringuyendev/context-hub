@@ -60,13 +60,11 @@ export function toRecord(kind: RecordKind, raw: Partial<SessionRecord>): Session
   return rec;
 }
 
-/** Adds `recs` to a journal in place, keeping the newest `MAX_RECORDS_PER_JOURNAL`. With `ctx` the records also join the send queue. */
-export function pushRecords(j: Journal, recs: SessionRecord[], ctx?: RepoContext): void {
-  if (recs.length === 0) return;
+/** Puts `recs` in the journal's list (newest `MAX_RECORDS_PER_JOURNAL`, about `MAX_RECORD_BYTES` of text) and hands out their seq; returns the first seq - 1 and the epoch. */
+function place(j: Journal, recs: SessionRecord[]): { base: number; epoch: string } {
   const base = j.next_seq ?? (j.records?.length ?? 0);
   j.next_seq = base + recs.length;
   j.epoch ??= newEpoch(); // a journal written before epochs existed
-  if (ctx) enqueueRecords(ctx, j.session_id, j.epoch, base, recs); // under the journal lock the caller holds, so a seq is never handed out twice
   const all = [...(j.records ?? []), ...recs].slice(-MAX_RECORDS_PER_JOURNAL);
   let bytes = all.reduce((n, r) => n + (r.text ? Buffer.byteLength(r.text) : 0), 0);
   let drop = 0;
@@ -75,60 +73,98 @@ export function pushRecords(j: Journal, recs: SessionRecord[], ctx?: RepoContext
     drop++;
   }
   j.records = all.slice(drop);
+  return { base, epoch: j.epoch };
+}
+
+/** Adds `recs` to a journal in place. With `ctx` the records also join the send queue at once (the caller holds the journal lock). */
+export function pushRecords(j: Journal, recs: SessionRecord[], ctx?: RepoContext): void {
+  if (recs.length === 0) return;
+  const { base, epoch } = place(j, recs);
+  if (ctx) enqueueRecords(ctx, j.session_id, epoch, base, recs);
+}
+
+const staged = new WeakMap<Journal, { epoch: string; base: number; recs: SessionRecord[] }[]>();
+
+/**
+ * As `pushRecords` for a hook that changes the journal inside `updateJournal`: the records join the send queue only once the
+ * journal that holds their seq is saved (`commitStaged`). A save that fails then leaves nothing queued under a seq that the
+ * next update would hand to a different record.
+ */
+export function stageRecords(j: Journal, recs: SessionRecord[]): void {
+  if (recs.length === 0) return;
+  const { base, epoch } = place(j, recs);
+  (staged.get(j) ?? staged.set(j, []).get(j)!).push({ epoch, base, recs });
+}
+
+/** Queues what `stageRecords` staged; call after a successful save, under the journal lock. */
+export function commitStaged(ctx: RepoContext, j: Journal): void {
+  const items = staged.get(j);
+  if (!items) return;
+  staged.delete(j);
+  for (const it of items) enqueueRecords(ctx, j.session_id, it.epoch, it.base, it.recs);
 }
 
 const sessionsDir = (ctx: RepoContext) => join(ctx.workdir, "sessions");
-const PENDING_SUFFIX = ".records.jsonl";
-const pendingFile = (ctx: RepoContext, sessionId: string) => join(sessionsDir(ctx), `${safeSessionId(sessionId)}${PENDING_SUFFIX}`);
-/** A session whose records nobody merges (no later prompt, edit or stop) stops growing its file here. */
+/** One file per appended batch: `<id>.rec.<ms13>-<pid>-<n>-<rand>.jsonl`, written as `.tmp` and renamed when complete. */
+const recPrefix = (sessionId: string) => `${safeSessionId(sessionId)}.rec.`;
+/** Files of builds before one-file-per-batch: `<id>.records.jsonl` and its `.merging` asides. Read once, then removed. */
+const LEGACY = (id: string) => (n: string) => n === `${id}.records.jsonl` || (n.startsWith(`${id}.records.jsonl.`) && n.endsWith(".merging"));
+/** A session whose records nobody merges (no later prompt, edit or stop) takes no more than this on disk. */
 const MAX_PENDING_BYTES = 512 * 1024;
+const ABANDONED_TMP_MS = 60_000;
+let appendCount = 0;
+
+const dirNames = (dir: string): string[] => { try { return readdirSync(dir); } catch { return []; } };
 
 /**
- * Adds records to the session's append-only file `<sessions>/<id>.records.jsonl`: one `appendFileSync` (O_APPEND) per batch,
- * no lock, so parallel hooks never wait on each other and never lose a record to a busy lock. The records join the journal
- * (and get their `seq`) at the next locked update, see `mergePending`. Nothing happens for a session with no journal yet,
- * and a failed append is skipped: a lost record must not break a hook. Never throws.
+ * Adds records for the session: each call writes its batch to a brand-new file (`.tmp`, then renamed to `.jsonl` so it
+ * appears complete), so no file is ever written by two processes and no merge can read one half-way. No lock, so parallel
+ * hooks never wait on each other. The records join the journal (and get their `seq`) at the next locked update, see
+ * `mergePending`. Nothing happens for a session with no journal yet, or past the pending size cap; a failed write is
+ * skipped: a lost record must not break a hook. Never throws.
  */
 export function appendRecords(ctx: RepoContext, sessionId: string, recs: SessionRecord[]): void {
   if (recs.length === 0) return;
+  const dir = sessionsDir(ctx);
+  const id = safeSessionId(sessionId);
+  const stem = `${id}.rec.${String(Date.now()).padStart(13, "0")}-${process.pid}-${String(appendCount++).padStart(6, "0")}-${Math.random().toString(36).slice(2, 7)}`;
   try {
-    const file = pendingFile(ctx, sessionId);
-    if (!existsSync(join(sessionsDir(ctx), `${safeSessionId(sessionId)}.json`))) return;
-    try { if (statSync(file).size > MAX_PENDING_BYTES) return; } catch { /* no file yet */ }
-    appendFileSync(file, recs.map((r) => JSON.stringify(r) + "\n").join(""));
+    if (!existsSync(join(dir, `${id}.json`))) return;
+    let pending = 0;
+    for (const n of dirNames(dir)) if (n.startsWith(recPrefix(id)) && n.endsWith(".jsonl")) try { pending += statSync(join(dir, n)).size; } catch { /* merged meanwhile */ }
+    if (pending > MAX_PENDING_BYTES) return;
+    const tmp = join(dir, `${stem}.tmp`);
+    writeFileSync(tmp, recs.map((r) => JSON.stringify(r) + "\n").join(""));
+    renameSync(tmp, join(dir, `${stem}.jsonl`));
   } catch { /* a lost record must not break a hook */ }
 }
 
-const MERGING = ".merging";
-const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
 /**
- * Moves the session's appended records into `j` and returns the step that finishes the move, or null when nothing was
- * appended. Call it only under the journal lock (`updateJournal` does), then save `j`, and call the returned function only
- * if the save worked: it removes the files the records were read from. A failed save leaves them, and the next merge reads
- * them again and hands out the same `seq` values (`next_seq` was not saved either), which the hub drops as repeats.
+ * Moves the session's appended records into `j` and returns the step that finishes the move, or null when nothing is
+ * pending. Call it only under the journal lock (`updateJournal` does), then save `j`, and call the returned function only if
+ * the save worked: it removes exactly the files that were read (a file that appeared meanwhile waits for the next merge). A
+ * failed save leaves them and `next_seq` unsaved, so the retry hands the same `seq` to the same records.
  *
- * `seq` is assigned here, under the lock, not at append time: one serialised assigner keeps it increasing per epoch, where
- * a counter file would need a lock of its own. The file is renamed aside to a name no other merge uses
- * (`<id>.records.jsonl.<ms>-<pid>-<rand>.merging`, sorted by time), so a hook appending meanwhile starts a fresh file; a
- * writer that had the old file open gets 5 ms to finish before it is read. Asides a crashed merge left behind are read
- * too, oldest first, so a retry keeps the same order.
+ * `seq` is assigned here, under the lock, not at append time: one serialised assigner keeps it increasing per epoch, where a
+ * counter file would need a lock of its own. Files are read in name order (time, then process, then call), legacy files
+ * first. A `.tmp` file is a batch still being written and is left alone, unless it is over a minute old (abandoned).
  */
 export function mergePending(ctx: RepoContext, j: Journal): (() => void) | null {
   const dir = sessionsDir(ctx);
-  const file = pendingFile(ctx, j.session_id);
-  const base = file.slice(dir.length + 1);
-  let renamed = false;
-  try {
-    renameSync(file, `${file}.${String(Date.now()).padStart(13, "0")}-${process.pid}-${Math.random().toString(36).slice(2, 8)}${MERGING}`);
-    renamed = true;
-  } catch { /* nothing appended */ }
-  let asides: string[];
-  try { asides = readdirSync(dir).filter((n) => n.startsWith(`${base}.`) && n.endsWith(MERGING)).sort(); } catch { return null; }
-  if (asides.length === 0) return null;
-  if (renamed) sleepSync(5); // a writer that opened the file before the rename may still be writing into it
+  const id = safeSessionId(j.session_id);
+  const names = dirNames(dir);
+  const now = Date.now();
+  for (const n of names) {
+    if (!n.startsWith(recPrefix(id)) || !n.endsWith(".tmp")) continue;
+    try { if (now - statSync(join(dir, n)).mtimeMs > ABANDONED_TMP_MS) unlinkSync(join(dir, n)); } catch { /* gone */ }
+  }
+  const files = [
+    ...names.filter(LEGACY(id)).sort(),
+    ...names.filter((n) => n.startsWith(recPrefix(id)) && n.endsWith(".jsonl")).sort(),
+  ];
+  if (files.length === 0) return null;
   const recs: SessionRecord[] = [];
-  for (const name of asides) {
+  for (const name of files) {
     let raw = "";
     try { raw = readFileSync(join(dir, name), "utf8"); } catch { /* unreadable: nothing to merge from it */ }
     for (const line of raw.split("\n")) {
@@ -139,18 +175,16 @@ export function mergePending(ctx: RepoContext, j: Journal): (() => void) | null 
       } catch { /* a half-written line */ }
     }
   }
-  pushRecords(j, recs, ctx);
-  return () => { for (const name of asides) try { unlinkSync(join(dir, name)); } catch { /* already gone */ } };
+  stageRecords(j, recs);
+  return () => { for (const name of files) try { unlinkSync(join(dir, name)); } catch { /* already gone */ } };
 }
 
-/** Merges every session's appended records (and leftovers of a crashed merge) into its journal; for the flush, which must see them all. */
+/** Merges every session's pending records into its journal; for the flush, which must see them all. */
 function mergeAllPending(ctx: RepoContext): void {
-  let names: string[];
-  try { names = readdirSync(sessionsDir(ctx)); } catch { return; }
   const ids = new Set<string>();
-  for (const n of names) {
-    const at = n.indexOf(PENDING_SUFFIX);
-    if (at > 0 && (n.length === at + PENDING_SUFFIX.length || n.endsWith(MERGING))) ids.add(n.slice(0, at));
+  for (const n of dirNames(sessionsDir(ctx))) {
+    const m = /^([A-Za-z0-9_-]+)\.(?:rec\.[^.]+\.jsonl|records\.jsonl(?:\..+\.merging)?)$/.exec(n);
+    if (m) ids.add(m[1]!);
   }
   for (const id of ids) updateJournal(ctx, id, () => {});
 }
