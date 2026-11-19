@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { globTerm, regexTerm, searchTerm } from "./events/search.ts";
 import { lastAssistantText } from "./session-log.ts";
 
 export type CanonicalEvent = "session_start" | "prompt" | "tool" | "stop" | "session_end";
@@ -29,6 +30,8 @@ export type AgentAdapter = {
   stopContinued?(input: any): boolean;
   /** The shell command a tool event ran, with its exit code when the event carries one (after the command ran); null for any other event. */
   command?(input: any): { command: string; exit_code?: number } | null;
+  /** The name a search the agent ran itself looks for (shell grep/rg/find, or a search tool); null for any other event. */
+  search?(input: any): string | null;
   /** The agent's last answer of the turn, at Stop (from the event or its transcript); null when the agent gives none. */
   conclusion?(input: any): string | null;
   /** The summary (or, failing that, the instructions) of a context compaction; null for any other event. */
@@ -118,6 +121,14 @@ const claudeCode: AgentAdapter = {
     if (name === "PostToolUse") return { command, exit_code: 0 };
     return input?.is_interrupt === true ? { command } : { command, exit_code: 1 };
   },
+  search(input) {
+    if (text(input?.hook_event_name) !== "PostToolUse") return null;
+    const name = text(input?.tool_name);
+    if (name === "Bash") return searchTerm(text(input?.tool_input?.command));
+    if (name === "Grep") return regexTerm(text(input?.tool_input?.pattern));
+    if (name === "Glob") return globTerm(text(input?.tool_input?.pattern));
+    return null;
+  },
   conclusion: finalAnswer,
   compaction: compactionText,
   compacted: compactedStart,
@@ -157,7 +168,7 @@ const codex: AgentAdapter = {
     // PreToolUse only for the shell heredoc: the apply_patch tool itself is seen on PostToolUse
     if (text(input?.hook_event_name) === "PreToolUse" && !(text(input?.tool_name) === "Bash" && codexPatch(input).patch)) return null;
     // the shell is on PostToolUse for its command record only; its heredoc patch was already seen on PreToolUse
-    if (text(input?.hook_event_name) === "PostToolUse" && text(input?.tool_name) === "Bash") return null;
+    if (text(input?.hook_event_name) === "PostToolUse" && text(input?.tool_name) === "Bash") return codex.search!(input) ? "tool" : null;
     return event;
   },
   sessionId: claudeCode.sessionId,
@@ -179,6 +190,10 @@ const codex: AgentAdapter = {
     if (!command) return null;
     const code = exitCodeIn(input?.tool_response);
     return { command, ...(code !== undefined ? { exit_code: code } : {}) };
+  },
+  search(input) {
+    if (text(input?.hook_event_name) !== "PostToolUse" || text(input?.tool_name) !== "Bash") return null;
+    return searchTerm(text(input?.tool_input?.command));
   },
   conclusion: finalAnswer,
   compaction: compactionText,
@@ -219,6 +234,10 @@ const antigravity: AgentAdapter = {
     if (text(input?.hookEventName) !== "PostToolUse" || input?.error || text(input?.toolCall?.name) !== "run_command") return null;
     const command = text(input?.toolCall?.args?.CommandLine);
     return command ? { command } : null; // the hook input has no exit code
+  },
+  search(input) { // recognised for completeness; with no tool context the hook adds nothing
+    if (text(input?.hookEventName) !== "PostToolUse" || input?.error || text(input?.toolCall?.name) !== "run_command") return null;
+    return searchTerm(text(input?.toolCall?.args?.CommandLine));
   },
   conclusion: () => null, // Stop carries no answer, and the transcript format is not in the hook contract
   compaction: () => null,

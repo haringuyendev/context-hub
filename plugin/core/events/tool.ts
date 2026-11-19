@@ -7,6 +7,7 @@ import { realPath, repoRootOf, resolveRepoAnswer, rootOfDir, type RepoContext } 
 import { stageRecords, toRecord } from "../session-log.ts";
 import { claimStateAttempt, markStateShown, markUnknown, recentlyUnknown, touchRepo } from "../session-index.ts";
 import type { FileView } from "../types.ts";
+import { onSearch } from "./search.ts";
 import { NO_SESSION, repoStateBlock } from "./session-start.ts";
 
 /** `path` relative to `base` with `/` separators; null when it is `base` itself or lies outside it. */
@@ -23,7 +24,7 @@ function inside(base: string, path: string): string | null {
  */
 export async function onTool(a: AgentAdapter, input: any): Promise<string | null> {
   const touches = a.tools ? a.tools(input) : [a.tool(input)].filter((t): t is ToolTouch => t !== null);
-  if (!touches.length) return null;
+  if (!touches.length) return a.search?.(input) ? onSearch(a, input) : null; // the agent's own search: index lines for the name
   const cwd = a.cwd(input);
   const sessionId = a.sessionId(input) || NO_SESSION;
   const now = new Date();
