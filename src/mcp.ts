@@ -3,7 +3,7 @@
  * the queries in queries.ts; write tools onto ingest.ts. Every call writes one `tool_log` row.
  */
 import type { Database } from "bun:sqlite";
-import { graphImpact } from "./queries/graph-impact.ts";
+import { graphImpact, noGraphMarks } from "./queries/graph-impact.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
@@ -316,15 +316,16 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
         lists[`${d}.endpoints`] = endpoints.map(withRef);
         lists[`${d}.features`] = features;
       }
-      const call = { tool: "hub_impact", args: { project: p, target, branch: b, depth } };
+      const marks = noGraphMarks(db, p, b, head);
+      const call = { tool: "hub_impact", args: { project: p, target, branch: b, depth, head } };
       const { levels: _skeleton, more, truncated, ...page } = pageObject(
-        { target: result.target, resolution: result.resolution, levels: result.levels.map(({ depth: d }) => ({ depth: d })) },
+        { target: result.target, resolution: result.resolution, ...marks, levels: result.levels.map(({ depth: d }) => ({ depth: d })) },
         lists, call, start,
       ) as Record<string, any>;
       const levels = result.levels.map(({ depth: d }) => ({
         depth: d, symbols: page[`${d}.symbols`], endpoints: page[`${d}.endpoints`], features: page[`${d}.features`],
       }));
-      return { target: result.target, resolution: result.resolution, levels, ...(more ? { more } : {}), ...(truncated ? { truncated } : {}) };
+      return { target: result.target, resolution: result.resolution, ...marks, levels, ...(more ? { more } : {}), ...(truncated ? { truncated } : {}) };
     },
   );
 

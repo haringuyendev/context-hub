@@ -35,7 +35,7 @@ export function riskOf(n: { direct: number; flows: number; modules: number; tota
 
 const json = (xs: string[]) => JSON.stringify(xs);
 
-function staleness(db: Database, projectId: number, state: RepoState, head?: string): GraphImpact["staleness"] {
+export function staleness(db: Database, projectId: number, state: RepoState, head?: string): GraphImpact["staleness"] {
   if (!head) return "unknown";
   if (head === state.commit) return "current";
   // A head the hub never received (local commits) says nothing: unknown. A known head is behind-of when its ancestors hold the indexed commit.
@@ -149,8 +149,9 @@ export function graphImpact(
   if (db.query(
     `SELECT 1 FROM g_edge WHERE submission_id = ?1 AND kind = 'injects' AND (dst IN (SELECT value FROM json_each(?2)) OR src IN (SELECT value FROM json_each(?2))) LIMIT 1`,
   ).get(sub, seedJson)) reasons.push("đích có cạnh injects: nơi dùng qua DI có thể thiếu");
+  // g_unresolved keeps (symbol, cause, count) and no call name, so a row cannot be tied to this target: the reason is repo-wide.
   const unresolved = states.some((s) => db.query("SELECT 1 FROM g_unresolved WHERE submission_id = ? LIMIT 1").get(s.submission_id));
-  if (unresolved) reasons.push("project có lời gọi chưa phân giải (g_unresolved): có thể còn nơi gọi chưa thấy");
+  if (unresolved) reasons.push("repo có lời gọi chưa phân giải (g_unresolved): có thể còn nơi gọi chưa thấy");
 
   if (bare.length) reasons.push(`repo chưa có đồ thị: ${bare.join(", ")}; nơi dùng ở đó chưa được tính`);
 
@@ -160,5 +161,23 @@ export function graphImpact(
     risk: riskOf({ direct: counts[0]!, flows: flows.length, modules: modules.length, total }),
     epistemic: { bound: reasons.length ? "lower" : "exact", reasons },
     staleness: staleness(db, p.id, state, opts.head),
+  };
+}
+
+/** Marks of the by-name answer given when graphImpact returned null: no graph behind it, so it is a lower bound. */
+export function noGraphMarks(db: Database, project: string, branch?: string, head?: string) {
+  const p = findProject(db, project);
+  if (!p) return null;
+  const all = selectStates(db, p, branch);
+  const bare = all.filter((s) => !hasGraph(db, s.submission_id)).map((s) => s.repo);
+  const values = [...new Set(all.map((s) => staleness(db, p.id, s, head)))];
+  return {
+    graph: "absent" as const,
+    reason: "chưa có đồ thị",
+    epistemic: {
+      bound: "lower" as const,
+      reasons: [bare.length ? `repo chưa có đồ thị: ${bare.join(", ")}` : "đích không có trong đồ thị của repo nào"],
+    },
+    staleness: (values.length === 1 ? values[0]! : "unknown") as GraphImpact["staleness"],
   };
 }

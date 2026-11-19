@@ -248,7 +248,7 @@ describe("graph impact", () => {
     const old = await plain.call("hub_impact", { project: "syn", target: "Target.Run" });
     expect(old.isError).toBe(false);
     expect(old.data.resolution).toBeDefined();
-    expect(old.data.epistemic).toBeUndefined();
+    expect(old.data.epistemic.bound).toBe("lower"); // S3-I1: was toBeUndefined; the fallback now declares itself a lower bound
     expect(old.data.levels[0]).toHaveProperty("endpoints");
 
     const graphed = syntheticHub({ index: { graph: synthGraph(3) } });
@@ -260,5 +260,32 @@ describe("graph impact", () => {
     expect(r.data.staleness).toBe("current");
     expect(r.data.levels[0].symbols).toHaveLength(3);
     expect(Buffer.byteLength(r.text)).toBeLessThanOrEqual(4096);
+  });
+  test("hub_impact fallback marks the answer as not graph-based", async () => {
+    const hub = syntheticHub({ index: {
+      symbols: [{ id: "T.cs#Target.Run", kind: "method", name: "Run", container: "Target", signature: "void Run()", attributes: [], loc: { file: "T.cs", line: 1 } }],
+    } });
+    const a = await hub.call("hub_impact", { project: "syn", target: "Target.Run" });
+    expect(a.isError).toBe(false);
+    expect(a.data.resolution).toBe("by-name");
+    expect(a.data.levels[0]).toHaveProperty("endpoints");
+    expect(a.data.graph).toBe("absent");
+    expect(a.data.reason).toBe("chưa có đồ thị");
+    expect(a.data.epistemic.bound).toBe("lower");
+    expect(a.data.epistemic.reasons[0]).toContain("repo chưa có đồ thị");
+    expect(a.data.staleness).toBe("unknown");
+    expect(Buffer.byteLength(a.text)).toBeLessThanOrEqual(4096);
+    const commit = (hub.db.query("SELECT \"commit\" AS c FROM submissions LIMIT 1").get() as { c: string }).c;
+    const b = await hub.call("hub_impact", { project: "syn", target: "Target.Run", head: commit });
+    expect(b.data.staleness).toBe("current");
+    expect(Buffer.byteLength(b.text)).toBeLessThanOrEqual(4096);
+  });
+
+  test("the unresolved reason is repo-wide and worded so; absent without g_unresolved rows", () => {
+    submit(his);
+    const r = impactOf(SERVICE);
+    expect(r.epistemic.reasons.some((x) => x.startsWith("repo có lời gọi chưa phân giải"))).toBe(true);
+    db.run("DELETE FROM g_unresolved");
+    expect(impactOf(SERVICE).epistemic.reasons.some((x) => x.includes("chưa phân giải"))).toBe(false);
   });
 });
