@@ -179,10 +179,11 @@ CREATE TABLE IF NOT EXISTS knowledge (
   kind TEXT NOT NULL CHECK (kind IN ('decision','convention','fact','guide')),
   title TEXT NOT NULL,
   body TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('active','superseded','retired')),
+  status TEXT NOT NULL CHECK (status IN ('active','superseded','retired','rejected')),
   superseded_by TEXT,
   agent TEXT,
   refs_json TEXT NOT NULL,
+  source_session INTEGER,
   UNIQUE (project_id, repo, key, version)
 );
 
@@ -200,6 +201,27 @@ CREATE TABLE IF NOT EXISTS feature_search (
 CREATE VIRTUAL TABLE IF NOT EXISTS feature_search_fts USING fts5(text, ${FTS_TOKENIZE});
 `;
 
+/**
+ * DBs created before the 'rejected' status and knowledge.source_session existed: a CHECK cannot be altered, so the table is
+ * rebuilt once (copying every row as it is); the column is added the same way as the others above.
+ */
+function migrateKnowledge(db: Database): void {
+  const sql = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'knowledge'").get() as { sql: string } | null)?.sql ?? "";
+  if (sql !== "" && !sql.includes("'rejected'")) {
+    const cols = (db.query("PRAGMA table_info(knowledge)").all() as { name: string }[]).map((c) => c.name).join(", ");
+    const next = sql.replace("'superseded','retired'", "'superseded','retired','rejected'").replace(/CREATE TABLE\s+(IF NOT EXISTS\s+)?"?knowledge"?/, "CREATE TABLE knowledge_new");
+    db.transaction(() => {
+      db.run("DROP TABLE IF EXISTS knowledge_new");
+      db.run(next);
+      db.run(`INSERT INTO knowledge_new(${cols}) SELECT ${cols} FROM knowledge`);
+      db.run("DROP TABLE knowledge");
+      db.run("ALTER TABLE knowledge_new RENAME TO knowledge");
+    }).immediate();
+  }
+  const cols = db.query("PRAGMA table_info(knowledge)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "source_session")) db.run("ALTER TABLE knowledge ADD COLUMN source_session INTEGER");
+}
+
 export function openDb(path: string): Database {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new Database(path, { create: true });
@@ -215,6 +237,7 @@ export function openDb(path: string): Database {
   // DBs created before work_notes.agent existed.
   const noteCols = db.query("PRAGMA table_info(work_notes)").all() as { name: string }[];
   if (!noteCols.some((c) => c.name === "agent")) db.run("ALTER TABLE work_notes ADD COLUMN agent TEXT");
+  migrateKnowledge(db);
   // Only knowledge chunks are indexed, so the index stays small and is built over `chunks` once; after the origin column exists.
   db.run("CREATE INDEX IF NOT EXISTS idx_chunks_knowledge ON chunks(submission_id) WHERE origin = 'knowledge'");
   // Items stored before their search text was written become searchable; nothing to do on a hub that is up to date.

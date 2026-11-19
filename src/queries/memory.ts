@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { extractFeatureCodes } from "../../engine/features.ts";
 import {
-  knowledgeBySubmission, knowledgeForFile, knowledgeLines,
+  knowledgeBySubmission, knowledgeForFile, knowledgeLines, knowledgeRejectedForFile,
   type KnowledgeFileLine, type KnowledgeKind, type KnowledgeLine, type RecalledKnowledge,
 } from "../knowledge.ts";
 import type { NoteRefs, NoteSections } from "../notes.ts";
@@ -261,7 +261,7 @@ export function fileHistory(db: Database, project: string, repo: string, path: s
     ).all(state.rsk, path) as Row[];
     features = [...new Set([...fromTable.map((f) => f.code as string), ...syms.map((s) => s.feature as string | null).filter((f): f is string => !!f)])];
   }
-  const knowledge = knowledgeForFile(db, p.id, repo, path, state);
+  const knowledge = [...knowledgeForFile(db, p.id, repo, path, state), ...knowledgeRejectedForFile(db, p.id, repo, path)];
   if (!notes.length && !knowledge.length && !commits.length && !features.length && !symbols.length) return empty("no_match");
   return { path, notes, knowledge, commits, features, symbols };
 }

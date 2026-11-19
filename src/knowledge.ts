@@ -13,11 +13,11 @@ export type KnowledgeRefs = { files: string[]; features: string[]; tickets: stri
 export type KnowledgeInput = {
   project: string; repo?: string; key?: string; kind: KnowledgeKind; title: string; body: string;
   refs?: { files?: string[]; features?: string[]; tickets?: string[] };
-  supersedes?: string; status?: "active" | "retired";
+  supersedes?: string; status?: "active" | "retired" | "rejected";
   /** Which agent wrote the item (`claude-code`, `codex`); informational only, never used to filter. */
   agent?: string;
 };
-export type KnowledgeStatus = "active" | "superseded" | "retired";
+export type KnowledgeStatus = "active" | "superseded" | "retired" | "rejected";
 export type KnowledgeView = {
   key: string; kind: KnowledgeKind; title: string; body: string; repo?: string; status: KnowledgeStatus; superseded_by?: string;
   version: number; updated_at: string; agent?: string; refs: KnowledgeRefs; source: Source;
@@ -91,7 +91,7 @@ function validate(raw: unknown): Checked {
   }
   const key = optionalKey(n, "key");
   const supersedes = optionalKey(n, "supersedes");
-  if (n.status !== undefined && n.status !== "active" && n.status !== "retired") throw invalid("status");
+  if (n.status !== undefined && n.status !== "active" && n.status !== "retired" && n.status !== "rejected") throw invalid("status");
   if (supersedes !== undefined && n.status !== undefined && n.status !== "active") throw invalid("status");
   const rawRefs = n.refs ?? {};
   if (typeof rawRefs !== "object" || Array.isArray(rawRefs)) throw invalid("refs");
@@ -123,7 +123,9 @@ function deriveKey(title: string): string {
  * line are redacted before anything is stored. Row, `note_refs` and payload file are written in one
  * transaction, so a refused write leaves nothing. Role: dev or admin.
  */
-export function putKnowledge(db: Database, dataDir: string, user: AuthUser, input: KnowledgeInput): { key: string; version: number; created: boolean } {
+export function putKnowledge(
+  db: Database, dataDir: string, user: AuthUser, input: KnowledgeInput, opts: { sourceSession?: number } = {},
+): { key: string; version: number; created: boolean } {
   requireRole(user, "dev", "admin");
   const k = validate(input);
   const project = findProject(db, k.project);
@@ -165,9 +167,9 @@ export function putKnowledge(db: Database, dataDir: string, user: AuthUser, inpu
       dropSearchableText(db, project.id, scope, key);
       if (k.supersedes) supersede(db, project.id, scope, k.supersedes, key);
       db.query(
-        `INSERT INTO knowledge(submission_id, project_id, repo, key, version, kind, title, body, status, superseded_by, agent, refs_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(submissionId, project.id, scope, key, version, k.kind, title, body, status, supersededBy, k.agent ?? null, JSON.stringify(refs));
+        `INSERT INTO knowledge(submission_id, project_id, repo, key, version, kind, title, body, status, superseded_by, agent, refs_json, source_session)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(submissionId, project.id, scope, key, version, k.kind, title, body, status, supersededBy, k.agent ?? null, JSON.stringify(refs), opts.sourceSession ?? null);
       const addRef = db.query("INSERT INTO note_refs(submission_id, repo, kind, value) VALUES (?, ?, ?, ?)");
       for (const [field, refKind] of Object.entries(REF_KINDS)) {
         for (const value of refs[field as keyof KnowledgeRefs]) addRef.run(submissionId, scope, refKind, value);
@@ -281,10 +283,15 @@ type ItemRow = { submission_id: number; repo: string; key: string; kind: Knowled
  * `?2` the repo; `where` adds conditions (it may use `?3`) and `tail` follows the ordering.
  */
 function activeItems(db: Database, projectId: number, repo: string, where: string, tail: string, ...params: (string | number)[]): ItemRow[] {
+  return itemsWithStatus("active", db, projectId, repo, where, tail, ...params);
+}
+
+/** `activeItems` for one status (a constant of this module, never user input). */
+function itemsWithStatus(status: KnowledgeStatus, db: Database, projectId: number, repo: string, where: string, tail: string, ...params: (string | number)[]): ItemRow[] {
   return db.query(
     `SELECT k.submission_id, k.repo, k.key, k.kind, k.title, k.body, k.refs_json, s.created_at
      FROM knowledge k JOIN submissions s ON s.id = k.submission_id
-     WHERE k.project_id = ?1 AND k.repo IN (?2, '') AND k.status = 'active'
+     WHERE k.project_id = ?1 AND k.repo IN (?2, '') AND k.status = '${status}'
        AND k.version = (SELECT max(m.version) FROM knowledge m WHERE m.project_id = k.project_id AND m.repo = k.repo AND m.key = k.key)
        ${where}
      ORDER BY k.repo = '', s.created_at DESC, s.id DESC ${tail}`,
@@ -344,3 +351,11 @@ export function knowledgeBySubmission(db: Database, projectId: number, repo: str
   return activeItems(db, projectId, repo, "AND k.submission_id IN (SELECT value FROM json_each(?3))", "", JSON.stringify(ids))
     .map((r) => ({ ...lineOf(r), body: r.body, files: () => fileRefs(r), stale: () => staleOf(db, state, r) }));
 }
+
+/** Rejected items that name `path` (approaches tried and given up), newest first, at most three, titles only: the caller labels them "tránh: …". */
+export function knowledgeRejectedForFile(db: Database, projectId: number, repo: string, path: string): KnowledgeFileLine[] {
+  const where = "AND k.submission_id IN (SELECT submission_id FROM note_refs WHERE repo IN (?2, '') AND kind = 'file' AND value = ?3)";
+  return itemsWithStatus("rejected", db, projectId, repo, where, "LIMIT ?4", path, MAX_AVOID_LINES)
+    .map((r) => ({ ...lineOf(r), title: `tránh: ${r.title}`, first_line: firstLineOf(r.body) }));
+}
+const MAX_AVOID_LINES = 3;

@@ -7,8 +7,10 @@ import { openDb } from "./db";
 import { backup, initLocal, restore } from "./local";
 import { listRepos } from "./repos";
 import { deleteSubmission } from "./submissions";
-import { createUser, revokeUser, type Role } from "./auth";
+import { createUser, revokeUser, type AuthUser, type Role } from "./auth";
 import { scrubToolLog } from "./toollog";
+import { acceptCandidate, listCandidates, rejectCandidate, type CandidateState } from "./candidates";
+import { KNOWLEDGE_KINDS, type KnowledgeKind } from "./knowledge";
 
 const USAGE = `hub-admin
   user add <name> --role ba|dev|admin
@@ -18,6 +20,9 @@ const USAGE = `hub-admin
   submission delete <id>
   project add <slug> <name> --default-branch <b>
   repo list
+  candidate list <project-slug> [--state pending|accepted|rejected]
+  candidate accept <id> --kind decision|convention|fact|guide --title <t>
+  candidate reject <id>
   log scrub [--dry-run]
   init [--owner <name>] [--port <n>]
   backup <file>
@@ -31,7 +36,7 @@ function fail(msg: string): never {
 const { positionals, values } = parseArgs({
   args: Bun.argv.slice(2),
   allowPositionals: true,
-  options: { role: { type: "string" }, "default-branch": { type: "string" }, owner: { type: "string" }, port: { type: "string" }, "dry-run": { type: "boolean" } },
+  options: { role: { type: "string" }, "default-branch": { type: "string" }, owner: { type: "string" }, port: { type: "string" }, kind: { type: "string" }, title: { type: "string" }, state: { type: "string" }, "dry-run": { type: "boolean" } },
 });
 
 const [group, action, ...rest] = positionals;
@@ -110,6 +115,28 @@ try {
     const r = deleteSubmission(db, process.env.CTXHUB_DATA ?? "./data", id);
     console.log(`deleted submission ${id} (${r.kind}, project ${r.project})`);
     if (r.clearedRepoState) console.log(`repo state cleared for ${row!.repo}@${row!.branch}; the next submission is treated as first`);
+  } else if (group === "candidate" && action === "list" && rest.length === 1) {
+    const project = db.query("SELECT id FROM projects WHERE slug = ?").get(rest[0]) as { id: number } | null;
+    if (!project) fail(`project ${rest[0]} không tồn tại`);
+    const state = values.state;
+    if (state !== undefined && state !== "pending" && state !== "accepted" && state !== "rejected") fail("--state phải là pending, accepted hoặc rejected");
+    for (const c of listCandidates(db, project.id, state as CandidateState | undefined)) {
+      console.log([c.id, c.state, c.repo, c.session_id, c.text.replace(/\s+/g, " ").slice(0, 120)].join("\t"));
+    }
+  } else if (group === "candidate" && (action === "accept" || action === "reject") && rest.length === 1) {
+    if (!/^\d+$/.test(rest[0])) fail("id phải là số nguyên");
+    const admin = db.query("SELECT id, name, role FROM users WHERE role = admin AND revoked_at IS NULL ORDER BY id LIMIT 1").get() as AuthUser | null;
+    if (!admin) fail("chưa có user admin để ghi tên người duyệt");
+    if (action === "reject") {
+      rejectCandidate(db, admin, Number(rest[0]));
+      console.log(`ứng viên ${rest[0]} đã bị từ chối`);
+    } else {
+      const kind = values.kind;
+      if (!kind || !(KNOWLEDGE_KINDS as readonly string[]).includes(kind)) fail("--kind phải là decision, convention, fact hoặc guide");
+      if (!values.title) fail("thiếu --title <t>");
+      const key = acceptCandidate(db, dataDir, admin, Number(rest[0]), kind as KnowledgeKind, values.title);
+      console.log(`ứng viên ${rest[0]} thành mục tri thức ${key}`);
+    }
   } else if (group === "repo" && action === "list" && rest.length === 0) {
     for (const r of listRepos(db)) console.log([r.project, r.repo, r.origin, r.conventions, r.default_branch].join("\t"));
   } else if (group === "log" && action === "scrub" && rest.length === 0) {

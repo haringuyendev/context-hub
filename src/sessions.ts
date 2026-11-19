@@ -9,6 +9,7 @@ import { HttpError, type AuthUser } from "./auth.ts";
 import { maskSessionText } from "./session-mask.ts";
 import { findProject } from "./queries/common.ts";
 import { logTool } from "./queries/history.ts";
+import { ensureCandidateSchema, noteReversal } from "./candidates.ts";
 
 export const DEFAULT_SESSION_DAYS = 365;
 /** Most records one request may carry; the plugin sends batches of at most this many. */
@@ -48,6 +49,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS session_record_fts USING fts5(text, tokenize=
 
 export function ensureSessionSchema(db: Database): void {
   db.exec(SCHEMA);
+  ensureCandidateSchema(db);
 }
 
 /** The retention window in days: `CTXHUB_SESSION_DAYS` when it is a positive number, else 365. */
@@ -180,6 +182,10 @@ export function ingestRecords(db: Database, user: AuthUser, body: RecordsBody, n
       if (res.changes === 0) continue;
       stored++;
       if (r.text) fts.run(Number(res.lastInsertRowid), r.text);
+      // A stored (masked) sentence of the human or the agent that undoes an approach becomes a candidate; a resent record never gets here.
+      if (r.text && (r.kind === "user" || r.kind === "conclusion")) {
+        noteReversal(db, { projectId: project.id, repo, sessionId: id, recordId: Number(res.lastInsertRowid), text: r.text, now: received });
+      }
     }
     return { stored, duplicates: rows.length - stored };
   }).immediate();

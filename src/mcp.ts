@@ -7,7 +7,8 @@ import { graphImpact, noGraphMarks } from "./queries/graph-impact.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
-import { putKnowledge, type KnowledgeInput } from "./knowledge.ts";
+import { acceptCandidate } from "./candidates.ts";
+import { putKnowledge, type KnowledgeInput, type KnowledgeKind, type KnowledgeRefs } from "./knowledge.ts";
 import { ingestCodeIndex, ingestDocument, ingestSessionNote } from "./ingest.ts";
 import { featureNames } from "./feature-search.ts";
 import { ingestWorkNote } from "./notes.ts";
@@ -437,7 +438,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
   tool(
     "hub_submit",
     "Chỉ dev/admin. kind \"code-index\": index_gz_base64, summary. kind \"session-note\": repo, branch, commit, text. "
-      + "kind \"knowledge\": mục tri thức (decision, convention, fact, guide); cùng key = phiên bản mới. "
+      + "kind \"knowledge\": mục tri thức (decision, convention, fact, guide); cùng key = phiên bản mới; from_candidate: id ứng viên. "
       + "Mật khẩu, khóa API bị che. Lỗi key_exists: đặt key rõ ràng.",
     {
       kind: z.enum(["code-index", "session-note", "knowledge"]),
@@ -448,6 +449,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
       branch: z.string().optional(),
       commit: z.string().optional(),
       text: z.string().optional(),
+      from_candidate: z.number().int().optional(),
       knowledge: z.object({
         repo: z.string().optional(),
         key: z.string().optional().describe("trống = từ tiêu đề"),
@@ -458,7 +460,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
           files: z.array(z.string()).optional(), features: z.array(z.string()).optional(), tickets: z.array(z.string()).optional(),
         }).optional(),
         supersedes: z.string().optional(),
-        status: z.enum(["active", "retired"]).optional(),
+        status: z.enum(["active", "retired", "rejected"]).optional(),
         agent: z.string().optional(),
       }).optional(),
     },
@@ -467,6 +469,13 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
       const a = args as Record<string, unknown>;
       if (args.kind === "knowledge") {
         const item = requireField<Record<string, unknown>>(a, "knowledge");
+        if (args.from_candidate !== undefined) {
+          const key = acceptCandidate(db, dataDir, user, args.from_candidate, item.kind as KnowledgeKind, item.title as string, {
+            body: item.body as string, key: item.key as string | undefined, status: item.status as "active" | "retired" | "rejected" | undefined,
+            refs: item.refs as Partial<KnowledgeRefs> | undefined, agent: item.agent as string | undefined,
+          });
+          return { key, from_candidate: args.from_candidate };
+        }
         return putKnowledge(db, dataDir, user, { ...item, project: args.project } as KnowledgeInput);
       }
       if (args.kind === "code-index") {
