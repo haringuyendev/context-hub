@@ -469,11 +469,11 @@ Lát 3: index code dạng đồ thị
 - Consumes: `GSymbol`, `GEdge`, `GRoute`, `GEntity`, `GFlow` (Task 20, 21).
 - Produces: `moduleOf(file: string, namespace?: string): string` (namespace C# nếu có, không thì thư mục cha); `computeFlows(g: { symbols: GSymbol[]; edges: GEdge[]; routes: GRoute[]; entities: GEntity[] }): GFlow[]`. Điểm vào: handler của route trước, rồi symbol có từ 3 callee trở lên và không ai gọi. Đi xuôi theo cạnh `calls` có `confidence: "high"`, sâu tối đa 10, rẽ nhánh tối đa 4, giữ chuỗi từ 3 bước, bỏ trùng. `kind`: `data` khi bước cuối có cạnh `uses_entity`, `http` khi bước cuối gọi `fetch`, `axios.*`, `HttpClient.*` hoặc `*Async` của `HttpClient` (nhận theo tên lời gọi thô), `queue` khi tên gọi chứa `publish`/`enqueue`/`send` trên một client hàng đợi, còn lại `leaf`. Thứ tự: `data`, `http`, `queue` trước `leaf`; xoay vòng giữa các điểm cuối để một hàm tiện ích không chiếm hết. `id` là băm ổn định của `entry` và `steps`.
 
-- [ ] **Step 1: Viết test thất bại**: `the prescription controller flow in mini-his runs from the endpoint handler to M02_Prescription and is a data flow`; `chains shorter than 3 steps are dropped`; `depth stops at 10 and branching at 4`; `a low-confidence edge is never followed`; `a cycle does not loop`; `one utility called everywhere does not take every slot`; `flow ids are stable across two runs`; `the module of a C# file is its namespace and of a TS file its folder`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-graph-flows.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine tests && git commit -m "feat(engine): precomputed flows and folder modules"`.
+- [x] **Step 1: Viết test thất bại**: `the prescription controller flow in mini-his runs from the endpoint handler to M02_Prescription and is a data flow`; `chains shorter than 3 steps are dropped`; `depth stops at 10 and branching at 4`; `a low-confidence edge is never followed`; `a cycle does not loop`; `one utility called everywhere does not take every slot`; `flow ids are stable across two runs`; `the module of a C# file is its namespace and of a TS file its folder`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-graph-flows.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine tests && git commit -m "feat(engine): precomputed flows and folder modules"`.
 
 ### Task 23: Hợp đồng HTTP của một repo
 
