@@ -2,7 +2,7 @@ import { closeSync, linkSync, mkdirSync, openSync, readdirSync, statSync, unlink
 import { dirname, join } from "node:path";
 import { hub } from "./hub.ts";
 import { gitQuick, type RepoContext } from "./repo.ts";
-import { flushRecords, newEpoch, type SessionRecord } from "./session-log.ts";
+import { flushRecords, mergePending, newEpoch, type SessionRecord } from "./session-log.ts";
 import type { WorkNoteInput } from "./types.ts";
 
 export type Journal = {
@@ -72,6 +72,7 @@ export function updateJournal(ctx: RepoContext, sessionId: string, change: (j: J
     const j = loadJournal(ctx, sessionId);
     if (!j) return null;
     j.file_hinted ??= []; // a journal written before this field existed
+    mergePending(ctx, j); // records hooks appended without the lock join the journal here
     change(j);
     saveJournal(ctx, j);
     return j;

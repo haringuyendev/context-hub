@@ -1,9 +1,8 @@
-import { appendFileSync, closeSync, fstatSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hubCall } from "./hub.ts";
-import { updateJournal, withLock, type Journal } from "./journal.ts";
-import { realPath, resolveRepoAnswer, rootOfDir, type RepoContext } from "./repo.ts";
-import { markUnknown, recentlyUnknown } from "./session-index.ts";
+import { safeSessionId, updateJournal, withLock, type Journal } from "./journal.ts";
+import { cachedContext, realPath, rootOfDir, type RepoContext } from "./repo.ts";
 
 export type RecordKind = "user" | "conclusion" | "command" | "edit" | "compaction";
 export type SourceLabel = "human" | "agent" | "tool" | "repo-note";
@@ -78,28 +77,72 @@ export function pushRecords(j: Journal, recs: SessionRecord[], ctx?: RepoContext
   j.records = all.slice(drop);
 }
 
-/** Never throws; the session's journal must exist (a hook that is not sure starts it first). */
+const sessionsDir = (ctx: RepoContext) => join(ctx.workdir, "sessions");
+const PENDING_SUFFIX = ".records.jsonl";
+const pendingFile = (ctx: RepoContext, sessionId: string) => join(sessionsDir(ctx), `${safeSessionId(sessionId)}${PENDING_SUFFIX}`);
+/** A session whose records nobody merges (no later prompt, edit or stop) stops growing its file here. */
+const MAX_PENDING_BYTES = 512 * 1024;
+
+/**
+ * Adds records to the session's append-only file `<sessions>/<id>.records.jsonl`: one `appendFileSync` (O_APPEND) per batch,
+ * no lock, so parallel hooks never wait on each other and never lose a record to a busy lock. The records join the journal
+ * (and get their `seq`) at the next locked update, see `mergePending`. Nothing happens for a session with no journal yet,
+ * and a failed append is skipped: a lost record must not break a hook. Never throws.
+ */
 export function appendRecords(ctx: RepoContext, sessionId: string, recs: SessionRecord[]): void {
   if (recs.length === 0) return;
-  try { updateJournal(ctx, sessionId, (j) => pushRecords(j, recs, ctx)); } catch { /* a lost record must not break a hook */ }
+  try {
+    const file = pendingFile(ctx, sessionId);
+    if (!existsSync(join(sessionsDir(ctx), `${safeSessionId(sessionId)}.json`))) return;
+    try { if (statSync(file).size > MAX_PENDING_BYTES) return; } catch { /* no file yet */ }
+    appendFileSync(file, recs.map((r) => JSON.stringify(r) + "\n").join(""));
+  } catch { /* a lost record must not break a hook */ }
 }
 
 /**
- * Records for the enrolled repo that holds `cwd`, into the journal the session already has there; nothing for a folder
- * the hub does not know (asked at most once in a while per session, like the tool hook) or when it cannot be reached.
+ * Moves the session's appended records into `j`. Call it only under the journal lock (`updateJournal` does), so the `seq`
+ * numbers `pushRecords` hands out come from one place at a time and stay increasing per journal epoch; they are assigned here,
+ * not at append time, because an append holds no lock and a counter file would need its own. The file is renamed aside
+ * before it is read, so a hook appending meanwhile starts a fresh file instead of writing into one that is about to go.
+ */
+export function mergePending(ctx: RepoContext, j: Journal): void {
+  const file = pendingFile(ctx, j.session_id);
+  const aside = `${file}.merging`;
+  try {
+    renameSync(file, aside);
+  } catch { return; } // nothing appended
+  try {
+    const recs: SessionRecord[] = [];
+    for (const line of readFileSync(aside, "utf8").split("\n")) {
+      if (line === "") continue;
+      try {
+        const r = JSON.parse(line);
+        if (r && typeof r.kind === "string" && typeof r.at === "string") recs.push(r as SessionRecord);
+      } catch { /* a half-written line */ }
+    }
+    pushRecords(j, recs, ctx);
+  } catch { /* unreadable: dropped */ } finally {
+    try { unlinkSync(aside); } catch { /* already gone */ }
+  }
+}
+
+/** Merges every session's appended records into its journal; for the flush, which must see them all. */
+function mergeAllPending(ctx: RepoContext): void {
+  let names: string[];
+  try { names = readdirSync(sessionsDir(ctx)).filter((n) => n.endsWith(PENDING_SUFFIX)); } catch { return; }
+  for (const n of names) updateJournal(ctx, n.slice(0, -PENDING_SUFFIX.length), () => {});
+}
+
+/**
+ * Records for the enrolled repo that holds `cwd`, appended to the journal the session already has there. Cheap by design,
+ * it runs on every shell command: the repo comes from the cache file alone (no git, no hub call), and a folder without a
+ * cache, or a session without a journal, gets nothing.
  */
 export async function recordAtCwd(cwd: string, sessionId: string, recs: SessionRecord[]): Promise<void> {
   if (recs.length === 0 || !cwd) return;
   const root = rootOfDir(realPath(cwd));
-  if (!root) return;
-  const now = new Date();
-  if (recentlyUnknown(sessionId, root, now)) return;
-  const { ctx, unknown } = await resolveRepoAnswer(root);
-  if (!ctx) {
-    if (unknown) markUnknown(sessionId, root, now);
-    return;
-  }
-  appendRecords(ctx, sessionId, recs); // a session with no journal yet (no start, prompt or edit seen) gets none from a command alone
+  const ctx = root ? cachedContext(root) : null;
+  if (ctx) appendRecords(ctx, sessionId, recs);
 }
 
 /** The last non-empty paragraph of `text`. */
@@ -243,6 +286,7 @@ function logSend(ctx: RepoContext, message: string): void {
  */
 export async function flushRecords(ctx: RepoContext, deadline = Date.now() + 2000): Promise<number> {
   const file = queueFile(ctx);
+  mergeAllPending(ctx); // appended records reach the queue before it is read
   const queued = readQueue(file);
   if (queued.length === 0) return 0;
   const groups = new Map<string, Queued[]>();

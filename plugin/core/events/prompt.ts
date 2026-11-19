@@ -23,7 +23,10 @@ export async function onPrompt(a: AgentAdapter, input: any): Promise<string | nu
   }
   const journal = loadJournal(ctx, sessionId) ?? (await startJournal(ctx, sessionId));
   const said = toRecord("user", { text: prompt });
-  if (said) appendRecords(ctx, sessionId, [said]); // before the recall: a silent hub still leaves the prompt in the log
+  if (said) { // before the recall: a silent hub still leaves the prompt in the log
+    appendRecords(ctx, sessionId, [said]);
+    updateJournal(ctx, sessionId, () => {}); // the prompt is the natural point to merge what shell hooks appended since the last one
+  }
   const found = await recall(ctx.cfg.project, ctx.cfg.repo, prompt, journal.injected);
   if (!found?.items?.length) return null;
   const text = await renderRecall(ctx, found.items);

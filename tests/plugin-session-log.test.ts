@@ -26,7 +26,11 @@ async function run(script: string, agent: string, input: unknown) {
 const stopHook = (input: unknown, agent = "claude-code") => run(STOP, agent, input);
 
 const journalPath = (id: string) => join(h.workdir, "sessions", `${id}.json`);
-const recordsOf = (id = "sess-a"): any[] => JSON.parse(readFileSync(journalPath(id), "utf8")).records ?? [];
+/** The journal's records after the appended ones are merged in, as the next locked update (or a flush) would. */
+const recordsOf = (id = "sess-a"): any[] => {
+  updateJournal({ workdir: h.workdir } as any, id, () => {});
+  return JSON.parse(readFileSync(journalPath(id), "utf8")).records ?? [];
+};
 
 // Claude Code shapes (docs/hook-contract.md)
 const tool = (cwd: string, tool_name: string, tool_input: unknown, tool_response: unknown = {}, hook_event_name = "PostToolUse", extra = {}) =>
@@ -171,15 +175,18 @@ describe("session log records", () => {
     const root = h.makeRepo();
     await h.runHook(h.sessionStart(root));
     const N = 12;
-    const code = `import { updateJournal } from "${join(ROOT, "plugin/core/journal.ts")}";
-      import { pushRecords, toRecord } from "${join(ROOT, "plugin/core/session-log.ts")}";
+    const code = `import { appendRecords, toRecord } from "${join(ROOT, "plugin/core/session-log.ts")}";
       const i = process.argv[1];
-      for (let k = 0; k < 3; k++) updateJournal({ workdir: process.env.W } as any, "sess-a", (j) => pushRecords(j, [toRecord("user", { text: "r" + i + "-" + k })!]));`;
+      for (let k = 0; k < 3; k++) appendRecords({ workdir: process.env.W } as any, "sess-a", [toRecord("user", { text: "r" + i + "-" + k })!]);`;
     const procs = Array.from({ length: N }, (_, i) =>
       Bun.spawn([process.execPath, "-e", code, String(i)], { env: { ...process.env, W: h.workdir }, stdout: "pipe", stderr: "pipe" }));
     await Promise.all(procs.map((p) => p.exited));
     const texts = recordsOf().map((r) => r.text);
     expect(new Set(texts).size).toBe(N * 3);
+    expect(recordsOf()).toHaveLength(N * 3); // merged once, not again
+    expect(existsSync(join(h.workdir, "sessions", "sess-a.records.jsonl"))).toBe(false);
+    const j = JSON.parse(readFileSync(journalPath("sess-a"), "utf8"));
+    expect(j.next_seq).toBe(N * 3);
   });
 
   test("the record caps hold: newest 300, about 256 KB of text, oldest dropped first", () => {
@@ -382,5 +389,57 @@ describe("shell, search and compaction events", () => {
       { kind: "compaction", label: "agent", text: "giữ lại việc in đơn", at: expect.any(String) },
       { kind: "compaction", label: "agent", text: "compaction: auto", at: expect.any(String) },
     ]);
+  });
+});
+
+describe("shell events stay cheap and truthful", () => {
+  test("a Bash PostToolUse with the hub down and a stale cache returns fast and makes no network request", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    const hits: string[] = [];
+    const fake = Bun.serve({ port: 0, fetch: async (req) => { hits.push(new URL(req.url).pathname); await Bun.sleep(3000); return new Response("{}", { status: 503 }); } });
+    try {
+      h.writeConfig(`http://127.0.0.1:${fake.port}`);
+      const cacheFile = join(h.workdir, "repo.json");
+      const cache = JSON.parse(readFileSync(cacheFile, "utf8"));
+      writeFileSync(cacheFile, JSON.stringify({ ...cache, fetched_at: "2020-01-01T00:00:00.000Z" })); // far past the freshness limit
+      const run = await h.runHook(tool(root, "Bash", { command: "bun test" }));
+      expect(run.code).toBe(0);
+      expect(run.ms).toBeLessThan(1000); // the old path waited out a 2 s hub call
+      expect(hits).toEqual([]);
+      for (const ev of [tool(root, "Bash", { command: "make" }, undefined, "PostToolUseFailure", { error: "Exit code 2" }),
+        { session_id: "sess-a", cwd: root, hook_event_name: "PreCompact", trigger: "auto" }]) await h.runHook(ev);
+      expect(hits).toEqual([]);
+      expect(recordsOf().map((r) => r.kind)).toEqual(["command", "command", "compaction"]);
+    } finally { fake.stop(true); }
+  });
+
+  test("a session with no journal gets no records file and no git work from a Bash event", async () => {
+    const root = h.makeRepo();
+    await h.runHook(tool(root, "Bash", { command: "ls" }));
+    expect(existsSync(join(h.workdir, "sessions"))).toBe(false);
+  });
+
+  test("an interrupted PostToolUseFailure Bash records the command without an exit code", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    await h.runHook(tool(root, "Bash", { command: "sleep 99" }, undefined, "PostToolUseFailure", { error: "Command interrupted", is_interrupt: true }));
+    expect(recordsOf()).toEqual([{ kind: "command", label: "tool", text: "sleep 99", at: expect.any(String) }]);
+  });
+
+  test("a Codex Bash PostToolUse carrying a heredoc patch records the command once and no second edit", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root), {}, undefined, "codex");
+    const command = "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: a.txt\n@@\n-init\n+x\n*** End Patch\nEOF";
+    const base = { session_id: "sess-a", cwd: root, tool_name: "Bash", tool_input: { command } };
+    await h.runHook({ ...base, hook_event_name: "PreToolUse" }, {}, undefined, "codex");
+    const before = JSON.parse(readFileSync(journalPath("sess-a"), "utf8"));
+    const edits = () => recordsOf().filter((r) => r.kind === "edit").length;
+    const editsBefore = edits();
+    const run = await h.runHook({ ...base, hook_event_name: "PostToolUse", tool_response: { output: "Exit code: 0" } }, {}, undefined, "codex");
+    expect(run.stdout).toBe("");
+    expect(edits()).toBe(editsBefore);
+    expect(JSON.parse(readFileSync(journalPath("sess-a"), "utf8")).edited).toEqual(before.edited);
+    expect(recordsOf().filter((r) => r.kind === "command").map((r) => r.text)).toEqual([command]);
   });
 });

@@ -112,8 +112,11 @@ const claudeCode: AgentAdapter = {
     if (!command) return null;
     const r = input?.tool_response;
     const code = [r?.exit_code, r?.exitCode].find((c) => Number.isInteger(c)) ?? exitCodeIn(input?.error) ?? exitCodeIn(r);
-    // PostToolUse runs only when the command succeeded; a failure arrives as PostToolUseFailure (its text may omit the code: still non-zero)
-    return { command, ...(code !== undefined ? { exit_code: code } : name === "PostToolUse" ? { exit_code: 0 } : { exit_code: 1 }) };
+    // PostToolUse runs only when the command succeeded; a failure arrives as PostToolUseFailure (its text may omit the code: still
+    // non-zero, except an interrupt, which has no exit code)
+    if (code !== undefined) return { command, exit_code: code };
+    if (name === "PostToolUse") return { command, exit_code: 0 };
+    return input?.is_interrupt === true ? { command } : { command, exit_code: 1 };
   },
   conclusion: finalAnswer,
   compaction: compactionText,
@@ -189,7 +192,7 @@ const codex: AgentAdapter = {
 
 // Antigravity CLI `agy` (docs/hook-contract.md, "Hợp đồng hook Antigravity CLI"): camelCase fields, no prompt or
 // session-end hook (the first `PreInvocation` of a user message stands for the prompt), and tool hooks cannot add context.
-// Only the three file tools whose `Path` was seen in a hook input are handled; a shell command is not journaled.
+// File hints and edits come from the three file tools whose `Path` was seen in a hook input; `run_command` only gives a command record.
 const AGY_TOOLS: Record<string, "read" | "edit"> = { read_file: "read", edit_file: "edit", write_file: "edit" };
 
 const antigravity: AgentAdapter = {
