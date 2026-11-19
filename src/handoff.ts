@@ -47,6 +47,8 @@ const MAX_ITEM_CHARS = 300;
 
 type Row = { kind: string; label: SourceLabel; text: string | null; file: string | null; exit_code: number | null };
 
+/** Newlines become spaces, so a request cannot put a line of its own into the packet. */
+const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 const clip = (s: string): string => (s.length > MAX_ITEM_CHARS ? `${s.slice(0, MAX_ITEM_CHARS - 1)}…` : s);
 const sentences = (s: string): string[] => s.split(/[.!?]+(?:\s+|$)|\n+/).map((x) => x.trim()).filter(Boolean);
 const wordRegex = (words: string[]): RegExp =>
@@ -104,8 +106,8 @@ export function buildHandoff(db: Database, sessionId: number, currentHead?: stri
     more: moreCall(s.id),
   };
   if (users.length) {
-    handoff.first_request = clip(users[0]!.text!);
-    handoff.last_request = clip(users[users.length - 1]!.text!);
+    handoff.first_request = clip(oneLine(users[0]!.text!));
+    handoff.last_request = clip(oneLine(users[users.length - 1]!.text!));
   }
   const last = commands[commands.length - 1];
   if (last) {
@@ -193,7 +195,9 @@ export function renderHandoff(h: Handoff, maxBytes = MAX_REPLY_BYTES): string {
     const title = "Lời cuối:";
     let room = maxBytes - used - bytes(title) - 1;
     for (const t of [...h.tail].reverse()) {
-      const line = `${LABEL_PREFIX[t.label]} ${t.text}`;
+      // only the first line of a record carries the label we wrote; a later line that starts with `[` is made a different character, so it cannot pass for a labelled record
+      const [first, ...more] = t.text.split("\n");
+      const line = [`${LABEL_PREFIX[t.label]} ${first}`, ...more.map((l) => (l.startsWith("[") ? `［${l.slice(1)}` : l))].join("\n");
       const cost = bytes(line) + 1;
       if (cost > room) break; // an older record never jumps over a newer one that did not fit
       tail.unshift(line);

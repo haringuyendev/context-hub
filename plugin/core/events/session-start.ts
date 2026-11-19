@@ -111,10 +111,13 @@ function handoffLabel(line: string): SourceLabel {
  */
 export function handoffLines(title: string, packet: string): FrameLine[] {
   let inTail = false;
+  let tailLabel: SourceLabel = "tool"; // the label of the tail record a continuation line belongs to
   return [title, ...packet.split(/\r?\n/)].map((text, i): FrameLine => {
-    if (i > 0 && text === "Lời cuối:") { inTail = true; return { label: "tool", text }; }
-    const own = inTail ? ownLabel(text) : null;
-    return own ?? { label: handoffLabel(text), text };
+    if (i > 0 && !inTail && text === "Lời cuối:") { inTail = true; return { label: "tool", text }; }
+    if (!inTail) return { label: handoffLabel(text), text };
+    const own = ownLabel(text);
+    if (own) tailLabel = own.label;
+    return own ?? { label: tailLabel, text };
   });
 }
 
