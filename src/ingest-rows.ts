@@ -102,7 +102,29 @@ export function isValidIndex(x: unknown): x is IndexJson {
   if (x.files === undefined) x.files = []; // indexes from engines before the file list
   if (!Array.isArray(x.files) || !x.files.every((f: unknown) => typeof f === "string")) return false;
   for (const spec of TABLES) if (!validList(x, spec.key, spec.required, spec.hasLoc)) return false;
+  if (Object.hasOwn(x, "graph") && x.graph !== undefined && !isValidGraph(x.graph)) return false;
   return validList(x, "docs", ["text"], true) && validList(x, "warnings", [], false);
+}
+
+const GRAPH_LISTS: Record<string, string[]> = {
+  files: ["path", "language", "hash"],
+  symbols: ["id", "kind", "name", "qualified", "file", "module"],
+  edges: ["src", "dst", "kind", "confidence", "reason"],
+  routes: ["verb", "path", "handler", "framework"],
+  entities: ["id", "name", "file"],
+  flows: ["id", "label", "entry", "terminal", "kind"],
+  unresolved: ["symbol", "cause"],
+  contracts: ["role", "verb", "path", "symbol"],
+};
+
+/** The optional code graph: every list present as an array of objects with its string fields; missing lists become []. */
+function isValidGraph(g: unknown): boolean {
+  if (!isObj(g)) return false;
+  for (const [key, required] of Object.entries(GRAPH_LISTS)) if (!validList(g, key, required, false)) return false;
+  const num = (r: Row, ...ks: string[]) => ks.every((k) => typeof r[k] === "number");
+  return g.symbols.every((r: Row) => num(r, "line", "end_line")) && g.entities.every((r: Row) => num(r, "line"))
+    && g.unresolved.every((r: Row) => num(r, "count"))
+    && g.flows.every((r: Row) => Array.isArray(r.steps) && r.steps.every((s: unknown) => typeof s === "string"));
 }
 
 function validList(x: Row, key: string, required: string[], hasLoc: boolean): boolean {

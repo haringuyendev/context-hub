@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { HttpError } from "./auth.ts";
+import { clearGraph, relinkContracts } from "./ingest-graph.ts";
 import { clearIndexRows } from "./ingest-rows.ts";
 import { rebuildFeatureSearch } from "./feature-search.ts";
 import { ensureKnowledgeChunks, latestFeatureRefs } from "./knowledge.ts";
@@ -39,11 +40,13 @@ export function deleteSubmission(
       clearIndexRows(db, rsk);
       db.query("DELETE FROM repo_state WHERE submission_id = ?").run(id);
     }
+    clearGraph(db, id);
     db.query("DELETE FROM work_notes WHERE submission_id = ?").run(id);
     const item = db.query("SELECT key FROM knowledge WHERE submission_id = ?").get(id) as { key: string } | null;
     db.query("DELETE FROM knowledge WHERE submission_id = ?").run(id);
     db.query("DELETE FROM note_refs WHERE submission_id = ?").run(id);
     db.query("DELETE FROM submissions WHERE id = ?").run(id);
+    relinkContracts(db, sub.project_id);
     // The version that is newest now may have lost its search text when the deleted one was written.
     if (item) {
       ensureKnowledgeChunks(db, { projectId: sub.project_id, scope: sub.repo, key: item.key });

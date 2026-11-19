@@ -8,6 +8,7 @@ import type { IndexJson } from "../engine/types.ts";
 import { HttpError, type AuthUser } from "./auth.ts";
 import { extractText } from "./documents.ts";
 import { rebuildFeatureSearch } from "./feature-search.ts";
+import { clearGraph, ingestGraph, relinkContracts } from "./ingest-graph.ts";
 import { clearIndexRows, insertPaths, isValidIndex, TABLES } from "./ingest-rows.ts";
 import { scanSecrets, SecretFoundError, throwIfSecrets } from "./secrets.ts";
 
@@ -115,12 +116,18 @@ function record(
   if (status === "stale") return { id, status };
 
   const touched = featureCodesOf(db, t);
+  const previous = db.query("SELECT submission_id FROM repo_state WHERE project_id = ? AND repo = ? AND branch = ?")
+    .get(t.projectId, t.repo, t.branch) as { submission_id: number } | null;
   replaceIndexRows(db, `${t.projectId}|${t.repo}|${t.branch}`, index);
   db.query(
     `INSERT INTO repo_state(project_id, repo, branch, submission_id, "commit", ancestors_json) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(project_id, repo, branch) DO UPDATE SET submission_id = excluded.submission_id, "commit" = excluded."commit",
        ancestors_json = excluded.ancestors_json, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
   ).run(t.projectId, t.repo, t.branch, id, index.commit, JSON.stringify(index.ancestors));
+  // The graph of the replaced submission goes; the new one is stored and the repos are linked again.
+  if (previous) clearGraph(db, previous.submission_id);
+  if (index.graph) ingestGraph(db, id, t.projectId, index.graph);
+  relinkContracts(db, t.projectId);
   replaceChunks(db, t, id, index, sub.summary);
   for (const f of index.features) touched.add(f.code);
   for (const d of index.docs) for (const code of d.features ?? []) touched.add(code);

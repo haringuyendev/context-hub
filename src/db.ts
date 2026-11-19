@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { ensureFeatureSearch } from "./feature-search.ts";
+import { ensureGraphSchema } from "./graph-db.ts";
 import { ensureKnowledgeChunks } from "./knowledge.ts";
 
 // Index tables: one row per IndexJson item; nested/array fields are JSON text (*_json).
@@ -204,6 +205,7 @@ export function openDb(path: string): Database {
   db.run("PRAGMA journal_mode=WAL");
   db.run("PRAGMA foreign_keys=ON");
   db.exec(SCHEMA);
+  ensureGraphSchema(db);
   // DBs created before chunks.origin existed: CREATE TABLE IF NOT EXISTS left the old shape.
   const chunkCols = db.query("PRAGMA table_info(chunks)").all() as { name: string }[];
   if (!chunkCols.some((c) => c.name === "origin")) {
