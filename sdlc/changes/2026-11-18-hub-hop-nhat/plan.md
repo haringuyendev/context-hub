@@ -536,11 +536,11 @@ Lát 3: index code dạng đồ thị
 - Consumes: bảng `g_*` (Task 25); `ftsTerms`, `splitIdentifier` (Task 7); `encodeRef`, `atOf` (Task 10); `pageItems` (Task 5).
 - Produces: `findFlows(db: Database, project: string, query: string, opts?: { repo?: string; branch?: string; cursor?: string }): { flows: { id: string; label: string; kind: GFlow["kind"]; repo: string; steps: { name: string; at: string; ref: string }[]; hits: number }[]; symbols: { name: string; at: string; ref: string }[]; graph: "present" | "absent" } | Empty`. Khớp từ khóa trên `g_symbol_fts`, rồi trả các luồng chứa symbol khớp, xếp theo tổng điểm khớp; symbol khớp không nằm trong luồng nào xếp ở `symbols`. Lần nộp chưa có đồ thị: `graph: "absent"` và lý do "chưa có đồ thị", không lỗi. Trả lời trong trần R8.
 
-- [ ] **Step 1: Viết test thất bại**: `"prescription" on mini-his returns the flow from the endpoint handler to M02_Prescription in one call`; `each step carries at and a ref that hub_get resolves`; `a symbol outside any flow is listed under symbols`; `a project without a graph answers with graph absent and a reason`; `the reply stays under 4096 bytes and pages with more`; `FTS special characters in the query do not break the search`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-flows.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: find flows by keyword"`.
+- [x] **Step 1: Viết test thất bại**: `"prescription" on mini-his returns the flow from the endpoint handler to M02_Prescription in one call`; `each step carries at and a ref that hub_get resolves`; `a symbol outside any flow is listed under symbols`; `a project without a graph answers with graph absent and a reason`; `the reply stays under 4096 bytes and pages with more`; `FTS special characters in the query do not break the search`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-flows.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: find flows by keyword"`.
 
 ### Task 27: `hub_impact` trên đồ thị
 
