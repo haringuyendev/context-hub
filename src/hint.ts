@@ -111,15 +111,34 @@ const PROGRAM_RUNNERS = new Set(["powershell", "pwsh", "sh", "bash", "zsh", "das
 const GIT_VALUE_OPTS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
 const hasShortFlag = (w: string, letters: string) => new RegExp(`^-[A-Za-z]*[${letters}][A-Za-z]*$`).test(w);
 
-function destructiveSegment(words: string[]): boolean {
+/** Options of a wrapper that take the next word as their value (`sudo -u postgres psql`). */
+const WRAPPER_VALUE_OPTS: Record<string, Set<string>> = {
+  sudo: new Set(["-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U"]), env: new Set(["-u", "-C", "-S"]), nice: new Set(["-n"]),
+  xargs: new Set(["-n", "-I", "-L", "-P", "-d", "-E", "-s", "-a"]),
+};
+/** Index of the command word of a segment: past env assignments, wrappers (sudo, env, time …) and their options. */
+function commandIndex(words: string[]): number {
   let i = 0;
   for (;;) {
     while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i]!)) i++;
     if (i < words.length && WRAPPERS.has(base(words[i]!))) {
+      const values = WRAPPER_VALUE_OPTS[base(words[i]!)];
       i++;
-      while (i < words.length && words[i]!.startsWith("-")) i++;
-    } else break;
+      while (i < words.length && words[i]!.startsWith("-")) i += values?.has(words[i]!) ? 2 : 1;
+    } else return i;
   }
+}
+const REMOTE_RUNNERS = new Set(["docker", "podman", "kubectl", "oc", "ssh", "nsenter"]);
+/** True when the segment runs a SQL client: as its command word, or behind docker/kubectl exec or ssh. */
+function runsSqlClient(words: string[]): boolean {
+  const i = commandIndex(words);
+  const cmd = base(words[i] ?? "").toLowerCase();
+  if (SQL_CLIENTS.has(cmd)) return true;
+  return REMOTE_RUNNERS.has(cmd) && words.slice(i + 1).some((w) => SQL_CLIENTS.has(base(w.trim().split(/\s+/)[0] ?? "").toLowerCase()));
+}
+
+function destructiveSegment(words: string[]): boolean {
+  const i = commandIndex(words);
   const cmd = base(words[i] ?? "").toLowerCase();
   const rest = words.slice(i + 1);
   if (cmd === "rm") return rest.some((w) => w === "--recursive" || hasShortFlag(w, "rR"));
@@ -151,7 +170,9 @@ export function isDestructive(text: string): boolean {
   if (/git (merge|push --force|push -f|reset --hard)|rm -r/.test(text)) return true;
   const segments = shellSegments(text);
   // SQL counts only when a SQL client runs it, not when the words sit in a grep pattern or a commit message
-  if (segments.some((seg) => SQL_CLIENTS.has(base(seg[0] ?? "").toLowerCase())) && SQL_DESTRUCTIVE.test(text)) return true;
+  if (segments.some(runsSqlClient) && SQL_DESTRUCTIVE.test(text)) return true;
+  // a script piped or redirected into a client (`cat x.sql | psql`, `mysql < x.sql`) cannot be read here: not offered
+  if (segments.some((seg, k) => runsSqlClient(seg) && (k > 0 || /<(?!\()/.test(text)))) return true;
   for (const seg of segments) {
     if (destructiveSegment(seg)) return true;
     // `bash -c "git push -f"`: the quoted program is a word of its own
