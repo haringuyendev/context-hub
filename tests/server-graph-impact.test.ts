@@ -178,7 +178,67 @@ describe("graph impact", () => {
     expect(impactOf(SERVICE).staleness).toBe("unknown");
     expect(impactOf(SERVICE, { head: "base" }).staleness).toBe("current");
     expect(impactOf(SERVICE, { head: "newer" }).staleness).toBe("behind");
-    expect(impactOf(SERVICE, { head: "elsewhere" }).staleness).toBe("diverged");
+    // A head the hub never received (local commits) is unknown, not diverged.
+    expect(impactOf(SERVICE, { head: "elsewhere" }).staleness).toBe("unknown");
+    // A known head whose ancestors lack the indexed commit has diverged.
+    submit({ ...his, branch: "other-line", commit: "side", ancestors: ["unrelated"] });
+    expect(impactOf(SERVICE, { head: "side" }).staleness).toBe("diverged");
+  });
+
+  test("a repo without a graph makes the answer a lower bound and is named", () => {
+    submit({ ...his, graph: synthGraph(2) });
+    const { graph: _drop, ...plain } = ts;
+    submit(plain as IndexJson);
+    const r = impactOf("Target.Run");
+    expect(r.counts).toEqual([2]);
+    expect(r.epistemic.bound).toBe("lower");
+    expect(r.epistemic.reasons.some((x) => x.includes(ts.repo))).toBe(true);
+  });
+
+  test("a target that lives only in a repo without a graph is left to the old answer", () => {
+    submit({ ...his, graph: synthGraph(2) });
+    const { graph: _drop, ...plain } = ts;
+    submit(plain as IndexJson);
+    expect(graphImpact(db, "his", "OrderService.create")).toBeNull();
+    expect(graphImpact(db, "his", "Nothing.Here")).toBeNull();
+  });
+
+  test("depth 0 is read as 1", () => {
+    submit({ ...his, graph: synthGraph(2) });
+    expect(impactOf("Target.Run", { depth: 0 }).counts).toEqual([2]);
+  });
+
+  test("a reply with three full levels, long names and every reason pages under 4096 bytes and covers each symbol once", async () => {
+    const long = (x: string) => `${x}_${"VeryLongSegment".repeat(4)}`;
+    const symbols: Graph["symbols"] = [{ id: "t.ts#Target", kind: "interface", name: "Target", qualified: "Target", file: "t.ts", line: 1, end_line: 2, module: "m0" }];
+    const edges: Graph["edges"] = [];
+    let prev = Array.from({ length: 1 }, () => "t.ts#Target");
+    for (let lv = 1; lv <= 3; lv++) {
+      const ids: string[] = [];
+      for (let i = 0; i < 30; i++) {
+        const id = `${long(`l${lv}`)}${i}.ts#${long(`C${lv}x${i}`)}.Go`;
+        ids.push(id);
+        symbols.push({ id, kind: "method", name: `Go${lv}x${i}`, qualified: `${long(`C${lv}x${i}`)}.Go`, file: id.split("#")[0]!, line: 1, end_line: 2, module: `m${i % 4}` });
+        edges.push({ src: id, dst: prev[lv === 1 ? 0 : i]!, kind: lv === 1 && i === 0 ? "injects" : "calls", confidence: "high", reason: "receiver-type" });
+      }
+      prev = ids;
+    }
+    const graph: Graph = { files: [], routes: [], entities: [], flows: [], contracts: [], symbols, edges, unresolved: [{ symbol: "t.ts#Target", cause: "external", count: 1 }] };
+    const { call } = syntheticHub({ index: { graph } });
+    const pages: { data: any; text: string }[] = [];
+    let next: { tool: string; args: object } | undefined = { tool: "hub_impact", args: { project: "syn", target: "Target" } };
+    while (next && pages.length < 100) {
+      const r = await call(next.tool, next.args);
+      expect(r.isError).toBe(false);
+      pages.push(r);
+      next = r.data.more;
+    }
+    expect(pages.length).toBeGreaterThan(1);
+    for (const pg of pages) expect(Buffer.byteLength(pg.text)).toBeLessThanOrEqual(4096);
+    expect(pages[0]!.data.epistemic.reasons).toHaveLength(3);
+    const ids = pages.flatMap((pg) => pg.data.levels.flatMap((l: { symbols: { ref: string }[] }) => l.symbols.map((x) => x.ref)));
+    expect(ids).toHaveLength(90);
+    expect(new Set(ids).size).toBe(90);
   });
 
   test("hub_impact falls back to the old answer for a submission without a graph", async () => {

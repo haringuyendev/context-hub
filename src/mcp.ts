@@ -3,7 +3,7 @@
  * the queries in queries.ts; write tools onto ingest.ts. Every call writes one `tool_log` row.
  */
 import type { Database } from "bun:sqlite";
-import { graphImpact, projectHasGraph } from "./queries/graph-impact.ts";
+import { graphImpact } from "./queries/graph-impact.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
@@ -288,24 +288,23 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     },
     ({ project: p, target, branch: b, depth, head, cursor }) => {
       const start = decodeCursor("hub_impact", cursor);
-      if (projectHasGraph(db, p, b)) {
-        const g = graphImpact(db, p, target, { branch: b, depth, head });
+      const g = graphImpact(db, p, target, { branch: b, depth, head });
+      if (g !== null) {
         if (isEmpty(g)) return g;
         const call = { tool: "hub_impact", args: { project: p, target, branch: b, depth, head } };
         if ("reason" in g) return pageObject({ reason: g.reason }, { candidates: g.candidates }, call, start);
+        // The sent shape is measured: level skeletons sit in the base and only the flat symbol keys are moved into them afterwards.
         const lists: Record<string, unknown[]> = {};
         for (const l of g.levels) lists[`${l.depth}.symbols`] = l.symbols;
         Object.assign(lists, { routes: g.routes, cross_repo: g.cross_repo, flows: g.flows, modules: g.modules });
-        const page = pageObject(
-          { target: g.target, counts: g.counts, risk: g.risk, epistemic: g.epistemic, staleness: g.staleness }, lists, call, start,
-        ) as Record<string, any>;
-        const { more, truncated } = page;
-        return {
+        const base = {
           target: g.target, resolution: "by-name" as const, counts: g.counts, risk: g.risk, epistemic: g.epistemic, staleness: g.staleness,
-          levels: g.levels.map((l) => ({ depth: l.depth, symbols: page[`${l.depth}.symbols`], truncated: l.truncated })),
-          flows: page.flows, modules: page.modules, routes: page.routes, cross_repo: page.cross_repo,
-          ...(more ? { more } : {}), ...(truncated ? { truncated } : {}),
+          levels: g.levels.map((l) => ({ depth: l.depth, symbols: [] as unknown[], truncated: l.truncated })),
         };
+        const page = pageObject(base, lists, call, start) as Record<string, any>;
+        const { levels, ...rest } = page;
+        for (const l of g.levels) delete rest[`${l.depth}.symbols`];
+        return { ...rest, levels: levels.map((l: { depth: number }) => ({ ...l, symbols: page[`${l.depth}.symbols`] })) };
       }
       const result = impact(db, p, target, b, depth);
       if (isEmpty(result)) return result;

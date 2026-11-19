@@ -33,20 +33,15 @@ export function riskOf(n: { direct: number; flows: number; modules: number; tota
   return "low";
 }
 
-/** True when the latest submission of any repo in scope carries a graph, so `graphImpact` can answer. */
-export function projectHasGraph(db: Database, project: string, branch?: string): boolean {
-  const p = findProject(db, project);
-  return !!p && selectStates(db, p, branch).some((s) => hasGraph(db, s.submission_id));
-}
-
 const json = (xs: string[]) => JSON.stringify(xs);
 
 function staleness(db: Database, projectId: number, state: RepoState, head?: string): GraphImpact["staleness"] {
   if (!head) return "unknown";
   if (head === state.commit) return "current";
-  // The hub only knows a head it was sent: behind when that submission lists the indexed commit among its ancestors.
+  // A head the hub never received (local commits) says nothing: unknown. A known head is behind-of when its ancestors hold the indexed commit.
   const known = db.query(`SELECT ancestors_json FROM submissions WHERE project_id = ? AND repo = ? AND "commit" = ?`)
     .all(projectId, state.repo, head) as { ancestors_json: string }[];
+  if (!known.length) return "unknown";
   return known.some((k) => (JSON.parse(k.ancestors_json) as string[]).includes(state.commit)) ? "behind" : "diverged";
 }
 
@@ -54,15 +49,18 @@ function staleness(db: Database, projectId: number, state: RepoState, head?: str
  * Who is affected if `target` changes, read from the code graph of the latest submission of each repo:
  * callers, importers, subclasses, implementers and injectors level by level (visited set, 30 symbols per
  * level), the flows, modules and routes they touch, and the consumers in other repos linked to a
- * provider route that was reached. A class or interface stands for itself and its members.
+ * provider route that was reached. Returns null when the target does not resolve in a submission with a graph,
+ * so the caller can give the old answer; repos in scope without a graph make the answer a lower bound. A class or interface stands for itself and its members.
  */
 export function graphImpact(
   db: Database, project: string, target: string, opts: { branch?: string; depth?: number; head?: string } = {},
-): GraphImpact | GraphAmbiguous | Empty {
+): GraphImpact | GraphAmbiguous | Empty | null {
   const p = findProject(db, project);
   if (!p) return empty("project_not_found");
-  const states = selectStates(db, p, opts.branch).filter((s) => hasGraph(db, s.submission_id));
-  if (!states.length) return empty("no_graph");
+  const all = selectStates(db, p, opts.branch);
+  const states = all.filter((s) => hasGraph(db, s.submission_id));
+  const bare = all.filter((s) => !states.includes(s)).map((s) => s.repo);
+  if (!states.length) return null;
 
   const hits: { state: RepoState; row: Row }[] = [];
   const dot = target.lastIndexOf(".");
@@ -75,7 +73,7 @@ export function graphImpact(
   }
   const exactHits = hits.filter((h) => h.row.qualified === target);
   const found = exactHits.length ? exactHits : hits;
-  if (!found.length) return empty("symbol_not_found");
+  if (!found.length) return null;
   if (found.length > 1) return { candidates: found.map((h) => stepOf(h.state, h.row)), reason: "ambiguous" };
   const { state, row: root } = found[0]!;
   const sub = state.submission_id;
@@ -91,7 +89,7 @@ export function graphImpact(
   );
   const symbolQuery = db.query(`SELECT * FROM g_symbol WHERE submission_id = ?1 AND sym_id IN (SELECT value FROM json_each(?2))`);
 
-  const maxDepth = opts.depth ?? DEFAULT_DEPTH;
+  const maxDepth = Math.max(1, opts.depth ?? DEFAULT_DEPTH);
   const levels: GraphImpact["levels"] = [];
   const counts: number[] = [];
   const affected: Row[] = [];
@@ -130,7 +128,7 @@ export function graphImpact(
   const linked = db.query(
     `SELECT p.verb, p.path, cs.repo, cs.branch, cs.id AS sub, cc.symbol FROM g_contract p
        JOIN g_link l ON l.provider_contract_id = p.id JOIN g_contract cc ON cc.id = l.consumer_contract_id
-       JOIN submissions cs ON cs.id = cc.submission_id
+       JOIN submissions cs ON cs.id = cc.submission_id JOIN repo_state crs ON crs.submission_id = cs.id
      WHERE p.submission_id = ?1 AND p.role = 'provider' AND p.symbol IN (SELECT value FROM json_each(?2))`,
   ).all(sub, touched) as Row[];
   const best = new Map<string, Row>();
@@ -153,6 +151,8 @@ export function graphImpact(
   ).get(sub, seedJson)) reasons.push("đích có cạnh injects: nơi dùng qua DI có thể thiếu");
   const unresolved = states.some((s) => db.query("SELECT 1 FROM g_unresolved WHERE submission_id = ? LIMIT 1").get(s.submission_id));
   if (unresolved) reasons.push("project có lời gọi chưa phân giải (g_unresolved): có thể còn nơi gọi chưa thấy");
+
+  if (bare.length) reasons.push(`repo chưa có đồ thị: ${bare.join(", ")}; nơi dùng ở đó chưa được tính`);
 
   const total = counts.reduce((a, b) => a + b, 0);
   return {
