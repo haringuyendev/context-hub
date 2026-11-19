@@ -118,3 +118,4 @@ links: {}
 - Hai cho đổi khẳng định matcher và khung/nhãn (ee8c49b). Task 39 xong (99ce47e). Nối matcher Task 29: e0f4282, 5ab125d, a2704e5; còn mất bản ghi hiếm khi gộp (test chịu tải ~1/15) → vòng 3 đổi thiết kế mỗi lô một file, đang chạy.
 - Nối matcher vòng 3 (3fe0222): mỗi lô bản ghi một file, chịu tải 25/25 không mất. Vòng 4 (Opus) đang chạy: trần 500 file chờ mỗi phiên, đếm bản ghi bị bỏ.
 - Nối matcher Task 29 xong sau 4 vòng (8e67c6f; trần 500 file chờ, đếm bản ghi bỏ). Task 34 đang chạy với phép đổi khẳng định của Hai.
+- Task 34: khung <hub-data>, nhãn nguồn, cổng liên quan, không lặp đã viết (chưa commit); 2 khẳng định cùng loại ngoài danh sách (plugin-multi-repo.test.ts:314, plugin-repo.test.ts:538) em quyết cho đổi, báo Hai. Rủi ro: cổng liên quan nới cho từ có chữ số.
