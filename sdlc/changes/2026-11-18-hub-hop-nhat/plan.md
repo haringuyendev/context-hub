@@ -727,11 +727,11 @@ Lát 4: dẫn agent tới hub
 - Consumes: bảng `g_*` (Task 25); `frameBlock` (Task 34).
 - Produces: `searchTerm(command: string): string | null` (lấy mẫu tìm từ `grep`, `rg`, `git grep`, `find -name`; bỏ cờ; mẫu là biểu thức chính quy thì lấy phần chữ dài nhất từ 3 ký tự); `hintForName(db, user, q: { project: string; repo: string; name: string }): { name: string; callers: string[]; callees: string[]; flows: string[] } | null` (mỗi danh sách tối đa 5, dạng `tên (file:dòng)`); `GET /api/hint?kind=name&project&repo&q` trả kết quả đó, bearer như `/mcp`; `onSearch(a: AgentAdapter, input: any): Promise<string | null>` gọi hub với hạn 150 ms, không khớp hoặc quá hạn thì trả `null`; khối trả về ≤ 1.024 byte, bọc khung.
 
-- [ ] **Step 1: Viết test thất bại**: `searchTerm reads the pattern of grep, rg, git grep and find -name`; `a regex pattern yields its longest literal part`; `hint for a symbol name lists callers, callees and flows with file and line`; `an unknown name returns null`; `the hint endpoint needs a token`; `a Grep for CUPrescription adds a framed block under 1024 bytes`; `a search for a name not in the index adds nothing`; `a hub slower than 150 ms adds nothing and the hook still returns in time`; `the hook never changes or blocks the agent's command`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-hint.test.ts tests/plugin-search-hint.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit && bun test tests/plugin-latency.test.ts`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src plugin tests && git commit -m "feat: index lines next to the agent's own search"`.
+- [x] **Step 1: Viết test thất bại**: `searchTerm reads the pattern of grep, rg, git grep and find -name`; `a regex pattern yields its longest literal part`; `hint for a symbol name lists callers, callees and flows with file and line`; `an unknown name returns null`; `the hint endpoint needs a token`; `a Grep for CUPrescription adds a framed block under 1024 bytes`; `a search for a name not in the index adds nothing`; `a hub slower than 150 ms adds nothing and the hook still returns in time`; `the hook never changes or blocks the agent's command`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-hint.test.ts tests/plugin-search-hint.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit && bun test tests/plugin-latency.test.ts`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src plugin tests && git commit -m "feat: index lines next to the agent's own search"`.
 
 ### Task 38: Dòng tại điểm hành động
 
