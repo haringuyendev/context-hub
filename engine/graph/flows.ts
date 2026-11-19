@@ -43,6 +43,7 @@ function isHttp(c: FlowRawCall): boolean {
   if (/^(window|globalThis|self)\.fetch$/.test(full)) return true;
   if (/^axios(\.|$)/.test(full)) return true;
   if (c.receiverType && /^HttpClient\b/.test(c.receiverType)) return true;
+  if (c.receiver && /httpclient/i.test(c.receiver) && /Async$/.test(c.callee)) return true;
   return /^HttpClient\./.test(full);
 }
 
@@ -118,11 +119,13 @@ function pickPaths(entry: string, callees: Map<string, string[]>, kind: (termina
   let budget = VISIT_BUDGET;
   const walk = (node: string): void => {
     if (budget-- <= 0) return;
-    const next = (callees.get(node) ?? []).filter((c) => !onPath.has(c)).slice(0, MAX_BRANCH);
-    if (next.length === 0 || path.length >= MAX_DEPTH) {
-      if (path.length >= MIN_STEPS) found.push([...path]);
-      return;
-    }
+    const open = (callees.get(node) ?? []).filter((c) => !onPath.has(c));
+    // callees that touch data/http/queue directly come first, so the branch cap never drops them
+    const next = [...open.filter((c) => kind(c) !== "leaf"), ...open.filter((c) => kind(c) === "leaf")].slice(0, MAX_BRANCH);
+    const end = next.length === 0 || path.length >= MAX_DEPTH;
+    // a data/http/queue step ends a chain of its own even when the walk goes on past it
+    if ((end || kind(node) !== "leaf") && path.length >= MIN_STEPS) found.push([...path]);
+    if (end) return;
     for (const c of next) {
       path.push(c);
       onPath.add(c);

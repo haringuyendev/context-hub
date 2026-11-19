@@ -184,6 +184,33 @@ describe("computeFlows", () => {
     expect(new Set(first.map((f) => f.id)).size).toBe(first.length);
     expect(first[0]!.id).toMatch(/^[0-9a-f]{12}$/);
   });
+
+  const usesEntity = (n: string): GEdge => ({ src: id(n), dst: "e.ts#Ent", kind: "uses_entity", confidence: "high", reason: "same-file" });
+
+  test("a data step that calls further on still gets a data flow", () => {
+    const edges = [call("ctl", "handler"), call("handler", "save"), call("save", "toEntity"), usesEntity("save")];
+    const flows = computeFlows(graphOf(edges, ["ctl"]));
+    const data = flows.find((f) => f.kind === "data");
+    expect(data).toBeDefined();
+    expect(names(data!.steps)).toEqual(["ctl", "handler", "save"]);
+    expect(flows.some((f) => names(f.steps).join() === "ctl,handler,save,toEntity" && f.kind === "leaf")).toBe(true);
+  });
+
+  test("the branch cap ranks data, http and queue callees ahead of alphabetical order", () => {
+    const edges = ["audit", "cache", "log", "map", "repoSave"].flatMap((c) => [call("h", c), call(c, `${c}X`)]);
+    const flows = computeFlows(graphOf([call("ctl", "h"), ...edges, usesEntity("repoSave")], ["ctl"]));
+    const second = new Set(flows.map((f) => names(f.steps)[2]));
+    expect(second.has("repoSave")).toBe(true);
+    expect(second.size).toBe(4);
+    expect(flows.find((f) => names(f.steps)[2] === "repoSave" && f.kind === "data")).toBeDefined();
+  });
+
+  test("an _httpClient.GetAsync call without a receiver type is http", () => {
+    const flows = computeFlows(
+      graphOf([call("a", "b"), call("b", "c")], ["a"], { rawCalls: [{ from: id("c"), callee: "GetAsync", receiver: "_httpClient" }] }),
+    );
+    expect(flows.map((f) => f.kind)).toEqual(["http"]);
+  });
 });
 
 describe("moduleOf", () => {
