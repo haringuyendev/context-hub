@@ -183,6 +183,45 @@ describe("session records on the hub", () => {
     expect(await res.json()).toMatchObject({ stored: 3, rejected: 0 });
   });
 
+  test("every adversarial family masks a 16,384-character window in under 100 ms", async () => {
+    const fill = (s: string) => s.repeat(Math.ceil(16_384 / s.length)).slice(0, 16_384);
+    const inputs = [
+      fill("Server=a;"), fill("Server=;"), ("Host=".repeat(3000) + ";".repeat(1000)).slice(0, 16_384), fill("Server="),
+      "mysql " + fill("-p"), fill("a://"), fill("password="), fill("eyJ"), fill("eyJa."), fill("QUJD+/"),
+      fill("-----BEGIN RSA PRIVATE KEY-----"), fill("Data Source=x;Pwd"), fill("password is "), fill("Bearer "),
+    ];
+    for (const input of inputs) {
+      const started = performance.now();
+      maskSessionText(input);
+      expect(performance.now() - started).toBeLessThan(100);
+    }
+    const h = hub();
+    const started = performance.now();
+    const res = await h.send(h.dev, "POST", "/api/session/records", batch(
+      inputs.slice(0, 10).map((t, i) => rec(i + 1, { text: t })),
+    ));
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(await res.json()).toMatchObject({ stored: 10, rejected: 0 });
+  });
+
+  test("a secret cut at the 16,384 mask window edge leaves no fragment", async () => {
+    const h = hub();
+    const secret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYzEXAMPLEKY";
+    const head = "sk-" + "A".repeat(8997) + " ";
+    const text = head + "b".repeat(16_345 - head.length) + secret + " tail".repeat(100);
+    expect(text.indexOf(secret)).toBe(16_345);
+    await h.send(h.dev, "POST", "/api/session/records", batch([rec(1, { text })]));
+    const stored = (h.db.query("SELECT text FROM session_record").get() as any).text as string;
+    for (let i = 0; i + 8 <= secret.length; i++) expect(stored).not.toContain(secret.slice(i, i + 8));
+    expect(stored.replace(/\[ctxhub: redacted [a-z_]+\]/g, "")).not.toContain("[ctxhub");
+  });
+
+  test("the bounded connection-string rule still masks SQL Server strings", () => {
+    const out = maskSessionText("conn Data Source=db;Initial Catalog=his;Pwd=Zq81secret; and Host=h;Port=5432;Password=Ab12cd");
+    expect(out).not.toContain("Zq81");
+    expect(out).not.toContain("Ab12");
+  });
+
   test("a cut that lands inside a marker leaves no partial marker", async () => {
     const h = hub();
     const marker = "[ctxhub: redacted password_assign]";

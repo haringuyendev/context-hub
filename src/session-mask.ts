@@ -41,12 +41,21 @@ const SPANS: Span[] = [
   },
   // "password is X", "mật khẩu là X", "token: X", "secret to X": the word after the verb goes
   { name: "password_prose", re: /(?<![A-Za-z0-9_])(?:password|passwd|pwd|mật khẩu|token|secret)(?:\s+(?:is|to|là)\s+|\s*[=:]\s*)["'`]?([^\s"'`,;]{3,})/gi, groups: [1] },
-  // the engine's rules (password=..., connection string, bearer, AWS access key id), minus its "example" skip
-  ...RULES.filter((r) => r.name !== "private_key").map((r): Span => ({ name: r.name, re: r.re, accept: r.accept })),
+  // ADO.NET connection string. The engine's rule (/(Server|Data Source|Host)=.*;.*(Password|Pwd)=/) is cubic on text
+  // such as "Server=a;" repeated (35-54 s on 16k chars); this bounded form is linear (each start does bounded work) and
+  // also takes the password value. The engine keeps its own rule, so code indexing does not change.
+  { name: "connection_string", re: /(?:Server|Data Source|Host)=[^;\n]{0,512};[^\n]{0,1024}?(?:Password|Pwd)=[^;\n]{0,256}/g },
+  // the engine's other rules (password=..., bearer, AWS access key id), minus its "example" skip. Audited for
+  // backtracking: each has one unbounded run after a fixed prefix and a match consumes that run, so all are linear.
+  ...RULES.filter((r) => r.name !== "private_key" && r.name !== "connection_string").map((r): Span => ({ name: r.name, re: r.re, accept: r.accept })),
 ];
 
-/** `text` with every secret value replaced by `[ctxhub: redacted <rule>]`. */
-export function maskSessionText(text: string): string {
+/**
+ * `text` with every secret value replaced by `[ctxhub: redacted <rule>]`. With `keepBefore`, the output holds only what
+ * comes from `text[0, keepBefore)`: rules still see the whole text, a span that starts before `keepBefore` becomes its
+ * marker, and nothing of `text` at or after `keepBefore` is emitted.
+ */
+export function maskSessionText(text: string, keepBefore = text.length): string {
   const found: { start: number; end: number; name: string }[] = [];
   for (const { name, re, groups, accept, when } of SPANS) {
     if (when && !when(text)) continue;
@@ -64,15 +73,16 @@ export function maskSessionText(text: string): string {
       if (end > start) found.push({ start, end, name });
     }
   }
-  if (found.length === 0) return text;
+  if (found.length === 0) return text.slice(0, keepBefore);
   found.sort((a, b) => a.start - b.start || b.end - a.end);
   let out = "", pos = 0;
   for (let i = 0; i < found.length;) {
     const { start, name } = found[i]!;
+    if (start >= keepBefore) break;
     let end = found[i]!.end;
     for (i++; i < found.length && found[i]!.start < end; i++) end = Math.max(end, found[i]!.end); // overlapping spans become one
     out += text.slice(pos, start) + redactionMarker(name);
     pos = end;
   }
-  return out + text.slice(pos);
+  return out + text.slice(pos, Math.max(pos, keepBefore));
 }

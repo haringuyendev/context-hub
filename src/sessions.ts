@@ -74,9 +74,19 @@ export function purgeExpired(db: Database, now: Date, days = DEFAULT_SESSION_DAY
 
 /** Masking looks at no more than this many characters (its rules are not linear on adversarial text); the rest is not kept anyway. */
 const MASK_WINDOW_CHARS = 16_384;
-/** Masks the first window of `s`, then cuts to `max`; a cut that lands inside a marker goes before the marker. */
+/** Raw characters at the end of a cut window that are never stored: a secret cut at the window edge may not match there. */
+const MASK_EDGE_CHARS = 512;
+/**
+ * Masks the first window of `s`, then cuts to `max`; a cut that lands inside a marker goes before the marker.
+ * When `s` is longer than the window, the output holds nothing from raw positions >= window - 512. Why this is safe:
+ * every raw character emitted lies before that edge, and all rules ran on the whole window, so any secret that starts
+ * before the edge was seen with at least 512 following characters (more than any rule needs to recognise it) and is
+ * a marker; a secret that starts at or after the edge is dropped whole. Masking first and cutting the masked text to
+ * 8,000 cannot do this, because markers shrink text and pull the cut window edge into the stored part.
+ */
 function maskAndCut(s: string, max: number): string {
-  const masked = maskSessionText(s.slice(0, MASK_WINDOW_CHARS));
+  const window = s.slice(0, MASK_WINDOW_CHARS);
+  const masked = maskSessionText(window, s.length > MASK_WINDOW_CHARS ? MASK_WINDOW_CHARS - MASK_EDGE_CHARS : window.length);
   if (masked.length <= max) return masked;
   const cut = masked.slice(0, max);
   const open = cut.lastIndexOf("[ctxhub:");
