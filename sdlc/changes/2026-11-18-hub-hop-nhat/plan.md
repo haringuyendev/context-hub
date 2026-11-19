@@ -485,11 +485,11 @@ Lát 3: index code dạng đồ thị
 - Consumes: `GRoute`, `GContract` (Task 20, 21).
 - Produces: `extractContracts(ctx: { routes: GRoute[]; symbols: GSymbol[]; parsed: Map<string, ParseResult | TsParseResult>; read: (f: string) => string }): GContract[]`. Provider: mỗi route. Consumer: lời gọi `fetch`, `axios.<verb>`, `HttpClient.<Verb>Async`, `GetAsync/PostAsync…` có URL là chuỗi hằng, hoặc hằng địa chỉ gốc khai báo trong cùng file nối với chuỗi hằng đường dẫn; giá trị lấy từ cấu hình hay biến môi trường thì bỏ. Đường dẫn chuẩn hóa như Task 21, bỏ phần scheme và host.
 
-- [ ] **Step 1: Viết test thất bại**: `every route becomes a provider contract`; `his-client in mini-web is a consumer of POST /api/m02f00720/cuprescription`; `a base URL constant in the same file is joined to the path`; `a URL from process.env or configuration is dropped`; `a C# HttpClient PostAsync with a constant path is a consumer`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-graph-contracts.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add engine tests && git commit -m "feat(engine): provider and consumer HTTP contracts"`.
+- [x] **Step 1: Viết test thất bại**: `every route becomes a provider contract`; `his-client in mini-web is a consumer of POST /api/m02f00720/cuprescription`; `a base URL constant in the same file is joined to the path`; `a URL from process.env or configuration is dropped`; `a C# HttpClient PostAsync with a constant path is a consumer`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-graph-contracts.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add engine tests && git commit -m "feat(engine): provider and consumer HTTP contracts"`.
 
 ### Task 24: Ráp đồ thị vào index và index lại theo phần
 
