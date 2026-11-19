@@ -642,11 +642,11 @@ Lát 2: sổ phiên và gói chuyển giao
 - Consumes: `GET /api/handoff` (Task 31); `renderState` hiện có. Gói chưa được bọc khung ở task này; Task 34 bọc mọi khối, kể cả gói.
 - Produces: khối trạng thái mở phiên chứa gói chuyển giao của phiên trước ở cùng repo–nhánh, mỗi phiên nhận đúng một lần; sau sự kiện nén ngữ cảnh (Claude Code: `SessionStart` có `source: "compact"`; agent khác: sự kiện tương ứng nếu có) gói của chính phiên đó được đưa lại đúng một lần. Tổng khối trạng thái vẫn ≤ 4.096 byte: gói chiếm tối đa 2.048 byte, phần còn lại cho trạng thái hiện có; gói dài hơn được cắt ở ranh giới bản ghi bằng `renderHandoff`.
 
-- [ ] **Step 1: Viết test thất bại**: `a new Claude Code session gets the previous session's packet once`; `a Codex session after a Claude Code session gets the same packet`; `after compaction the session's own packet comes back once`; `a second prompt in the same session does not repeat it`; `the state block stays under 4096 bytes with a long packet`; `with the hub down the session starts with no error and no packet`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-handoff.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit && bun test tests/plugin-latency.test.ts`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): hand the previous session over at start and after compaction"`.
+- [x] **Step 1: Viết test thất bại**: `a new Claude Code session gets the previous session's packet once`; `a Codex session after a Claude Code session gets the same packet`; `after compaction the session's own packet comes back once`; `a second prompt in the same session does not repeat it`; `the state block stays under 4096 bytes with a long packet`; `with the hub down the session starts with no error and no packet`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-handoff.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit && bun test tests/plugin-latency.test.ts`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin tests && git commit -m "feat(plugin): hand the previous session over at start and after compaction"`.
 
 ### Task 33: Tri thức phủ định
 
