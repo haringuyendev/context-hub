@@ -3,7 +3,7 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: build
-next: Task 29 nối matcher vòng sửa 3 (mỗi lô bản ghi một file) rồi Task 34, 35, 37, 38, 41, 42; Task 18 và 43 cần máy và tài khoản Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
+next: Task 29 nối matcher vòng sửa 4 (trần 500 file chờ, đếm bản ghi bỏ) rồi Task 34, 35, 37, 38, 41, 42; Task 18 và 43 cần máy và tài khoản Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
 blocked_by:
 test_lock: false
 approvals:
@@ -116,3 +116,4 @@ links: {}
 - Task 33 xong (bfd42a5). Task 34 chặn: khung <hub-data> và nhãn nguồn làm đỏ khẳng định cũ, đã hỏi Hai. Đổi thứ tự: Task 36 xong (5fa7a61, tool hub), Task 40 xong (d06d647, phiên giả cho bộ đo), Task 39 (538374d) đang vòng sửa 1 (saved_ratio thổi phồng khi lật trang, reuse không có id phiên). Đã tick 33, 36, 40.
 - Task 39 xong (99ce47e; INSTRUCTIONS < 1 KB, bảng usage, gói cài trỏ về hub). Mọi task còn lại (34, 35, 37, 38, 41, 42, 43) chờ Hai.
 - Hai cho đổi khẳng định matcher và khung/nhãn (ee8c49b). Task 39 xong (99ce47e). Nối matcher Task 29: e0f4282, 5ab125d, a2704e5; còn mất bản ghi hiếm khi gộp (test chịu tải ~1/15) → vòng 3 đổi thiết kế mỗi lô một file, đang chạy.
+- Nối matcher vòng 3 (3fe0222): mỗi lô bản ghi một file, chịu tải 25/25 không mất. Vòng 4 (Opus) đang chạy: trần 500 file chờ mỗi phiên, đếm bản ghi bị bỏ.
