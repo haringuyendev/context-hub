@@ -17,7 +17,7 @@ export type Handoff = {
   standing: string[]; decisions: string[];
   checks: { command: string; ok: boolean }[];
   files: string[];
-  last_command?: { command: string; exit_code: number; error_line?: string };
+  last_command?: { command: string; exit_code?: number; error_line?: string };
   tail: { label: SourceLabel; text: string }[];
   more: string;
 };
@@ -25,7 +25,20 @@ export type Handoff = {
 export const STALE_LINE = "kiểm lại, đừng tin ngay";
 const STANDING_WORDS = ["luôn", "không được", "đừng", "từ giờ", "always", "never", "don't"];
 const DECISION_WORDS = ["quyết định", "chọn", "decided", "chose", "instead of"];
-const CHECK_WORDS = /\b(test|tsc|build|lint)\b/i;
+const CHECK_TOOLS = new Set(["test", "tsc", "build", "lint", "eslint"]);
+const RUNNERS = new Set(["bun", "bunx", "npx", "npm", "pnpm", "yarn", "run", "exec", "dotnet", "cargo", "go", "make", "mvn", "gradle", "sudo", "time"]);
+
+/** True when the command runs a check tool (test, tsc, build, lint) as a command word, not as text in an argument or a quoted message. */
+function isCheckCommand(command: string): boolean {
+  const bare = command.replace(/"[^"]*"|'[^']*'/g, " ");
+  return bare.split(/&&|\|\||;|\|/).some((segment) => {
+    const words = segment.trim().split(/\s+/).filter((w) => w && !/^[A-Za-z_]\w*=/.test(w));
+    let i = 0;
+    while (i < words.length - 1 && RUNNERS.has(words[i]!.split("/").pop()!)) i++;
+    const tool = words[i]?.split("/").pop();
+    return tool !== undefined && CHECK_TOOLS.has(tool);
+  });
+}
 const MAX_FILES = 5;
 const MAX_TAIL = 4;
 const MAX_LIST = 5;
@@ -36,11 +49,13 @@ type Row = { kind: string; label: SourceLabel; text: string | null; file: string
 
 const clip = (s: string): string => (s.length > MAX_ITEM_CHARS ? `${s.slice(0, MAX_ITEM_CHARS - 1)}…` : s);
 const sentences = (s: string): string[] => s.split(/[.!?]+(?:\s+|$)|\n+/).map((x) => x.trim()).filter(Boolean);
-const hasAny = (s: string, words: string[]): boolean => {
-  const low = s.toLowerCase();
-  return words.some((w) => low.includes(w));
-};
-const isDecision = (s: string): boolean => hasAny(s, DECISION_WORDS) || /dùng.+thay vì/i.test(s);
+const wordRegex = (words: string[]): RegExp =>
+  new RegExp(words.map((w) => `(?<!\\p{L})${w.replace(/ /g, "\\s+")}(?!\\p{L})`).join("|"), "iu");
+const STANDING_RE = wordRegex(STANDING_WORDS);
+const DECISION_RE = wordRegex(DECISION_WORDS);
+/** Whole-word match (a Unicode letter on either side breaks it); curly apostrophes read as straight ones. */
+const hasAny = (s: string, re: RegExp): boolean => re.test(s.replace(/[\u2018\u2019]/g, "'"));
+const isDecision = (s: string): boolean => hasAny(s, DECISION_RE) || /dùng.+thay vì/i.test(s);
 const lastN = <T>(xs: T[], n: number): T[] => xs.slice(Math.max(0, xs.length - n));
 
 function uniq(xs: string[]): string[] {
@@ -63,13 +78,13 @@ export function buildHandoff(db: Database, sessionId: number, currentHead?: stri
   const conclusions = rows.filter((r) => r.kind === "conclusion" && r.text);
   const commands = rows.filter((r) => r.kind === "command" && r.text);
 
-  const standing = uniq(users.flatMap((r) => sentences(r.text!)).filter((x) => hasAny(x, STANDING_WORDS)).map(clip));
+  const standing = uniq(users.flatMap((r) => sentences(r.text!)).filter((x) => hasAny(x, STANDING_RE)).map(clip));
   const decisions = uniq(conclusions.flatMap((r) => sentences(r.text!)).filter(isDecision).map(clip));
 
   const checkByCommand = new Map<string, boolean>();
   for (const r of commands) {
     const command = clip(r.text!.split("\n")[0]!.trim());
-    if (!CHECK_WORDS.test(command)) continue;
+    if (r.exit_code === null || !isCheckCommand(command)) continue; // no exit code: unknown, not a result
     checkByCommand.delete(command); // the latest run decides, and keeps its place among the latest
     checkByCommand.set(command, r.exit_code === 0);
   }
@@ -95,9 +110,10 @@ export function buildHandoff(db: Database, sessionId: number, currentHead?: stri
   const last = commands[commands.length - 1];
   if (last) {
     const [first, ...rest] = last.text!.split("\n");
-    const exit_code = last.exit_code ?? 0;
-    const out: NonNullable<Handoff["last_command"]> = { command: clip(first!.trim()), exit_code };
-    if (exit_code !== 0) { // only text the record carries; a record that is just the command has no error line
+    const exit_code = last.exit_code ?? undefined; // a missing code stays unknown
+    const out: NonNullable<Handoff["last_command"]> = { command: clip(first!.trim()) };
+    if (exit_code !== undefined) out.exit_code = exit_code;
+    if (exit_code !== undefined && exit_code !== 0) { // only text the record carries; a record that is just the command has no error line
       const lines = rest.map((l) => l.trim()).filter(Boolean);
       const err = [...lines].reverse().find((l) => /error|lỗi|fail|exception|fatal/i.test(l)) ?? lines[lines.length - 1];
       if (err) out.error_line = clip(err);
@@ -142,7 +158,7 @@ export function renderHandoff(h: Handoff, maxBytes = MAX_REPLY_BYTES): string {
   for (const c of h.checks) units.push(`Lệnh kiểm [${c.ok ? "đạt" : "không đạt"}]: ${c.command}`);
   if (h.files.length) units.push(`File đang làm: ${h.files.join(", ")}`);
   if (h.last_command) {
-    units.push(`Lệnh cuối: ${h.last_command.command} (mã thoát ${h.last_command.exit_code})`);
+    units.push(`Lệnh cuối: ${h.last_command.command} (${h.last_command.exit_code === undefined ? "chưa rõ mã thoát" : `mã thoát ${h.last_command.exit_code}`})`);
     if (h.last_command.error_line) units.push(`Dòng lỗi: ${h.last_command.error_line}`);
   }
 

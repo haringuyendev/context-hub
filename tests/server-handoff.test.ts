@@ -159,4 +159,32 @@ describe("handoff packet", () => {
     const body = await res.text();
     for (const secret of ["S3cretPassw0rd", "AbCdEf1234567890", "Sup3rSecret", "ZZZZZZZZZZZZ"]) expect(body).not.toContain(secret);
   });
+
+  test("keywords match whole words, with straight or curly apostrophes", () => {
+    const h = hub();
+    put(h, [
+      rec({ text: "Nevertheless we go on. Welcome to neverland. Never commit secrets. Please don\u2019t push. Cứ làm. Đừng xóa file" }),
+      rec({ kind: "conclusion", label: "agent", text: "Anh ấy undecided. Quyết định giữ nguyên. Tôi dùng bun thay vì npm" }),
+    ]);
+    const g = buildHandoff(h.db, 1)!;
+    expect(g.standing).toEqual(["Never commit secrets", "Please don\u2019t push", "Đừng xóa file"]);
+    expect(g.decisions).toEqual(["Quyết định giữ nguyên", "Tôi dùng bun thay vì npm"]);
+  });
+
+  test("a missing exit code stays unknown and checks need a check command word", () => {
+    const h = hub();
+    put(h, [
+      rec({ kind: "command", label: "tool", text: "git commit -m \"fix test\"", exit_code: 0 }),
+      rec({ kind: "command", label: "tool", text: "bunx tsc --noEmit", exit_code: 0 }),
+      rec({ kind: "command", label: "tool", text: "npm run build", exit_code: 1 }),
+      rec({ kind: "command", label: "tool", text: "eslint .", exit_code: 0 }),
+      rec({ kind: "command", label: "tool", text: "bun test" }),
+    ]);
+    const g = buildHandoff(h.db, 1)!;
+    expect(g.checks).toEqual([
+      { command: "bunx tsc --noEmit", ok: true }, { command: "npm run build", ok: false }, { command: "eslint .", ok: true },
+    ]);
+    expect(g.last_command).toEqual({ command: "bun test" });
+    expect(renderHandoff(g)).toContain("chưa rõ mã thoát");
+  });
 });
