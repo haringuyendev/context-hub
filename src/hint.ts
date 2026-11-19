@@ -306,7 +306,7 @@ const TOOL_SAFE: Record<string, Set<string>> = {
   go: new Set(["build", "test", "vet", "run", "generate", "fmt"]),
   mvn: new Set(["test", "compile", "package", "verify", "install", "clean"]),
   gradle: new Set(["test", "build", "assemble", "check", "clean"]),
-  make: new Set(["build", "test", "check", "all", "lint", "setup", "bootstrap", "deps", "restore", "install", "run", "dev", "start", "fmt", "format", "migrate", "clean"]),
+  make: new Set(["build", "test", "check", "all", "lint", "setup", "bootstrap", "deps", "restore", "install", "fmt", "format"]),
 };
 const PACKAGE_MANAGERS = new Set(["bun", "npm", "pnpm", "yarn"]);
 const DIRECT_TOOLS = new Set(["tsc", "eslint", "prettier", "jest", "vitest", "pytest", "biome"]);

