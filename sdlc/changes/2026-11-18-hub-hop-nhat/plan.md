@@ -761,11 +761,11 @@ Lát 4: dẫn agent tới hub
 - Produces: bảng `usage(id, at, user_id, agent_session, tool, mode, served_bytes, source_bytes)`; `recordUsage(db, u: { user: number; session?: string; tool: string; mode?: string; served: number; source: number }): void` (gọi ở mỗi lần trả lời tool đọc; `source_bytes` là kích thước dữ liệu trước khi gọn); `usageStats(db, sinceDays = 30): { calls: number; served: number; source: number; saved_ratio: number; by_tool: Record<string, number>; reuse: number }`; `bun run admin stats [--days N]` in bảng đó. `INSTRUCTIONS` mới dưới 1.024 byte, nói: "Với câu hỏi về code hay việc cũ của repo đã ghi danh, gọi `hub` trước khi tự tìm." và giữ các cụm từ test đang ghim ở Task 16; nếu không vừa 1.024 byte cùng các cụm đó thì dừng và báo controller. Khối trạng thái mở phiên thêm một dòng `HEAD <7 ký tự>; truyền head vào hub để biết độ tươi`.
 - Gói cài chỉ nhắc `hub` và các tool ghi (`hub_note`, `hub_submit`, `hub_submit_document`); 13 tool cũ vẫn chạy.
 
-- [ ] **Step 1: Viết test thất bại**: `INSTRUCTIONS is under 1024 bytes and says to call hub first`; `the state block names HEAD and how to pass it`; `each read tool call records served and source bytes`; `stats reports calls, saved ratio and reuse over the window`; `the usage table holds no query or answer text`; `install packages mention hub and the write tools only`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-usage.test.ts tests/server-instructions.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code, sửa gói cài, đổi khẳng định được phép.** `plugin/` đang chạy trong phiên của anh Hai: không để file dở dang.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src plugin codex antigravity desktop README.md tests && git commit -m "feat: short instructions, usage stats, packages point at hub"`.
+- [x] **Step 1: Viết test thất bại**: `INSTRUCTIONS is under 1024 bytes and says to call hub first`; `the state block names HEAD and how to pass it`; `each read tool call records served and source bytes`; `stats reports calls, saved ratio and reuse over the window`; `the usage table holds no query or answer text`; `install packages mention hub and the write tools only`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-usage.test.ts tests/server-instructions.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code, sửa gói cài, đổi khẳng định được phép.** `plugin/` đang chạy trong phiên của anh Hai: không để file dở dang.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src plugin codex antigravity desktop README.md tests && git commit -m "feat: short instructions, usage stats, packages point at hub"`.
 
 ### Task 40: Phiên giả cho câu "làm tiếp"
 
