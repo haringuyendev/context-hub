@@ -298,3 +298,38 @@ describe("session records on the hub", () => {
     expect(JSON.stringify(rows)).not.toContain("jumps over");
   });
 });
+
+describe("retention on reads and for candidates", () => {
+  test("an idle hub forgets: a read after 365 days finds nothing, with no ingest and no reopen", async () => {
+    const { getSession } = await import("../src/sessions");
+    const { latestHandoff, ownHandoff } = await import("../src/handoff");
+    const h = hub();
+    const t0 = Date.now();
+    ingestRecords(h.db, h.devUser, batch([rec(1, { text: "old words" })]), new Date(t0));
+    const id = (h.db.query("SELECT id FROM session").get() as { id: number }).id;
+    expect(getSession(h.db, h.devUser, id, 0, 500, new Date(t0 + 10 * 60_000))!.records).toHaveLength(1);
+    const later = new Date(t0 + 366 * DAY);
+    expect(getSession(h.db, h.devUser, id, 0, 500, later)).toBeNull();
+    expect(h.db.query("SELECT COUNT(*) AS n FROM session_record").get()).toEqual({ n: 0 });
+
+    ingestRecords(h.db, h.devUser, batch([rec(1, { text: "again" })], { session: "sess-2" }), new Date(t0 + 400 * DAY));
+    const q = { project: "medviet", repo: "his", branch: "main" };
+    const much = new Date(t0 + 400 * DAY + 366 * DAY);
+    expect(latestHandoff(h.db, h.devUser, { ...q, excludeAgentSession: "other" }, much)).toBeNull();
+    ingestRecords(h.db, h.devUser, batch([rec(1, { text: "third" })], { session: "sess-3" }), new Date(t0 + 800 * DAY));
+    expect(ownHandoff(h.db, h.devUser, { ...q, agentSession: "sess-3" }, new Date(t0 + 800 * DAY + 366 * DAY))).toBeNull();
+  });
+
+  test("pending and rejected candidates older than the window go, accepted ones stay", async () => {
+    const { purgeExpired } = await import("../src/sessions");
+    const h = hub();
+    const now = new Date();
+    const old = new Date(now.getTime() - 400 * DAY).toISOString();
+    const fresh = now.toISOString();
+    const ins = (rid: number, state: string, at: string) =>
+      h.db.run("INSERT INTO candidate(project_id, repo, session_id, record_id, text, evidence_json, state, created_at) VALUES (1, 'his', 1, ?, 't', '{}', ?, ?)", [rid, state, at]);
+    ins(1, "pending", old); ins(2, "rejected", old); ins(3, "accepted", old); ins(4, "pending", fresh);
+    purgeExpired(h.db, now, 365);
+    expect(h.db.query("SELECT record_id FROM candidate ORDER BY record_id").all()).toEqual([{ record_id: 3 }, { record_id: 4 }]);
+  });
+});

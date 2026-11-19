@@ -15,7 +15,7 @@ import { staleness as stalenessOf, type GraphImpact } from "./queries/graph-impa
 import { getSourceLines, getSymbol, isEmpty, listFeatures, search, timeline } from "./queries.ts";
 import { decodeRef, withRef } from "./ref.ts";
 import { cutText, decodeCursor, pageObject } from "./reply.ts";
-import { canReadSessions } from "./sessions.ts";
+import { canReadSessions, purgeIfDue } from "./sessions.ts";
 import { ftsTerms } from "./text.ts";
 
 /** When to call it, in the user's words; only mode note writes. */
@@ -192,6 +192,7 @@ function recall(
 ): unknown {
   requireRole(user, "dev", "admin");
   if (!canReadSessions(user)) throw new HttpError(403, `role ${user.role} không được phép`);
+  purgeIfDue(db);
   // The packet shares the reply with a page of records or hits, so it gets all but a fixed room for them.
   const packetBytes = cap - 2048;
   const q = (args.q ?? "").trim();

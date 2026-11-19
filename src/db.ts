@@ -221,7 +221,8 @@ function migrateKnowledge(db: Database): void {
     const sql = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'knowledge'").get() as { sql: string } | null)?.sql ?? "";
     if (sql !== "" && !sql.includes("'rejected'")) {
       const names = (db.query("PRAGMA table_info(knowledge)").all() as { name: string }[]).map((c) => c.name).join(", ");
-      const next = sql.replace("'superseded','retired'", "'superseded','retired','rejected'").replace(/CREATE TABLE\s+(IF NOT EXISTS\s+)?"?knowledge"?/, "CREATE TABLE knowledge_new");
+      const next = sql.replace(/'superseded'\s*,\s*'retired'/, "'superseded','retired','rejected'").replace(/CREATE TABLE\s+(IF NOT EXISTS\s+)?"?knowledge"?/, "CREATE TABLE knowledge_new");
+      if (!next.includes("'rejected'")) throw new Error("knowledge table: cannot add the 'rejected' status, its CHECK does not look as expected; migrate by hand");
       db.run("DROP TABLE IF EXISTS knowledge_new");
       db.run(next);
       db.run(`INSERT INTO knowledge_new(${names}) SELECT ${names} FROM knowledge`);

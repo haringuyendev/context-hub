@@ -302,14 +302,14 @@ function enqueueRecords(ctx: RepoContext, sessionId: string, epoch: string, base
     const file = queueFile(ctx);
     withLock(`${file}.lock`, () => {
       appendFileSync(file, lines);
-      if (statSync(file).size > MAX_QUEUE_BYTES) trimQueue(file);
+      if (statSync(file).size > MAX_QUEUE_BYTES) trimQueue(file, ctx);
       return true;
     });
   } catch { /* a lost record must not break a hook */ }
 }
 
 /** Drops the oldest lines until the file fits; written to a temp file and renamed. Call under the queue lock. */
-function trimQueue(file: string): void {
+function trimQueue(file: string, ctx: RepoContext): void {
   const lines = readFileSync(file, "utf8").split("\n").filter((l) => l !== "");
   let bytes = lines.reduce((n, l) => n + Buffer.byteLength(l) + 1, 0);
   let drop = 0;
@@ -317,6 +317,7 @@ function trimQueue(file: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, lines.slice(drop).map((l) => l + "\n").join(""));
   renameSync(tmp, file);
+  if (drop > 0) logSend(ctx, `outbox over its size limit, ${drop} oldest records dropped, ${lines.length - drop} kept`);
 }
 
 function readQueue(file: string): Queued[] {

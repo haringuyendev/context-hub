@@ -6,7 +6,7 @@
 import type { Database } from "bun:sqlite";
 import type { AuthUser } from "./auth.ts";
 import { MAX_REPLY_BYTES } from "./reply.ts";
-import { canReadSessions } from "./sessions.ts";
+import { canReadSessions, purgeIfDue } from "./sessions.ts";
 import { findProject } from "./queries/common.ts";
 
 export type SourceLabel = "human" | "agent" | "tool" | "repo-note";
@@ -129,8 +129,10 @@ export function buildHandoff(db: Database, sessionId: number, currentHead?: stri
 export function latestHandoff(
   db: Database, user: AuthUser,
   q: { project: string; repo: string; branch: string; head?: string; excludeAgentSession?: string; excludeAgent?: string },
+  now = new Date(),
 ): Handoff | null {
   if (!canReadSessions(user)) return null;
+  purgeIfDue(db, now);
   const project = findProject(db, q.project);
   if (!project) return null;
   // with the agent known, only that agent's session of that id is excluded: another agent may reuse the id
@@ -148,8 +150,10 @@ export function latestHandoff(
 export function ownHandoff(
   db: Database, user: AuthUser,
   q: { project: string; repo: string; branch: string; head?: string; agentSession: string; agent?: string },
+  now = new Date(),
 ): Handoff | null {
   if (!canReadSessions(user)) return null;
+  purgeIfDue(db, now);
   const project = findProject(db, q.project);
   if (!project) return null;
   const row = db

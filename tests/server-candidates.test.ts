@@ -267,3 +267,33 @@ describe("admin candidate CLI", () => {
     }
   });
 });
+
+describe("knowledge migration is whitespace tolerant", () => {
+  test("a CHECK written with other spacing still migrates, and an unrecognisable one fails loudly", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ctxhub-mig-"));
+    try {
+      const path = join(dir, "hub.sqlite");
+      const db = openDb(path);
+      db.run("PRAGMA foreign_keys=OFF");
+      const cols = "submission_id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, repo TEXT NOT NULL, key TEXT NOT NULL, version INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL";
+      const rest = "superseded_by TEXT, agent TEXT, refs_json TEXT NOT NULL, UNIQUE (project_id, repo, key, version))";
+      const remake = (check: string) => {
+        db.run("DROP TABLE knowledge");
+        db.run(`CREATE TABLE knowledge (${cols}, status TEXT NOT NULL CHECK (${check}), ${rest}`);
+      };
+      remake("status IN ( 'active' , 'superseded' ,\n  'retired' )");
+      db.close();
+      const ok = openDb(path);
+      expect((ok.query("SELECT sql FROM sqlite_master WHERE name = 'knowledge'").get() as { sql: string }).sql).toContain("'rejected'");
+      ok.close();
+      const bad = openDb(path);
+      bad.run("PRAGMA foreign_keys=OFF");
+      bad.run("DROP TABLE knowledge");
+      bad.run(`CREATE TABLE knowledge (${cols}, status TEXT NOT NULL CHECK (status <> 'x'), ${rest}`);
+      bad.close();
+      expect(() => openDb(path)).toThrow(/rejected/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

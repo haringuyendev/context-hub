@@ -18,6 +18,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { authenticate, HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
 import { registerApiRoutes } from "./api.ts";
 import { openDb } from "./db.ts";
+import { purgeIfDue } from "./sessions.ts";
 import { ingestCodeIndex } from "./ingest.ts";
 import { createMcpServer, DOCUMENT_MAX_BYTES, errorBody } from "./mcp.ts";
 
@@ -100,7 +101,10 @@ export function createApp({ db, dataDir }: { db: Database; dataDir: string }): H
 if (import.meta.main) {
   const dataDir = process.env.CTXHUB_DATA ?? "./data";
   const port = Number(process.env.PORT ?? 7777);
-  const app = createApp({ db: openDb(join(dataDir, "hub.sqlite")), dataDir });
+  const db = openDb(join(dataDir, "hub.sqlite"));
+  const app = createApp({ db, dataDir });
+  // Retention also runs while nobody sends or reads anything; unref'd so the timer never keeps a process alive.
+  setInterval(() => { try { purgeIfDue(db); } catch (e) { console.error("session purge failed", e); } }, 60 * 60 * 1000).unref();
   console.log(`context-hub listening on http://${process.env.HOST ?? "0.0.0.0"}:${port}  data=${dataDir}`);
   Bun.serve({ port, hostname: process.env.HOST ?? "0.0.0.0", fetch: app.fetch, idleTimeout: 120 });
 }

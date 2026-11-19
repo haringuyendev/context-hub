@@ -70,6 +70,8 @@ export function purgeExpired(db: Database, now: Date, days = DEFAULT_SESSION_DAY
     db.query("DELETE FROM session_record_fts WHERE rowid IN (SELECT id FROM session_record WHERE received_at < ?)").run(cutoff);
     const removed = db.query("DELETE FROM session_record WHERE received_at < ?").run(cutoff).changes;
     db.query("DELETE FROM session WHERE last_at < ? AND NOT EXISTS (SELECT 1 FROM session_record r WHERE r.session_id = session.id)").run(cutoff);
+    // Candidates not accepted are session-derived text too; an accepted one became knowledge and stays.
+    db.query("DELETE FROM candidate WHERE state IN ('pending','rejected') AND created_at < ?").run(cutoff);
     return removed;
   }).immediate();
 }
@@ -96,6 +98,13 @@ function maskAndCut(s: string, max: number): string {
 }
 const PURGE_EVERY_MS = 60 * 60 * 1000;
 const lastPurge = new WeakMap<Database, number>();
+
+/** purgeExpired at most once an hour per database; every session read and the server timer call it, so an idle hub still forgets. */
+export function purgeIfDue(db: Database, now: Date = new Date()): void {
+  if (now.getTime() - (lastPurge.get(db) ?? 0) < PURGE_EVERY_MS) return;
+  lastPurge.set(db, now.getTime());
+  purgeExpired(db, now, sessionDays());
+}
 
 const str = (v: unknown, name: string): string => {
   if (typeof v !== "string" || v === "") throw new HttpError(422, `missing_field:${name}`);
@@ -152,10 +161,7 @@ export function ingestRecords(db: Database, user: AuthUser, body: RecordsBody, n
   const rows = cleaned.filter((r): r is NonNullable<typeof r> => r !== null);
   const rejected = cleaned.length - rows.length;
   const received = now.toISOString();
-  if (now.getTime() - (lastPurge.get(db) ?? 0) >= PURGE_EVERY_MS) { // a long-running hub does not wait for a restart to forget
-    lastPurge.set(db, now.getTime());
-    purgeExpired(db, now, sessionDays());
-  }
+  purgeIfDue(db, now); // a long-running hub does not wait for a restart to forget
   if (rows.length === 0) {
     logTool(db, user.id, "session_records", { records: cleaned.length, bytes: Buffer.byteLength(JSON.stringify(body.records)), rejected }, 0);
     return { stored: 0, duplicates: 0, rejected };
@@ -200,8 +206,9 @@ export type SessionView = {
 };
 
 /** A stored session with its records in `seq` order (at most `limit`, from `from` on); null when there is none. */
-export function getSession(db: Database, user: AuthUser, id: number, from = 0, limit = 500): SessionView | null {
+export function getSession(db: Database, user: AuthUser, id: number, from = 0, limit = 500, now = new Date()): SessionView | null {
   if (!canReadSessions(user)) throw new HttpError(403, `role ${user.role} không được phép`);
+  purgeIfDue(db, now);
   const s = db
     .query("SELECT id, agent, agent_session, repo, branch, head, started_at, last_at FROM session WHERE id = ?")
     .get(id) as Omit<SessionView, "records"> | null;

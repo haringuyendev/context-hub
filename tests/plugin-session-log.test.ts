@@ -353,6 +353,16 @@ describe("sending the session log", () => {
     expect(rows[0].seq).toBeGreaterThan(1); // the oldest went first
     expect(rows.map((r) => r.seq)).toEqual(Array.from({ length: rows.length }, (_, i) => rows[0].seq + i));
   });
+
+  test("a trim of the queue leaves counts-only lines in the log", () => {
+    const ctx = { workdir: h.workdir, branch: "main", head: "h", cfg: { project: "medviet", repo: "his" } } as any;
+    const j = { session_id: "big" } as any;
+    const text = "TRIM-SECRET ".repeat(150);
+    for (let i = 0; i < 1500; i++) pushRecords(j, [toRecord("user", { text: `${i} ${text}` })!], ctx);
+    const log = readFileSync(join(h.workdir, "ctxhub.log"), "utf8");
+    expect(log).toMatch(/session log: outbox over its size limit, \d+ oldest records dropped, \d+ kept/);
+    expect(log).not.toContain("TRIM-SECRET");
+  });
 });
 
 describe("shell, search and compaction events", () => {
