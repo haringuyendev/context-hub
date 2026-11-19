@@ -3,7 +3,7 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: review
-next: ai-native-sdlc:fix-review (F1 Important, F2–F4 Nit) rồi Task 18 và 43 trên máy Hai, rồi finish
+next: Task 18 và 43 (đo mốc, đo cuối) cần Hai cho khởi động lại hub thật 127.0.0.1:7777 bằng mã nhánh này và chạy bộ đo bằng tài khoản Claude/Codex của Hai; sau đó ai-native-sdlc:finish. Follow-up: dọn bảng usage, tool_log ghi kích thước mọi nơi.
 blocked_by:
 test_lock: false
 approvals:
@@ -128,3 +128,7 @@ links: {}
 - bc35619: gợi ý sửa lỗi chỉ còn build/test/setup cho npm/bun run (1151 pass). Đang thu hẹp nốt danh sách make (bỏ clean/migrate/run/start/dev).
 - Lát 4 xong (Task 42): sửa review lát 4 tới 1fb9f9e; full suite 1151/0.
 - Review cuối toàn nhánh (Opus): merge sau khi sửa; F1 Important (bộ đo nhiễm phiên, ghi vào hub thật), 3 Nit. review.md đã ghi.
+
+### 2026-11-20 — Hai + Claude
+- Review cuối toàn nhánh (Opus): merge sau khi sửa. F1 (bộ đo nhiễm phiên, ghi vào hub thật) sửa ở 2c77f2e bằng CTXHUB_SESSION_LOG=0 cho câu không seed; F2 bộ chặn từ chối rg --pre và redirect; F4 README. F3 (dọn bảng usage) để change sau. Re-review sạch. Full suite 1159 pass / 0 fail.
+- Còn lại: Task 18 và 43 trên máy Hai. Rủi ro: chưa đo index/độ trễ trên máy Hai với tài khoản thật.

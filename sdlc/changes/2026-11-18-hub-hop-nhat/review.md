@@ -58,10 +58,10 @@ Range: aa7a8f3..bf92c83 · Reviewer: Claude Opus 5.5 (subagent) · 2026-11-19 ·
 
 | # | Pass | Mức | File:line | Vấn đề | Status |
 |---|---|---|---|---|---|
-| F1 | Bugs | Important | bench/configs.ts:41-43,94-105; plugin/core/events/session-start.ts:153-196 | Cấu hình hub/real của bộ đo nạp plugin có sổ phiên bật: lần chạy trước gửi bản ghi vào hub thật và lần sau nhận gói chuyển giao của lần trước, làm sai số đo R1/R2/R4/R5 và Task 43 | open |
-| F2 | Security | Nit | bench/configs.ts:24-25 | Hứa chỉ đọc của bộ đo còn hở ngoài git: \`rg --pre\` chạy chương trình, redirect \`>\` ghi file | open |
-| F3 | Bugs | Nit | src/usage.ts | Bảng usage không bao giờ được dọn | open |
-| F4 | Compliance | Nit | bench/README.md:27 | Câu "hub URL/token chỉ dùng để seed" sai khi plugin chạy | open |
+| F1 | Bugs | Important | bench/configs.ts:41-43,94-105; plugin/core/events/session-start.ts:153-196 | Cấu hình hub/real của bộ đo nạp plugin có sổ phiên bật: lần chạy trước gửi bản ghi vào hub thật và lần sau nhận gói chuyển giao của lần trước, làm sai số đo R1/R2/R4/R5 và Task 43 | fixed 2c77f2e |
+| F2 | Security | Nit | bench/configs.ts:24-25 | Hứa chỉ đọc của bộ đo còn hở ngoài git: \`rg --pre\` chạy chương trình, redirect \`>\` ghi file | fixed 2c77f2e |
+| F3 | Bugs | Nit | src/usage.ts | Bảng usage không bao giờ được dọn | won't fix: follow-up change (cùng việc tool_log còn ghi câu hỏi ở chỗ cũ) |
+| F4 | Compliance | Nit | bench/README.md:27 | Câu "hub URL/token chỉ dùng để seed" sai khi plugin chạy | fixed 2c77f2e |
 
 ## Declined to judge
 - Độ chính xác của bộ index đồ thị (C#/TS, DI, MediatR, hợp đồng) trên repo thật: cần chạy thật (Task 18, 43).
