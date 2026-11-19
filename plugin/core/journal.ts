@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, openSync, readdirSync, statSync, unlinkSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, linkSync, mkdirSync, openSync, readdirSync, statSync, unlinkSync, writeSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hub } from "./hub.ts";
 import { gitQuick, type RepoContext } from "./repo.ts";
@@ -60,7 +60,8 @@ export async function dirtyFiles(root: string): Promise<string[]> {
 /**
  * Reloads the journal, applies a small change and writes it back, all synchronously: no await (so no network
  * wait) sits between the read and the write, and a concurrent hook's entries are kept, not overwritten.
- * Hooks are separate processes and take no lock; the window left is the few milliseconds of one read plus one write.
+ * Hooks are separate processes, so the read-modify-write runs under a lock file (see withLock); when the lock cannot be
+ * taken within ~200 ms the change is skipped, never waited for.
  */
 export function updateJournal(ctx: RepoContext, sessionId: string, change: (j: Journal) => void): Journal | null {
   return withLock(`${journalFile(ctx, sessionId)}.lock`, () => {
@@ -78,22 +79,45 @@ const LOCK_STALE_MS = 2000;
 const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /**
- * Runs `fn` while holding an exclusive lock file (cross-process: hooks are separate processes). Waits up to ~200 ms,
- * takes over a lock older than 2 s, always releases. When the lock cannot be taken in time, `fn` is skipped and null
- * returned: a hook never blocks.
+ * Runs `fn` while holding an exclusive lock file (cross-process: hooks are separate processes). The file holds a random
+ * token and only its owner removes it. Waits up to ~200 ms; a lock older than 2 s is taken over by renaming it away
+ * (the rename is the claim, so two waiters cannot both win). Any failure to create the lock other than "it exists"
+ * (read-only folder, disk full, no handles) ends at once. When the lock cannot be taken in time `fn` is skipped and
+ * null returned: a hook never blocks.
  */
 function withLock<T>(lock: string, fn: () => T | null): T | null {
   const end = Date.now() + LOCK_WAIT_MS;
-  let held = false;
+  const token = `${process.pid}.${Math.random().toString(36).slice(2)}.${Date.now()}`;
   try { mkdirSync(dirname(lock), { recursive: true }); } catch { return null; }
   for (;;) {
-    try { closeSync(openSync(lock, "wx")); held = true; break; } catch {
-      try { if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) { unlinkSync(lock); continue; } } catch { continue; } // gone or stolen: try again
-      if (Date.now() >= end) return null;
-      sleepSync(2 + Math.floor(Math.random() * 6));
+    try {
+      const fd = openSync(lock, "wx");
+      try { writeSync(fd, token); } finally { closeSync(fd); }
+      break;
+    } catch (e: any) {
+      if (e?.code !== "EEXIST") return null; // nothing here will get better within the wait
     }
+    reapStale(lock);
+    if (Date.now() >= end) return null;
+    sleepSync(2 + Math.floor(Math.random() * 6));
   }
-  try { return fn(); } finally { if (held) try { unlinkSync(lock); } catch { /* already gone */ } }
+  try { return fn(); } finally {
+    try { if (readFileSync(lock, "utf8") === token) unlinkSync(lock); } catch { /* already gone or taken over */ }
+  }
+}
+
+/** Removes `lock` when it is older than the stale limit; the winner of the rename is the only one who removes it. */
+function reapStale(lock: string): void {
+  try {
+    if (Date.now() - statSync(lock).mtimeMs <= LOCK_STALE_MS) return;
+    const aside = `${lock}.stale.${process.pid}.${Math.random().toString(36).slice(2)}`;
+    renameSync(lock, aside);
+    try {
+      if (Date.now() - statSync(aside).mtimeMs <= LOCK_STALE_MS) { // it was a fresh lock taken over just now: put it back if the place is free
+        try { linkSync(aside, lock); } catch { /* someone else holds the place; the fresh lock's owner will find its token gone */ }
+      }
+    } finally { unlinkSync(aside); }
+  } catch { /* gone, or another waiter won the rename */ }
 }
 
 /** The session's journal; an existing one is returned untouched (a resumed session or a hook that runs twice). */

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { CUT_MARKER, MAX_RECORD_BYTES, MAX_RECORD_CHARS, MAX_RECORDS_PER_JOURNAL, pushRecords, toRecord } from "../plugin/core/session-log";
-import type { Journal } from "../plugin/core/journal";
+import { updateJournal, type Journal } from "../plugin/core/journal";
 import { startHarness, type Harness } from "./plugin-hook-harness";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -195,5 +195,41 @@ describe("session log records", () => {
     expect(bytes).toBeLessThanOrEqual(MAX_RECORD_BYTES);
     expect(big.records!.length).toBeLessThan(250);
     expect(big.records!.at(-1)!.text!.startsWith("249")).toBe(true);
+  });
+
+  test("a folder that cannot be written returns at once, without spinning", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    const dir = join(h.workdir, "sessions");
+    const before = readFileSync(journalPath("sess-a"), "utf8");
+    chmodSync(dir, 0o555);
+    try {
+      const started = performance.now();
+      const out = updateJournal({ workdir: h.workdir } as any, "sess-a", (j) => pushRecords(j, [toRecord("user", { text: "never" })!]));
+      expect(performance.now() - started).toBeLessThan(300);
+      expect(out).toBeNull();
+    } finally {
+      chmodSync(dir, 0o755);
+    }
+    expect(readFileSync(journalPath("sess-a"), "utf8")).toBe(before);
+  });
+
+  test("a stale lock is taken over and only the owner's token releases", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    const lock = journalPath("sess-a") + ".lock";
+    writeFileSync(lock, "dead-owner");
+    const old = new Date(Date.now() - 10_000);
+    utimesSync(lock, old, old);
+    const out = updateJournal({ workdir: h.workdir } as any, "sess-a", (j) => pushRecords(j, [toRecord("user", { text: "after stale" })!]));
+    expect(out).not.toBeNull();
+    expect(recordsOf().map((r) => r.text)).toEqual(["after stale"]);
+    expect(existsSync(lock)).toBe(false);
+    // a fresh lock of someone else makes the write give up within the wait, and is left alone
+    writeFileSync(lock, "someone-else");
+    const t = performance.now();
+    expect(updateJournal({ workdir: h.workdir } as any, "sess-a", () => {})).toBeNull();
+    expect(performance.now() - t).toBeLessThan(600);
+    expect(readFileSync(lock, "utf8")).toBe("someone-else");
   });
 });
