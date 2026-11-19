@@ -3,12 +3,14 @@ import { join, resolve } from "node:path";
 import type { AgentAdapter } from "../adapters.ts";
 import { readConfig } from "../config.ts";
 import { hub } from "../hub.ts";
-import { outboxFlush, startJournal } from "../journal.ts";
+import { frameItems } from "../frame.ts";
+import { loadJournal, outboxFlush, startJournal, updateJournal } from "../journal.ts";
 import { pendingNoteFile } from "./stop.ts";
 import { renderState } from "../render.ts";
 import { ensureServer } from "../server.ts";
-import { gitQuick, resolveRepo, type RepoContext } from "../repo.ts";
-import { handoffShown, markHandoffShown, markStateShown, nextCompaction, touchRepo } from "../session-index.ts";
+import { cachedContext, gitQuick, resolveRepo, type RepoContext } from "../repo.ts";
+import { handoffShown, markHandoffShown, markStateShown, nextCompaction, sessionRoots, touchRepo } from "../session-index.ts";
+import type { SourceLabel } from "../session-log.ts";
 import type { RepoStateView } from "../types.ts";
 
 export const NO_SESSION = "no-session";
@@ -96,6 +98,26 @@ function indexNotice(ctx: RepoContext, state: RepoStateView): string | null {
   ].join("\n");
 }
 
+/** Where a line of the hub's handoff packet came from: what the person asked or ruled, what the agent decided, or what a tool ran. */
+function handoffLabel(line: string): SourceLabel {
+  if (/^(Yêu cầu|Chỉ dẫn)/.test(line)) return "human";
+  if (/^(Quyết định|File đang làm|Lời cuối)/.test(line)) return "agent";
+  return "tool";
+}
+
+/** After a compaction the session no longer holds what the hub showed earlier: forget the items and file hints, in this repo and every repo the session touched. */
+function resetShown(ctx: RepoContext, sessionId: string): void {
+  const all = new Map<string, RepoContext>([[ctx.root, ctx]]);
+  for (const r of sessionRoots(sessionId)) {
+    const c = cachedContext(r.root);
+    if (c && !all.has(c.root)) all.set(c.root, c);
+  }
+  for (const c of all.values()) {
+    if (!loadJournal(c, sessionId)) continue;
+    updateJournal(c, sessionId, (j) => { j.injected = []; j.file_hinted = []; });
+  }
+}
+
 /** The wait for a local hub that is down; what is left of the hook's whole-run budget goes to the hub calls, so this never adds to it. */
 const SERVER_WAIT_MS = 1000;
 
@@ -110,6 +132,7 @@ export async function onSessionStart(a: AgentAdapter, input: any): Promise<strin
   await outboxFlush(ctx);
   const compacted = a.compacted?.(input) === true;
   // a compaction is its own event: it earns the session's own packet once; any other start earns the previous session's once
+  if (compacted) resetShown(ctx, sessionId); // the compaction dropped what was shown: it may be shown again
   const kind = compacted ? `compact:${nextCompaction(sessionId)}` : "previous";
   const handoff = sessionId === NO_SESSION || handoffShown(sessionId, kind) ? undefined : { kind, self: compacted, agent: a.id };
   const block = await repoStateBlock(ctx, sessionId, handoff);
@@ -122,10 +145,12 @@ export async function onSessionStart(a: AgentAdapter, input: any): Promise<strin
 export type HandoffAsk = { kind: string; self: boolean; agent: string };
 /** The packet is rendered by the hub within this many bytes, and the state block shares 4,096 with it. */
 const PACKET_BYTES = 2048;
+/** What the server is asked to render: the frame, its labels and the title line take the rest of the 2,048. */
+const PACKET_ASK_BYTES = 1536;
 
 async function fetchPacket(ctx: RepoContext, sessionId: string, ask: HandoffAsk): Promise<string | null> {
   const query = new URLSearchParams({
-    project: ctx.cfg.project, repo: ctx.cfg.repo, branch: ctx.branch, agent: ask.agent, agent_session: sessionId, max_bytes: String(PACKET_BYTES),
+    project: ctx.cfg.project, repo: ctx.cfg.repo, branch: ctx.branch, agent: ask.agent, agent_session: sessionId, max_bytes: String(PACKET_ASK_BYTES),
   });
   if (ctx.head) query.set("head", ctx.head);
   if (ask.self) query.set("self", "1");
@@ -145,7 +170,10 @@ export async function repoStateBlock(ctx: RepoContext, sessionId: string, handof
     handoff ? fetchPacket(ctx, sessionId, handoff) : Promise.resolve(null),
   ]);
   if (!state) return null;
-  const section = packet ? `${handoff!.self ? "Gói chuyển giao của chính phiên này (trước khi nén ngữ cảnh)" : "Gói chuyển giao của phiên trước"}:\n${packet}` : null;
+  const title = `${handoff?.self ? "Gói chuyển giao của chính phiên này (trước khi nén ngữ cảnh)" : "Gói chuyển giao của phiên trước"}:`;
+  const section = packet
+    ? frameItems("handoff", [title, ...packet.split(/\r?\n/)].map((text) => ({ label: handoffLabel(text), text })), PACKET_BYTES, "", 1)
+    : null;
   const reserve = section ? Buffer.byteLength(section) + 2 : 0;
   const block = await renderState(ctx, state, indexNotice(ctx, state), pendingNoteFile(ctx, sessionId), reserve);
   if (!section) return block;

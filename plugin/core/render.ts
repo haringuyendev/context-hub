@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { gitQuick, type RepoContext } from "./repo.ts";
+import { cutBytes, frameItems, type FrameLine } from "./frame.ts";
 import type { FileView, KnowledgeFileLine, NoteView, RecallItem, RepoStateView, Stale } from "./types.ts";
 
 const STATE_BYTES = 4096;
@@ -16,19 +17,6 @@ const HINT_LINE_CHARS = 120;
 const MORE = "… còn nữa, hỏi hub để xem tiếp";
 
 const bytes = (s: string) => Buffer.byteLength(s);
-
-/** `s` cut to at most `max` bytes without splitting a character. */
-function cutBytes(s: string, max: number): string {
-  let out = "";
-  let used = 0;
-  for (const ch of s) {
-    const n = bytes(ch);
-    if (used + n > max) break;
-    out += ch;
-    used += n;
-  }
-  return out;
-}
 
 /** `header` plus whole `items`, in order, while they fit; when some are left out the last line is `more`. Never above `maxBytes`. */
 export function capItems(header: string, items: string[], maxBytes: number, more: string): string {
@@ -136,7 +124,9 @@ export async function renderState(ctx: RepoContext, s: RepoStateView, indexing: 
   // last, so the cap drops them before any note; the heading rides on the first one so it never stands alone
   const knowledge = (s.knowledge ?? []).slice(0, STATE_KNOWLEDGE_LINES).map((k, i) =>
     `${i === 0 ? "Tri thức (hỏi hub để đọc nội dung):\n" : ""}${knowledgeTitle(k)}\n  ${sourceLine(k.source)}`);
-  return capItems(header, [...notes, ...unwritten, ...knowledge], STATE_BYTES - reserveBytes, MORE);
+  const item = (text: string): FrameLine => ({ label: "repo-note", text });
+  const head = header.split("\n").map((text): FrameLine => ({ label: "tool", text }));
+  return frameItems("state", [...head, ...notes.map(item), ...unwritten.map(item), ...knowledge.map(item)], STATE_BYTES - reserveBytes, MORE, head.length);
 }
 
 const knowledgeTitle = (k: { kind: string; title: string }, max = SECTION_CHARS) => `- [${k.kind}] ${oneLine(k.title, max)}`;
@@ -165,7 +155,9 @@ export async function renderRecall(ctx: RepoContext | ((it: RecallItem) => RepoC
     lines.push(`  ${sourceLine(it.source)}`);
     return lines.join("\n");
   }));
-  return capItems("# Context Hub: kết quả liên quan", rendered, RECALL_BYTES, MORE);
+  const head: FrameLine = { label: "tool", text: "# Context Hub: kết quả liên quan" };
+  const lines = items.map((it, i): FrameLine => ({ label: it.kind === "note" || it.kind === "knowledge" ? "repo-note" : "tool", text: rendered[i]! }));
+  return frameItems("recall", [head, ...lines], RECALL_BYTES, MORE, 1);
 }
 
 /** A note as the file hint shows it: date, decisions, staleness, source. */
@@ -192,12 +184,18 @@ export async function renderFileHint(ctx: RepoContext, f: FileView): Promise<str
   const header = `# Context Hub: ${f.path}${f.features.length ? ` (${f.features.join(", ")})` : ""}`;
   const knowledge = await Promise.all((f.knowledge ?? []).map((k) => renderHintKnowledge(ctx, k, f.path)));
   const notes = await Promise.all(f.notes.map((n) => renderHintNote(ctx, n)));
-  let out = capItems(header, [...knowledge, ...notes], FILE_HINT_BYTES, MORE);
-  if (out.endsWith(MORE)) return out;
+  const item = (text: string): FrameLine => ({ label: "repo-note", text });
+  const base: FrameLine[] = [{ label: "tool", text: header }, ...knowledge.map(item), ...notes.map(item)];
+  const framed = (list: FrameLine[]) => frameItems("file", list, FILE_HINT_BYTES, MORE, 1);
+  let out = framed(base);
+  if (out.includes(MORE)) return out;
+  const list = [...base];
   for (const c of f.commits) { // commits only fill what the notes left over
     const line = `- ${c.hash.slice(0, 8)} ${c.date.slice(0, 10)} ${c.author}: ${oneLine(c.message)}\n  ${sourceLine(c.source)}`;
-    if (bytes(`${out}\n${line}`) > FILE_HINT_BYTES) break;
-    out += `\n${line}`;
+    const next = framed([...list, { label: "tool", text: line }]);
+    if (next.includes(MORE)) break;
+    list.push({ label: "tool", text: line });
+    out = next;
   }
   return out;
 }

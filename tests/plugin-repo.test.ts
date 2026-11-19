@@ -535,7 +535,7 @@ describe("hooks in a path-enrolled repo", () => {
     const text = contextOf(run.stdout)!;
     expect(text).toContain("medviet/nogit");
     // "- <date> <branch> @<commit>": the worktree's own branch first, then the main repo's
-    expect([...text.matchAll(/^- \S+ (\S+) @/gm)].map((m) => m[1])).toEqual(["side", "main"]);
+    expect([...text.matchAll(/^(?:\[[^\]]+\] )?- \S+ (\S+) @/gm)].map((m) => m[1])).toEqual(["side", "main"]);
     // the pending-note file line names a file under the worktree's .ctxhub/ and is the one allowed path
     const rest = text.split("\n").filter((l) => !l.includes(join(wt, ".ctxhub", "notes"))).join("\n");
     expect(rest).not.toContain(root);

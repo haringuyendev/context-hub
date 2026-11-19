@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { renderState } from "../plugin/core/render";
 import type { RepoContext } from "../plugin/core/repo";
 import type { KnowledgeLine, NoteView, RepoStateView } from "../plugin/core/types";
-import { contextOf, ORIGIN, startHarness, type Harness } from "./plugin-hook-harness";
+import { contextOf, ORIGIN, plainLines, startHarness, type Harness } from "./plugin-hook-harness";
 
 const STOP = resolve(import.meta.dir, "..", "plugin", "hooks", "stop.ts");
 const SKILL = resolve(import.meta.dir, "..", "plugin", "skills", "remember", "SKILL.md");
@@ -36,7 +36,7 @@ async function putItem(knowledge: Item): Promise<string> {
 const tool = (cwd: string, name: string, file_path: string, sessionId = "sess-a") =>
   ({ session_id: sessionId, cwd, hook_event_name: "PostToolUse", tool_name: name, tool_input: { file_path } });
 const journalOf = (sessionId = "sess-a") => JSON.parse(readFileSync(join(h.workdir, "sessions", `${sessionId}.json`), "utf8"));
-const knowledgeLines = (text: string) => text.split("\n").filter((l) => /^- \[(decision|convention|fact|guide)\] /.test(l));
+const knowledgeLines = (text: string) => plainLines(text).filter((l) => /^- \[(decision|convention|fact|guide)\] /.test(l));
 
 async function stopIn(cwd: string, env: Record<string, string> = {}, active = false) {
   const e: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir, CTXHUB_WORKDIR: h.workdir, ...env };
@@ -78,7 +78,7 @@ describe("knowledge in the state block", () => {
     expect(lines).toHaveLength(5);
     expect(lines[0]).toBe("- [convention] Quy ước số 6"); // repo items first, newest first
     expect(text).not.toContain("NỘI-DUNG");
-    for (const l of lines) expect(text.split("\n")[text.split("\n").indexOf(l) + 1]).toStartWith("  source: ");
+    for (const l of lines) expect(plainLines(text)[plainLines(text).indexOf(l) + 1]).toStartWith("  source: ");
     expect(bytes(text)).toBeLessThanOrEqual(4096);
   });
 
@@ -255,9 +255,9 @@ describe("knowledge edge cases", () => {
     const hint = contextOf((await h.runHook(tool(root, "Read", join(root, "a.txt"), "f-1"), ownWorkdir)).stdout)!;
     const recalled = contextOf((await h.runHook(h.prompt(root, "tài liệu gốc của phòng khám", "f-2"), ownWorkdir)).stdout)!;
     const STALE = "  1 file đã đổi sau khi ghi chú";
-    expect(hint.split("\n")).toContain(STALE);
+    expect(plainLines(hint)).toContain(STALE);
     expect(recalled).toContain("- [fact] Tài liệu gốc của phòng khám");
-    expect(recalled.split("\n")).toContain(STALE);
+    expect(plainLines(recalled)).toContain(STALE);
   });
 
   test("a title with a newline stays on one line in the state block", async () => {

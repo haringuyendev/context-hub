@@ -1,4 +1,5 @@
 import type { AgentAdapter } from "../adapters.ts";
+import { relevant, stripHubData } from "../frame.ts";
 import { hub } from "../hub.ts";
 import { loadJournal, startJournal, updateJournal } from "../journal.ts";
 import { renderRecall } from "../render.ts";
@@ -8,12 +9,19 @@ import { sessionRoots } from "../session-index.ts";
 import type { RecallItem } from "../types.ts";
 import { NO_SESSION } from "./session-start.ts";
 
+/** The items that answer the prompt; one that shares no specific word with it is not worth the room. */
+const answering = (prompt: string, items: RecallItem[]) => items.filter((it) => {
+  const r = it.note?.refs;
+  const named = r ? [...r.features, ...r.tickets, ...r.files, ...r.symbols].join(" ") : ""; // what a note is about, beside its words
+  return relevant(prompt, { title: it.title, text: [it.body ?? it.snippet ?? "", named, it.source.file ?? ""].join("\n") });
+});
+
 const recall = (project: string, repo: string, prompt: string, exclude: string[]) =>
   hub<{ items: RecallItem[] }>("POST", "/api/recall", { project, repo, prompt, exclude });
 
 /** Context for a prompt that clearly matches something the hub holds; null otherwise. Items shown earlier in the session are not shown again. */
 export async function onPrompt(a: AgentAdapter, input: any): Promise<string | null> {
-  const prompt = a.prompt(input).trim();
+  const prompt = stripHubData(a.prompt(input)); // the hub's own earlier blocks are never searched
   if (!prompt) return null;
   const sessionId = a.sessionId(input) || NO_SESSION;
   const ctx = await resolveRepo(a.cwd(input));
@@ -28,10 +36,11 @@ export async function onPrompt(a: AgentAdapter, input: any): Promise<string | nu
     updateJournal(ctx, sessionId, () => {}); // the prompt is the natural point to merge what shell hooks appended since the last one
   }
   const found = await recall(ctx.cfg.project, ctx.cfg.repo, prompt, journal.injected);
-  if (!found?.items?.length) return null;
-  const text = await renderRecall(ctx, found.items);
+  const items = answering(prompt, found?.items ?? []);
+  if (!items.length) return null;
+  const text = await renderRecall(ctx, items);
   // An item the size cap cut off was not shown, so it may come again.
-  const shown = found.items.filter((it) => text.includes(JSON.stringify(it.source))).map((it) => it.key);
+  const shown = items.filter((it) => text.includes(JSON.stringify(it.source))).map((it) => it.key);
   updateJournal(ctx, sessionId, (j) => { j.injected.push(...shown.filter((k) => !j.injected.includes(k))); });
   return a.context("prompt", text);
 }
@@ -51,7 +60,7 @@ async function recallTouched(sessionId: string, prompt: string): Promise<string 
   const found = await recall(project, repo, prompt, exclude);
   // a knowledge item of the whole project (no repo) belongs to the project queried, so it may come too
   const projectWide = (it: RecallItem) => it.kind === "knowledge" && !it.source.repo;
-  const items = (found?.items ?? []).filter((it) => projectWide(it) || (it.source.repo !== undefined && byRepo.has(it.source.repo)));
+  const items = answering(prompt, found?.items ?? []).filter((it) => projectWide(it) || (it.source.repo !== undefined && byRepo.has(it.source.repo)));
   if (items.length === 0) return null;
   const ctxOf = (it: RecallItem) => byRepo.get(it.source.repo ?? "") ?? touched[0]!;
   const text = await renderRecall(ctxOf, items);

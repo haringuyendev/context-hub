@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { repoRootOf } from "../plugin/core/repo";
-import { contextOf, FEATURE, git, INSTALL_DIR, ORIGIN, startHarness, type Harness } from "./plugin-hook-harness";
+import { contextOf, FEATURE, git, INSTALL_DIR, ORIGIN, plainLines, startHarness, type Harness } from "./plugin-hook-harness";
 
 const KHO_ORIGIN = "git@example.com:org/kho.git";
 const STATE_BYTES = 4096;
@@ -85,7 +85,7 @@ describe("repo of a touched file", () => {
     for (let n = 1; n <= 30; n++) await h.postNote(noteOn("his", "src/x.cs", n));
     const text = contextOf((await read(parent, join(his, "src", "x.cs"))).stdout)!;
     const hintAt = text.indexOf("# Context Hub: src/x.cs");
-    expect(text.startsWith("# Context Hub: medviet/his")).toBe(true);
+    expect(plainLines(text)[0]!.startsWith("# Context Hub: medviet/his")).toBe(true);
     expect(hintAt).toBeGreaterThan(0);
     expect(bytes(text.slice(0, hintAt).trimEnd())).toBeLessThanOrEqual(STATE_BYTES);
     expect(bytes(text.slice(hintAt))).toBeLessThanOrEqual(FILE_HINT_BYTES);
@@ -200,7 +200,7 @@ describe("repo of a touched file", () => {
     const start = contextOf((await h.runHook(h.sessionStart(his), env())).stdout)!;
     expect(start).toContain("# Context Hub: medviet/his");
     const hint = contextOf((await read(his, join(his, "src", "x.cs"))).stdout)!;
-    expect(hint.startsWith("# Context Hub: src/x.cs")).toBe(true);
+    expect(plainLines(hint)[0]!.startsWith("# Context Hub: src/x.cs")).toBe(true);
     expect(hint).not.toContain("medviet/his");
     expect((await edit(his, join(his, "b.cs"))).stdout).toBe("");
     expect(journalOf(his).edited).toEqual(["b.cs"]);
@@ -311,7 +311,7 @@ describe("work notes for every touched repo", () => {
 
     const blockOf = async (root: string, session: string) => contextOf((await h.runHook({ ...h.sessionStart(root), session_id: session }, env())).stdout) ?? "";
     // the block lists each note as "- <date> <branch> @<commit>": its own branch's note comes first, the other one after
-    const order = (block: string) => [...block.matchAll(/^- \S+ (\S+) @/gm)].map((m) => m[1]);
+    const order = (block: string) => [...block.matchAll(/^(?:\[[^\]]+\] )?- \S+ (\S+) @/gm)].map((m) => m[1]);
     expect(order(await blockOf(khoB, "sess-b"))).toEqual(["feat-b", "main"]);
     expect(order(await blockOf(kho, "sess-c"))).toEqual(["main", "feat-b"]);
   });

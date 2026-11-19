@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { contextOf, startHarness, type Harness } from "./plugin-hook-harness";
+import { contextOf, plainLines, startHarness, type Harness } from "./plugin-hook-harness";
 
 let h: Harness;
 beforeEach(async () => { h = await startHarness({ installDir: "/nonexistent" }); });
@@ -23,7 +23,7 @@ describe("handoff at session start", () => {
     const first = contextOf((await h.runHook(h.sessionStart(root, "sess-new"))).stdout)!;
     expect(first).toContain(`${PACKET} của phiên trước`);
     expect(first).toContain("Hãy sửa lỗi kê đơn thuốc ở màn hình M02.");
-    expect(first.split("\n").pop()).toContain("hub(");
+    expect(plainLines(first).pop()).toContain("hub(");
     const again = contextOf((await h.runHook(h.sessionStart(root, "sess-new", "resume"))).stdout)!;
     expect(again).not.toContain(PACKET);
   });
@@ -78,7 +78,7 @@ describe("handoff at session start", () => {
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(4096);
     const packet = text.slice(text.indexOf(PACKET));
     expect(Buffer.byteLength(packet.slice(packet.indexOf("\n") + 1))).toBeLessThanOrEqual(2048);
-    expect(packet.split("\n").pop()).toContain("hub(");
+    expect(plainLines(packet).pop()).toContain("hub(");
     expect(text).toContain("Đang làm dở số 4"); // the state still shows what fits
   });
 
