@@ -120,3 +120,4 @@ links: {}
 - Nối matcher Task 29 xong sau 4 vòng (8e67c6f; trần 500 file chờ, đếm bản ghi bỏ). Task 34 đang chạy với phép đổi khẳng định của Hai.
 - Task 34: khung <hub-data>, nhãn nguồn, cổng liên quan, không lặp đã viết (chưa commit); 2 khẳng định cùng loại ngoài danh sách (plugin-multi-repo.test.ts:314, plugin-repo.test.ts:538) em quyết cho đổi, báo Hai. Rủi ro: cổng liên quan nới cho từ có chữ số.
 - Task 34 commit 45e8467 (1091 pass). Review: nhãn nguồn giả qua được, số năm gây gợi ý tràn → vòng sửa 1 đang chạy.
+- Task 34 vòng 1 (eb82bfc, 1096 pass): nhãn thật mọi dòng, số thuần không gợi ý. Vòng 2 đang chạy: dòng tiếp nối trong đuôi gói chuyển giao giả được [người] → sửa ở renderHandoff.
