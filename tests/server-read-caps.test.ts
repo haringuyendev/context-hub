@@ -488,12 +488,7 @@ function graphed() {
   return graphedHub;
 }
 
-const HUB_MODE_BYTES = { find: 4096, symbol: 4096, impact: 4096, changes: 4096, recall: 8192, get: 8192, note: 4096 } as const;
-const noteBody = () => ({
-  project: "syn", repo: "synthetic", branch: "main", commit: "c1", session_id: "s-final",
-  refs: { files: ["Big.cs"], symbols: [], features: [], tickets: [] },
-  sections: { doing: "d", done: "x", decisions: "y", abandoned: "z", pointers: "p", next: "n" },
-});
+const HUB_MODE_BYTES = { find: 4096, symbol: 4096, impact: 4096, changes: 4096, recall: 8192, get: 8192 } as const;
 
 describe("hub tool on a large hub with a graph and session records", () => {
   test("every mode of hub answers within its byte cap on a large synthetic hub", async () => {
@@ -509,7 +504,6 @@ describe("hub tool on a large hub with a graph and session records", () => {
       ["recall", { mode: "recall", q: "1" }],
       ["recall", { mode: "recall", q: "ZEBRAMARK", project: "syn", repo: "synthetic" }],
       ["get", { mode: "get", ref: sym.data.symbol.ref }],
-      ["note", { mode: "note", note: noteBody() }],
     ];
     for (const [mode, args] of calls) {
       let next: { tool: string; args: object } | undefined = { tool: "hub", args };

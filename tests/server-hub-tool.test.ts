@@ -106,7 +106,8 @@ describe("hub tool", () => {
     expect(got.more).toBeUndefined();
     expect(MODE_BYTES.get).toBe(8192);
     expect(MODE_BYTES.recall).toBe(8192);
-    for (const m of ["find", "symbol", "impact", "changes", "note"] as const) expect(MODE_BYTES[m]).toBe(4096);
+    for (const m of ["find", "symbol", "impact", "changes"] as const) expect(MODE_BYTES[m]).toBe(4096);
+    expect("note" in MODE_BYTES).toBe(false);
     // the same text through hub_get stays at its 4096 cap
     const old = await call("hub_get", { ref: doc.ref });
     expect(Buffer.byteLength(JSON.stringify(old.data))).toBeLessThanOrEqual(4096);
@@ -159,8 +160,6 @@ describe("hub tool", () => {
   test("mode recall is refused for a ba like the other dev-only tools", async () => {
     const e = refused(() => hub({ mode: "recall", q: "1" }, ba));
     expect([e.status, e.message]).toEqual([403, "role ba không được phép"]);
-    const n = refused(() => hub({ mode: "note", note: noteArgs() }, ba));
-    expect([n.status, n.message]).toEqual([e.status, e.message]);
   });
 
   const noteArgs = () => ({
@@ -169,19 +168,15 @@ describe("hub tool", () => {
     sections: { doing: "d", done: "x", decisions: "y", abandoned: "z", pointers: "p", next: "n" },
   });
 
-  test("mode note writes a note like hub_note", async () => {
+  test("mode note is refused as an unknown mode naming the field; notes go through hub_note", async () => {
     const before = (db.query("SELECT COUNT(*) AS n FROM submissions WHERE kind = 'work-note'").get() as { n: number }).n;
     const viaHub = await call("hub", { mode: "note", note: noteArgs() });
-    expect(viaHub.isError).toBe(false);
-    expect(Object.keys(viaHub.data).sort()).toEqual(["id", "redacted"]);
+    expect(viaHub.isError).toBe(true);
+    expect(viaHub.data).toEqual({ error: 422, reason: "invalid_field:mode" });
     const viaOld = await call("hub_note", noteArgs());
     expect(Object.keys(viaOld.data).sort()).toEqual(["id", "redacted"]);
     const after = (db.query("SELECT COUNT(*) AS n FROM submissions WHERE kind = 'work-note'").get() as { n: number }).n;
-    expect(after - before).toBe(2);
-    const bad = await call("hub", { mode: "note", note: { ...noteArgs(), sections: { doing: "only" } } });
-    expect(bad.data).toEqual({ error: 422, reason: "invalid_field:note" });
-    const none = await call("hub", { mode: "note" });
-    expect(none.data).toEqual({ error: 422, reason: "missing_field:note" });
+    expect(after - before).toBe(1);
   });
 
   test("mode impact passes head and returns staleness", () => {
@@ -243,8 +238,8 @@ describe("hub tool", () => {
     const tool = ((await rpc("tools/list")).result.tools as any[]).find((t) => t.name === "hub");
     expect(tool.description).toContain(trigger);
     expect(tool.description).toContain("more");
-    expect(tool.description).toContain("Chỉ mode note ghi");
-    expect(tool.annotations.readOnlyHint).toBe(false);
+    expect(tool.description).not.toContain("Chỉ mode note ghi");
+    expect(tool.annotations.readOnlyHint).toBe(true);
   });
 
   test("tools/list has the 13 old tools plus hub", async () => {
@@ -259,16 +254,17 @@ describe("hub tool", () => {
 });
 
 describe("hub tool fix round 1", () => {
-  test("hub mode note by a ba is 403, checked before the note is validated", async () => {
+  test("hub mode note by a ba is refused as an unknown mode, nothing is written", async () => {
     const ba2 = createUser(db, "ba2", "ba").token;
     const r = await call("hub", { mode: "note", note: { junk: true } }, ba2);
     expect(r.isError).toBe(true);
-    expect(r.data).toEqual({ error: 403, reason: "role ba không được phép" });
+    expect(r.data).toEqual({ error: 422, reason: "invalid_field:mode" });
   });
 
-  test("hub does not carry readOnlyHint true", async () => {
+  test("hub carries readOnlyHint true", async () => {
     const tool = ((await rpc("tools/list")).result.tools as any[]).find((t) => t.name === "hub");
-    expect(tool.annotations.readOnlyHint).not.toBe(true);
+    expect(tool.annotations.readOnlyHint).toBe(true);
+    expect(tool.annotations.openWorldHint).toBe(false);
   });
 
   test("the hints cut from tool descriptions live in field descriptions", async () => {
@@ -308,6 +304,7 @@ describe("final checks: logs and old tools", () => {
       expect({ table: "usage", m, found: usageDump.includes(m) }).toEqual({ table: "usage", m, found: false });
     }
     expect({ table: "usage", found: usageDump.includes(FIND) }).toEqual({ table: "usage", found: false });
+    expect({ table: "tool_log", found: logDump.includes(FIND) }).toEqual({ table: "tool_log", found: false });
   });
 
   test("the 13 old tools still answer as before on a hub without a graph", async () => {
@@ -388,36 +385,30 @@ describe("final checks: logs and old tools", () => {
 });
 
 describe("slice 4 fixes", () => {
-  test("hub mode note logs the note as its size only, never the section text", async () => {
+  test("a note (hub_note, or a stray note object sent to hub) is logged as its size only, never the section text", async () => {
     db.run("DELETE FROM tool_log");
     const SECRET = "password=Sup3rS3cretVal9", DOING = "NOTEMARK-4b1e doing text";
-    const res = await call("hub", {
-      mode: "note",
-      note: {
-        project: "his", repo: repoOf(), branch: "main", commit: commitOf(),
-        refs: { files: ["src/a.cs"], symbols: [], features: [], tickets: [] },
-        sections: { doing: `${DOING} ${SECRET}`, done: "đã xong NOTEMARK-done", decisions: "", abandoned: "", pointers: "", next: "NOTEMARK-next" },
-      },
-    });
-    expect(res.isError).toBe(false);
-    const rows = db.query("SELECT args_json FROM tool_log WHERE tool = 'hub'").all() as { args_json: string }[];
-    expect(rows.length).toBe(1);
-    const logged = JSON.parse(rows[0]!.args_json);
-    for (const m of ["NOTEMARK", "Sup3rS3cretVal9", "password", "đã xong", "src/a.cs"]) expect({ m, found: rows[0]!.args_json.includes(m) }).toEqual({ m, found: false });
-    expect(logged.note).toEqual({ bytes: expect.any(Number) });
-    expect(logged.mode).toBe("note");
+    const note = {
+      project: "his", repo: repoOf(), branch: "main", commit: commitOf(),
+      refs: { files: ["src/a.cs"], symbols: [], features: [], tickets: [] },
+      sections: { doing: `${DOING} ${SECRET}`, done: "đã xong NOTEMARK-done", decisions: "", abandoned: "", pointers: "", next: "NOTEMARK-next" },
+    };
+    expect((await call("hub_note", note)).isError).toBe(false);
+    expect((await call("hub", { mode: "note", note })).isError).toBe(true);
+    const rows = db.query("SELECT tool, args_json FROM tool_log WHERE tool IN ('hub', 'hub_note')").all() as { tool: string; args_json: string }[];
+    expect(rows.length).toBe(2);
+    for (const row of rows) for (const m of ["NOTEMARK", "Sup3rS3cretVal9", "password", "đã xong"]) expect({ m, found: row.args_json.includes(m) }).toEqual({ m, found: false });
+    const viaNote = JSON.parse(rows.find((r) => r.tool === "hub_note")!.args_json);
+    expect(viaNote.sections).toEqual({ bytes: expect.any(Number) });
   });
 
   test("hub find with a repo file path returns the same notes and knowledge as hub_file", async () => {
     const repo = repoOf();
     const path = his.symbols.find((x) => x.name.includes("Prescription"))!.loc.file;
-    const noted = await call("hub", {
-      mode: "note",
-      note: {
-        project: "his", repo, branch: "main", commit: commitOf(),
-        refs: { files: [path], symbols: [], features: [], tickets: [] },
-        sections: { doing: "sửa kê đơn", done: "", decisions: "", abandoned: "", pointers: "", next: "" },
-      },
+    const noted = await call("hub_note", {
+      project: "his", repo, branch: "main", commit: commitOf(),
+      refs: { files: [path], symbols: [], features: [], tickets: [] },
+      sections: { doing: "sửa kê đơn", done: "", decisions: "", abandoned: "", pointers: "", next: "" },
     });
     expect(noted.isError).toBe(false);
     const kn = await call("hub_submit", { kind: "knowledge", project: "his", knowledge: { kind: "decision", title: "Giữ hàm Save cũ", body: "tránh: đổi chữ ký Save", refs: { files: [path] } } });

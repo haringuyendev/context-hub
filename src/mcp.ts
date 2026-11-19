@@ -45,10 +45,10 @@ export function instructionsFor(role: Role): string {
 const EMPTY_HINT = " Rỗng: \"hub chưa có thông tin này\".";
 
 export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
-/** Payload arguments logged as their size only: free text and files, never the content. */
-export const PAYLOAD_ARGS = ["content", "index_gz_base64", "text", "summary", "note"];
-/** Object arguments logged as their size only (the knowledge item of `hub_submit`, the sections of `hub_note`, the note of `hub` mode note). */
-export const PAYLOAD_OBJECT_ARGS = ["knowledge", "sections", "note"];
+/** Payload arguments logged as their size only, for every tool: free text (queries included) and files, never the content. */
+export const PAYLOAD_ARGS = ["content", "index_gz_base64", "text", "summary", "note", "q", "query", "error_line", "message"];
+/** Object arguments logged as their size only (the knowledge item of `hub_submit`, the sections of `hub_note`). */
+export const PAYLOAD_OBJECT_ARGS = ["knowledge", "sections"];
 
 /** The longest `query` hub_search accepts (hub_features cuts it instead): it is echoed in `more.args`, which must not push a page over the cap. */
 const MAX_QUERY_CHARS = 500;
@@ -89,9 +89,7 @@ export function resultCount(result: unknown): number {
 
 export function loggedArgs(args: Record<string, unknown>): Record<string, unknown> {
   const out = { ...args };
-  // A recall query searches what people said in their sessions: its size is logged, not the words.
-  if (out.mode === "recall" && typeof out.q === "string") out.q = { bytes: Buffer.byteLength(out.q) };
-  // Free text, whether sent as a string or as an object/array (the `note` of `hub` mode note), is logged as its size only.
+  // Free text, whether sent as a string or as an object/array, is logged as its size only; structural fields (mode, project, repo, ref, cursor...) stay.
   for (const key of new Set([...PAYLOAD_ARGS, ...PAYLOAD_OBJECT_ARGS])) {
     const v = out[key];
     if (typeof v === "string") out[key] = { bytes: Buffer.byteLength(v) };
@@ -125,7 +123,7 @@ const sourceSchema = z.object({
   kind: z.enum(["code", "doc", "note", "commit", "knowledge"]),
 });
 
-/** The arguments of `hub_note`, also the shape of `note` in `hub` mode `note`. */
+/** The arguments of `hub_note`. */
 const noteShape = {
       project,
       repo: z.string(),
@@ -393,7 +391,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     "hub",
     HUB_DESCRIPTION,
     {
-      mode: z.string().describe("find | symbol | impact | changes | recall | get | note"),
+      mode: z.string().describe("find | symbol | impact | changes | recall | get"),
       q: z.string().optional(),
       ref: z.string().optional(),
       head: z.string().optional().describe("commit đang làm"),
@@ -401,22 +399,12 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
       repo: z.string().optional(),
       branch: z.string().optional(),
       cursor: z.string().optional(),
-      note: z.record(z.unknown()).optional(),
     },
-    (a) => {
-      if (a.mode === "note" && a.note !== undefined) {
-        requireRole(user, "dev", "admin");
-        const parsed = z.object(noteShape).safeParse(a.note);
-        if (!parsed.success) throw new HttpError(422, "invalid_field:note");
-        return hubTool(db, dataDir, user, { ...a, note: parsed.data });
-      }
-      return hubTool(db, dataDir, user, a);
-    },
-    false,
+    (a) => hubTool(db, dataDir, user, a),
+    true,
     (a) => {
       try {
-        const mode = modeOf(a.mode);
-        return mode === "note" ? null : { mode };
+        return { mode: modeOf(a.mode) };
       } catch {
         return null;
       }

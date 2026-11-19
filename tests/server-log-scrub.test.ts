@@ -60,7 +60,7 @@ describe("admin log scrub", () => {
     expect(JSON.parse(after[1]!.args_json)).toEqual({
       kind: "session-note", project: "his", text: { bytes: 11 }, summary: { bytes: 14 },
     });
-    expect(after[2]).toEqual(before[2]!);
+    expect(after[2]).toEqual({ ...before[2]!, args_json: JSON.stringify({ query: { bytes: 11 }, project: "his" }) });
     expect(after[3]).toEqual(before[3]!);
     expect(JSON.parse(after[4]!.args_json)).toEqual({ bytes: Buffer.byteLength("not json SECRET-RAW") });
     expect(after.map((a) => a.tool)).toEqual(before.map((b) => b.tool));
@@ -72,7 +72,7 @@ describe("admin log scrub", () => {
     const r = scrub("--dry-run");
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/5 dòng/);
-    expect(r.out).toMatch(/3 dòng/);
+    expect(r.out).toMatch(/4 dòng/);
     expect(rows()).toEqual(before);
   });
 

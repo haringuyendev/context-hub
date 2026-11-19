@@ -7,7 +7,6 @@ import type { Database } from "bun:sqlite";
 import { HttpError, requireRole, type AuthUser } from "./auth.ts";
 import { featureNames } from "./feature-search.ts";
 import { buildHandoff, latestHandoff, renderHandoff } from "./handoff.ts";
-import { ingestWorkNote } from "./notes.ts";
 import { empty, findProject, selectStates } from "./queries/common.ts";
 import { findFlows, type FlowAnswer } from "./queries/flows.ts";
 import { impactReply } from "./queries/impact-reply.ts";
@@ -18,22 +17,21 @@ import { cutText, decodeCursor, pageObject } from "./reply.ts";
 import { canReadSessions, purgeIfDue } from "./sessions.ts";
 import { ftsTerms } from "./text.ts";
 
-/** When to call it, in the user's words; only mode note writes. */
+/** When to call it, in the user's words; every mode only reads (notes go to hub_note). */
 export const HUB_DESCRIPTION =
   "Gọi trước lần sửa đầu tiên, trước khi lập kế hoạch, trước khi nói X không tồn tại, trước khi gỡ lại một lỗi cũ. Không gọi cho câu hỏi lập trình chung. "
-  + "mode: find (q), symbol (q), impact (q, head), changes (q), recall (q hoặc id phiên), get (ref), note (note). Chỉ mode note ghi. Có more thì gọi lại đúng more.";
+  + "mode: find (q), symbol (q), impact (q, head), changes (q), recall (q hoặc id phiên), get (ref). Chỉ đọc; ghi chú dùng hub_note. Có more thì gọi lại đúng more.";
 
-export type HubMode = "find" | "symbol" | "impact" | "changes" | "recall" | "get" | "note";
-export const HUB_MODES: readonly HubMode[] = ["find", "symbol", "impact", "changes", "recall", "get", "note"];
+export type HubMode = "find" | "symbol" | "impact" | "changes" | "recall" | "get";
+export const HUB_MODES: readonly HubMode[] = ["find", "symbol", "impact", "changes", "recall", "get"];
 export const MODE_BYTES: Record<HubMode, number> = {
-  find: 4096, symbol: 4096, impact: 4096, changes: 4096, recall: 8192, get: 8192, note: 4096,
+  find: 4096, symbol: 4096, impact: 4096, changes: 4096, recall: 8192, get: 8192,
 };
 /** Other names an agent may use for a mode. */
 export const MODE_ALIASES: Record<string, HubMode> = { search: "find", read: "get", history: "changes" };
 
 export type HubArgs = {
   mode?: string; q?: string; ref?: string; head?: string; project?: string; repo?: string; branch?: string; cursor?: string;
-  note?: Record<string, unknown>;
 };
 
 /** The longest `q` a find or symbol call accepts: it is echoed in `more.args`, which must not push a page over its cap. */
@@ -48,7 +46,7 @@ export function modeOf(raw: unknown): HubMode {
   return mode as HubMode;
 }
 
-function need(args: HubArgs, name: "q" | "ref" | "note"): string {
+function need(args: HubArgs, name: "q" | "ref"): string {
   const v = args[name];
   if (v === undefined || v === "") throw new HttpError(422, `missing_field:${name}`);
   return v as string;
@@ -94,15 +92,6 @@ export function hubTool(db: Database, dataDir: string, user: AuthUser, args: Hub
   const callOf = (extra: Record<string, unknown>) => ({
     tool: "hub", key, args: dropUndefined({ mode, ...extra, head: args.head }) as Record<string, unknown>,
   });
-
-  if (mode === "note") {
-    const n = need(args, "note") as unknown as Record<string, any>;
-    return ingestWorkNote(db, dataDir, user, {
-      project: n.project, repo: n.repo, branch: n.branch, commit: n.commit, dirty: n.dirty ?? false,
-      session_id: n.session_id ?? `mcp-${new Date().toISOString()}`, auto: false, refs: n.refs, sections: n.sections,
-      ...(n.agent === undefined ? {} : { agent: n.agent }),
-    });
-  }
 
   if (mode === "recall") return recall(db, user, args, start, callOf, cap);
 
