@@ -609,11 +609,11 @@ Lát 2: sổ phiên và gói chuyển giao
 - Produces: bảng `session(id INTEGER PRIMARY KEY, agent_session TEXT, agent TEXT, project_id, repo TEXT, branch TEXT, head TEXT, started_at, last_at, UNIQUE(agent, agent_session, repo))`, `session_record(id, session_id, seq, kind, label, text, file, line, end_line, exit_code, at, UNIQUE(session_id, seq))`, `session_record_fts(text)`. `ensureSessionSchema(db): void`; `ingestRecords(db, user: AuthUser, body: { agent: string; session: string; project: string; repo: string; branch: string; head: string; records: (SessionRecord & { seq: number })[] }): { stored: number; duplicates: number }` (che secret từng `text` trước khi lưu; trùng `seq` thì bỏ qua); `purgeExpired(db, now: Date, days = 365): number`; `canReadSessions(user: AuthUser): boolean` (`dev`, `admin`). Số ngày lấy từ biến `CTXHUB_SESSION_DAYS`, mặc định 365.
 - Phía plugin: `flushRecords(ctx): Promise<number>`; hàng đợi là file `session-outbox.jsonl` cạnh journal, trần 1 MiB (đầy thì bỏ bản ghi cũ nhất); gửi theo lô tối đa 200 bản ghi; lỗi mạng giữ lại để lần sau; mỗi bản ghi mang `seq` tăng dần theo phiên để gửi lại không trùng. Log server ghi số bản ghi và kích thước, không ghi nội dung.
 
-- [ ] **Step 1: Viết test thất bại**: `a batch is stored with secrets masked`; `a password, an API key and a connection string never reach the database`; `sending the same batch twice stores it once`; `a ba user cannot post or read session records`; `records older than 365 days are purged on open and newer ones stay`; `CTXHUB_SESSION_DAYS changes the window`; `the server log has counts and sizes, no record text`; `the plugin queues records while the hub is down and sends them once when it is back`; `the queue never grows past 1 MiB`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-sessions.test.ts tests/plugin-session-log.test.ts`. Expected: FAIL ở các test mới.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src plugin tests && git commit -m "feat: session records sent in batches, masked and kept 365 days"`.
+- [x] **Step 1: Viết test thất bại**: `a batch is stored with secrets masked`; `a password, an API key and a connection string never reach the database`; `sending the same batch twice stores it once`; `a ba user cannot post or read session records`; `records older than 365 days are purged on open and newer ones stay`; `CTXHUB_SESSION_DAYS changes the window`; `the server log has counts and sizes, no record text`; `the plugin queues records while the hub is down and sends them once when it is back`; `the queue never grows past 1 MiB`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-sessions.test.ts tests/plugin-session-log.test.ts`. Expected: FAIL ở các test mới.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src plugin tests && git commit -m "feat: session records sent in batches, masked and kept 365 days"`.
 
 ### Task 31: Gói chuyển giao
 
