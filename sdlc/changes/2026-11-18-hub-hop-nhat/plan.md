@@ -659,11 +659,11 @@ Lát 2: sổ phiên và gói chuyển giao
 - Consumes: `ingestRecords` (Task 30); `putKnowledge` hiện có.
 - Produces: `REVERSAL_PATTERNS: RegExp[]` (tiếng Việt và tiếng Anh: "đã revert", "revert lại", "rollback", "bỏ cách này", "quay lại cách cũ", "không dùng … nữa", "reverted", "rolled back", "gave up on", "backed out", "dropped the approach"; không khớp "lỗi", "hỏng", "failed", "broken"); `detectReversal(text: string): boolean`; bảng `candidate(id, project_id, repo, session_id, record_id, text, evidence_json, state: "pending" | "accepted" | "rejected", created_at)`; `listCandidates(db, projectId, state?)`; `acceptCandidate(db, user, id, kind: KnowledgeKind, title: string): string` (tạo mục tri thức, trả `key`, mục mang `source_session`); `rejectCandidate(db, user, id)`. Bằng chứng: lệnh và mã thoát gần nhất trước câu đó, các file sửa trong 10 bản ghi trước.
 
-- [ ] **Step 1: Viết test thất bại**: `"đã revert cách cache theo file" becomes a pending candidate with the last command as evidence`; `"failed" or "lỗi" alone is not a candidate`; `accepting a candidate creates a knowledge item linked to its session`; `rejecting a candidate creates nothing`; `hub_submit with from_candidate accepts it`; `a knowledge item set to rejected shows as "tránh:" in hub_file for its file`; `a ba user cannot accept or reject`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-candidates.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: reversal candidates and rejected knowledge shown as avoid"`.
+- [x] **Step 1: Viết test thất bại**: `"đã revert cách cache theo file" becomes a pending candidate with the last command as evidence`; `"failed" or "lỗi" alone is not a candidate`; `accepting a candidate creates a knowledge item linked to its session`; `rejecting a candidate creates nothing`; `hub_submit with from_candidate accepts it`; `a knowledge item set to rejected shows as "tránh:" in hub_file for its file`; `a ba user cannot accept or reject`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-candidates.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: reversal candidates and rejected knowledge shown as avoid"`.
 
 ### Task 34: Khung dữ liệu, nhãn nguồn, không lặp
 
