@@ -143,4 +143,44 @@ describe("findFlows", () => {
     const r = flowsOf(findFlows(db, "his", 'M02_Prescription" OR ('));
     expect(r.flows.length).toBeGreaterThan(0);
   });
+
+  test("the appended entity step is marked as a guess and call steps are not; it adds nothing to hits", () => {
+    submit(his);
+    const r = flowsOf(findFlows(db, "his", "prescription"));
+    const flow = r.flows.find((f) => f.steps.some((s) => s.name === "M02_Prescription"))!;
+    const last = flow.steps.at(-1)!;
+    expect(last.name).toBe("M02_Prescription");
+    expect(last.confidence).toBe("low");
+    expect(last.reason).toBe("name-unique-guess");
+    for (const s of flow.steps.slice(0, -1)) {
+      expect(s.confidence).toBeUndefined();
+      expect(s.reason).toBeUndefined();
+    }
+    expect(flow.hits).toBeLessThanOrEqual(flow.steps.length - 1);
+    // a query matching only the entity still finds the flow, with no score from the guess
+    const only = flowsOf(findFlows(db, "his", "PrescriptionID M02_Prescription"));
+    expect(only.flows.length).toBeGreaterThan(0);
+  });
+
+  test("repos without a graph are listed in without_graph, and the list is left out when empty", () => {
+    submit(his);
+    const bare = withGraph();
+    delete bare.graph;
+    bare.repo = "bare-repo";
+    submit(bare);
+    const r = flowsOf(findFlows(db, "his", "prescription"));
+    expect(r.graph).toBe("present");
+    expect(r.without_graph).toEqual(["bare-repo"]);
+    expect(r.flows.length).toBeGreaterThan(0);
+    const only = flowsOf(findFlows(db, "his", "prescription", { repo: his.repo }));
+    expect("without_graph" in only).toBe(false);
+  });
+
+  test("a match list cut at the cap says truncated", () => {
+    submit(his);
+    const cut = flowsOf(findFlows(db, "his", "prescription", { limit: 2 }));
+    expect(cut.truncated).toBe(true);
+    const full = flowsOf(findFlows(db, "his", "prescription"));
+    expect(full.truncated).toBeUndefined();
+  });
 });
