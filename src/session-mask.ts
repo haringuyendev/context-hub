@@ -24,7 +24,7 @@ const SPANS: Span[] = [
   // a private key from its header to its footer, or to the end of the text when the footer was cut off
   { name: "private_key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g },
   // scheme://user:password@host -> only the password goes
-  { name: "url_credentials", re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:([^\s@/]+)@/gi, groups: [1] },
+  { name: "url_credentials", re: /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]{1,256}:([^\s@/]{1,256})@/gi, groups: [1] },
   { name: "api_key", re: /\bsk-[A-Za-z0-9_-]{16,}/g },
   { name: "github_token", re: /\bgh[pousr]_[A-Za-z0-9]{20,}/g },
   { name: "slack_token", re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },

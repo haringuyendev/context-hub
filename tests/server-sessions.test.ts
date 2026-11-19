@@ -173,6 +173,32 @@ describe("session records on the hub", () => {
     expect(out).toContain("for example [ctxhub: redacted password_assign] and postgres://a:[ctxhub: redacted url_credentials]@h/db");
   });
 
+  test("a 160k-character adversarial text is masked in well under a second", async () => {
+    const h = hub();
+    const started = performance.now();
+    const res = await h.send(h.dev, "POST", "/api/session/records", batch([
+      rec(1, { text: "-p".repeat(80_000) }), rec(2, { text: "Server=".repeat(23_000) }), rec(3, { text: "a://".repeat(40_000) }),
+    ]));
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(await res.json()).toMatchObject({ stored: 3, rejected: 0 });
+  });
+
+  test("a cut that lands inside a marker leaves no partial marker", async () => {
+    const h = hub();
+    const marker = "[ctxhub: redacted password_assign]";
+    for (const offset of [1, 10, 20, 33]) { // the 8000 cut falls 1, 10, 20, 33 characters into the marker
+      const text = "a".repeat(8000 - offset) + " password=Zq81LmN4pQ7rT0vXy tail";
+      await h.send(h.dev, "POST", "/api/session/records", batch([rec(offset, { text })], { session: `cut-${offset}` }));
+    }
+    const rows = h.db.query("SELECT text FROM session_record ORDER BY id").all() as { text: string }[];
+    expect(rows).toHaveLength(4);
+    for (const { text } of rows) {
+      expect(text.length).toBeLessThanOrEqual(8000);
+      expect(text.replace(marker, "")).not.toContain("[ctxhub");
+      expect(text).not.toContain("Zq81");
+    }
+  });
+
   test("a secret across the 8000-character cut is masked before the cut", async () => {
     const h = hub();
     const text = "a".repeat(7990) + " password=Zq81LmN4pQ7rT0vXy tail";

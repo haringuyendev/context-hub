@@ -72,7 +72,16 @@ export function purgeExpired(db: Database, now: Date, days = DEFAULT_SESSION_DAY
   }).immediate();
 }
 
-const mask = maskSessionText;
+/** Masking looks at no more than this many characters (its rules are not linear on adversarial text); the rest is not kept anyway. */
+const MASK_WINDOW_CHARS = 16_384;
+/** Masks the first window of `s`, then cuts to `max`; a cut that lands inside a marker goes before the marker. */
+function maskAndCut(s: string, max: number): string {
+  const masked = maskSessionText(s.slice(0, MASK_WINDOW_CHARS));
+  if (masked.length <= max) return masked;
+  const cut = masked.slice(0, max);
+  const open = cut.lastIndexOf("[ctxhub:");
+  return open > cut.lastIndexOf("]") ? cut.slice(0, open) : cut;
+}
 const PURGE_EVERY_MS = 60 * 60 * 1000;
 const lastPurge = new WeakMap<Database, number>();
 
@@ -108,8 +117,8 @@ function cleanOrThrow(r: SessionRecordIn) {
   if (r.epoch !== undefined && (typeof r.epoch !== "string" || r.epoch.length > 64)) throw new HttpError(422, "invalid_field:epoch");
   return {
     seq: r.seq, epoch: r.epoch ?? "", kind: r.kind, label: r.label, at: when.toISOString(),
-    text: r.text === undefined ? null : mask(r.text).slice(0, MAX_TEXT_CHARS),
-    file: r.file === undefined ? null : mask(r.file),
+    text: r.text === undefined ? null : maskAndCut(r.text, MAX_TEXT_CHARS),
+    file: r.file === undefined ? null : maskAndCut(r.file, MAX_TEXT_CHARS),
     line: optInt(r.line, "line"), end_line: optInt(r.end_line, "end_line"), exit_code: optInt(r.exit_code, "exit_code"),
   };
 }
