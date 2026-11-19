@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseCSharp, type ParseResult } from "./csharp.ts";
 import type { GraphPrev, ParseStore } from "./graph/build.ts";
@@ -63,6 +63,7 @@ function placeAt(r: ParseResult, file: string): ParseResult {
 export class GraphCache {
   private readonly dir: string;
   private readonly parseDir: string;
+  private readonly live = new Set<string>();
 
   constructor(workdir: string, private readonly engineVersion: string) {
     this.dir = join(workdir, "graph");
@@ -86,6 +87,12 @@ export class GraphCache {
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify({ engine_version: this.engineVersion, hashes: Object.fromEntries(hashes), graph }));
     renameSync(tmp, file);
+    // drop parse entries of deleted files and older contents: this run touched every live one
+    try {
+      for (const name of readdirSync(this.parseDir)) if (!this.live.has(name)) unlinkSync(join(this.parseDir, name));
+    } catch {
+      // best effort
+    }
   }
 
   /** Per-file parse results, content-addressed (file path and hash) and tied to the engine version. */
@@ -94,12 +101,15 @@ export class GraphCache {
     return {
       get: (key) => {
         try {
-          return JSON.parse(readFileSync(path(key), "utf8"));
+          const hit = JSON.parse(readFileSync(path(key), "utf8"));
+          this.live.add(path(key).slice(this.parseDir.length + 1));
+          return hit;
         } catch {
           return undefined;
         }
       },
       put: (key, value) => {
+        this.live.add(path(key).slice(this.parseDir.length + 1));
         try {
           writeFileSync(path(key), JSON.stringify(value));
         } catch {

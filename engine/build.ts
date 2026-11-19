@@ -127,7 +127,10 @@ export async function buildIndex(
     listed = tracked ? listTracked(root, cfg, tracked) : await walk(root, cfg, { allExtensions: true });
   }
 
-  const graphFiles = cfg.conventions === "folder" ? undefined : listed;
+  const graphCache = new GraphCache(workdirOf(root), ENGINE_VERSION);
+  const built = cfg.conventions === "folder"
+    ? undefined
+    : await buildGraph(root, listed, (f) => readFileSync(join(root, f), "utf8"), opts.full ? undefined : graphCache.load(), graphCache.store);
   const index = assemble(c, cfg, {
     engine_version: ENGINE_VERSION,
     repo: configuredRepoName(root) ?? info?.repo ?? cfg.repo, // the enrolled name wins over the git-derived one
@@ -136,18 +139,10 @@ export async function buildIndex(
     ancestors: info?.ancestors ?? [],
     commits: info?.commits ?? [],
     files: listed,
+    graph: built?.graph,
   });
-  if (graphFiles) {
-    const graphCache = new GraphCache(workdirOf(root), ENGINE_VERSION);
-    const built = await buildGraph(
-      root,
-      graphFiles,
-      (f) => readFileSync(join(root, f), "utf8"),
-      opts.full ? undefined : graphCache.load(),
-      graphCache.store,
-    );
-    graphCache.save(built.graph, built.hashes);
-    index.graph = built.graph;
+  if (built) {
+    graphCache.save(index.graph!, built.hashes); // the redacted graph: no secret at rest in the work dir
     // C# parse errors are already warnings from the symbol pass; TypeScript ones are new
     const known = new Set(index.warnings.map((w) => `${w.file}\0${w.reason}`));
     for (const w of built.warnings) if (!known.has(`${w.file}\0${w.reason}`)) index.warnings.push(w);

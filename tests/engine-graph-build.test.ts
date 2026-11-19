@@ -189,6 +189,36 @@ describe("incremental rebuilds", () => {
 });
 
 describe("robustness", () => {
+  test("a secret in a route path or a contract path is redacted in the index", async () => {
+    const root = tempDir();
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src/server.ts"), 'import express from "express";\nconst app = express();\napp.post("/hooks/AKIAABCDEFGHIJKLMNOP/notify", (req, res) => {\n  res.send("ok");\n});\n');
+    writeFileSync(join(root, "src/client.ts"), 'const HOOK = "/hooks/AKIAABCDEFGHIJKLMNOP/ping";\nexport async function ping() {\n  return fetch(HOOK, { method: "POST" });\n}\n');
+    const raw = await build(root);
+    expect(raw.graph.routes.length).toBeGreaterThan(0);
+    expect(raw.graph.contracts.some((c) => c.role === "consumer")).toBe(true);
+    expect(JSON.stringify(raw.graph)).toContain("AKIAABCDEFGHIJKLMNOP"); // the secret really reaches the graph
+    const { index } = await buildIndex(root, {});
+    expect(JSON.stringify(index.graph)).not.toContain("AKIAABCDEFGHIJKLMNOP");
+    expect(JSON.stringify(index.graph)).toContain("redacted");
+    expect(index.graph!.routes.length).toBeGreaterThan(0);
+    // and not at rest in the work dir either
+    const stateFile = join(process.env.CTXHUB_WORKDIR!, "graph", "state.json");
+    expect(readFileSync(stateFile, "utf8")).not.toContain("AKIAABCDEFGHIJKLMNOP");
+  });
+
+  test("a config change with no source change re-resolves and equals a full rebuild", async () => {
+    const root = copyFixture(HIS);
+    const first = await build(root);
+    writeFileSync(join(root, "ctxhub.json"), JSON.stringify({ feature_regex: "(?<![A-Za-z0-9])([A-Z][A-Z0-9]{1,2})F([0-9]{5})(?![0-9])|ZZ" }));
+    const next = await build(root, { graph: first.graph, hashes: first.hashes });
+    expect(next.mode).toBe("incremental");
+    expect(next.reparsed).toBe(0);
+    expect(next.graph).not.toBe(first.graph); // recomputed, not the stale one
+    expect(next.hashes.get("\0config")).not.toBe(first.hashes.get("\0config"));
+    expect(JSON.stringify(next.graph)).toBe(JSON.stringify((await build(root)).graph));
+  });
+
   test("a syntax error in one file becomes a warning and the rest is indexed", async () => {
     const root = tempDir();
     writeFileSync(join(root, "Good.cs"), "namespace A { public class Good { public int Run() { return 1; } } }\n");

@@ -26,7 +26,7 @@ export type Collected = {
   summaryNames: Record<string, string>;
 };
 
-type GitPart = Pick<IndexJson, "engine_version" | "repo" | "branch" | "commit" | "ancestors" | "commits" | "files">;
+type GitPart = Pick<IndexJson, "engine_version" | "repo" | "branch" | "commit" | "ancestors" | "commits" | "files"> & Pick<IndexJson, "graph">;
 
 /** Source text (`body`) is kept only for these layers. */
 const KEEP_BODY = /(^|\/)(Controllers|Features\/Command|Features\/Query|Service)\//;
@@ -63,6 +63,8 @@ export function assemble(c: Collected, cfg: CtxhubConfig, meta: GitPart): IndexJ
     commits: meta.commits,
     docs: c.docs.sort(byLoc),
     warnings: c.warnings,
+    // part of the index before redaction, so graph strings (route and contract paths, names) are scanned like the rest
+    ...(meta.graph ? { graph: meta.graph } : {}),
   };
 
   index.warnings.push(...redactSecrets(index, c.sqlSources));

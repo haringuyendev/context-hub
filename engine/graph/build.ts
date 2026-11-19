@@ -25,7 +25,7 @@ export type ParseStore = { get(key: string): Parsed | undefined; put(key: string
 export type BuildGraphResult = {
   graph: Graph;
   mode: "full" | "incremental";
-  /** Source files parsed and resolved again: all of them in `full`, the affected ones in `incremental`. */
+  /** Source files affected and re-resolved: all of them in `full`, the changed files and their dependents in `incremental`. */
   reparsed: number;
   /** Files with a syntax error (or too large); the rest of the repo is still indexed. */
   warnings: Warning[];
@@ -34,6 +34,8 @@ export type BuildGraphResult = {
 };
 
 const FULL_MIN_FILES = 50;
+/** Pseudo path in `hashes` that stands for the repo config. */
+const CONFIG_KEY = "\0config";
 const MEMO_LIMIT = 20000;
 const SOURCE = /\.(cs|tsx?)$/;
 /** Files the graph reads: sources, and the ones the extractors look at (schema, project, plain JS). */
@@ -109,6 +111,8 @@ export async function buildGraph(
 
   const hashes = new Map<string, string>();
   for (const f of all) if (TRACKED.test(f)) hashes.set(f, sha16(text(f)));
+  // the graph also depends on the repo config (conventions, feature regex, excludes); a change there re-resolves everything
+  hashes.set(CONFIG_KEY, sha16(JSON.stringify(loadConfig(repoRoot))));
   const sources = [...hashes.keys()].filter((f) => SOURCE.test(f));
   const keyOf = (f: string) => `${f}\0${hashes.get(f)}`;
 
