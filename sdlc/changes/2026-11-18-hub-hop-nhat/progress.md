@@ -3,7 +3,7 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: build
-next: Task 22 vòng sửa 2 (luồng ghi tại bước có entity, ưu tiên nhánh data khi cắt) rồi 23–27, điểm dừng Task 28; Task 24 phải gắn mediatrEdges; Task 18 Step 1–4 chờ Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
+next: Task 25 (đang chạy: bảng g_* và liên kết repo theo hợp đồng HTTP) rồi 26–27, điểm dừng Task 28 (đo cỡ index so với trần 50MB); Task 18 Step 1–4 chờ Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
 blocked_by:
 test_lock: false
 approvals:
@@ -105,3 +105,4 @@ links: {}
 - Task 22 (1edadf2, luồng): chuỗi thật trên mini-his đứt ở MediatR (`_mediator.Send(new …)` không nối tới handler). Ruling: thêm bộ giải quy ước MediatR `engine/graph/mediatr.ts` (vòng sửa 1, đang chạy). Rủi ro: nếu his-server có kiểu gửi lệnh khác thì luồng vẫn đứt — kiểm ở Task 28.
 - Phiên khởi động lại giữa Task 22 vòng sửa 1; phần sửa dở (engine/graph/mediatr.ts, engine/csharp.ts, test flows) chưa commit, đã giao implementer mới làm tiếp. Rủi ro giữ nguyên: his-server gửi lệnh kiểu khác thì luồng vẫn đứt, kiểm ở Task 28.
 - Task 22 vòng sửa 1 xong (28215ee, cạnh MediatR; 906 pass / 0 fail). Review: 2 lỗi Important (bước có entity giữa chuỗi không thành luồng data; cắt nhánh theo chữ cái bỏ mất nhánh data) → vòng sửa 2 đang chạy. Ruling: Task 24 phải gắn mediatrEdges vào bộ ráp đồ thị.
+- Task 22 xong (533bad5; vòng 2: luồng data giữa chuỗi, ưu tiên nhánh data khi cắt). Task 23 xong (9aa4c1d; hợp đồng HTTP chỉ từ URL dạng đường dẫn, bỏ comment/method không rõ). Task 24 xong (99bcc3f; đồ thị trong index, index lại theo phần, MediatR gắn vào bộ ráp, đồ thị qua bộ che secret, đổi cấu hình làm tính lại). Đã tick plan tới Task 24. Task 25 đang chạy. Rủi ro: cỡ index tăng do đồ thị chưa đo trên his-server (Task 28).
