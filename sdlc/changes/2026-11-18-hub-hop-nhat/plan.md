@@ -503,11 +503,11 @@ Lát 3: index code dạng đồ thị
 - Produces: `buildGraph(repoRoot: string, files: string[], read: (f: string) => string, prev?: { graph: Graph; hashes: Map<string, string> }): Promise<{ graph: Graph; mode: "full" | "incremental"; reparsed: number }>`. Index lại theo phần: file đổi hoặc xóa, cùng file import nó (TS) hoặc cùng project `.csproj` (C#), được parse và giải lại; nếu số file bị ảnh hưởng lớn hơn một nửa và repo có từ 50 file thì `mode: "full"`. Kết quả của hai đường (full và incremental) phải bằng nhau trên cùng nội dung.
 - Mỗi file một hash nội dung (sha256 hex 16 ký tự đầu). File lỗi cú pháp thành `warnings`, không chặn phần còn lại.
 
-- [ ] **Step 1: Viết test thất bại**: `indexing mini-his writes a graph with files, symbols, edges, routes, entities and flows`; `indexing mini-web writes a TypeScript graph`; `no graph field holds source text`; `after changing one file the incremental graph equals a full rebuild`; `a deleted file leaves no symbol or edge behind`; `more than half the files changed in a repo of 50 files triggers a full rebuild`; `a syntax error in one file becomes a warning and the rest is indexed`; `an index without the graph field still loads in the old reader`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-graph-build.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code và mục `graph` trong `docs/data-format.md`.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS (`tests/engine-build.test.ts` và `tests/data-format.test.ts` vẫn xanh).
-- [ ] **Step 5: Commit.** Run: `git add engine tests docs && git commit -m "feat(engine): graph in the index, incremental rebuilds"`.
+- [x] **Step 1: Viết test thất bại**: `indexing mini-his writes a graph with files, symbols, edges, routes, entities and flows`; `indexing mini-web writes a TypeScript graph`; `no graph field holds source text`; `after changing one file the incremental graph equals a full rebuild`; `a deleted file leaves no symbol or edge behind`; `more than half the files changed in a repo of 50 files triggers a full rebuild`; `a syntax error in one file becomes a warning and the rest is indexed`; `an index without the graph field still loads in the old reader`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/engine-graph-build.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code và mục `graph` trong `docs/data-format.md`.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS (`tests/engine-build.test.ts` và `tests/data-format.test.ts` vẫn xanh).
+- [x] **Step 5: Commit.** Run: `git add engine tests docs && git commit -m "feat(engine): graph in the index, incremental rebuilds"`.
 
 ### Task 25: Nạp đồ thị vào hub và liên kết giữa repo
 
