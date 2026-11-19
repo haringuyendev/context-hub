@@ -3,6 +3,7 @@
  * the queries in queries.ts; write tools onto ingest.ts. Every call writes one `tool_log` row.
  */
 import type { Database } from "bun:sqlite";
+import { graphImpact, projectHasGraph } from "./queries/graph-impact.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
@@ -282,10 +283,30 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
       target: z.string().describe("Container.Name"),
       branch,
       depth: z.number().int().min(0).max(10).optional().describe("mặc định 3"),
+      head: z.string().optional().describe("commit đang làm"),
       cursor: z.string().optional(),
     },
-    ({ project: p, target, branch: b, depth, cursor }) => {
+    ({ project: p, target, branch: b, depth, head, cursor }) => {
       const start = decodeCursor("hub_impact", cursor);
+      if (projectHasGraph(db, p, b)) {
+        const g = graphImpact(db, p, target, { branch: b, depth, head });
+        if (isEmpty(g)) return g;
+        const call = { tool: "hub_impact", args: { project: p, target, branch: b, depth, head } };
+        if ("reason" in g) return pageObject({ reason: g.reason }, { candidates: g.candidates }, call, start);
+        const lists: Record<string, unknown[]> = {};
+        for (const l of g.levels) lists[`${l.depth}.symbols`] = l.symbols;
+        Object.assign(lists, { routes: g.routes, cross_repo: g.cross_repo, flows: g.flows, modules: g.modules });
+        const page = pageObject(
+          { target: g.target, counts: g.counts, risk: g.risk, epistemic: g.epistemic, staleness: g.staleness }, lists, call, start,
+        ) as Record<string, any>;
+        const { more, truncated } = page;
+        return {
+          target: g.target, resolution: "by-name" as const, counts: g.counts, risk: g.risk, epistemic: g.epistemic, staleness: g.staleness,
+          levels: g.levels.map((l) => ({ depth: l.depth, symbols: page[`${l.depth}.symbols`], truncated: l.truncated })),
+          flows: page.flows, modules: page.modules, routes: page.routes, cross_repo: page.cross_repo,
+          ...(more ? { more } : {}), ...(truncated ? { truncated } : {}),
+        };
+      }
       const result = impact(db, p, target, b, depth);
       if (isEmpty(result)) return result;
       // Every level's lists join one run, so a page may end inside a level. They are paged under

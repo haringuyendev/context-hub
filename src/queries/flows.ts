@@ -17,7 +17,7 @@ export type FlowAnswer = {
 const MATCH_LIMIT = 200;
 const TOOL = "find_flows";
 
-const stepOf = (state: RepoState, s: Row, guess?: Row): FlowStep => {
+export const stepOf = (state: RepoState, s: Row, guess?: Row): FlowStep => {
   const source: Source = {
     submission_id: state.submission_id, repo: state.repo, branch: state.branch, commit: state.commit,
     file: s.file, line: s.line, kind: "code",
