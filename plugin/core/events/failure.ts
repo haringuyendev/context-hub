@@ -1,30 +1,17 @@
 import type { AgentAdapter } from "../adapters.ts";
-import { cutBytes, frameBlock, type FrameLine } from "../frame.ts";
+import { errorLineOf } from "../error-line.ts";
+import { frameBlock, type FrameLine } from "../frame.ts";
 import { hub } from "../hub.ts";
 import { loadJournal, updateJournal } from "../journal.ts";
 import { cachedContext, realPath, rootOfDir } from "../repo.ts";
 import { NO_SESSION } from "./session-start.ts";
 
+export { errorLineOf };
+
 /** The hub gets this long; later, the failure goes on without a hint. */
 export const FAILURE_BUDGET_MS = 150;
 /** The whole block, frame included. */
 export const FAILURE_BYTES = 1024;
-/** The error line sent to the hub is cut here (bytes). */
-const ERROR_LINE_BYTES = 300;
-
-/** Lines that only restate that the command failed: nothing a past session can be matched on. */
-const GENERIC = /^(exit code:?\s*-?\d+|command (failed|exited|interrupted).*|error|failed|aborted)\.?$/i;
-
-/**
- * The line of a failed command's output that names the error: the last line that reads like an error, else the last
- * line; null when the output only says that the command failed (an exit code, "Command failed").
- */
-export function errorLineOf(output: string): string | null {
-  const lines = output.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "" && !GENERIC.test(l));
-  const line = [...lines].reverse().find((l) => /error|lỗi|fail|exception|fatal|cannot|not found|denied|refused/i.test(l)) ?? lines[lines.length - 1];
-  return line ? cutBytes(line, ERROR_LINE_BYTES) : null;
-}
-
 /** The error line of a shell command that exited non-zero, or null (it passed, was interrupted, left no exit code, or printed nothing specific). */
 export function failedError(a: AgentAdapter, input: any): string | null {
   const cmd = a.command?.(input);

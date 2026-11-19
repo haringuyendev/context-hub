@@ -90,11 +90,37 @@ describe("failing command", () => {
     return root;
   };
 
-  test("errorLineOf drops the exit code and generic lines", () => {
-    expect(errorLineOf("Exit code 2\nerror CS0246: type not found\nBuild FAILED.")).toBe("Build FAILED.");
+  test("errorLineOf drops the exit code, generic lines and stack frames", () => {
+    expect(errorLineOf("Exit code 2\nerror CS0246: type not found\nBuild FAILED.")).toBe("error CS0246: type not found");
     expect(errorLineOf("Exit code 1")).toBeNull();
     expect(errorLineOf("Command failed")).toBeNull();
     expect(errorLineOf("Exit code 1\nsome output\nmore output")).toBe("more output");
+    expect(errorLineOf("TypeError: x is not a function\n    at Foo.Bar (/src/a.js:3:9)\n    at run (/src/b.js:1:1)")).toBe("TypeError: x is not a function");
+    expect(errorLineOf("npm ERR! code ELIFECYCLE\nnpm ERR! errno 1")).toBeNull();
+    expect(errorLineOf("   at Foo.Bar() in /src/a.cs:line 12")).toBeNull();
+  });
+
+  test("the plugin and the hub pick the error line with one rule", async () => {
+    const plugin = readFileSync(join(import.meta.dir, "..", "plugin", "core", "error-line.ts"), "utf8");
+    const server = readFileSync(join(import.meta.dir, "..", "src", "error-line.ts"), "utf8");
+    expect(server).toBe(plugin); // a byte-identical copy
+    const hubSide = await import("../src/error-line");
+    for (const out of ["Exit code 2\nerror CS0246: x\nBuild FAILED.", "Exit code 1", "a\nb", "TypeError: q\n  at f (/a.js:1:1)", "npm ERR! code X", "x".repeat(900), "lỗi: không tìm thấy\nExit code 4"]) {
+      expect(hubSide.errorLineOf(out)).toBe(errorLineOf(out));
+    }
+  });
+
+  test("an error stored from one session is offered in another through the real hook path", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root, "sess-a"));
+    await h.runHook(failed(root, "bun run build", "Exit code 1\nerror TS2307: Cannot find module 'lodash' or its types\n    at x (/a.ts:1:1)", "sess-a"));
+    await h.runHook({ session_id: "sess-a", cwd: root, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "bun add lodash" }, tool_response: { exit_code: 0 } });
+    await h.runHook({ session_id: "sess-a", cwd: root, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "bun run build" }, tool_response: { exit_code: 0 } });
+    await h.runHook(h.sessionStart(root, "sess-b")); // the first session's records reach the hub
+    const other = await h.runHook(failed(root, "bun run build", "Exit code 1\nerror TS2307: Cannot find module 'react' or its types", "sess-b"));
+    expect(other.stdout).toBe(""); // another module: no match
+    const same = contextOf((await h.runHook(failed(root, "bun run build", "Exit code 2\nerror TS2307: Cannot find module 'LODASH' or its types", "sess-b"))).stdout)!;
+    expect(same).toContain("bun add lodash");
   });
 
   test("after a failing command the fix command from an earlier session is offered", async () => {
@@ -104,16 +130,16 @@ describe("failing command", () => {
       { kind: "command", text: "dotnet build", exit_code: 0 },
     ]);
     const root = await start();
-    const run = await h.runHook(failed(root, "dotnet build", "Exit code 1\nerror CS0999: The type or namespace name 'Bar' could not be found"));
+    const run = await h.runHook(failed(root, "dotnet build", "Exit code 1\nerror CS0999: The type or namespace name 'Foo' could not be found"));
     const text = contextOf(run.stdout)!;
     expect(text).toContain("dotnet restore");
     expect(text.trimEnd().endsWith("</hub-data>")).toBe(true);
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(1024);
     expect(JSON.parse(run.stdout).hookSpecificOutput.hookEventName).toBe("PostToolUseFailure");
     // the failing command is still recorded
-    expect(journalOf().records.some((r: any) => r.kind === "command" && r.text === "dotnet build" && r.exit_code === 1)).toBe(true);
+    expect(journalOf().records.some((r: any) => r.kind === "command" && r.text === "dotnet build\nerror CS0999: The type or namespace name 'Foo' could not be found" && r.exit_code === 1)).toBe(true);
     // shown once: the same signature again, in a new number and name, adds nothing
-    const again = await h.runHook(failed(root, "dotnet build", "Exit code 1\nerror CS0111: The type or namespace name 'Baz' could not be found"));
+    const again = await h.runHook(failed(root, "dotnet build", "Exit code 1\nerror CS0111: The type or namespace name 'Bar' could not be found"));
     expect(again.stdout).toBe("");
     expect(journalOf().injected.some((k: string) => k.startsWith("action:error:"))).toBe(true);
   });

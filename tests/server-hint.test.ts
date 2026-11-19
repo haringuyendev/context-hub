@@ -177,17 +177,36 @@ describe("action lines", () => {
     expect(hintForFile(db, user, { project: "nope", repo: "his", file: "src/B.cs" })).toBeNull();
   });
 
-  test("errorSignature drops numbers, paths and quoted strings", () => {
-    const a = errorSignature(`error TS2304: Cannot find name 'Foo' in /Users/x/proj/src/a.ts(12,5)`);
-    const b = errorSignature(`error TS9999: Cannot find name "Bar" in C:\\work\\other\\b.ts(7,1)`);
+  test("errorSignature drops numbers, paths, GUIDs, hex and long quotes, and keeps a short quoted name", () => {
+    const a = errorSignature(`error TS2304: Cannot find name Foo in /Users/x/proj/src/a.ts(12,5)`);
+    const b = errorSignature(`error TS9999: Cannot find name "foo" in C:\\work\\other\\b.ts(7,1)`);
     expect(a).toBe(b);
-    expect(a).not.toMatch(/\d|foo|users/);
-    expect(errorSignature("Build failed after 12 s at 0xDEADBEEF")).toBe(errorSignature("Build failed after 400 s at 0x1F"));
+    expect(a).not.toMatch(/\d|users/);
+    expect(errorSignature("Build step failed after 12 s at 0xDEADBEEF")).toBe(errorSignature("Build step failed after 400 s at 0x1F"));
+    expect(errorSignature("Request 3f2504e0-4f89-11d3-9a0c-0305e82c3301 was rejected by server")).toBe(errorSignature("Request 9a0c0305-4f89-11d3-3f25-04e0e82c3301 was rejected by server"));
+    expect(errorSignature("commit 9fceb02d0ae598 is not signed")).toBe(errorSignature("commit 1a2b3c4d5e6f70 is not signed"));
+    expect(errorSignature(`Cannot find "${"x".repeat(60)}" anywhere here`)).toBe(errorSignature(`Cannot find "${"y".repeat(70)}" anywhere here`));
+  });
+
+  test("a short quoted name keeps two modules apart and the same module together", () => {
+    const lodash = errorSignature("Error: Cannot find module lodash");
+    expect(lodash).not.toBe(errorSignature("Error: Cannot find module react"));
+    expect(lodash).toBe(errorSignature("Error: Cannot find module Lodash"));
+    expect(errorSignature("error CS0103: The name total does not exist in the current context")).not.toBe(errorSignature("error CS0103: The name count does not exist in the current context"));
+    expect(errorSignature("Cannot find module ../lib/x")).toBe(errorSignature("Cannot find module ./other/y")); // path-like quotes go
+  });
+
+  test("generic lines and stack frames give no signature", () => {
+    for (const line of ["Build FAILED.", "npm ERR! code ELIFECYCLE", "npm ERR! errno 1", "   at Foo.Bar() in /src/a.cs:line 12", "at Object.<anonymous> (/x/y.js:3:9)", "Exit code 1", "Command failed", "error", "error: x"]) {
+      expect(errorSignature(line)).toBe("");
+    }
+    expect(errorSignature("error CS0246: type not found")).not.toBe("");
+    expect(err(user, "Build FAILED.")).toBeNull();
   });
 
   test("after a failing command the fix command from an earlier session is offered", () => {
     session([failing("dotnet build", "error CS0246: The type or namespace name 'Foo' could not be found"), { kind: "edit", file: "src/A.cs" }, ran("dotnet restore"), ran("dotnet build")]);
-    const got = err(user, "error CS0999: The type or namespace name 'Bar' could not be found")!;
+    const got = err(user, "error CS0999: The type or namespace name 'Foo' could not be found")!;
     expect(got.lines).toEqual(["dotnet restore"]); // what ran right after, not the rerun that follows it
     expect(got.signature.length).toBeGreaterThan(3);
     expect(err(user, "error: something else entirely")).toBeNull();
@@ -205,6 +224,7 @@ describe("action lines", () => {
     const bad = [
       "git push --force", "git push -f origin main", "git push origin main --force-with-lease", "git push -fu origin main", "git -C repo push --force",
       "git reset --hard HEAD~1", "git merge main", "git push origin +main", "sudo git reset --hard", "git clean -fd",
+      "find . -name '*.o' -delete", "find /tmp -exec rm {} ;", "git checkout -- .", "git checkout -- src/*", "git restore src/a.cs", "git push origin :main", "git branch -D old", "git stash drop", "git stash clear", "dotnet ef database drop", "dotnet ef database drop --force", "psql -c 'DROP TABLE users'", "psql -c 'drop database his'", "truncate -s 0 log", "mysql -e 'TRUNCATE users'", "rmdir /s /q dist", "del /s /q *.tmp", "powershell Remove-Item dist -Recurse -Force", "Remove-Item -Recurse dist",
       "rm -rf dist", "rm -fr dist", "rm -Rf dist", "rm -r dist", "rm --recursive dist", "rm dist -rf", "sudo rm -rf /tmp/x", "bash -c 'rm -rf dist'", "bun test && git push --force",
     ];
     for (const [i, command] of bad.entries()) session([failing("bun run build", `error: stale output ${i}x`), ran(command)]);

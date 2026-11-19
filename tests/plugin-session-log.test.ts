@@ -52,7 +52,7 @@ describe("session log records", () => {
     await h.runHook(tool(root, "Bash", { command: "bun run build" }, undefined, "PostToolUseFailure", { error: "Exit code 2\nboom" }));
     expect(recordsOf()).toEqual([
       { kind: "command", label: "tool", text: "bun test", exit_code: 0, at: expect.any(String) },
-      { kind: "command", label: "tool", text: "bun run build", exit_code: 2, at: expect.any(String) },
+      { kind: "command", label: "tool", text: "bun run build\nboom", exit_code: 2, at: expect.any(String) },
     ]);
   });
 
@@ -372,7 +372,7 @@ describe("shell, search and compaction events", () => {
     await h.runHook(tool(root, "Bash", { command: "bun test" }, undefined, "PostToolUseFailure", { error: "Exit code 127\ncommand not found" }));
     await h.runHook(tool(root, "Bash", { command: "make" }, undefined, "PostToolUseFailure", { error: "Command failed", is_interrupt: false }));
     expect(recordsOf()).toEqual([
-      { kind: "command", label: "tool", text: "bun test", exit_code: 127, at: expect.any(String) },
+      { kind: "command", label: "tool", text: "bun test\ncommand not found", exit_code: 127, at: expect.any(String) },
       { kind: "command", label: "tool", text: "make", exit_code: 1, at: expect.any(String) },
     ]);
   });

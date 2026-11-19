@@ -4,6 +4,7 @@
  * masker when it was ingested, and it never adds text of its own that came from outside the table.
  */
 import type { Database } from "bun:sqlite";
+import { errorLineOf } from "./error-line.ts";
 import type { AuthUser } from "./auth.ts";
 import { MAX_REPLY_BYTES } from "./reply.ts";
 import { canReadSessions, purgeIfDue } from "./sessions.ts";
@@ -211,8 +212,7 @@ export function renderHandoff(h: Handoff, maxBytes = MAX_REPLY_BYTES): string {
   return [...head, ...kept, ...tail, h.more].join("\n");
 }
 
-/** The line of a failed command's stored text (after its first line) that names the error: the last one that reads like an error, else the last line. */
+/** The line of a failed command's stored text (after its first line) that names the error: the plugin's own rule, so the line shown is the line matched. */
 export function pickErrorLine(rest: string[]): string | undefined {
-  const lines = rest.map((l) => l.trim()).filter(Boolean);
-  return [...lines].reverse().find((l) => /error|lỗi|fail|exception|fatal/i.test(l)) ?? lines[lines.length - 1];
+  return errorLineOf(rest.join("\n")) ?? undefined;
 }

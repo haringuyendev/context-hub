@@ -27,7 +27,7 @@ const sensitiveCommand = (command: string): boolean => command.split(/[\s'"<>|;&
 
 const positive = (n: unknown): number | undefined => (typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined);
 
-function cut(text: string): string {
+export function cut(text: string): string {
   if (text.length <= MAX_RECORD_CHARS) return text;
   let end = MAX_RECORD_CHARS;
   const last = text.charCodeAt(end - 1);

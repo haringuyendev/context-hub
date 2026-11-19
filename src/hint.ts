@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { AuthUser } from "./auth.ts";
+import { errorLineOf, isGenericLine } from "./error-line.ts";
 import { isCheckCommand } from "./handoff.ts";
 import { hasGraph } from "./ingest-graph.ts";
 import { findProject, selectStates, type Row } from "./queries/common.ts";
@@ -102,8 +103,8 @@ function shellSegments(text: string): string[][] {
 }
 
 const base = (w: string) => w.split("/").pop() ?? w;
-const WRAPPERS = new Set(["sudo", "env", "time", "nice", "nohup", "command", "exec", "xargs", "builtin"]);
-const PROGRAM_RUNNERS = new Set(["sh", "bash", "zsh", "dash", "eval", "watch", "ssh"]);
+const WRAPPERS = new Set(["powershell", "pwsh", "sudo", "env", "time", "nice", "nohup", "command", "exec", "xargs", "builtin"]);
+const PROGRAM_RUNNERS = new Set(["powershell", "pwsh", "sh", "bash", "zsh", "dash", "eval", "watch", "ssh"]);
 /** Flags of `git` that take the next word as their value. */
 const GIT_VALUE_OPTS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
 const hasShortFlag = (w: string, letters: string) => new RegExp(`^-[A-Za-z]*[${letters}][A-Za-z]*$`).test(w);
@@ -117,18 +118,26 @@ function destructiveSegment(words: string[]): boolean {
       while (i < words.length && words[i]!.startsWith("-")) i++;
     } else break;
   }
-  const cmd = base(words[i] ?? "");
+  const cmd = base(words[i] ?? "").toLowerCase();
   const rest = words.slice(i + 1);
   if (cmd === "rm") return rest.some((w) => w === "--recursive" || hasShortFlag(w, "rR"));
+  if (cmd === "find") return rest.some((w, k) => w === "-delete" || ((w === "-exec" || w === "-execdir" || w === "-ok") && /^(rm|rmdir|unlink|shred)$/.test(base(rest[k + 1] ?? ""))));
+  if (cmd === "truncate" || cmd === "shred") return true;
+  if (cmd === "rmdir" || cmd === "rd" || cmd === "del" || cmd === "erase") return rest.some((w) => /^\/s$/i.test(w));
+  if (cmd === "remove-item" || cmd === "ri") return rest.some((w) => /^-r(e(c(u(r(s(e)?)?)?)?)?)?$/i.test(w));
+  if (cmd === "dotnet") return rest.includes("ef") && rest.includes("database") && rest.includes("drop");
   if (cmd !== "git") return false;
   let j = 0;
   while (j < rest.length && rest[j]!.startsWith("-")) j += GIT_VALUE_OPTS.has(rest[j]!) ? 2 : 1;
   const sub = rest[j];
   const args = rest.slice(j + 1);
-  if (sub === "merge") return true;
+  if (sub === "merge" || sub === "restore") return true;
   if (sub === "reset") return args.includes("--hard");
-  if (sub === "push") return args.some((w) => w.startsWith("--force") || hasShortFlag(w, "f") || w.startsWith("+") || w === "--mirror" || w === "--delete");
+  if (sub === "push") return args.some((w) => w.startsWith("--force") || hasShortFlag(w, "f") || w.startsWith("+") || /^:\S/.test(w) || w === "--mirror" || w === "--delete");
   if (sub === "clean") return args.some((w) => w === "--force" || hasShortFlag(w, "f"));
+  if (sub === "checkout") return args.some((w) => w === "." || w === "--force" || hasShortFlag(w, "f")) || (args.includes("--") && args.slice(args.indexOf("--") + 1).some((w) => w === "." || /[*?]/.test(w)));
+  if (sub === "branch") return args.some((w) => w === "--delete" ? args.includes("--force") : hasShortFlag(w, "D"));
+  if (sub === "stash") return args[0] === "drop" || args[0] === "clear";
   return false;
 }
 
@@ -138,6 +147,7 @@ function destructiveSegment(words: string[]): boolean {
  */
 export function isDestructive(text: string): boolean {
   if (/git (merge|push --force|push -f|reset --hard)|rm -r/.test(text)) return true;
+  if (/\bdrop\s+(table|database|schema)\b|\btruncate\b|\bdelete\s+from\b/i.test(text)) return true;
   for (const seg of shellSegments(text)) {
     if (destructiveSegment(seg)) return true;
     // `bash -c "git push -f"`: the quoted program is a word of its own
@@ -148,17 +158,28 @@ export function isDestructive(text: string): boolean {
 
 // ---- error signature ----
 
-/** An error line without what changes between runs: quoted strings, paths, numbers; lower case, one line, at most 120 characters. */
+/** A quoted token this short, with no path separator and no digit, names the thing that failed (a module, a variable): it stays in the signature. */
+const keepQuoted = (inner: string): string => (inner !== "" && inner.length <= 40 && !/[\\/\d]/.test(inner) ? ` ${inner} ` : " ");
+
+/**
+ * An error line without what changes between runs: long or path-like quoted strings, paths, numbers, GUIDs and hex runs; a short
+ * quoted name stays (lower case). One line, lower case, at most 120 characters. Empty for a generic line (`Build FAILED.`, an exit
+ * code, a stack frame) and for a line with fewer than two meaningful words: those would match unrelated failures.
+ */
 export function errorSignature(line: string): string {
+  if (isGenericLine(line)) return "";
   const sig = line
-    .replace(/"[^"]*"|'[^']*'|`[^`]*`/g, " ")
+    .replace(/"([^"]*)"|'([^']*)'|`([^`]*)`/g, (_m, d, sq, bq) => keepQuoted(d ?? sq ?? bq ?? ""))
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, " ")
     .replace(/\S*[\\/]\S*/g, " ")
     .replace(/\b\S+\.(?:cs|ts|tsx|js|json|csproj|sln|md|yml|yaml|sql|dll|exe|lock)\b/gi, " ")
     .replace(/\b0x[0-9a-f]+\b/gi, " ")
+    .replace(/\b(?:(?=[0-9a-f]*\d)[0-9a-f]{6,}|[a-f]{8,})\b/gi, " ")
     .replace(/\d+/g, " ")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+  if (sig.split(" ").filter((w) => w.length >= 2).length < 2) return "";
   return sig.slice(0, 120).trim();
 }
 
@@ -253,7 +274,7 @@ export function hintForError(db: Database, user: AuthUser, q: { project: string;
   const line = oneLine(q.error_line ?? "");
   if (!line || line.length > ERROR_LINE_MAX) return null;
   const sig = errorSignature(line);
-  if (sig.length < 4) return null;
+  if (!sig) return null;
   const project = findProject(db, q.project);
   if (!project) return null;
 
@@ -262,7 +283,7 @@ export function hintForError(db: Database, user: AuthUser, q: { project: string;
      WHERE s.project_id = ?1 AND s.repo = ?2 AND r.kind = 'command' AND r.exit_code IS NOT NULL AND r.exit_code != 0 AND instr(r.text, char(10)) > 0`,
   ).all(project.id, q.repo) as { session_id: number }[];
 
-  const failsWith = (r: SessionCmd) => r.exit_code !== null && r.exit_code !== 0 && r.text!.split("\n").slice(1).some((l) => errorSignature(l) === sig);
+  const failsWith = (r: SessionCmd) => r.exit_code !== null && r.exit_code !== 0 && errorSignature(errorLineOf(r.text!.split("\n").slice(1).join("\n")) ?? "") === sig;
   const tally = new Map<string, { sessions: number; last: number }>();
   for (const { session_id } of failed) {
     const commands = sessionRows(db, session_id).filter((r) => r.kind === "command" && r.text);
