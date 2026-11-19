@@ -3,7 +3,7 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: build
-next: Task 30 vòng sửa 4 (luật chuỗi kết nối tuyến tính, không lấy đuôi cửa sổ) rồi Task 31–34, điểm dừng Task 35; chờ Hai cho đổi 4 khẳng định matcher (plugin-server.test.ts:124,133; codex-adapter.test.ts:404; antigravity-adapter.test.ts:355); Task 18 Step 1–4 chờ Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
+next: Task 33 vòng sửa 1 (CLI candidate, --as, scope project, khóa migration) rồi Task 34, điểm dừng Task 35; chờ Hai cho đổi 4 khẳng định matcher (plugin-server.test.ts:124,133; codex-adapter.test.ts:404; antigravity-adapter.test.ts:355); Task 18 Step 1–4 chờ Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
 blocked_by:
 test_lock: false
 approvals:
@@ -112,3 +112,4 @@ links: {}
 - Lát 3 xong: S3-I1 sửa ở 6aea5dd (hub_impact không đồ thị báo "chưa có đồ thị", epistemic cận dưới, staleness). Sang lát 2.
 - Task 29 xong (e820954; bản ghi phiên, khóa journal, trần 300 bản ghi); matcher chưa gắn vì 4 khẳng định cũ ghim matcher, đã hỏi Hai. Task 30 (e7606ba..0ab475c): gửi lô, bộ che riêng cho sổ phiên (sk-/ghp_/JWT/URL/AWS/Azure/Slack/mysql -p/khóa riêng/văn xuôi), xóa theo giờ server, epoch journal; vòng sửa 3 đang chạy (bộ che chậm bình phương trên văn bản dài). Rủi ro: R28 chỉ đạt một phần nếu matcher không được đổi.
 - Task 30 vòng 3 (5e393f2) chưa đóng: luật connection_string của engine bậc ba trên 16k ký tự, lọt đuôi secret ở mép cửa sổ → vòng 4 giao implementer Opus mới.
+- Task 30 xong (7aa315a, 4 vòng sửa: bộ che riêng cho sổ phiên, giới hạn đầu vào, luật tuyến tính, không lấy đuôi cửa sổ). Task 31 xong (143cd77, gói chuyển giao). Task 32 xong (60ecb96, gói vào phiên mới và sau nén). Task 33 (67842b3, đề xuất phủ định, trạng thái rejected; migration bảng knowledge đã thử trên bản sao DB thật) đang vòng sửa 1: CLI candidate crash, người duyệt chưa rõ, chưa giới hạn theo project. Đã tick plan tới Task 32.
