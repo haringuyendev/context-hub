@@ -1,13 +1,15 @@
 // Benchmark runner: every question x agent x configuration x run, raw output kept, one comparison table out.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parseClaudeStream, parseCodexStream } from "./collect";
 import { buildCommand, prepareClaudeSettings, prepareCodexHome, type Agent, type ConfigName } from "./configs";
 import { renderTable, type ReportRow, type RunStats } from "./report";
 import { scoreAnswer } from "./score";
+import { seedSession, type SeedSpec } from "./seed-session";
 
-export type Question = { key: string; text: string; expected?: string[] };
+/** `seed`: JSON file (a SeedSpec) of a fake session posted to the hub before the question runs; relative paths resolve against the questions file. Seeds with real project data live outside the repo. */
+export type Question = { key: string; text: string; expected?: string[]; seed?: string };
 export type SpawnResult = { stdout: string; code: number; seconds: number };
 export type Spawn = (cmd: string[], env: Record<string, string>, cwd: string) => Promise<SpawnResult>;
 
@@ -26,16 +28,23 @@ export type BenchOptions = {
   hubServer?: string;
   extraServers?: string[];
   model?: string;
+  /** Hub base URL and bearer token (dev or admin) used to seed sessions. */
+  hubUrl?: string;
+  hubToken?: string;
+  /** Replaces the `seed` file of every seeded question. */
+  seed?: string;
 };
 
 export const DEFAULT_RUNS = 3;
+const EMPTY_STATS: RunStats = { wallSeconds: 0, rounds: 0, inputTokens: 0, cachedTokens: 0, outputTokens: 0, cost: 0, costKind: "usd", toolCalls: {}, gitDenied: 0, broken: false, answer: "" };
 
 export function loadQuestions(path: string): Question[] {
   const data = JSON.parse(readFileSync(path, "utf8"));
   if (!Array.isArray(data)) throw new Error(`${path}: expected a JSON array of questions`);
   return data.map((q, i) => {
     if (typeof q?.key !== "string" || typeof q?.text !== "string") throw new Error(`${path}: question ${i} needs string "key" and "text"`);
-    return { key: q.key, text: q.text, expected: q.expected };
+    if (q.seed !== undefined && typeof q.seed !== "string") throw new Error(`${path}: question ${i} "seed" must be a file path`);
+    return { key: q.key, text: q.text, expected: q.expected, seed: q.seed === undefined ? undefined : isAbsolute(q.seed) ? q.seed : resolve(dirname(path), q.seed) };
   });
 }
 
@@ -72,10 +81,34 @@ export async function runBench(opts: BenchOptions): Promise<string> {
     }
   }
 
+  // Each seeded question is seeded once, before its first run; a failure is remembered and not retried.
+  const seeded = new Map<string, string | null>();
+  const seedOnce = async (q: Question): Promise<string | null> => {
+    if (!q.seed) return null;
+    if (seeded.has(q.key)) return seeded.get(q.key)!;
+    let error: string | null = null;
+    try {
+      if (!opts.hubUrl || !opts.hubToken) throw new Error("--hub-url and --hub-token are required for a question with a seed");
+      const file = opts.seed ? resolve(opts.seed) : q.seed;
+      await seedSession(opts.hubUrl, opts.hubToken, JSON.parse(readFileSync(file, "utf8")) as SeedSpec);
+    } catch (err) {
+      error = String((err as Error)?.message ?? err).replace(/^seed failed: /, "");
+    }
+    seeded.set(q.key, error);
+    return error;
+  };
+
   const rows: ReportRow[] = [];
   for (const agent of opts.agents) {
     for (const config of opts.configs) {
       for (const question of questions) {
+        const seedError = await seedOnce(question);
+        if (seedError) {
+          const answer = `seed failed: ${seedError}`;
+          writeFileSync(join(rawDir, `${agent}-${config}-${question.key}-run1.txt`), answer + "\n");
+          rows.push({ agent, config, question: question.key, runs: [{ ...EMPTY_STATS, broken: true, answer }], scores: [null] });
+          continue;
+        }
         const stats: RunStats[] = [];
         const scores: (number | null)[] = [];
         for (let n = 1; n <= runs; n++) {
@@ -141,6 +174,9 @@ async function main() {
     userCodexHome: flags.get("codex-home") ? resolve(flags.get("codex-home")!) : undefined,
     hubServer: flags.get("hub-server"),
     extraServers: list(flags.get("extra-servers")),
+    hubUrl: flags.get("hub-url") ?? process.env.CTXHUB_URL,
+    hubToken: flags.get("hub-token") ?? process.env.CTXHUB_TOKEN,
+    seed: flags.get("seed"),
   });
   console.log(table);
 }

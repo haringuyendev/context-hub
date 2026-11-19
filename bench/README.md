@@ -12,6 +12,7 @@ Agents run read-only; Claude Bash calls pass through the git guard (`bench/guard
 
 ```
 bun bench/run.ts --questions <file> --out <dir> --cwd <dir> [--runs 3] [--agents claude,codex] [--configs none,hub,real] \
+  [--hub-url <url> --hub-token <token>] [--seed <file>]
   [--hub-plugin <dir>] [--extra-plugins a,b] [--codex-home <dir>] [--hub-server <name>] [--extra-servers a,b]
 ```
 
@@ -23,6 +24,8 @@ bun bench/run.ts --questions <file> --out <dir> --cwd <dir> [--runs 3] [--agents
 | `--runs` | Runs per question, default 3. |
 | `--agents` | `claude`, `codex` or both (default both). |
 | `--configs` | Subset of `none,hub,real` (default all). |
+| `--hub-url`, `--hub-token` | Hub base URL and a dev/admin bearer token, used only to seed sessions (defaults: env `CTXHUB_URL`, `CTXHUB_TOKEN`). |
+| `--seed` | Seed file that replaces the `seed` of every seeded question (see below). |
 | `--hub-plugin` | Claude plugin directory of the hub. Required for `hub` and `real` with claude. |
 | `--extra-plugins` | Comma-separated Claude plugin directories added in `real`. |
 | `--codex-home` | Your Codex home to copy server definitions and `auth.json` from (default `~/.codex`). |
@@ -40,3 +43,9 @@ bun bench/run.ts --questions <file> --out <dir> --cwd <dir> [--runs 3] [--agents
 ```
 bun bench/run.ts --questions bench/sample-questions.json --out /tmp/bench-out --cwd tests/fixtures/mini-his --configs none
 ```
+
+## Seeded sessions ("continue" questions)
+
+A question may carry `"seed": "<file>"`: a JSON `{ project, repo, branch, head, records }` (records are session records without `seq`/`epoch`, which the bench fills in). Before the question first runs, the bench posts it to `POST /api/session/records` with the bearer token, so the hub already holds a prior session. A relative path resolves against the questions file. If seeding fails (no hub flags, non-2xx reply, any rejected record), the question is not run: its row shows `broken` and `raw/<agent>-<config>-<key>-run1.txt` holds the reason; other questions go on. The hub project named in the seed must exist.
+
+`bench/seeds/continue-mini-his.json` seeds the sample question `continue-prescription` in `bench/sample-continue-questions.json` (kept apart from `sample-questions.json`, whose answer keys need no hub session) and uses only the synthetic `tests/fixtures/mini-his` (`M02F00720Service.cs`). Seeds, questions and answer keys about real (MedViet) repos must stay outside this repository: keep them elsewhere and pass `--questions` and `--seed` pointing there.
