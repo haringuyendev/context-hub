@@ -100,7 +100,7 @@ Mở Claude Code ở thư mục cha (ví dụ chứa nhiều checkout) vẫn đ�
 Mục tri thức là điều còn đúng qua nhiều phiên, khác ghi chú làm việc (chỉ là việc của một phiên). Có bốn loại: `decision` (quyết định kèm lý do), `convention` (quy ước), `fact` (sự thật về hệ thống), `guide` (các bước làm một việc).
 - Ghi thế nào: agent gọi `hub_submit` với `kind: "knowledge"` và một object `knowledge` (`kind`, `title` tối đa 200 ký tự, `body` tối đa 2.000 ký tự, `key` ngắn tuỳ chọn, `repo` hoặc bỏ trống cho cả project, `refs.files`). Skill `remember` hướng dẫn việc này ("ghi lại quyết định này", "nhớ quy ước này"); lời nhắc ghi chú khi dừng lượt cũng có một dòng nhắc ghi quyết định và quy ước dùng lâu dài thành mục tri thức.
 - Hiện ở đâu: khối Context Hub đầu phiên (và lần chạm đầu một repo khác) có nhóm "Tri thức" tối đa 5 dòng, mỗi dòng loại, tiêu đề và `source`, không có nội dung; mục của repo xếp trước mục của project, và khi khối vượt 4.096 byte thì dòng tri thức bị bỏ trước ghi chú. Đọc hoặc sửa một file được mục tham chiếu thì gợi ý theo file đưa mục đó trước ghi chú: loại, tiêu đề, dòng đầu nội dung, dấu cũ/mới (repo git: số commit trong index đã đổi file từ khi mục được ghi; thư mục không phải git: theo thời điểm sửa file trên máy), `source`. Prompt nhắc tới một mục thì mục đó được đưa kèm nội dung, một lần trong phiên.
-- Thay thế và cho nghỉ: gửi lại cùng `key` để ghi phiên bản mới (bản cũ vẫn đọc được bằng `hub_get`); gửi mục mới với `supersedes: "<key cũ>"` để thay một mục; gửi lại cùng `key` với `status: "retired"` để cho nghỉ (`"active"` để đưa lại). Mục bị thay hoặc đã nghỉ không còn hiện tự động, nhưng `hub_search` vẫn tìm được, có nhãn.
+- Thay thế và cho nghỉ: gửi lại cùng `key` để ghi phiên bản mới (bản cũ vẫn đọc được bằng `hub` mode `get`); gửi mục mới với `supersedes: "<key cũ>"` để thay một mục; gửi lại cùng `key` với `status: "retired"` để cho nghỉ (`"active"` để đưa lại). Mục bị thay hoặc đã nghỉ không còn hiện tự động, nhưng `hub` mode `find` vẫn tìm được, có nhãn.
 
 ## Cài cho dev dùng Codex CLI
 
@@ -117,7 +117,7 @@ Lệnh không có thư mục mặc định: phải đưa `--codex-home` hoặc �
 - thêm 6 hook vào `<codex-home>/hooks.json` (`SessionStart`, `UserPromptSubmit`, `PreToolUse` với matcher `^Bash$`, `PostToolUse` với matcher `apply_patch`, `Stop`, `SessionEnd` với timeout 3 giây), đặt sau hook sẵn có của người dùng;
 - chạy `codex app-server` để cấp tin cậy cho đúng 6 hook đó (`config/batchWrite`, `hooks.state` trong `config.toml`); hook chưa được tin cậy thì Codex bỏ qua im lặng. Đổi checkout hoặc nâng cấp gói làm đổi hash của hook: chạy lại lệnh cài;
 - thêm `[mcp_servers.ctxhub]` (`bun <checkout>/plugin/bin/mcp-bridge.ts`, `env_vars = ["CTXHUB_CONFIG_DIR"]`): cầu nối đọc địa chỉ hub và token từ `~/.config/ctxhub` (hoặc `CTXHUB_CONFIG_DIR`), không có token nào trong cấu hình Codex. Đã có `[mcp_servers.ctxhub]` không phải của Context Hub thì lệnh dừng, không ghi gì;
-- chép skill `ctxhub` vào `<codex-home>/skills/ctxhub/SKILL.md`: hướng dẫn phần Codex không tự làm (gọi `hub_file` trước khi sửa file, sửa bằng `apply_patch`, ghi chú bằng `hub_note` với `agent: "codex"`, tri thức bằng `hub_submit`). Không sửa `AGENTS.md` của người dùng.
+- chép skill `ctxhub` vào `<codex-home>/skills/ctxhub/SKILL.md`: hướng dẫn phần Codex không tự làm (gọi `hub` trước khi sửa file, sửa bằng `apply_patch`, ghi chú bằng `hub_note` với `agent: "codex"`, tri thức bằng `hub_submit`). Không sửa `AGENTS.md` của người dùng.
 
 Chạy lại lệnh cài không đổi gì; mục cấu hình, hook và skill khác của người dùng được giữ nguyên.
 
@@ -125,7 +125,7 @@ Chạy lại lệnh cài không đổi gì; mục cấu hình, hook và skill kh
 |---|---|---|---|
 | khối trạng thái đầu phiên | có | có | có, ở hội thoại mới (không có khi tiếp tục hội thoại) |
 | tra cứu theo prompt | có | có | có, ở lần gọi model đầu tiên của mỗi tin nhắn |
-| gợi ý theo file | có (đọc và sửa) | chỉ khi chạm file bằng `apply_patch`; khi đọc: không có (Codex không có tool đọc file). Một patch chạm nhiều file: khi phần ngữ cảnh đã quá 2.048 byte thì file còn lại không có gợi ý lần này, chỉ có khi được chạm lại | không có (hook sau tool của `agy` không đưa được ngữ cảnh vào model); bù bằng rules và skill dặn gọi `hub_file` trước khi sửa file |
+| gợi ý theo file | có (đọc và sửa) | chỉ khi chạm file bằng `apply_patch`; khi đọc: không có (Codex không có tool đọc file). Một patch chạm nhiều file: khi phần ngữ cảnh đã quá 2.048 byte thì file còn lại không có gợi ý lần này, chỉ có khi được chạm lại | không có (hook sau tool của `agy` không đưa được ngữ cảnh vào model); bù bằng rules và skill dặn gọi `hub` trước khi sửa file |
 | nhật ký sửa file | có (`Edit`, `Write`) | chỉ `apply_patch` gọi như tool. `apply_patch <<EOF` chạy qua shell chỉ được ghi là đã chạm file (hook thấy lệnh trước khi chạy, lệnh có thể bị từ chối); file đó vào ghi chú qua so sánh file thay đổi của git, chỉ ở repo git. Sửa bằng lệnh shell khác không thấy được | `edit_file`, `write_file` vào nhật ký; `read_file` chỉ đánh dấu repo đã chạm. Lệnh shell không được ghi: file đổi qua shell vào ghi chú nhờ so sánh file thay đổi của git, chỉ ở repo git |
 | nhắc ghi chú khi dừng | có | có | có |
 | ghi chú tự động cuối phiên | có | có | không có (`agy` không có hook cuối phiên); bù bằng rules và skill dặn viết ghi chú trước khi kết thúc |
@@ -155,14 +155,8 @@ Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <to
 
 | Tool | Mục đích |
 |------|----------|
-| `hub_projects` | Liệt kê project (slug, tên, nhánh mặc định, tên repo); có `repo` thì trả các nhánh của repo. Commit và ngày index ở `hub_state` |
-| `hub_features` | Danh sách tính năng (mã, module, tên) kèm số endpoint, handler, entity, tài liệu |
-| `hub_search` | Tìm toàn văn: tài liệu, tính năng, symbol, commit, ghi chú |
-| `hub_feature` | Mọi thứ hub biết về một mã tính năng, mỗi mục có nguồn |
-| `hub_symbol` | Một class/hàm: vị trí, nơi gọi, nó gọi gì, tính năng liên quan |
-| `hub_impact` | Ảnh hưởng khi sửa một class/hàm (ghép theo tên, nên chỉ là "có thể") |
-| `hub_timeline` | Lịch sử các lần nộp và commit, lọc theo người, tính năng, ngày |
-| `hub_get` | Đọc nội dung gốc phía sau một `ref` lấy từ kết quả tool khác (`from_line` để đọc từ một dòng; kết quả có `range`). Mỗi câu trả lời tối đa khoảng 4 KB; có `more` thì gọi lại đúng `more` (`cursor`) |
+| `hub` | Tool đọc duy nhất cần gọi trước: `mode` là `find` (q), `symbol` (q), `impact` (q, `head`), `changes` (q), `recall` (q hoặc id phiên), `get` (`ref`), `note`. Câu trả lời có `staleness` so với `head`; có `more` thì gọi lại đúng `more` (`cursor`) |
+| `hub_note` | Ghi chú cuối phiên làm việc; chỉ dev/admin |
 | `hub_submit_document` | Nộp tài liệu đặc tả (.md, .txt, .docx, .pdf, tối đa 10MB) |
 | `hub_submit` | Nộp index code (`kind: "code-index"`), ghi chú cuối phiên (`kind: "session-note"`) hoặc mục tri thức (`kind: "knowledge"`); chỉ dev/admin |
 

@@ -5,6 +5,7 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { HttpError } from "./auth.ts";
+import { noteSource } from "./usage.ts";
 
 export const MAX_REPLY_BYTES = 4096;
 
@@ -110,8 +111,9 @@ export function pageItems<T>(
   items: T[], call: Call, start = 0, cap = MAX_REPLY_BYTES,
 ): T[] | { items: T[]; more?: More; truncated?: true } {
   const rest = items.slice(start);
-  if (start === 0 && bytes(rest) <= cap) return rest;
-  if (rest.length === 0 || bytes({ items: rest }) <= cap) return { items: rest };
+  const fullBytes = bytes(items);
+  if (start === 0 && fullBytes <= cap) return noteSource(rest, fullBytes);
+  if (rest.length === 0 || bytes({ items: rest }) <= cap) return noteSource({ items: rest }, fullBytes);
 
   // Room for the envelope, reserving the widest `more` this page could carry.
   const envelope = bytes({ items: [], more: moreFor(call, items.length), truncated: true });
@@ -121,9 +123,9 @@ export function pageItems<T>(
   const more = next < items.length ? moreFor(call, next) : undefined;
   if (alone) {
     const { item, cut } = shrink(rest[0], room);
-    return { items: [item], ...(more ? { more } : {}), ...(cut ? { truncated: true as const } : {}) };
+    return noteSource({ items: [item], ...(more ? { more } : {}), ...(cut ? { truncated: true as const } : {}) }, fullBytes);
   }
-  return { items: rest.slice(0, count), ...(more ? { more } : {}) };
+  return noteSource({ items: rest.slice(0, count), ...(more ? { more } : {}) }, fullBytes);
 }
 
 /**
@@ -135,7 +137,8 @@ export function pageObject<T extends object>(
   base: T, lists: Record<string, unknown[]>, call: Call, start = 0, cap = MAX_REPLY_BYTES,
 ): T & { more?: More } {
   const full = { ...base, ...lists } as T & Record<string, unknown[]>;
-  if (start === 0 && bytes(full) <= cap) return full;
+  const fullBytes = bytes(full);
+  if (start === 0 && fullBytes <= cap) return noteSource(full, fullBytes);
 
   const keys = Object.keys(lists);
   const flat = keys.flatMap((key) => lists[key].map((item) => ({ key, item })));
@@ -159,9 +162,9 @@ export function pageObject<T extends object>(
       page[key].push(s.item);
     } else page[key].push(item);
   }
-  return shell({
+  return noteSource(shell({
     ...page,
     ...(next < flat.length ? { more: moreFor(call, next) } : {}),
     ...(truncated ? { truncated: true } : {}),
-  }) as T & { more?: More };
+  }) as T & { more?: More }, fullBytes);
 }

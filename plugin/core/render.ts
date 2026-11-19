@@ -128,6 +128,7 @@ export async function renderState(ctx: RepoContext, s: RepoStateView, indexing: 
     ...(noteFile ? [`ghi chú làm việc của phiên này: viết vào ${noteFile} (skill note), nộp ở lần dừng lượt kế tiếp`] : []),
     s.index ? (s.index.commit ? `index: commit ${s.index.commit} (${s.index.submitted_at})` : `index: cập nhật lúc ${s.index.submitted_at}`) : "index: chưa có",
     ...(indexing ? [indexing] : []),
+    ...(ctx.git !== false && ctx.head ? [`HEAD ${ctx.head.slice(0, 7)}; truyền head vào hub để biết độ tươi`] : []),
   ].join("\n");
   const notes = await Promise.all(s.notes.map((n) => renderNote(ctx, n)));
   const unwritten = s.unwritten.map((u) =>

@@ -44,7 +44,7 @@ Gọi tool MCP `hub_submit` với:
 
 ## Thay thế và cho nghỉ
 
-- Sửa nội dung một mục: gửi lại cùng `key`, cùng phạm vi, với tiêu đề và nội dung mới. Bản cũ vẫn đọc được trong lịch sử (`hub_get`).
+- Sửa nội dung một mục: gửi lại cùng `key`, cùng phạm vi, với tiêu đề và nội dung mới. Bản cũ vẫn đọc được trong lịch sử (`hub` mode `get`).
 - Thay bằng một mục khác: gửi mục mới với `"supersedes": "<key cũ>"`; mục cũ chuyển sang trạng thái bị thay thế và không còn hiện ở các phiên sau.
 - Cho nghỉ một mục không còn đúng: gửi lại cùng `key` với `"status": "retired"` (vẫn phải có `kind`, `title`, `body`).
 - Đưa một mục đã nghỉ trở lại: gửi lại cùng `key` với `"status": "active"`.

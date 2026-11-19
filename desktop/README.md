@@ -13,7 +13,7 @@ Extension `.mcpb` giúp BA/PO hỏi Context Hub ngay trong Claude Desktop (gói 
 
 ## Kiểm tra
 
-Mở một cuộc trò chuyện mới và hỏi: "dự án có những gì?". Claude sẽ gọi tool `hub_projects` và trả danh sách dự án. Nếu không thấy, xem phần "Gặp lỗi".
+Mở một cuộc trò chuyện mới và hỏi: "dự án có những gì?". Claude sẽ gọi tool `hub` và trả danh sách dự án. Nếu không thấy, xem phần "Gặp lỗi".
 
 ## Cách thủ công (macOS, nếu không cài được extension)
 

@@ -16,23 +16,24 @@ import {
   featureSection, featureSummary, fileHistory, getSourceLines, getSymbol, impact, isEmpty, isFeatureSection, listFeatures, listProjects, logTool, repoState, search, timeline,
 } from "./queries.ts";
 import { empty, findProject, type Source } from "./queries/common.ts";
-import { hubTool, HUB_DESCRIPTION } from "./hub-tool.ts";
+import { hubTool, HUB_DESCRIPTION, modeOf } from "./hub-tool.ts";
 import { cutText, decodeCursor, pageItems, pageObject } from "./reply.ts";
 import { cappedQuery } from "./queries/code.ts";
+import { recordUsage, sourceBytesOf } from "./usage.ts";
 import { atOf, decodeRef, encodeRef, withRef } from "./ref.ts";
 
 export const INSTRUCTIONS = [
-  "Mọi khẳng định phải dẫn nguồn (source: repo, file, dòng, commit) lấy từ kết quả tool của hub. Mỗi câu trả lời tối đa khoảng 4 KB; có more thì gọi lại đúng cursor đó; đọc nguồn bằng hub_get với ref; branch bỏ trống là nhánh mặc định.",
-  "Nếu hub không trả về dữ liệu (items rỗng kèm reason), nói rõ \"hub chưa có thông tin này\", không tự đoán.",
-  "Khi dùng dữ liệu code, nêu rõ index được lấy từ commit nào, ngày nào (xem hub_state).",
-  "Gọi hub_features trước khi đoán mã tính năng; không tự bịa mã tính năng.",
-  "Khi người hỏi là BA hoặc PO, kết thúc câu trả lời bằng mục \"Gợi ý task cho dev\".",
-  "Kết quả có resolution: by-name nghĩa là \"có thể\" liên quan hoặc bị ảnh hưởng, không phải \"chắc chắn\".",
-  "Trả lời bằng tiếng Việt; khi người hỏi là BA hoặc PO, dùng ngôn ngữ nghiệp vụ dễ hiểu cho người không đọc code.",
-  "Khi người hỏi là BA hoặc PO, tên file và tên hàm chỉ ghi trong phần nguồn; với dev có thể nêu trực tiếp.",
-  "Khi bắt đầu làm việc ở một repo, gọi hub_state để biết hub đang có gì, các ghi chú làm dở của phiên trước và các mục tri thức (quyết định, quy ước) đang hiệu lực; hub_get mở một mục đầy đủ.",
-  "Trước khi sửa một file, gọi hub_file để xem lịch sử, ghi chú, mục tri thức và tính năng liên quan đến file đó.",
-  "Trước khi kết thúc một phiên có thay đổi, gọi hub_note để ghi lại việc đang làm, quyết định và bước tiếp theo. Quyết định, quy ước hay sự thật lâu dài về hệ thống (không gắn với phiên) thì ghi bằng hub_submit kind \"knowledge\".",
+  "Với câu hỏi về code hay việc cũ của repo đã ghi danh, gọi `hub` trước khi tự tìm.",
+  "Dẫn nguồn (repo, file, dòng, commit) từ kết quả hub; có more thì gọi lại đúng cursor; hub_get mở ref.",
+  "Rỗng thì nói \"hub chưa có thông tin này\", không đoán.",
+  "Nêu index lấy từ commit nào, ngày nào (xem hub_state).",
+  "Gọi hub_features trước khi đoán mã tính năng.",
+  "BA hoặc PO: kết thúc bằng mục \"Gợi ý task cho dev\".",
+  "resolution: by-name nghĩa là \"có thể\", không phải \"chắc chắn\".",
+  "Trả lời tiếng Việt; BA/PO dùng ngôn ngữ nghiệp vụ, tên file và hàm chỉ ghi ở phần nguồn.",
+  "Vào repo: hub_state (ghi chú làm dở, tri thức đang hiệu lực).",
+  "Trước khi sửa file: hub_file.",
+  "Cuối phiên có thay đổi: hub_note; quyết định lâu dài: hub_submit kind \"knowledge\".",
 ].join("\n");
 
 /** The shared instructions plus the caller's role, so the BA/PO-only rules can be applied. */
@@ -143,13 +144,21 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     name: string, description: string, inputSchema: S,
     run: (args: z.objectOutputType<S, z.ZodTypeAny>) => unknown,
     readOnly = false,
+    /** Whether a reply is measured in `usage`, and under which mode; null = not measured (writes). Read tools default to measured. */
+    usageOf: (args: z.objectOutputType<S, z.ZodTypeAny>) => { mode?: string } | null = () => (readOnly ? {} : null),
   ): void {
     const handler = async (args: z.objectOutputType<S, z.ZodTypeAny>): Promise<ToolOutput> => {
       const logged = loggedArgs(args as Record<string, unknown>);
       try {
         const result = await run(args);
         logTool(db, user.id, name, logged, resultCount(result));
-        return json(result);
+        const out = json(result);
+        const measured = usageOf(args);
+        if (measured) {
+          const served = Buffer.byteLength(out.content[0]!.text);
+          recordUsage(db, { user: user.id, tool: name, mode: measured.mode, served, source: Math.max(served, sourceBytesOf(result) ?? 0) });
+        }
+        return out;
       } catch (e) {
         const body = errorBody(e);
         try {
@@ -391,6 +400,15 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
         return hubTool(db, dataDir, user, { ...a, note: parsed.data });
       }
       return hubTool(db, dataDir, user, a);
+    },
+    false,
+    (a) => {
+      try {
+        const mode = modeOf(a.mode);
+        return mode === "note" ? null : { mode };
+      } catch {
+        return null;
+      }
     },
   );
 

@@ -3,7 +3,7 @@
   "name": "medviet-context-hub",
   "display_name": "MedViet Context Hub",
   "version": "0.1.0",
-  "description": "Hỏi Context Hub của MedViet (dự án, đặc tả, luồng nghiệp vụ) ngay trong Claude Desktop.",
+  "description": "Hỏi Context Hub của MedViet (dự án, đặc tả, luồng nghiệp vụ) ngay trong Claude Desktop, qua tool hub; nộp tài liệu bằng hub_submit_document.",
   "author": { "name": "MedViet" },
   "server": {
     "type": "node",

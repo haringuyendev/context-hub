@@ -1,6 +1,6 @@
 ---
 name: ctxhub
-description: Bộ nhớ dự án Context Hub cho Antigravity. Dùng ở đầu phiên làm việc trong repo đã ghi danh vào hub, trước khi sửa một file, khi hook dừng lượt yêu cầu viết ghi chú, trước khi kết thúc việc có sửa file, và khi có quyết định hay quy ước cần lưu lâu dài. Gọi hub_state nếu chưa thấy khối "Context Hub"; gọi hub_file trước khi sửa file; ghi chú bằng hub_note (agent "antigravity"); tri thức bằng hub_submit. Tool của hub gọi qua call_mcp_tool.
+description: Bộ nhớ dự án Context Hub cho Antigravity. Dùng ở đầu phiên làm việc trong repo đã ghi danh vào hub, trước khi sửa một file, khi hook dừng lượt yêu cầu viết ghi chú, trước khi kết thúc việc có sửa file, và khi có quyết định hay quy ước cần lưu lâu dài. Gọi `hub` (mode changes hoặc find) nếu chưa thấy khối "Context Hub"; gọi `hub` mode find trước khi sửa file; ghi chú bằng hub_note (agent "antigravity"); tri thức bằng hub_submit. Tool của hub gọi qua call_mcp_tool.
 ---
 <!-- ctxhub: cài bởi antigravity/install.ts -->
 
@@ -12,11 +12,11 @@ Phần hook tự làm trong Antigravity: khối trạng thái ở đầu hội t
 
 ## Đầu phiên
 
-- Nếu chưa thấy khối "Context Hub" (hub chưa chạy lúc đó, hoặc hội thoại được tiếp tục chứ không phải mới), gọi `hub_state` với project và repo đang làm.
+- Nếu chưa thấy khối "Context Hub" (hub chưa chạy lúc đó, hoặc hội thoại được tiếp tục chứ không phải mới), gọi `hub` với `mode: "changes"`, `project`, `repo` đang làm và `head` (commit đang làm).
 
 ## Trước khi sửa một file
 
-- Gọi `hub_file` với đường dẫn tương đối trong repo (`{"project": "...", "repo": "...", "path": "src/x.cs"}`) để xem ghi chú, quyết định và tri thức cũ về file đó.
+- Gọi `hub` với `{"mode": "find", "q": "src/x.cs", "project": "...", "repo": "..."}` (đường dẫn tương đối trong repo) để xem ghi chú, quyết định và tri thức cũ về file đó.
 - Sửa file bằng `edit_file` hoặc `write_file`. Sửa bằng lệnh shell (`sed -i`, `>`, `tee`, patch...) không vào nhật ký sửa file của phiên; ghi chú chỉ thấy file đó qua so sánh file thay đổi của git, và chỉ ở repo git.
 
 ## Ghi chú làm việc, trước khi kết thúc

@@ -385,7 +385,7 @@ describe("antigravity install package", () => {
     const skill = read(dest, "skills/ctxhub/SKILL.md");
     expect(skill).toMatch(/^---\nname: ctxhub\ndescription: .+\n---\n/);
     for (const text of [rules, skill]) {
-      expect(text).toContain("hub_file"); // ask the hub about a file before editing it
+      expect(text).toContain("`hub`"); // ask the hub about a file before editing it
       expect(text).toContain("hub_note"); // write a work note before finishing
       expect(text).toContain("call_mcp_tool");
       expect(text).toContain('"antigravity"');

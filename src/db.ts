@@ -137,6 +137,16 @@ CREATE TABLE IF NOT EXISTS tool_log (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
+-- Usage measures: sizes only, never query or answer text (see usage.ts).
+CREATE TABLE IF NOT EXISTS usage (
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  user_id INTEGER REFERENCES users(id),
+  agent_session TEXT, tool TEXT NOT NULL, mode TEXT,
+  served_bytes INTEGER NOT NULL, source_bytes INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_usage_at ON usage(at);
+
 -- Enrolment: one row per repo, keyed by its normalised git origin (see repos.ts).
 CREATE TABLE IF NOT EXISTS repos (
   id INTEGER PRIMARY KEY,

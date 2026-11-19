@@ -33,7 +33,7 @@ Lệnh `ctxhub-index` có sẵn sau khi chạy `bun link` trong checkout context
 ## Nộp tài liệu đặc tả
 
 Gọi tool MCP `hub_submit_document` của server `context-hub`:
-- `project`: lấy từ `ctxhub.json` (hoặc `hub_projects`).
+- `project`: lấy từ `ctxhub.json` (hoặc hỏi `hub`).
 - `filename`: tên file, phần mở rộng quyết định cách đọc (.md, .txt, .docx, .pdf).
 - `content`: nội dung văn bản; với .docx/.pdf thì đọc file thành base64 và đặt `encoding: "base64"`.
 - `note`: một câu mô tả tài liệu.

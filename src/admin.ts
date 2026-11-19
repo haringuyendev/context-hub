@@ -10,6 +10,7 @@ import { deleteSubmission } from "./submissions";
 import { createUser, revokeUser, type AuthUser, type Role } from "./auth";
 import { scrubToolLog } from "./toollog";
 import { acceptCandidate, listCandidates, rejectCandidate, type CandidateState } from "./candidates";
+import { usageStats } from "./usage";
 import { KNOWLEDGE_KINDS, type KnowledgeKind } from "./knowledge";
 
 const USAGE = `hub-admin
@@ -24,6 +25,7 @@ const USAGE = `hub-admin
   candidate accept <id> --project <slug> --as <user> --kind decision|convention|fact|guide --title <t>
   candidate reject <id> --project <slug> --as <user>
   log scrub [--dry-run]
+  stats [--days N]
   init [--owner <name>] [--port <n>]
   backup <file>
   restore <file> [--owner <name>] [--port <n>]`;
@@ -36,7 +38,7 @@ function fail(msg: string): never {
 const { positionals, values } = parseArgs({
   args: Bun.argv.slice(2),
   allowPositionals: true,
-  options: { role: { type: "string" }, "default-branch": { type: "string" }, owner: { type: "string" }, port: { type: "string" }, kind: { type: "string" }, project: { type: "string" }, as: { type: "string" }, title: { type: "string" }, state: { type: "string" }, "dry-run": { type: "boolean" } },
+  options: { days: { type: "string" }, role: { type: "string" }, "default-branch": { type: "string" }, owner: { type: "string" }, port: { type: "string" }, kind: { type: "string" }, project: { type: "string" }, as: { type: "string" }, title: { type: "string" }, state: { type: "string" }, "dry-run": { type: "boolean" } },
 });
 
 const [group, action, ...rest] = positionals;
@@ -149,6 +151,17 @@ try {
     const r = scrubToolLog(db, { dryRun });
     console.log(`đã xem ${r.examined} dòng tool_log`);
     console.log(dryRun ? `sẽ viết lại ${r.rewritten} dòng (--dry-run: chưa ghi gì)` : `đã viết lại ${r.rewritten} dòng`);
+  } else if (group === "stats" && action === undefined) {
+    const days = values.days === undefined ? 30 : Number(values.days);
+    if (!Number.isInteger(days) || days < 1) fail("--days phải là số nguyên dương");
+    const s = usageStats(db, days);
+    console.log(`${days} ngày gần nhất`);
+    console.log(`calls\t${s.calls}`);
+    console.log(`served\t${s.served} byte`);
+    console.log(`source\t${s.source} byte`);
+    console.log(`saved_ratio\t${(s.saved_ratio * 100).toFixed(1)}%`);
+    console.log(`reuse\t${s.reuse}`);
+    for (const [tool, n] of Object.entries(s.by_tool)) console.log(`tool ${tool}\t${n}`);
   } else if (group === "project" && action === "add" && rest.length === 2) {
     const branch = values["default-branch"];
     if (!branch) fail("thiếu --default-branch <b>");

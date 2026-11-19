@@ -1,6 +1,6 @@
 ---
 name: ctxhub
-description: Bộ nhớ dự án Context Hub cho Codex. Dùng ở đầu mỗi phiên làm việc trong repo đã ghi danh vào hub, trước khi sửa một file, khi hook dừng lượt yêu cầu viết ghi chú, và khi có quyết định hay quy ước cần lưu lâu dài. Gọi hub_state nếu chưa thấy khối "Context Hub" đầu phiên; gọi hub_file trước khi sửa file; sửa file bằng apply_patch; ghi chú bằng hub_note (agent "codex"); tri thức bằng hub_submit.
+description: Bộ nhớ dự án Context Hub cho Codex. Dùng ở đầu mỗi phiên làm việc trong repo đã ghi danh vào hub, trước khi sửa một file, khi hook dừng lượt yêu cầu viết ghi chú, và khi có quyết định hay quy ước cần lưu lâu dài. Gọi `hub` (mode changes hoặc find) nếu chưa thấy khối "Context Hub" đầu phiên; gọi `hub` mode find trước khi sửa file; sửa file bằng apply_patch; ghi chú bằng hub_note (agent "codex"); tri thức bằng hub_submit.
 ---
 <!-- ctxhub: cài bởi codex/install.ts -->
 
@@ -12,11 +12,11 @@ Phần hook tự làm trong Codex: khối trạng thái đầu phiên, tra cứu
 
 ## Đầu phiên
 
-- Nếu đầu phiên chưa thấy khối "Context Hub" (hub chưa chạy lúc đó, hoặc phiên bắt đầu ở thư mục khác), gọi `hub_state` với project và repo đang làm.
+- Nếu đầu phiên chưa thấy khối "Context Hub" (hub chưa chạy lúc đó, hoặc phiên bắt đầu ở thư mục khác), gọi `hub` với `mode: "changes"`, `project`, `repo` đang làm và `head` (commit đang làm).
 
 ## Trước khi sửa một file
 
-- Codex không báo cho hub khi bạn đọc file, nên không có gợi ý tự động theo file khi đọc. Trước khi sửa một file quan trọng, gọi `hub_file` với đường dẫn tương đối trong repo để xem ghi chú và quyết định cũ về file đó.
+- Codex không báo cho hub khi bạn đọc file, nên không có gợi ý tự động theo file khi đọc. Trước khi sửa một file quan trọng, gọi `hub` với `mode: "find"` và `q` là đường dẫn tương đối của file trong repo để xem ghi chú và quyết định cũ về file đó.
 - Sửa file bằng `apply_patch`. Sửa bằng lệnh shell (`sed -i`, `>`, `tee`...) không vào nhật ký sửa file của phiên, nên ghi chú cuối phiên sẽ thiếu file đó.
 
 ## Ghi chú làm việc
