@@ -295,10 +295,13 @@ export function hintForFile(db: Database, user: AuthUser, q: { project: string; 
  * the most common first; never a destructive command. `signature` is the key the plugin shows each line once under.
  */
 /** Package-manager subcommands that restore, build, check or run the project. */
-const PM_SAFE = new Set(["install", "i", "add", "ci", "test", "run", "start", "build", "lint", "format", "fmt", "typecheck", "check", "dev"]);
+const PM_SAFE = new Set(["install", "i", "add", "ci", "test", "build", "lint", "format", "fmt", "typecheck", "check"]);
+/** The scripts `<pm> run <script>` may name as a fix: builds, tests and checks only (an arbitrary script may deploy or drop data). */
+const RUN_SCRIPTS = new Set(["build", "test", "lint", "typecheck", "check", "format"]);
+const runScriptOk = (script: string | undefined): boolean => script !== undefined && (RUN_SCRIPTS.has(script) || /^(test|build|lint):[\w:.-]+$/.test(script));
 /** Per-tool subcommands that restore, build, check or run; anything else (publish, remove, down...) is not offered. */
 const TOOL_SAFE: Record<string, Set<string>> = {
-  dotnet: new Set(["restore", "build", "test", "run", "format", "clean", "watch"]),
+  dotnet: new Set(["restore", "build", "test", "format", "clean"]),
   cargo: new Set(["build", "test", "check", "run", "fmt", "clippy", "fetch"]),
   go: new Set(["build", "test", "vet", "run", "generate", "fmt"]),
   mvn: new Set(["test", "compile", "package", "verify", "install", "clean"]),
@@ -312,7 +315,8 @@ const DIRECT_TOOLS = new Set(["tsc", "eslint", "prettier", "jest", "vitest", "py
 function fixSegment(words: string[]): boolean {
   if (!words.length) return false;
   const [tool, sub, third, fourth] = [base(words[0]!), words[1], words[2], words[3]];
-  if (isCheckCommand(words.join(" ")) && !/^sudo$/.test(tool)) return true;
+  if (PACKAGE_MANAGERS.has(tool) && sub === "run") return runScriptOk(third);
+  if (isCheckCommand(words.join(" ")) && !/^sudo$/.test(tool) && !(tool === "dotnet" && sub === "run")) return true;
   if (DIRECT_TOOLS.has(tool)) return true;
   if ((tool === "bunx" || tool === "npx") && sub !== undefined) return DIRECT_TOOLS.has(base(sub));
   if (PACKAGE_MANAGERS.has(tool)) return sub === undefined ? tool === "bun" || tool === "yarn" || tool === "npm" : PM_SAFE.has(sub);
@@ -326,6 +330,8 @@ function fixSegment(words: string[]): boolean {
 
 /** True when every part of the command is a restore, install, build, check, test or app run: the only commands offered as a fix. */
 export function isFixCommand(command: string): boolean {
+  // command substitution, redirects and piping into a shell can hide anything behind an allowed word
+  if (/\$\(|`|[<>]|\|\s*(?:\S*\/)?(?:sh|bash|zsh|dash)\b/.test(command)) return false;
   const bare = command.replace(/"[^"]*"|'[^']*'/g, " ");
   const segments = bare.split(/&&|\|\||;|\|/).map((seg) => seg.trim().split(/\s+/).filter((w) => w && !/^[A-Za-z_]\w*=/.test(w)));
   return segments.length > 0 && segments.every(fixSegment);

