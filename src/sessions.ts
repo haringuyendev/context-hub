@@ -108,7 +108,7 @@ function cleanOrThrow(r: SessionRecordIn) {
   if (r.epoch !== undefined && (typeof r.epoch !== "string" || r.epoch.length > 64)) throw new HttpError(422, "invalid_field:epoch");
   return {
     seq: r.seq, epoch: r.epoch ?? "", kind: r.kind, label: r.label, at: when.toISOString(),
-    text: r.text === undefined ? null : mask(r.text.slice(0, MAX_TEXT_CHARS)),
+    text: r.text === undefined ? null : mask(r.text).slice(0, MAX_TEXT_CHARS),
     file: r.file === undefined ? null : mask(r.file),
     line: optInt(r.line, "line"), end_line: optInt(r.end_line, "end_line"), exit_code: optInt(r.exit_code, "exit_code"),
   };

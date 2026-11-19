@@ -3,41 +3,76 @@
  * escape hatch (a real secret on a line that says "example" is still a secret), it also knows token shapes and
  * prose ("set the password to ..."), and it replaces the value rather than the whole line so the rest stays readable.
  * The engine's own rules are reused as they are; `engine/secrets.ts` behaviour for code indexing does not change.
+ *
+ * Every rule looks at the original text. The spans they find are merged where they overlap and replaced once, so one
+ * rule never matches inside another rule's marker and the output holds only whole, well-formed markers.
  */
 import { RULES } from "../engine/secrets.ts";
 import { redactionMarker } from "./notes.ts";
 
-/** `group`: replace only this capture group of the match, else the whole match. */
-type Span = { name: string; re: RegExp; group?: number };
+/**
+ * `groups`: replace only the first of these capture groups that matched, else the whole match.
+ * `accept`: a match counts only when this says so. `when`: the rule runs only on text this accepts.
+ */
+type Span = { name: string; re: RegExp; groups?: number[]; accept?: (match: string) => boolean; when?: (text: string) => boolean };
+
+const hasUpperAndLower = (s: string): boolean => /[A-Z]/.test(s) && /[a-z]/.test(s);
+/** A bare 40-character token: with `/` or `+`, or mixed case that is not hex. A git SHA (hex only) is not a secret. */
+const looksLikeAwsSecret = (s: string): boolean => /[/+]/.test(s) || (hasUpperAndLower(s) && !/^[0-9a-fA-F]+$/.test(s));
 
 const SPANS: Span[] = [
   // a private key from its header to its footer, or to the end of the text when the footer was cut off
   { name: "private_key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g },
   // scheme://user:password@host -> only the password goes
-  { name: "url_credentials", re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:([^\s@/]+)@/gi, group: 1 },
+  { name: "url_credentials", re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:([^\s@/]+)@/gi, groups: [1] },
   { name: "api_key", re: /\bsk-[A-Za-z0-9_-]{16,}/g },
   { name: "github_token", re: /\bgh[pousr]_[A-Za-z0-9]{20,}/g },
   { name: "slack_token", re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
+  { name: "slack_webhook", re: /hooks\.slack\.com\/services\/([A-Za-z0-9]+\/[A-Za-z0-9]+\/[A-Za-z0-9]+)/g, groups: [1] },
   { name: "jwt", re: /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g },
+  { name: "aws_secret", re: /aws_?secret_?(?:access_?)?key["']?\s*[=:]\s*["']?([A-Za-z0-9/+=]{40})/gi, groups: [1] },
+  { name: "aws_secret", re: /(?<![A-Za-z0-9/+=])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])/g, accept: looksLikeAwsSecret },
+  // Azure storage and service bus connection strings
+  { name: "azure_key", re: /\b(?:AccountKey|SharedAccessKey|SharedAccessSignature)\s*=\s*([^\s;"']{8,})/gi, groups: [1] },
+  // mysql -uroot -pS3cret, mysql -p'S3 cret': the password glued to -p (a bare `-p` or `mkdir -p dir` has none)
+  {
+    name: "cli_password", re: /(?<![A-Za-z0-9])-p(?:'([^']+)'|"([^"]+)"|([^\s'"-][^\s]*))/g, groups: [1, 2, 3],
+    when: (t) => /\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b/i.test(t),
+  },
   // "password is X", "mật khẩu là X", "token: X", "secret to X": the word after the verb goes
-  { name: "password_prose", re: /(?<![A-Za-z0-9_])(?:password|passwd|pwd|mật khẩu|token|secret)(?:\s+(?:is|to|là)\s+|\s*[=:]\s*)["'`]?(?!\[ctxhub)([^\s"'`,;]{3,})/gi, group: 1 },
+  { name: "password_prose", re: /(?<![A-Za-z0-9_])(?:password|passwd|pwd|mật khẩu|token|secret)(?:\s+(?:is|to|là)\s+|\s*[=:]\s*)["'`]?([^\s"'`,;]{3,})/gi, groups: [1] },
+  // the engine's rules (password=..., connection string, bearer, AWS access key id), minus its "example" skip
+  ...RULES.filter((r) => r.name !== "private_key").map((r): Span => ({ name: r.name, re: r.re, accept: r.accept })),
 ];
 
 /** `text` with every secret value replaced by `[ctxhub: redacted <rule>]`. */
 export function maskSessionText(text: string): string {
-  let out = text;
-  for (const { name, re, group } of SPANS) {
-    out = out.replace(re, (...m) => {
-      const whole = m[0] as string;
-      if (group === undefined) return redactionMarker(name);
-      const value = m[group] as string;
-      const at = whole.lastIndexOf(value);
-      return whole.slice(0, at) + redactionMarker(name) + whole.slice(at + value.length);
-    });
+  const found: { start: number; end: number; name: string }[] = [];
+  for (const { name, re, groups, accept, when } of SPANS) {
+    if (when && !when(text)) continue;
+    for (const m of text.matchAll(new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g"))) {
+      const whole = m[0];
+      if (accept && !accept(whole)) continue;
+      let start = m.index!, end = start + whole.length;
+      if (groups) {
+        const g = groups.map((i) => m[i]).find((v) => v !== undefined);
+        if (g === undefined) continue;
+        const at = whole.lastIndexOf(g);
+        start += at;
+        end = start + g.length;
+      }
+      if (end > start) found.push({ start, end, name });
+    }
   }
-  for (const { name, re, accept } of RULES) {
-    if (name === "private_key") continue; // handled above, with its body
-    out = out.replace(new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g"), (m) => (!m.includes("[ctxhub") && (!accept || accept(m)) ? redactionMarker(name) : m));
+  if (found.length === 0) return text;
+  found.sort((a, b) => a.start - b.start || b.end - a.end);
+  let out = "", pos = 0;
+  for (let i = 0; i < found.length;) {
+    const { start, name } = found[i]!;
+    let end = found[i]!.end;
+    for (i++; i < found.length && found[i]!.start < end; i++) end = Math.max(end, found[i]!.end); // overlapping spans become one
+    out += text.slice(pos, start) + redactionMarker(name);
+    pos = end;
   }
-  return out;
+  return out + text.slice(pos);
 }

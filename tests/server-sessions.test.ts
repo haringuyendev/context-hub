@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { authenticate, createUser } from "../src/auth";
 import { openDb } from "../src/db";
+import { maskSessionText } from "../src/session-mask";
 import { ingestRecords } from "../src/sessions";
 import { createApp } from "../src/server";
 
@@ -52,7 +53,7 @@ describe("session records on the hub", () => {
     const view = await (await h.send(h.dev, "GET", "/api/session/1")).json() as any;
     expect(view.agent).toBe("claude-code");
     expect(view.records).toHaveLength(2);
-    expect(view.records[0].text).toBe("dùng cấu hình sau\npassword = [ctxhub: redacted password_prose]\nxong");
+    expect(view.records[0].text).toBe("dùng cấu hình sau\n[ctxhub: redacted password_assign]\nxong");
     expect(view.records[1]).toMatchObject({ kind: "edit", file: "src/a.cs", line: 3, end_line: 9 });
   });
 
@@ -159,6 +160,28 @@ describe("session records on the hub", () => {
     expect(h.db.query("SELECT text FROM session_record ORDER BY id").all()).toEqual([{ text: "first life" }, { text: "second life" }]);
   });
 
+  test("a git SHA, a UUID, a normal URL, a plain flag and ordinary words stay unmasked, and markers are whole", () => {
+    const keep = [
+      "commit 9fceb02d0ae598e95dc970b74767f19372d61af8 fixed it", "id 3f2b8c1e-7a4d-4e9b-9c1a-0b6d5e8f7a21", "see https://github.com/org/repo/pull/42?tab=files",
+      "the token count is 300", "mkdir -p /tmp/out && mysql -u root his", "password rotation is due",
+    ];
+    for (const text of keep) expect(maskSessionText(text)).toBe(text);
+    const out = maskSessionText("for example password=Hunter2Secret! and postgres://a:Pw12345678@h/db, sk-abcdefghijklmnop1234 Bearer abcdefghijklmnopqrstuvwx");
+    const stripped = out.replace(/\[ctxhub: redacted [a-z_]+\]/g, "");
+    expect(stripped).not.toContain("redacted");
+    expect(stripped).not.toMatch(/[\[\]]/);
+    expect(out).toContain("for example [ctxhub: redacted password_assign] and postgres://a:[ctxhub: redacted url_credentials]@h/db");
+  });
+
+  test("a secret across the 8000-character cut is masked before the cut", async () => {
+    const h = hub();
+    const text = "a".repeat(7990) + " password=Zq81LmN4pQ7rT0vXy tail";
+    await h.send(h.dev, "POST", "/api/session/records", batch([rec(1, { text })]));
+    const stored = (h.db.query("SELECT text FROM session_record").get() as any).text as string;
+    expect(stored).not.toContain("Zq81");
+    expect(stored).not.toContain("password=Zq");
+  });
+
   test("free-text secrets never reach the database file, its log, or the search index", async () => {
     const dir = mkdtempSync(join(tmpdir(), "ctxhub-sess-db-"));
     dirs.push(dir);
@@ -168,12 +191,16 @@ describe("session records on the hub", () => {
       "sk-proj-Zq81LmN4pQ7rT0vXyAbCdEf", "ghp_Zq81LmN4pQ7rT0vXyAbCdEfGh1", "xoxb-1234567890-Zq81LmN4pQ7rT0v",
       "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJxbHp4In0.Zq81LmN4pQ7rT0vXyAb", "S3cretPwUrl77", "Hunter2Secret", "Hunter3Prose",
       "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", "BodyLineTwoOfTheKey", "Bearer-Value-Zq81LmN4pQ7rT0vXy", "MatKhauVN12345",
+      "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEYzz", "Zq81LmN4pQ7rT0vXyAbCdEfGh1Ij2Kl3Mn4Op5Qr", "dGhpcyBpcyBhbiBhenVyZSBrZXkgZm9yIHRlc3Rz+Zq81==",
+      "T0123ABCD/B0456EFGH/Zq81LmN4pQ7rT0vXyAb", "S3cretMysql", "S3 cret quoted",
     ];
     const lines = [
       `export KEY=${secrets[0]}`, `git push https://${secrets[1]}@github.com/x/y`, `slack ${secrets[2]}`, `jwt ${secrets[3]}`,
       `postgres://admin:${secrets[4]}@db.local:5432/his`, `for example password=${secrets[5]}!`, `set the DB password to ${secrets[6]}`,
       `-----BEGIN RSA PRIVATE KEY-----\n${secrets[7]}\n${secrets[8]}\n-----END RSA PRIVATE KEY-----\nafter the key`,
       `curl -H "Authorization: Bearer ${secrets[9]}" https://api.example.com/v1`, `mật khẩu là ${secrets[10]}`,
+      `aws_secret_access_key = ${secrets[11]}`, `cfg ${secrets[12]} end`, `DefaultEndpointsProtocol=https;AccountName=his;AccountKey=${secrets[13]};EndpointSuffix=core`,
+      `curl -X POST https://hooks.slack.com/services/${secrets[14]} -d hi`, `mysql -uroot -p${secrets[15]} his`, `mysqldump -u root -p'${secrets[16]}' his`,
     ];
     const res = await h.send(h.dev, "POST", "/api/session/records", batch([
       ...lines.map((text, i) => rec(i + 1, { text })),
