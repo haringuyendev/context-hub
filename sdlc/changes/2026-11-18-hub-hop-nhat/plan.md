@@ -626,11 +626,11 @@ Lát 2: sổ phiên và gói chuyển giao
 - Consumes: bảng `session`, `session_record` (Task 30); `MAX_REPLY_BYTES` (Task 5).
 - Produces: `type Handoff = { session: string; agent: string; repo: string; branch: string; captured_head: string; fresh: "same" | "changed" | "unknown"; first_request?: string; last_request?: string; standing: string[]; decisions: string[]; checks: { command: string; ok: boolean }[]; files: string[]; last_command?: { command: string; exit_code: number; error_line?: string }; tail: { label: SourceLabel; text: string }[]; more: string }`; `buildHandoff(db, sessionId: number, currentHead?: string): Handoff | null`; `latestHandoff(db, user, q: { project: string; repo: string; branch: string; head?: string; excludeAgentSession?: string }): Handoff | null` (phiên gần nhất của repo–nhánh, trừ phiên đang chạy); `renderHandoff(h: Handoff): string` (≤ 4.096 byte, cắt ở ranh giới bản ghi, dòng cuối là `more`: đúng lời gọi `hub` mode `recall` với id phiên). `standing` là câu của người dùng chứa "luôn", "không được", "đừng", "từ giờ", "always", "never", "don't"; `decisions` là câu kết luận chứa "quyết định", "chọn", "dùng … thay vì", "decided", "chose", "instead of"; `checks` là lệnh có `test`, `tsc`, `build`, `lint`; `files` tối đa 5 file sửa gần nhất; `tail` là 4 bản ghi `user`/`conclusion` cuối, nguyên văn. `fresh: "changed"` khi `currentHead` khác `captured_head` hoặc nhánh khác; khi đó dòng đầu của gói là "kiểm lại, đừng tin ngay".
 
-- [ ] **Step 1: Viết test thất bại**: `a session yields first and last request, standing instructions, decisions, checks with pass and fail, five files, last command with its error line and four last messages`; `the rendered packet is at most 4096 bytes and cuts only between records`; `the last line is the exact hub call for more`; `a changed HEAD marks the packet changed and says to check again`; `the running session is never its own handoff`; `a ba user gets no handoff`; `no secret from a record appears in the packet`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-handoff.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code.**
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: deterministic handoff packet with freshness check"`.
+- [x] **Step 1: Viết test thất bại**: `a session yields first and last request, standing instructions, decisions, checks with pass and fail, five files, last command with its error line and four last messages`; `the rendered packet is at most 4096 bytes and cuts only between records`; `the last line is the exact hub call for more`; `a changed HEAD marks the packet changed and says to check again`; `the running session is never its own handoff`; `a ba user gets no handoff`; `no secret from a record appears in the packet`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/server-handoff.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code.**
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add src tests && git commit -m "feat: deterministic handoff packet with freshness check"`.
 
 ### Task 32: Đưa gói chuyển giao vào phiên mới và sau khi nén
 
