@@ -792,9 +792,9 @@ Lát 4: dẫn agent tới hub
 **Interfaces:**
 - Consumes: mọi task trước.
 
-- [ ] **Step 1: Viết test**: `every mode of hub answers within its byte cap on a large synthetic hub`; `following more visits every item once for each paged mode`; `no session record text, query or answer appears in tool_log or usage`; `the 13 old tools still answer as before on a hub without a graph`.
-- [ ] **Step 2: Chạy toàn bộ.** Run: `bun test && bunx tsc --noEmit && bun test tests/plugin-latency.test.ts tests/plugin-latency-session.test.ts`. Expected: PASS; dán output vào báo cáo.
-- [ ] **Step 3: Commit.** Run: `git add tests src && git commit -m "test: final in-repo checks for slices 2-4"`.
+- [x] **Step 1: Viết test**: `every mode of hub answers within its byte cap on a large synthetic hub`; `following more visits every item once for each paged mode`; `no session record text, query or answer appears in tool_log or usage`; `the 13 old tools still answer as before on a hub without a graph`.
+- [x] **Step 2: Chạy toàn bộ.** Run: `bun test && bunx tsc --noEmit && bun test tests/plugin-latency.test.ts tests/plugin-latency-session.test.ts`. Expected: PASS; dán output vào báo cáo.
+- [x] **Step 3: Commit.** Run: `git add tests src && git commit -m "test: final in-repo checks for slices 2-4"`.
 
 ### Task 42: Điểm dừng lát 4: review
 
