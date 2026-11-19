@@ -401,7 +401,7 @@ describe("hub_submit kind knowledge", () => {
     return { isError: body.result.isError as boolean | undefined, data: JSON.parse(body.result.content[0].text) };
   }
 
-  test("hub_submit with kind knowledge stores an item and tools/list still has 13 tools", async () => {
+  test("hub_submit with kind knowledge stores an item and tools/list has 14 tools", async () => {
     const r = await submit(tokens.dev, {
       kind: "knowledge", project: "his",
       knowledge: { repo: "his-server", kind: "convention", title: "Đặt tên service", body: "Service kết thúc bằng Service.", agent: "codex" },
@@ -410,7 +410,7 @@ describe("hub_submit kind knowledge", () => {
     expect(r.data).toEqual({ key: "dat-ten-service", version: 1, created: true });
     expect(getKnowledge(db, "his", "his-server", "dat-ten-service")).toMatchObject({ kind: "convention", agent: "codex" });
     const list = await rpc(tokens.dev, "tools/list");
-    expect(list.result.tools).toHaveLength(13);
+    expect(list.result.tools).toHaveLength(14);
 
     const bad = await submit(tokens.dev, { kind: "knowledge", project: "his", knowledge: { kind: "fact", title: "", body: "x" } });
     expect(bad.isError).toBe(true);

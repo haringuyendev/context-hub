@@ -12,7 +12,8 @@ export const MAX_REPLY_BYTES = 4096;
 const MIN_ITEM_ROOM = 1024;
 
 export type More = { tool: string; args: Record<string, unknown> };
-type Call = { tool: string; args: Record<string, unknown> };
+/** `key` binds the cursor when several calls share one `tool` (the `hub` modes); it defaults to `tool`. */
+type Call = { tool: string; args: Record<string, unknown>; key?: string };
 
 const SECRET = randomBytes(32);
 const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v));
@@ -87,7 +88,7 @@ export function shrink<T>(item: T, budget: number): { item: T; cut: boolean } {
 }
 
 function moreFor(call: Call, next: number): More {
-  return { tool: call.tool, args: { ...call.args, cursor: encodeCursor(call.tool, next) } };
+  return { tool: call.tool, args: { ...call.args, cursor: encodeCursor(call.key ?? call.tool, next) } };
 }
 
 /**
@@ -106,15 +107,15 @@ function take(sizes: number[], room: number): { count: number; alone: boolean } 
 
 /** `items` from `start` on, as the plain list if all of it fits, else one page `{ items, more }`. */
 export function pageItems<T>(
-  items: T[], call: Call, start = 0,
+  items: T[], call: Call, start = 0, cap = MAX_REPLY_BYTES,
 ): T[] | { items: T[]; more?: More; truncated?: true } {
   const rest = items.slice(start);
-  if (start === 0 && bytes(rest) <= MAX_REPLY_BYTES) return rest;
-  if (rest.length === 0 || bytes({ items: rest }) <= MAX_REPLY_BYTES) return { items: rest };
+  if (start === 0 && bytes(rest) <= cap) return rest;
+  if (rest.length === 0 || bytes({ items: rest }) <= cap) return { items: rest };
 
   // Room for the envelope, reserving the widest `more` this page could carry.
   const envelope = bytes({ items: [], more: moreFor(call, items.length), truncated: true });
-  const room = MAX_REPLY_BYTES - envelope;
+  const room = cap - envelope;
   const { count, alone } = take(rest.map(bytes), room);
   const next = start + count;
   const more = next < items.length ? moreFor(call, next) : undefined;
@@ -131,19 +132,19 @@ export function pageItems<T>(
  * says how to fetch the next one. Lists wholly before `start` come back empty.
  */
 export function pageObject<T extends object>(
-  base: T, lists: Record<string, unknown[]>, call: Call, start = 0,
+  base: T, lists: Record<string, unknown[]>, call: Call, start = 0, cap = MAX_REPLY_BYTES,
 ): T & { more?: More } {
   const full = { ...base, ...lists } as T & Record<string, unknown[]>;
-  if (start === 0 && bytes(full) <= MAX_REPLY_BYTES) return full;
+  if (start === 0 && bytes(full) <= cap) return full;
 
   const keys = Object.keys(lists);
   const flat = keys.flatMap((key) => lists[key].map((item) => ({ key, item })));
   const shellOf = (b: T) => (extra: object) => ({ ...b, ...Object.fromEntries(keys.map((k) => [k, []])), ...extra });
   // A base that alone leaves no room for a list item has its text cut first, so a page never passes the cap.
   const reserve = bytes(shellOf(base)({ more: moreFor(call, flat.length), truncated: true }));
-  const fitted = reserve > MAX_REPLY_BYTES - MIN_ITEM_ROOM ? shrink(base, Math.max(0, MAX_REPLY_BYTES - MIN_ITEM_ROOM - (reserve - bytes(base)))) : undefined;
+  const fitted = reserve > cap - MIN_ITEM_ROOM ? shrink(base, Math.max(0, cap - MIN_ITEM_ROOM - (reserve - bytes(base)))) : undefined;
   const shell = shellOf(fitted ? fitted.item : base);
-  const room = MAX_REPLY_BYTES - bytes(shell({ more: moreFor(call, flat.length), truncated: true }));
+  const room = cap - bytes(shell({ more: moreFor(call, flat.length), truncated: true }));
   const rest = flat.slice(start);
   const { count, alone } = take(rest.map((e) => bytes(e.item)), room);
   const taken = rest.slice(0, count);

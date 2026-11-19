@@ -27,12 +27,13 @@ async function tools(): Promise<Tool[]> {
 }
 
 const WRITERS = ["hub_note", "hub_submit", "hub_submit_document"];
+/** The entry tool `hub` has one mode that writes (note), so it is not marked read-only. */
 
 describe("tool annotations", () => {
   test("every tool that only reads says so, and none reaches outside the hub", async () => {
     const list = await tools();
-    expect(list.length).toBe(13);
-    const readers = list.filter((t) => !WRITERS.includes(t.name));
+    expect(list.length).toBe(14);
+    const readers = list.filter((t) => !WRITERS.includes(t.name) && t.name !== "hub");
     expect(readers.length).toBe(10);
     for (const t of readers) expect({ name: t.name, readOnly: t.annotations?.readOnlyHint }).toEqual({ name: t.name, readOnly: true });
     for (const t of list) expect({ name: t.name, openWorld: t.annotations?.openWorldHint }).toEqual({ name: t.name, openWorld: false });

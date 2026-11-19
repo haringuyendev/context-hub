@@ -1,0 +1,259 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import type { Database } from "bun:sqlite";
+import { buildIndex } from "../engine/build.ts";
+import { initParser } from "../engine/csharp.ts";
+import { initTypeScript } from "../engine/typescript.ts";
+import type { IndexJson } from "../engine/types.ts";
+import { HttpError, authenticate, createUser, type AuthUser } from "../src/auth.ts";
+import { openDb } from "../src/db.ts";
+import { HUB_DESCRIPTION, MODE_BYTES, hubTool, modeOf, type HubArgs } from "../src/hub-tool.ts";
+import { ingestCodeIndex, ingestDocument } from "../src/ingest.ts";
+import { createApp } from "../src/server.ts";
+import { ingestRecords } from "../src/sessions.ts";
+
+const HIS = join(import.meta.dir, "fixtures", "mini-his");
+const dirs: string[] = [];
+const tempDir = (prefix: string): string => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  dirs.push(dir);
+  return dir;
+};
+
+let his: IndexJson;
+let savedWorkdir: string | undefined;
+let db: Database;
+let dataDir: string;
+let dev: AuthUser;
+let ba: AuthUser;
+let devToken: string;
+
+beforeAll(async () => {
+  savedWorkdir = process.env.CTXHUB_WORKDIR;
+  process.env.CTXHUB_WORKDIR = tempDir("ctxhub-hwork-");
+  await initParser();
+  await initTypeScript();
+  const root = tempDir("ctxhub-hfix-");
+  cpSync(HIS, root, { recursive: true, filter: (p) => basename(p) !== ".ctxhub" });
+  his = (await buildIndex(root, {})).index;
+});
+afterAll(() => {
+  if (savedWorkdir === undefined) delete process.env.CTXHUB_WORKDIR;
+  else process.env.CTXHUB_WORKDIR = savedWorkdir;
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+beforeEach(() => {
+  db = openDb(":memory:");
+  db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('his', 'HIS', 'main')");
+  devToken = createUser(db, "hai", "dev").token;
+  const baToken = createUser(db, "ba1", "ba").token;
+  dev = authenticate(db, devToken)!;
+  ba = authenticate(db, baToken)!;
+  dataDir = tempDir("ctxhub-hdata-");
+  ingestCodeIndex(db, dataDir, { user: dev, project: "his", indexGz: Bun.gzipSync(new TextEncoder().encode(JSON.stringify({ ...his, repo: "his-server", branch: "main", commit: "abc1234", ancestors: [] }))), summary: "s" });
+});
+
+const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v));
+const hub = (args: HubArgs, user: AuthUser = dev): any => hubTool(db, dataDir, user, { project: "his", ...args });
+const commitOf = (): string => (db.query('SELECT "commit" AS c FROM submissions ORDER BY id LIMIT 1').get() as { c: string }).c;
+const refused = (fn: () => unknown): HttpError => {
+  try { fn(); } catch (e) { return e as HttpError; }
+  throw new Error("expected a refusal");
+};
+
+async function rpc(method: string, params: Record<string, unknown> = {}, token = devToken): Promise<any> {
+  const res = await createApp({ db, dataDir }).fetch(new Request("http://hub/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  }));
+  return (await res.json()) as any;
+}
+const call = async (name: string, args: Record<string, unknown>, token = devToken) => {
+  const r = (await rpc("tools/call", { name, arguments: args }, token)).result;
+  return { isError: !!r.isError, data: JSON.parse(r.content[0].text) };
+};
+
+let seqNo = 0;
+const rec = (over: Record<string, unknown>) => ({ seq: ++seqNo, kind: "user", label: "human", at: new Date().toISOString(), ...over });
+const putRecords = (records: unknown[], session = "s-1") =>
+  ingestRecords(db, dev, { agent: "claude-code", session, project: "his", repo: "his-server", branch: "main", head: "aaa111", records } as any);
+const repoOf = (): string => (db.query("SELECT repo FROM submissions ORDER BY id LIMIT 1").get() as { repo: string }).repo;
+
+describe("hub tool", () => {
+  test("mode find on \"prescription\" returns the flow, the feature and hits in one reply under 4096 bytes", () => {
+    const r = hub({ mode: "find", q: "prescription" });
+    const of = (kind: string) => r.items.filter((i: { type: string }) => i.type === kind);
+    expect(of("flow").length).toBeGreaterThan(0);
+    expect(of("feature").map((f: { code: string }) => f.code)).toContain("M02F00720");
+    expect(of("hit").length).toBeGreaterThan(0);
+    expect(bytes(r)).toBeLessThanOrEqual(MODE_BYTES.find);
+    expect(MODE_BYTES.find).toBe(4096);
+  });
+
+  test("mode get may return up to 8192 bytes", async () => {
+    const text = Array.from({ length: 130 }, (_, i) => `dòng ${i} của tài liệu zebrafish dài khoảng năm mươi ký tự`).join("\n");
+    await ingestDocument(db, dataDir, { user: dev, project: "his", filename: "spec.md", bytes: new TextEncoder().encode(text), note: undefined } as any);
+    const found = hub({ mode: "find", q: "zebrafish" });
+    const doc = found.items.find((h: { type: string; kind: string }) => h.type === "hit" && h.kind === "doc");
+    expect(doc).toBeDefined();
+    const got = hub({ mode: "get", ref: doc.ref });
+    expect(bytes(got)).toBeGreaterThan(4096);
+    expect(bytes(got)).toBeLessThanOrEqual(8192);
+    expect(got.truncated).toBeUndefined();
+    expect(got.more).toBeUndefined();
+    expect(MODE_BYTES.get).toBe(8192);
+    expect(MODE_BYTES.recall).toBe(8192);
+    for (const m of ["find", "symbol", "impact", "changes", "note"] as const) expect(MODE_BYTES[m]).toBe(4096);
+    // the same text through hub_get stays at its 4096 cap
+    const old = await call("hub_get", { ref: doc.ref });
+    expect(Buffer.byteLength(JSON.stringify(old.data))).toBeLessThanOrEqual(4096);
+    expect(old.data.truncated).toBe(true);
+  });
+
+  test("aliases search, read and history map to their modes", () => {
+    expect(modeOf("search")).toBe("find");
+    expect(modeOf("read")).toBe("get");
+    expect(modeOf("history")).toBe("changes");
+    expect(hub({ mode: "search", q: "prescription" })).toEqual(hub({ mode: "find", q: "prescription" }));
+    const doc = hub({ mode: "find", q: "prescription" }).items.find((i: { type: string }) => i.type === "hit");
+    expect(hub({ mode: "read", ref: doc.ref })).toEqual(hub({ mode: "get", ref: doc.ref }));
+    expect(hub({ mode: "history" })).toEqual(hub({ mode: "changes" }));
+  });
+
+  test("an unknown mode is refused naming the field", async () => {
+    const e = refused(() => hub({ mode: "teleport", q: "x" }));
+    expect([e.status, e.message]).toEqual([422, "invalid_field:mode"]);
+    const r = await call("hub", { mode: "teleport", q: "x" });
+    expect(r.isError).toBe(true);
+    expect(r.data).toEqual({ error: 422, reason: "invalid_field:mode" });
+  });
+
+  test("mode recall returns the latest handoff for the repo", () => {
+    putRecords([rec({ text: "Hãy sửa lỗi kê đơn thuốc." }), rec({ kind: "conclusion", label: "agent", text: "Đã xong phần cột mới." })]);
+    const r = hub({ mode: "recall", repo: repoOf(), branch: "main", head: "aaa111" });
+    expect(r.handoff).toContain("Hãy sửa lỗi kê đơn thuốc");
+    expect(bytes(r)).toBeLessThanOrEqual(8192);
+  });
+
+  test("mode recall with an all-digits q is a session id: that session's handoff and a page of its records", () => {
+    putRecords([rec({ text: "Hãy sửa lỗi kê đơn thuốc." }), rec({ kind: "conclusion", label: "agent", text: "Đã xong phần cột mới." })], "s-first");
+    putRecords([rec({ text: "Phiên thứ hai về hóa đơn." })], "s-second");
+    const r = hub({ mode: "recall", q: "1" });
+    expect(r.session.id).toBe(1);
+    expect(r.handoff).toContain("Hãy sửa lỗi kê đơn thuốc");
+    expect(r.records.map((x: { text: string }) => x.text)).toContain("Đã xong phần cột mới.");
+    expect(JSON.stringify(r)).not.toContain("Phiên thứ hai");
+    expect(hub({ mode: "recall", q: "999" }).reason).toBe("session_not_found");
+  });
+
+  test("mode recall with other text searches the masked session records", () => {
+    putRecords([rec({ text: "Lỗi hóa đơn xuất hiện khi thanh toán." }), rec({ text: "Việc khác hẳn." })]);
+    const r = hub({ mode: "recall", q: "hóa đơn" });
+    expect(r.hits.length).toBe(1);
+    expect(r.hits[0].text).toContain("hóa đơn");
+  });
+
+  test("mode recall is refused for a ba like the other dev-only tools", async () => {
+    const e = refused(() => hub({ mode: "recall", q: "1" }, ba));
+    expect([e.status, e.message]).toEqual([403, "role ba không được phép"]);
+    const n = refused(() => hub({ mode: "note", note: noteArgs() }, ba));
+    expect([n.status, n.message]).toEqual([e.status, e.message]);
+  });
+
+  const noteArgs = () => ({
+    project: "his", repo: "his-server", branch: "main", commit: "abc123",
+    refs: { files: ["src/a.cs"], symbols: [], features: ["M02F00720"], tickets: [] },
+    sections: { doing: "d", done: "x", decisions: "y", abandoned: "z", pointers: "p", next: "n" },
+  });
+
+  test("mode note writes a note like hub_note", async () => {
+    const before = (db.query("SELECT COUNT(*) AS n FROM submissions WHERE kind = 'work-note'").get() as { n: number }).n;
+    const viaHub = await call("hub", { mode: "note", note: noteArgs() });
+    expect(viaHub.isError).toBe(false);
+    expect(Object.keys(viaHub.data).sort()).toEqual(["id", "redacted"]);
+    const viaOld = await call("hub_note", noteArgs());
+    expect(Object.keys(viaOld.data).sort()).toEqual(["id", "redacted"]);
+    const after = (db.query("SELECT COUNT(*) AS n FROM submissions WHERE kind = 'work-note'").get() as { n: number }).n;
+    expect(after - before).toBe(2);
+    const bad = await call("hub", { mode: "note", note: { ...noteArgs(), sections: { doing: "only" } } });
+    expect(bad.data).toEqual({ error: 422, reason: "invalid_field:note" });
+    const none = await call("hub", { mode: "note" });
+    expect(none.data).toEqual({ error: 422, reason: "missing_field:note" });
+  });
+
+  test("mode impact passes head and returns staleness", () => {
+    const target = "M02_Prescription";
+    expect(hub({ mode: "impact", q: target, head: commitOf() }).staleness).toBe("current");
+    expect(hub({ mode: "impact", q: target, head: "ffffffffffff" }).staleness).toBe("unknown");
+    expect(hub({ mode: "impact", q: target }).staleness).toBe("unknown");
+  });
+
+  test("every code answer carries staleness, unknown without a head", () => {
+    const ref = hub({ mode: "find", q: "prescription" }).items.find((i: { type: string }) => i.type === "hit").ref;
+    const calls: HubArgs[] = [
+      { mode: "find", q: "prescription" }, { mode: "symbol", q: "M02_Prescription" }, { mode: "impact", q: "M02_Prescription" },
+      { mode: "changes" }, { mode: "get", ref }, { mode: "find", q: "zzzznomatch" }, { mode: "symbol", q: "NoSuchThing" },
+    ];
+    for (const a of calls) {
+      expect({ a, s: hub(a).staleness }).toEqual({ a, s: "unknown" });
+      expect({ a, s: hub({ ...a, head: commitOf() }).staleness }).toEqual({ a, s: "current" });
+    }
+  });
+
+  test("every more.tool returned by hub is a registered tool", async () => {
+    const names = ((await rpc("tools/list")).result.tools as { name: string }[]).map((t) => t.name);
+    const many = Array.from({ length: 12 }, (_, i) => `prescription note ${i} ${"padding text ".repeat(20)}`);
+    for (let i = 0; i < 12; i++) {
+      await ingestDocument(db, dataDir, { user: dev, project: "his", filename: `doc${i}.md`, bytes: new TextEncoder().encode(many[i]), note: undefined } as any);
+    }
+    putRecords(Array.from({ length: 80 }, (_, i) => rec({ text: `bản ghi số ${i} ${"nội dung dài ".repeat(10)}` })));
+    const firsts: HubArgs[] = [
+      { mode: "find", q: "prescription" }, { mode: "changes" }, { mode: "recall", q: "1" }, { mode: "impact", q: "M02_Prescription" },
+    ];
+    let paged = 0;
+    for (const first of firsts) {
+      let r = hub(first);
+      for (let guard = 0; r.more && guard < 20; guard++) {
+        paged++;
+        expect(names).toContain(r.more.tool);
+        expect(r.more.tool).toBe("hub");
+        expect(r.more.args.mode).toBe(first.mode);
+        expect(r.more.args.cursor).toBeDefined();
+        expect(bytes(r)).toBeLessThanOrEqual(MODE_BYTES[first.mode as keyof typeof MODE_BYTES]);
+        r = hub(r.more.args as HubArgs);
+      }
+    }
+    expect(paged).toBeGreaterThan(1);
+  });
+
+  test("a cursor of one mode is refused in another", () => {
+    putRecords(Array.from({ length: 80 }, (_, i) => rec({ text: `bản ghi số ${i} ${"nội dung dài ".repeat(10)}` })));
+    const r = hub({ mode: "recall", q: "1" });
+    expect(r.more).toBeDefined();
+    const e = refused(() => hub({ mode: "changes", cursor: r.more.args.cursor }));
+    expect(e.message).toBe("invalid_field:cursor");
+  });
+
+  test("the description holds the trigger sentence", async () => {
+    const trigger = "Gọi trước lần sửa đầu tiên, trước khi lập kế hoạch, trước khi nói X không tồn tại, trước khi gỡ lại một lỗi cũ. Không gọi cho câu hỏi lập trình chung.";
+    expect(HUB_DESCRIPTION).toContain(trigger);
+    const tool = ((await rpc("tools/list")).result.tools as any[]).find((t) => t.name === "hub");
+    expect(tool.description).toContain(trigger);
+    expect(tool.description).toContain("more");
+    expect(tool.description).toContain("Chỉ mode note ghi");
+    expect(tool.annotations.readOnlyHint).toBe(false);
+  });
+
+  test("tools/list has the 13 old tools plus hub", async () => {
+    const names = ((await rpc("tools/list")).result.tools as { name: string }[]).map((t) => t.name);
+    expect(names).toHaveLength(14);
+    expect(names).toContain("hub");
+    for (const old of [
+      "hub_projects", "hub_features", "hub_search", "hub_feature", "hub_symbol", "hub_impact", "hub_timeline",
+      "hub_file", "hub_state", "hub_get", "hub_submit", "hub_submit_document", "hub_note",
+    ]) expect(names).toContain(old);
+  });
+});

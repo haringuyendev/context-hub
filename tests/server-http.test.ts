@@ -242,14 +242,14 @@ describe("MCP over /mcp", () => {
     }
   });
 
-  test("tools/list has exactly the 10 hub tools", async () => {
+  test("tools/list has the old hub tools plus hub", async () => {
     const res = await mcp(app, tokens.ba, "tools/list");
     const body = (await res.json()) as { result: { tools: { name: string; description: string }[] } };
-    expect(body.result.tools.map((t) => t.name).sort()).toEqual([...TOOLS].sort());
+    expect(body.result.tools.map((t) => t.name).sort()).toEqual([...TOOLS, "hub"].sort());
     const symbol = body.result.tools.find((t) => t.name === "hub_symbol")!;
     expect(symbol.description).toContain("ambiguous");
     expect(symbol.description).toContain("candidates");
-    const reads = body.result.tools.filter((t) => !t.name.startsWith("hub_submit") && t.name !== "hub_note");
+    const reads = body.result.tools.filter((t) => !t.name.startsWith("hub_submit") && t.name !== "hub_note" && t.name !== "hub");
     expect(reads).toHaveLength(10);
     for (const t of reads) expect(t.description).toContain("hub chưa có thông tin này");
   });

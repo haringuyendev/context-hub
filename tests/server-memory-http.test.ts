@@ -169,11 +169,11 @@ describe("memory routes", () => {
 });
 
 describe("memory MCP tools", () => {
-  test("tools/list has 13 tools, including hub_state, hub_file, hub_note", async () => {
+  test("tools/list has 14 tools, including hub_state, hub_file, hub_note, hub", async () => {
     const body = await rpc(tokens.dev, "tools/list");
     const names: string[] = body.result.tools.map((t: { name: string }) => t.name);
-    expect(names).toHaveLength(13);
-    for (const n of ["hub_state", "hub_file", "hub_note"]) expect(names).toContain(n);
+    expect(names).toHaveLength(14);
+    for (const n of ["hub_state", "hub_file", "hub_note", "hub"]) expect(names).toContain(n);
     const symbol = body.result.tools.find((t: { name: string }) => t.name === "hub_symbol");
     expect(symbol.description).toContain("notes");
   });

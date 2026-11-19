@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { GFlow } from "../../engine/graph/types.ts";
 import { hasGraph } from "../ingest-graph.ts";
 import { atOf, encodeRef } from "../ref.ts";
-import { decodeCursor, pageObject, type More } from "../reply.ts";
+import { decodeCursor, MAX_REPLY_BYTES, pageObject, type More } from "../reply.ts";
 import { ftsTerms } from "../text.ts";
 import { empty, findProject, selectStates, type Empty, type RepoState, type Row, type Source } from "./common.ts";
 
@@ -15,7 +15,6 @@ export type FlowAnswer = {
 
 /** Symbols one keyword query may match in one repo before flows are gathered. */
 const MATCH_LIMIT = 200;
-const TOOL = "find_flows";
 
 export const stepOf = (state: RepoState, s: Row, guess?: Row): FlowStep => {
   const source: Source = {
@@ -31,11 +30,19 @@ export const stepOf = (state: RepoState, s: Row, guess?: Row): FlowStep => {
  * repo-branch in scope; a submission without a graph yields `graph: "absent"` and a reason.
  */
 export function findFlows(
-  db: Database, project: string, query: string, opts: { repo?: string; branch?: string; cursor?: string; limit?: number } = {},
+  db: Database, project: string, query: string, opts: {
+    repo?: string; branch?: string; cursor?: string; limit?: number;
+    /** The call `more` points at, and the byte cap of a page: the caller says which tool and arguments return the next page. */
+    call?: { tool: string; args: Record<string, unknown>; key?: string }; maxBytes?: number;
+  } = {},
 ): FlowAnswer | Empty {
   const p = findProject(db, project);
   if (!p) return empty("project_not_found");
-  const start = decodeCursor(TOOL, opts.cursor);
+  const call = opts.call ?? {
+    tool: "hub", key: "hub:find",
+    args: { mode: "find", q: query, project, ...(opts.repo ? { repo: opts.repo } : {}), ...(opts.branch ? { branch: opts.branch } : {}) },
+  };
+  const start = decodeCursor(call.key ?? call.tool, opts.cursor);
   const states = selectStates(db, p, opts.branch).filter((s) => opts.repo === undefined || s.repo === opts.repo);
   if (!states.length) return empty("no_index");
   const graphed = states.filter((s) => hasGraph(db, s.submission_id));
@@ -111,6 +118,5 @@ export function findFlows(
   loose.sort((a, b) => b.score - a.score);
   if (!found.length && !loose.length) return empty("no_match");
 
-  const call = { tool: TOOL, args: { project, query, ...(opts.repo ? { repo: opts.repo } : {}), ...(opts.branch ? { branch: opts.branch } : {}) } };
-  return pageObject({ graph: "present" as const, ...(withoutGraph.length ? { without_graph: withoutGraph } : {}), ...(capped ? { truncated: true as const } : {}) }, { flows: found.map((f) => f.flow), symbols: loose.map((l) => l.step) }, call, start) as FlowAnswer;
+  return pageObject({ graph: "present" as const, ...(withoutGraph.length ? { without_graph: withoutGraph } : {}), ...(capped ? { truncated: true as const } : {}) }, { flows: found.map((f) => f.flow), symbols: loose.map((l) => l.step) }, call, start, opts.maxBytes ?? MAX_REPLY_BYTES) as FlowAnswer;
 }

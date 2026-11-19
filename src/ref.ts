@@ -37,3 +37,8 @@ export function atOf(s: Source): string {
     case "knowledge": return `knowledge:${s.file}`;
   }
 }
+
+/** An item with its `source` object swapped for the short `ref` (read with hub_get) and the citation `at`. */
+export function withRef<T extends { source: Source }>({ source, ...rest }: T): Omit<T, "source"> & { ref: string; at: string } {
+  return { ...rest, ref: encodeRef(source), at: atOf(source) };
+}

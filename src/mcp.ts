@@ -3,7 +3,7 @@
  * the queries in queries.ts; write tools onto ingest.ts. Every call writes one `tool_log` row.
  */
 import type { Database } from "bun:sqlite";
-import { graphImpact, noGraphMarks } from "./queries/graph-impact.ts";
+import { impactReply } from "./queries/impact-reply.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
@@ -16,9 +16,10 @@ import {
   featureSection, featureSummary, fileHistory, getSourceLines, getSymbol, impact, isEmpty, isFeatureSection, listFeatures, listProjects, logTool, repoState, search, timeline,
 } from "./queries.ts";
 import { empty, findProject, type Source } from "./queries/common.ts";
+import { hubTool, HUB_DESCRIPTION } from "./hub-tool.ts";
 import { cutText, decodeCursor, pageItems, pageObject } from "./reply.ts";
 import { cappedQuery } from "./queries/code.ts";
-import { atOf, decodeRef, encodeRef } from "./ref.ts";
+import { atOf, decodeRef, encodeRef, withRef } from "./ref.ts";
 
 export const INSTRUCTIONS = [
   "Mọi khẳng định phải dẫn nguồn (source: repo, file, dòng, commit) lấy từ kết quả tool của hub. Mỗi câu trả lời tối đa khoảng 4 KB; có more thì gọi lại đúng cursor đó; đọc nguồn bằng hub_get với ref; branch bỏ trống là nhánh mặc định.",
@@ -56,11 +57,6 @@ function echoQuery(query: string | undefined): string | undefined {
 }
 function checkQuery(query: string | undefined): void {
   if (query !== undefined && query.length > MAX_QUERY_CHARS) throw new HttpError(422, "invalid_field:query");
-}
-
-/** An item with its `source` object swapped for the short `ref` (read with hub_get) and the citation `at`. */
-function withRef<T extends { source: Source }>({ source, ...rest }: T): Omit<T, "source"> & { ref: string; at: string } {
-  return { ...rest, ref: encodeRef(source), at: atOf(source) };
 }
 
 type ToolOutput = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -120,6 +116,24 @@ const sourceSchema = z.object({
   commit: z.string().optional(),
   kind: z.enum(["code", "doc", "note", "commit", "knowledge"]),
 });
+
+/** The arguments of `hub_note`, also the shape of `note` in `hub` mode `note`. */
+const noteShape = {
+      project,
+      repo: z.string(),
+      branch: z.string(),
+      commit: z.string(),
+      dirty: z.boolean().optional(),
+      session_id: z.string().optional(),
+      agent: z.string().optional(),
+      refs: z.object({
+        files: z.array(z.string()).default([]), symbols: z.array(z.string()).default([]),
+        features: z.array(z.string()).default([]), tickets: z.array(z.string()).default([]),
+      }),
+      sections: z.object({
+        doing: z.string(), done: z.string(), decisions: z.string(), abandoned: z.string(), pointers: z.string(), next: z.string(),
+      }),
+};
 
 export function createMcpServer(db: Database, dataDir: string, user: AuthUser): McpServer {
   const server = new McpServer({ name: "context-hub", version: "0.2.0" }, { instructions: instructionsFor(user.role) });
@@ -205,7 +219,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_search",
-    "Tìm toàn văn: tài liệu, tính năng, symbol, commit, ghi chú, mục tri thức (có status, kể cả đã nghỉ). Mỗi kết quả có ref (đọc bằng hub_get) và at. Tối đa 20; thu hẹp bằng kinds hoặc project.",
+    "Tìm toàn văn tài liệu, tính năng, symbol, commit, ghi chú, tri thức; mỗi kết quả có ref (đọc bằng hub_get), at.",
     {
       query: z.string(),
       project: z.string().optional().describe("trống = mọi project"),
@@ -226,7 +240,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_feature",
-    "Tóm tắt một tính năng: repo, nhánh đã đọc (other_branches: nhánh khác), endpoint, số lượng từng mục, sections có dữ liệu. Chi tiết: gọi lại với section; mỗi dòng có ref, at.",
+    "Tóm tắt một tính năng; gọi lại với section để xem chi tiết, mỗi dòng có ref, at.",
     {
       project,
       code: z.string(),
@@ -252,7 +266,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_symbol",
-    "Một class/hàm: vị trí, callers, callees, tính năng, ghi chú (notes). reason: \"ambiguous\" thì gọi lại bằng tên đầy đủ (qualified) từ candidates. Mỗi mục có ref, at.",
+    "Một class/hàm: vị trí, callers, callees, notes; reason \"ambiguous\" thì gọi lại bằng tên từ candidates.",
     {
       project,
       name: z.string().describe("Container.Name"),
@@ -278,7 +292,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_impact",
-    "Ảnh hưởng khi sửa class/hàm: tầng nơi gọi, endpoint, tính năng. resolution: by-name nghĩa là \"có thể\". Mỗi mục có ref, at.",
+    "Ảnh hưởng khi sửa class/hàm; resolution: by-name nghĩa là \"có thể\".",
     {
       project,
       target: z.string().describe("Container.Name"),
@@ -289,44 +303,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     },
     ({ project: p, target, branch: b, depth, head, cursor }) => {
       const start = decodeCursor("hub_impact", cursor);
-      const g = graphImpact(db, p, target, { branch: b, depth, head });
-      if (g !== null) {
-        if (isEmpty(g)) return g;
-        const call = { tool: "hub_impact", args: { project: p, target, branch: b, depth, head } };
-        if ("reason" in g) return pageObject({ reason: g.reason }, { candidates: g.candidates }, call, start);
-        // The sent shape is measured: level skeletons sit in the base and only the flat symbol keys are moved into them afterwards.
-        const lists: Record<string, unknown[]> = {};
-        for (const l of g.levels) lists[`${l.depth}.symbols`] = l.symbols;
-        Object.assign(lists, { routes: g.routes, cross_repo: g.cross_repo, flows: g.flows, modules: g.modules });
-        const base = {
-          target: g.target, resolution: "by-name" as const, counts: g.counts, risk: g.risk, epistemic: g.epistemic, staleness: g.staleness,
-          levels: g.levels.map((l) => ({ depth: l.depth, symbols: [] as unknown[], truncated: l.truncated })),
-        };
-        const page = pageObject(base, lists, call, start) as Record<string, any>;
-        const { levels, ...rest } = page;
-        for (const l of g.levels) delete rest[`${l.depth}.symbols`];
-        return { ...rest, levels: levels.map((l: { depth: number }) => ({ ...l, symbols: page[`${l.depth}.symbols`] })) };
-      }
-      const result = impact(db, p, target, b, depth);
-      if (isEmpty(result)) return result;
-      // Every level's lists join one run, so a page may end inside a level. They are paged under
-      // flat keys and put back into `levels` afterwards, which can only shorten the page.
-      const lists: Record<string, unknown[]> = {};
-      for (const { depth: d, symbols, endpoints, features } of result.levels) {
-        lists[`${d}.symbols`] = symbols.map(withRef);
-        lists[`${d}.endpoints`] = endpoints.map(withRef);
-        lists[`${d}.features`] = features;
-      }
-      const marks = noGraphMarks(db, p, b, head);
-      const call = { tool: "hub_impact", args: { project: p, target, branch: b, depth, head } };
-      const { levels: _skeleton, more, truncated, ...page } = pageObject(
-        { target: result.target, resolution: result.resolution, ...marks, levels: result.levels.map(({ depth: d }) => ({ depth: d })) },
-        lists, call, start,
-      ) as Record<string, any>;
-      const levels = result.levels.map(({ depth: d }) => ({
-        depth: d, symbols: page[`${d}.symbols`], endpoints: page[`${d}.endpoints`], features: page[`${d}.features`],
-      }));
-      return { target: result.target, resolution: result.resolution, ...marks, levels, ...(more ? { more } : {}), ...(truncated ? { truncated } : {}) };
+      return impactReply(db, p, target, { branch: b, depth, head }, { tool: "hub_impact", args: { project: p, target, branch: b, depth, head } }, start);
     },
   );
 
@@ -350,7 +327,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_get",
-    "Đọc nội dung gốc sau một ref (code, tài liệu, ghi chú, commit, mục tri thức); from_line đọc từ dòng; còn nữa thì gọi lại đúng more (tối đa khoảng 4 KB). Truyền ref hoặc source.",
+    "Đọc nội dung gốc sau một ref (hoặc source); còn more thì gọi lại đúng more.",
     {
       ref: z.string().optional(),
       source: sourceSchema.optional(),
@@ -368,7 +345,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_state",
-    "Tình trạng một repo: index (commit, độ cũ), ba ghi chú làm dở gần nhất, phiên chỉ có ghi chú tự động, năm mục tri thức (knowledge, chỉ tiêu đề). Gọi khi bắt đầu làm việc.",
+    "Tình trạng một repo: index, ghi chú làm dở, tri thức. Gọi khi bắt đầu làm việc.",
     { project, repo: z.string(), branch, cursor },
     ({ project: p, repo, branch: b, cursor: c }) => {
       const start = decodeCursor("hub_state", c);
@@ -381,7 +358,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   readTool(
     "hub_file",
-    "Hub biết gì về file: ghi chú, mục tri thức (knowledge, có dấu stale), commit đã sửa, tính năng và symbol. Gọi trước khi sửa file.",
+    "Hub biết gì về file: ghi chú, tri thức, commit, tính năng. Gọi trước khi sửa file.",
     { project, repo: z.string(), path: z.string(), cursor },
     ({ project: p, repo, path, cursor: c }) => {
       const start = decodeCursor("hub_file", c);
@@ -393,24 +370,33 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
   );
 
   tool(
+    "hub",
+    HUB_DESCRIPTION,
+    {
+      mode: z.string().describe("find | symbol | impact | changes | recall | get | note"),
+      q: z.string().optional(),
+      ref: z.string().optional(),
+      head: z.string().optional().describe("commit đang làm"),
+      project: z.string().optional(),
+      repo: z.string().optional(),
+      branch: z.string().optional(),
+      cursor: z.string().optional(),
+      note: z.record(z.unknown()).optional(),
+    },
+    (a) => {
+      if (a.mode === "note" && a.note !== undefined) {
+        const parsed = z.object(noteShape).safeParse(a.note);
+        if (!parsed.success) throw new HttpError(422, "invalid_field:note");
+        return hubTool(db, dataDir, user, { ...a, note: parsed.data });
+      }
+      return hubTool(db, dataDir, user, a);
+    },
+  );
+
+  tool(
     "hub_note",
     "Chỉ dev/admin. Ghi chú cuối phiên làm việc. Không dán nguyên văn hội thoại; mật khẩu, khóa API bị che.",
-    {
-      project,
-      repo: z.string(),
-      branch: z.string(),
-      commit: z.string(),
-      dirty: z.boolean().optional(),
-      session_id: z.string().optional(),
-      agent: z.string().optional(),
-      refs: z.object({
-        files: z.array(z.string()).default([]), symbols: z.array(z.string()).default([]),
-        features: z.array(z.string()).default([]), tickets: z.array(z.string()).default([]),
-      }),
-      sections: z.object({
-        doing: z.string(), done: z.string(), decisions: z.string(), abandoned: z.string(), pointers: z.string(), next: z.string(),
-      }),
-    },
+    noteShape,
     (a) => ingestWorkNote(db, dataDir, user, {
       project: a.project, repo: a.repo, branch: a.branch, commit: a.commit, dirty: a.dirty ?? false,
       session_id: a.session_id ?? `mcp-${new Date().toISOString()}`, auto: false, refs: a.refs, sections: a.sections,
@@ -437,9 +423,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   tool(
     "hub_submit",
-    "Chỉ dev/admin. kind \"code-index\": index_gz_base64, summary. kind \"session-note\": repo, branch, commit, text. "
-      + "kind \"knowledge\": mục tri thức (decision, convention, fact, guide); cùng key = phiên bản mới; from_candidate: id ứng viên. "
-      + "Mật khẩu, khóa API bị che. Lỗi key_exists: đặt key rõ ràng.",
+    "Chỉ dev/admin. Nộp kind \"code-index\", \"session-note\" hoặc \"knowledge\" (trường theo kind); mật khẩu, khóa API bị che.",
     {
       kind: z.enum(["code-index", "session-note", "knowledge"]),
       project,

@@ -131,8 +131,6 @@ export type SourceLines = SourceText & {
 const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v));
 /** What a string costs inside a JSON string: its escaped length without the quotes. */
 const jsonBytes = (s: string): number => bytes(s) - 2;
-/** The knowledge parts (status, versions) may take at most this share of the cap, so lines always get room. */
-const KNOWLEDGE_SHARE = MAX_REPLY_BYTES / 2;
 
 /**
  * `getSource` split by line. A source that fits is returned whole; otherwise the lines from `from` that fit, with
@@ -140,7 +138,8 @@ const KNOWLEDGE_SHARE = MAX_REPLY_BYTES / 2;
  * and marked `truncated`. The knowledge parts (status, superseded_by, versions) come with line 1 only.
  */
 export function getSourceLines(
-  db: Database, dataDir: string, src: Source, from: number, call: { tool: string; args: Record<string, unknown> },
+  db: Database, dataDir: string, src: Source, from: number, call: { tool: string; args: Record<string, unknown>; key?: string },
+  cap = MAX_REPLY_BYTES,
 ): SourceLines | Empty {
   const found = getSource(db, dataDir, src);
   if (isEmpty(found)) return found;
@@ -152,13 +151,14 @@ export function getSourceLines(
   const head: Pick<SourceLines, "status" | "superseded_by" | "versions" | "versions_total"> = from === 1 ? parts : {};
   const rangeTo = (to: number) => ({ from_line: from, to_line: to, total_lines: total });
   const whole: SourceLines = { text: from === 1 ? found.text : lines.slice(from - 1).join("\n"), meta, range: rangeTo(total), ...head };
-  if (bytes(whole) <= MAX_REPLY_BYTES) return whole;
+  if (bytes(whole) <= cap) return whole;
 
-  const shrunk = shrink({ head }, KNOWLEDGE_SHARE);
-  const next = (to: number) => ({ tool: call.tool, args: { ...call.args, cursor: encodeCursor(call.tool, to + 1) } });
+  // The knowledge parts (status, versions) may take at most half the cap, so lines always get room.
+  const shrunk = shrink({ head }, cap / 2);
+  const next = (to: number) => ({ tool: call.tool, args: { ...call.args, cursor: encodeCursor(call.key ?? call.tool, to + 1) } });
   const shell = { text: "", meta, range: rangeTo(total), ...shrunk.item.head, more: next(total), truncated: true };
   // A head that alone passes the cap leaves no room (never less than 0, or the trim loop below could not end).
-  const room = Math.max(0, MAX_REPLY_BYTES - bytes(shell));
+  const room = Math.max(0, cap - bytes(shell));
 
   let used = 0;
   let count = 0;
