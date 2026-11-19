@@ -1,0 +1,162 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { authenticate, createUser } from "../src/auth";
+import { openDb } from "../src/db";
+import { buildHandoff, latestHandoff, renderHandoff } from "../src/handoff";
+import { ingestRecords } from "../src/sessions";
+import { createApp } from "../src/server";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function hub() {
+  const dataDir = mkdtempSync(join(tmpdir(), "ctxhub-handoff-"));
+  dirs.push(dataDir);
+  const db = openDb(":memory:");
+  db.run("INSERT OR IGNORE INTO projects(slug, name, default_branch) VALUES ('medviet', 'M', 'main')");
+  const dev = createUser(db, "dev1", "dev").token;
+  const ba = createUser(db, "ba1", "ba").token;
+  const app = createApp({ db, dataDir });
+  const send = (token: string, path: string) => app.request(path, { headers: { authorization: `Bearer ${token}` } });
+  return { db, dev, ba, send, devUser: authenticate(db, dev)!, baUser: authenticate(db, ba)! };
+}
+
+let seqNo = 0;
+const rec = (over: Record<string, unknown>) => ({ seq: ++seqNo, kind: "user", label: "human", at: new Date().toISOString(), ...over });
+const put = (h: ReturnType<typeof hub>, records: unknown[], over: Record<string, unknown> = {}) =>
+  ingestRecords(h.db, h.devUser, {
+    agent: "claude-code", session: "s-1", project: "medviet", repo: "his", branch: "main", head: "aaa111", records, ...over,
+  } as any);
+const Q = { project: "medviet", repo: "his", branch: "main" };
+
+function fullSession(h: ReturnType<typeof hub>) {
+  put(h, [
+    rec({ text: "Hãy sửa lỗi kê đơn thuốc ở màn hình M02." }),
+    rec({ text: "Từ giờ luôn chạy bun test trước khi commit. Cảm ơn nhé." }),
+    rec({ kind: "conclusion", label: "agent", text: "Tôi quyết định chọn cách thêm cột mới. Sau đó sẽ chạy test." }),
+    rec({ kind: "command", label: "tool", text: "bun test tests/a.test.ts", exit_code: 1 }),
+    rec({ kind: "command", label: "tool", text: "bunx tsc --noEmit", exit_code: 0 }),
+    ...["a", "b", "c", "d", "e", "f"].map((n) => rec({ kind: "edit", label: "tool", file: `src/${n}.cs`, line: 1, end_line: 2 })),
+    rec({ kind: "command", label: "tool", text: "bun run build\nerror TS2304: Cannot find name 'x'\n", exit_code: 2 }),
+    rec({ text: "Bước tiếp theo là sửa lỗi build." }),
+    rec({ kind: "conclusion", label: "agent", text: "Đã xong phần cột mới." }),
+  ]);
+}
+
+describe("handoff packet", () => {
+  test("a session yields first and last request, standing instructions, decisions, checks with pass and fail, five files, last command with its error line and four last messages", () => {
+    const h = hub();
+    fullSession(h);
+    const g = buildHandoff(h.db, 1, "aaa111")!;
+    expect(g.agent).toBe("claude-code");
+    expect(g.repo).toBe("his");
+    expect(g.branch).toBe("main");
+    expect(g.captured_head).toBe("aaa111");
+    expect(g.fresh).toBe("same");
+    expect(g.first_request).toBe("Hãy sửa lỗi kê đơn thuốc ở màn hình M02.");
+    expect(g.last_request).toBe("Bước tiếp theo là sửa lỗi build.");
+    expect(g.standing).toEqual(["Từ giờ luôn chạy bun test trước khi commit"]);
+    expect(g.decisions).toEqual(["Tôi quyết định chọn cách thêm cột mới"]);
+    expect(g.checks).toEqual([
+      { command: "bun test tests/a.test.ts", ok: false },
+      { command: "bunx tsc --noEmit", ok: true },
+      { command: "bun run build", ok: false },
+    ]);
+    expect(g.files).toEqual(["src/f.cs", "src/e.cs", "src/d.cs", "src/c.cs", "src/b.cs"]);
+    expect(g.last_command).toEqual({ command: "bun run build", exit_code: 2, error_line: "error TS2304: Cannot find name 'x'" });
+    expect(g.tail).toHaveLength(4);
+    expect(g.tail.map((t) => t.text)).toEqual([
+      "Từ giờ luôn chạy bun test trước khi commit. Cảm ơn nhé.",
+      "Tôi quyết định chọn cách thêm cột mới. Sau đó sẽ chạy test.",
+      "Bước tiếp theo là sửa lỗi build.",
+      "Đã xong phần cột mới.",
+    ]);
+    expect(g.tail[3]).toEqual({ label: "agent", text: "Đã xong phần cột mới." });
+    expect(g.more).toBe('hub({"mode":"recall","q":"1"})');
+  });
+
+  test("the rendered packet is at most 4096 bytes and cuts only between records", () => {
+    const h = hub();
+    const long = (c: string) => `${c} `.repeat(300).trim();
+    put(h, [
+      rec({ text: "Yêu cầu đầu tiên" }),
+      ...Array.from({ length: 8 }, (_, i) => rec({ kind: "conclusion", label: "agent", text: `Kết luận số ${i} ${long("điều")}` })),
+    ]);
+    const g = buildHandoff(h.db, 1)!;
+    const out = renderHandoff(g);
+    expect(Buffer.byteLength(out)).toBeLessThanOrEqual(4096);
+    expect(out.split("\n").at(-1)).toBe(g.more);
+    // every tail record that appears is whole; a record that did not fit is absent, never half shown
+    const shown = g.tail.filter((t) => out.includes(t.text));
+    for (const t of g.tail) {
+      const head = t.text.slice(0, 20);
+      if (out.includes(head)) expect(out.includes(t.text)).toBe(true);
+    }
+    expect(shown.length).toBeLessThan(g.tail.length);
+    expect(out).toContain("Kết luận số 7"); // the newest survives
+  });
+
+  test("the last line is the exact hub call for more", () => {
+    const h = hub();
+    fullSession(h);
+    const out = renderHandoff(buildHandoff(h.db, 1)!);
+    expect(out.trimEnd().split("\n").at(-1)).toBe('hub({"mode":"recall","q":"1"})');
+  });
+
+  test("a changed HEAD marks the packet changed and says to check again", () => {
+    const h = hub();
+    fullSession(h);
+    const changed = buildHandoff(h.db, 1, "bbb222")!;
+    expect(changed.fresh).toBe("changed");
+    expect(renderHandoff(changed).split("\n")[0]).toBe("kiểm lại, đừng tin ngay");
+    expect(buildHandoff(h.db, 1)!.fresh).toBe("unknown");
+    expect(renderHandoff(buildHandoff(h.db, 1, "aaa111")!)).not.toContain("kiểm lại, đừng tin ngay");
+    expect(latestHandoff(h.db, h.devUser, { ...Q, head: "ccc333" })!.fresh).toBe("changed");
+  });
+
+  test("the running session is never its own handoff", () => {
+    const h = hub();
+    put(h, [rec({ text: "phiên cũ" })], { session: "old" });
+    put(h, [rec({ text: "phiên đang chạy" })], { session: "running" });
+    expect(latestHandoff(h.db, h.devUser, { ...Q, excludeAgentSession: "running" })!.first_request).toBe("phiên cũ");
+    expect(latestHandoff(h.db, h.devUser, { ...Q })!.first_request).toBe("phiên đang chạy");
+    expect(latestHandoff(h.db, h.devUser, { ...Q, excludeAgentSession: "old" })!.first_request).toBe("phiên đang chạy");
+    const only = hub();
+    put(only, [rec({ text: "x" })], { session: "running" });
+    expect(latestHandoff(only.db, only.devUser, { ...Q, excludeAgentSession: "running" })).toBeNull();
+    expect(latestHandoff(only.db, only.devUser, { ...Q, branch: "other" })).toBeNull();
+  });
+
+  test("a ba user gets no handoff", async () => {
+    const h = hub();
+    fullSession(h);
+    expect(latestHandoff(h.db, h.baUser, Q)).toBeNull();
+    const ba = await h.send(h.ba, "/api/handoff?project=medviet&repo=his&branch=main");
+    expect(ba.status).toBe(403);
+    const dev = await h.send(h.dev, "/api/handoff?project=medviet&repo=his&branch=main&head=zzz");
+    expect(dev.status).toBe(200);
+    expect(((await dev.json()) as any).fresh).toBe("changed");
+    const none = await h.send(h.dev, "/api/handoff?project=medviet&repo=his&branch=nope");
+    expect(none.status).toBe(404);
+  });
+
+  test("no secret from a record appears in the packet", async () => {
+    const h = hub();
+    put(h, [
+      rec({ text: "luôn dùng password=S3cretPassw0rd! cho máy chủ" }),
+      rec({ kind: "command", label: "tool", text: "curl https://h?api_key=AbCdEf1234567890 && bun test", exit_code: 1 }),
+      rec({ kind: "conclusion", label: "agent", text: "quyết định dùng Server=db1;Database=his;User Id=sa;Password=Sup3rSecret;" }),
+      rec({ kind: "edit", label: "tool", file: "config/token=ZZZZZZZZZZZZ.json" }),
+    ]);
+    const g = buildHandoff(h.db, 1)!;
+    const all = JSON.stringify(g) + renderHandoff(g);
+    for (const secret of ["S3cretPassw0rd", "AbCdEf1234567890", "Sup3rSecret", "ZZZZZZZZZZZZ"]) expect(all).not.toContain(secret);
+    const res = await h.send(h.dev, "/api/handoff?project=medviet&repo=his&branch=main");
+    const body = await res.text();
+    for (const secret of ["S3cretPassw0rd", "AbCdEf1234567890", "Sup3rSecret", "ZZZZZZZZZZZZ"]) expect(body).not.toContain(secret);
+  });
+});

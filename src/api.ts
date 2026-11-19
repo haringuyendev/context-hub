@@ -12,6 +12,7 @@ import { FIELDS, FORMAT_VERSION } from "./format.ts";
 import { ingestWorkNote, type WorkNoteInput } from "./notes.ts";
 import { fileHistory, isEmpty, recall, repoState } from "./queries.ts";
 import { findProject } from "./queries/common.ts";
+import { latestHandoff } from "./handoff.ts";
 import { getSession, ingestRecords, type RecordsBody } from "./sessions.ts";
 import { enrollRepo, findRepoByOrigin, findRepoByPath, type RepoConfig } from "./repos.ts";
 
@@ -106,6 +107,15 @@ export function registerApiRoutes(app: Hono<ApiEnv>, db: Database, dataDir: stri
   app.post("/api/session/records", devOnly, limitedRecords, async (c) => {
     const body = await jsonBody(c);
     return c.json(ingestRecords(db, c.get("user"), body as unknown as RecordsBody));
+  });
+
+  app.get("/api/handoff", devOnly, (c) => {
+    const found = latestHandoff(db, c.get("user"), {
+      project: query(c, "project"), repo: query(c, "repo"), branch: query(c, "branch"),
+      head: c.req.query("head") || undefined, excludeAgentSession: c.req.query("agent_session") || undefined,
+    });
+    if (!found) throw new HttpError(404, "no_handoff");
+    return c.json(found);
   });
 
   app.get("/api/session/:id", devOnly, (c) => {
