@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { splitIdentifier } from "./text.ts";
 import type { Graph } from "../engine/graph/types.ts";
 
 const GRAPH_TABLES = ["g_file", "g_symbol", "g_edge", "g_route", "g_entity", "g_flow", "g_flow_step", "g_unresolved", "g_contract"];
@@ -45,7 +46,9 @@ export function ingestGraph(db: Database, submissionId: number, projectId: numbe
   const fts = db.prepare("INSERT INTO g_symbol_fts(rowid, name, qualified, summary, route) VALUES (?, ?, ?, ?, ?)");
   for (const s of g.symbols) {
     const rowid = sym.run(submissionId, s.id, s.kind, s.name, s.qualified, s.file, s.line, s.end_line, s.summary ?? null, s.module).lastInsertRowid;
-    fts.run(rowid, s.name, s.qualified, s.summary ?? "", (routesOf.get(s.id) ?? []).join(" "));
+    // The words inside identifiers are indexed beside the whole names, so "prescription" finds CUPrescription.
+    const words = (x: string) => splitIdentifier(x).join(" ");
+    fts.run(rowid, `${s.name} ${words(s.name)}`, `${s.qualified} ${words(s.qualified)}`, s.summary ?? "", (routesOf.get(s.id) ?? []).join(" "));
   }
 
   const edge = db.prepare("INSERT INTO g_edge(submission_id, src, dst, kind, confidence, reason) VALUES (?, ?, ?, ?, ?, ?)");
