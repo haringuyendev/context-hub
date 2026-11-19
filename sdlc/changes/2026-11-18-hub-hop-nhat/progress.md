@@ -4,7 +4,7 @@ title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code tro
 owner: Hai
 stage: build
 next: chờ Hai quyết 2 nhóm khẳng định (matcher Task 29; khung/nhãn Task 34: plugin-multi-repo.test.ts:88,203, plugin-knowledge.test.ts:39,79,81,108,164,258,260,266) rồi Task 34, 35, 37, 38, 41, 42; Task 18 và 43 cần máy và tài khoản Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
-blocked_by: Hai — cho đổi khẳng định matcher (Task 29) và khung/nhãn (Task 34); mọi task còn lại phụ thuộc
+blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-18 }
