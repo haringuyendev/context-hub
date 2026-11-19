@@ -124,3 +124,4 @@ links: {}
 - Lát 2 xong: Task 34 (f700611), Task 35 test độ trễ (312ef32), review lát 2 sửa S2-I1 (bd729df). 1106 pass / 0 fail.
 - Task 37 xong (dcbb1e9, gợi ý cạnh lệnh tìm). Task 38 xong sau 3 vòng (b466665): dòng quyết định/tránh ở lần chạm file đầu, lệnh sửa lỗi từ phiên trước khi lệnh fail, lọc lệnh phá hoại kể cả sau sudo/docker exec.
 - Task 41 xong (041ec16). Review lát 4: 2 Critical, 4 Important → sửa C2/I2/I3/I4 (1193b18). Hai quyết: bỏ mode note, hub chỉ đọc; tool_log chỉ ghi kích thước (đổi khẳng định server-log-scrub.test.ts:63,75). Đang chạy test toàn bộ trước khi commit.
+- Quyết định của Hai đã commit (b57786c: hub chỉ đọc, bỏ mode note; tool_log chỉ ghi kích thước). Vòng sửa cuối lát 4 đang chạy: danh sách lệnh gợi ý sửa lỗi chỉ còn build/test/setup.
