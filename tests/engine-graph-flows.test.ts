@@ -7,6 +7,7 @@ import { diEdges } from "../engine/graph/di.ts";
 import { entityGraph } from "../engine/graph/entities.ts";
 import { ENTRY_EXTRACTORS, routeEdges } from "../engine/graph/entry.ts";
 import { computeFlows, moduleOf, type FlowInput } from "../engine/graph/flows.ts";
+import { mediatrEdges } from "../engine/graph/mediatr.ts";
 import { resolveEdges } from "../engine/graph/resolve.ts";
 import type { EntryCtx } from "../engine/graph/route-path.ts";
 import type { GEdge, GRoute, GSymbol } from "../engine/graph/types.ts";
@@ -57,7 +58,7 @@ function realGraph(root: string): FlowInput & { symbols: GSymbol[]; edges: GEdge
   for (const e of ENTRY_EXTRACTORS) if (e.detect(ctx.files!, ctx.read)) routes.push(...e.routes(ctx));
   const calls = resolveEdges({ symbols, rawCalls, imports: [], usings, supertypes });
   const { entities, edges: entityEdges } = entityGraph(ctx);
-  const edges = [...calls.edges, ...routeEdges(routes), ...diEdges(ctx), ...entityEdges];
+  const edges = [...calls.edges, ...mediatrEdges({ symbols, rawCalls, read: (f) => sources[f] ?? "" }), ...routeEdges(routes), ...diEdges(ctx), ...entityEdges];
   return { symbols, edges, routes, entities, rawCalls };
 }
 
@@ -92,10 +93,7 @@ describe("computeFlows", () => {
     expect(g.edges).toContainEqual(expect.objectContaining({ src: save, kind: "uses_entity" }));
   });
 
-  // GAP (Task 22 finding): the controller reaches its handler through MediatR (_mediator.Send(new Commands.CUPrescription(..))).
-  // IMediator is external, so no edge links CUPrescription to CUPrescriptionHandler.Handle, and Handle -> Save is only 2 steps.
-  // Enable when a hop (MediatR command -> IRequestHandler) exists.
-  test.todo("the prescription controller flow in mini-his runs from the endpoint handler to M02_Prescription and is a data flow", () => {
+  test("the prescription controller flow in mini-his runs from the endpoint handler to M02_Prescription and is a data flow", () => {
     const g = realGraph(HIS);
     const flows = computeFlows(g);
     const handler = "HIS.API/Controllers/M02/M02F00720Controller.cs#M02F00720Controller.CUPrescription";
@@ -193,5 +191,71 @@ describe("moduleOf", () => {
     expect(moduleOf("HIS.API/Controllers/M02/M02F00720Controller.cs", "HIS.API.Controllers.M02")).toBe("HIS.API.Controllers.M02");
     expect(moduleOf("src/services/order-service.ts")).toBe("src/services");
     expect(moduleOf("index.ts")).toBe(".");
+  });
+});
+
+describe("mediatrEdges", () => {
+  function run(sources: Record<string, string>) {
+    const symbols: GSymbol[] = [];
+    const rawCalls: ParseResult["rawCalls"] = [];
+    for (const [file, text] of Object.entries(sources)) {
+      const r = parseCSharp(file, text, { receivers: true });
+      rawCalls.push(...r.rawCalls);
+      for (const s of r.symbols) {
+        const qualified = s.container ? `${s.container}.${s.name}` : s.name;
+        symbols.push({ id: s.id, kind: s.kind, name: s.name, qualified, file, line: s.loc.line, end_line: s.loc.end_line ?? s.loc.line, module: "N" });
+      }
+    }
+    return mediatrEdges({ symbols, rawCalls, read: (f) => sources[f] ?? "" });
+  }
+  const caller = (arg: string) => `class C { IMediator _m; void Go() { _m.Send(${arg}); } }`;
+
+  test("Send(new Outer.Req) reaches the Handle of the class whose first parameter is Req", () => {
+    const edges = run({
+      "c.cs": caller("new Cmds.Save(1)"),
+      "h.cs": `static class Cmds {
+  record Save(int Id);
+  class Writer {
+    Task Handle(Save r, CancellationToken ct) { return null; }
+  }
+  class Other {
+    Task Handle(Get r) { return null; }
+  }
+}`,
+    });
+    expect(edges).toEqual([{ src: "c.cs#C.Go", dst: "h.cs#Cmds.Writer.Handle", kind: "calls", confidence: "high", reason: "convention" }]);
+  });
+
+  test("a handler found only by the name <Req>Handler is the fallback", () => {
+    const edges = run({
+      "c.cs": caller("new Save(1)"),
+      "h.cs": `class SaveHandler {
+  Task Handle(object r) { return null; }
+}`,
+    });
+    expect(edges.map((e) => e.dst)).toEqual(["h.cs#SaveHandler.Handle"]);
+  });
+
+  test("two handlers for the same request give no edge", () => {
+    const edges = run({
+      "c.cs": caller("new Save(1)"),
+      "h.cs": `class A {
+  Task Handle(Save r) { return null; }
+}
+class B {
+  Task Handle(Save r) { return null; }
+}`,
+    });
+    expect(edges).toEqual([]);
+  });
+
+  test("an argument that is not a new expression gives no edge", () => {
+    const edges = run({
+      "c.cs": caller("cmd"),
+      "h.cs": `class SaveHandler {
+  Task Handle(Save r) { return null; }
+}`,
+    });
+    expect(edges).toEqual([]);
   });
 });

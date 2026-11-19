@@ -3,7 +3,7 @@ import { Language, Parser, type Node, type TreeCursor } from "web-tree-sitter";
 import type { Loc, Symbol, Warning } from "./types.ts";
 
 /** `receiver`: text before the last `.` of the callee; `receiverType`: its declared type, when the file shows it. */
-export type RawCall = { from: string; callee: string; receiver?: string; receiverType?: string; loc: Loc };
+export type RawCall = { from: string; callee: string; receiver?: string; receiverType?: string; /** type of a first argument written `new T(..)` (receivers mode) */ arg0Type?: string; loc: Loc };
 export type ParseResult = { symbols: Symbol[]; rawCalls: RawCall[]; warning?: Warning };
 
 const MAX_BYTES = 512 * 1024;
@@ -197,6 +197,8 @@ const MAX_RECEIVER = 120;
 
 function withReceiver(call: RawCall, node: Node, ctx: Ctx): RawCall {
   if (!ctx.types || node.type !== "invocation_expression") return call;
+  const created = node.childForFieldName("arguments")?.namedChildren[0]?.namedChildren.find((c) => c?.type === "object_creation_expression")?.childForFieldName("type");
+  if (created) call = { ...call, arg0Type: stripTypeArgs(created.text) };
   const fn = node.childForFieldName("function");
   if (fn?.type !== "member_access_expression" && fn?.type !== "conditional_access_expression") return call;
   const target = fn.type === "conditional_access_expression" ? fn.namedChildren.find((c) => c?.type === "member_binding_expression") : fn.childForFieldName("name");
