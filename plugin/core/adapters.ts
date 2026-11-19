@@ -30,6 +30,8 @@ export type AgentAdapter = {
   stopContinued?(input: any): boolean;
   /** The shell command a tool event ran, with its exit code when the event carries one (after the command ran); null for any other event. */
   command?(input: any): { command: string; exit_code?: number } | null;
+  /** The text a failed shell command printed (its error output), for the error line; null for any other event. Never stored. */
+  errorText?(input: any): string | null;
   /** The name a search the agent ran itself looks for (shell grep/rg/find, or a search tool); null for any other event. */
   search?(input: any): string | null;
   /** The agent's last answer of the turn, at Stop (from the event or its transcript); null when the agent gives none. */
@@ -46,6 +48,7 @@ const EVENTS: Record<string, CanonicalEvent> = {
   SessionStart: "session_start",
   UserPromptSubmit: "prompt",
   PostToolUse: "tool",
+  PostToolUseFailure: "tool", // a failed shell command: no file touch, but the error may have a known fix
   Stop: "stop",
   SessionEnd: "session_end",
 };
@@ -102,6 +105,7 @@ const claudeCode: AgentAdapter = {
   cwd: (input) => text(input?.cwd),
   prompt: (input) => text(input?.prompt),
   tool(input) {
+    if (text(input?.hook_event_name) === "PostToolUseFailure") return null; // a failed tool changed nothing
     const kind = own(TOOLS, text(input?.tool_name));
     const path = text(input?.tool_input?.file_path);
     if (!kind || !path) return null;
@@ -121,6 +125,10 @@ const claudeCode: AgentAdapter = {
     if (name === "PostToolUse") return { command, exit_code: 0 };
     return input?.is_interrupt === true ? { command } : { command, exit_code: 1 };
   },
+  errorText(input) {
+    if (text(input?.hook_event_name) !== "PostToolUseFailure" || text(input?.tool_name) !== "Bash" || input?.is_interrupt === true) return null;
+    return text(input?.error) || text(input?.tool_response?.stderr) || null;
+  },
   search(input) {
     if (text(input?.hook_event_name) !== "PostToolUse") return null;
     const name = text(input?.tool_name);
@@ -132,8 +140,8 @@ const claudeCode: AgentAdapter = {
   conclusion: finalAnswer,
   compaction: compactionText,
   compacted: compactedStart,
-  context(event, body) {
-    const hookEventName = CONTEXT_EVENT[event];
+  context(event, body, input) {
+    const hookEventName = event === "tool" && text(input?.hook_event_name) === "PostToolUseFailure" ? "PostToolUseFailure" : CONTEXT_EVENT[event];
     return hookEventName ? JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: body } }) : "";
   },
   block: (reason) => JSON.stringify({ decision: "block", reason }),
@@ -190,6 +198,11 @@ const codex: AgentAdapter = {
     if (!command) return null;
     const code = exitCodeIn(input?.tool_response);
     return { command, ...(code !== undefined ? { exit_code: code } : {}) };
+  },
+  errorText(input) {
+    if (text(input?.hook_event_name) !== "PostToolUse" || text(input?.tool_name) !== "Bash") return null;
+    const r = input?.tool_response;
+    return (typeof r === "string" ? r : text(r?.stderr) || text(r?.output)) || null;
   },
   search(input) {
     if (text(input?.hook_event_name) !== "PostToolUse" || text(input?.tool_name) !== "Bash") return null;

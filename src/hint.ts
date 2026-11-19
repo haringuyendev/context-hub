@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite";
 import type { AuthUser } from "./auth.ts";
+import { isCheckCommand } from "./handoff.ts";
 import { hasGraph } from "./ingest-graph.ts";
 import { findProject, selectStates, type Row } from "./queries/common.ts";
+import { canReadSessions } from "./sessions.ts";
 
 /** Entries per list. */
 export const HINT_LIST_MAX = 5;
@@ -51,4 +53,230 @@ export function hintForName(db: Database, _user: AuthUser, q: { project: string;
 
   if (!callers.length && !callees.length && !flows.length) return null;
   return { name: q.name, callers, callees, flows };
+}
+
+/** Longest line of the file hint, in bytes. */
+export const FILE_LINE_BYTES = 480;
+/** Longest error line the hub reads. */
+export const ERROR_LINE_MAX = 500;
+/** Fix commands offered after one failure. */
+export const FIX_MAX = 2;
+const MIN_SESSIONS_FOR_CHECK = 2;
+const MAX_COMMAND_CHARS = 200;
+
+const bytes = (s: string) => Buffer.byteLength(s);
+function cutTo(s: string, max: number): string {
+  if (bytes(s) <= max) return s;
+  let out = "";
+  for (const ch of s) {
+    if (bytes(out + ch) > max - 3) break; // room for the ellipsis
+    out += ch;
+  }
+  return `${out}…`;
+}
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
+// ---- destructive commands: never offered ----
+
+/** Words of a shell line split at `| && || ; ( ) newline` outside quotes; a quoted string is one word. */
+function shellSegments(text: string): string[][] {
+  const out: string[][] = [[]];
+  let word = "";
+  let has = false;
+  let quote = "";
+  const end = () => { if (has) out[out.length - 1]!.push(word); word = ""; has = false; };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quote) {
+      if (ch === quote) quote = "";
+      else if (ch === "\\" && quote === '"' && i + 1 < text.length) word += text[++i];
+      else word += ch;
+    } else if (ch === "'" || ch === '"') { quote = ch; has = true; }
+    else if (ch === "\\" && i + 1 < text.length) { word += text[++i]; has = true; }
+    else if (ch === "\n" || ch === "|" || ch === ";" || ch === "&" || ch === "(" || ch === ")" || ch === "`") { end(); if (out[out.length - 1]!.length) out.push([]); }
+    else if (/\s/.test(ch)) end();
+    else { word += ch; has = true; }
+  }
+  end();
+  return out.filter((s) => s.length);
+}
+
+const base = (w: string) => w.split("/").pop() ?? w;
+const WRAPPERS = new Set(["sudo", "env", "time", "nice", "nohup", "command", "exec", "xargs", "builtin"]);
+const PROGRAM_RUNNERS = new Set(["sh", "bash", "zsh", "dash", "eval", "watch", "ssh"]);
+/** Flags of `git` that take the next word as their value. */
+const GIT_VALUE_OPTS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]);
+const hasShortFlag = (w: string, letters: string) => new RegExp(`^-[A-Za-z]*[${letters}][A-Za-z]*$`).test(w);
+
+function destructiveSegment(words: string[]): boolean {
+  let i = 0;
+  for (;;) {
+    while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i]!)) i++;
+    if (i < words.length && WRAPPERS.has(base(words[i]!))) {
+      i++;
+      while (i < words.length && words[i]!.startsWith("-")) i++;
+    } else break;
+  }
+  const cmd = base(words[i] ?? "");
+  const rest = words.slice(i + 1);
+  if (cmd === "rm") return rest.some((w) => w === "--recursive" || hasShortFlag(w, "rR"));
+  if (cmd !== "git") return false;
+  let j = 0;
+  while (j < rest.length && rest[j]!.startsWith("-")) j += GIT_VALUE_OPTS.has(rest[j]!) ? 2 : 1;
+  const sub = rest[j];
+  const args = rest.slice(j + 1);
+  if (sub === "merge") return true;
+  if (sub === "reset") return args.includes("--hard");
+  if (sub === "push") return args.some((w) => w.startsWith("--force") || hasShortFlag(w, "f") || w.startsWith("+") || w === "--mirror" || w === "--delete");
+  if (sub === "clean") return args.some((w) => w === "--force" || hasShortFlag(w, "f"));
+  return false;
+}
+
+/**
+ * True for a command (any line, any segment of its text) that merges, force-pushes, hard-resets or deletes recursively, in
+ * any flag order and spelling (`--force-with-lease`, `-fu`, `rm -fr`, `rm -Rf`, `git -C x push -f`, behind `sudo` or `bash -c`).
+ */
+export function isDestructive(text: string): boolean {
+  if (/git (merge|push --force|push -f|reset --hard)|rm -r/.test(text)) return true;
+  for (const seg of shellSegments(text)) {
+    if (destructiveSegment(seg)) return true;
+    // `bash -c "git push -f"`: the quoted program is a word of its own
+    if (PROGRAM_RUNNERS.has(base(seg[0] ?? "")) && seg.some((w) => /\s/.test(w) && isDestructive(w))) return true;
+  }
+  return false;
+}
+
+// ---- error signature ----
+
+/** An error line without what changes between runs: quoted strings, paths, numbers; lower case, one line, at most 120 characters. */
+export function errorSignature(line: string): string {
+  const sig = line
+    .replace(/"[^"]*"|'[^']*'|`[^`]*`/g, " ")
+    .replace(/\S*[\\/]\S*/g, " ")
+    .replace(/\b\S+\.(?:cs|ts|tsx|js|json|csproj|sln|md|yml|yaml|sql|dll|exe|lock)\b/gi, " ")
+    .replace(/\b0x[0-9a-f]+\b/gi, " ")
+    .replace(/\d+/g, " ")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+  return sig.slice(0, 120).trim();
+}
+
+// ---- file line ----
+
+type KnowledgeRow = { title: string; body: string; kind: string; status: string; value: string };
+
+const firstLine = (body: string) => body.split("\n").map((l) => l.trim()).find((l) => l !== "") ?? "";
+
+/** The most specific active decision or rejected item that names the file or a folder above it: the file itself before a folder (the nearest first), a rejected item before a decision, newest first. */
+function knowledgeLine(db: Database, projectId: number, repo: string, path: string): string | null {
+  const rows = db.query(
+    `SELECT k.title, k.body, k.kind, k.status, nr.value FROM knowledge k
+       JOIN submissions s ON s.id = k.submission_id
+       JOIN note_refs nr ON nr.submission_id = k.submission_id AND nr.kind = 'file' AND nr.repo IN (?2, '')
+     WHERE k.project_id = ?1 AND k.repo IN (?2, '')
+       AND ((k.status = 'active' AND k.kind = 'decision') OR k.status = 'rejected')
+       AND k.version = (SELECT max(m.version) FROM knowledge m WHERE m.project_id = k.project_id AND m.repo = k.repo AND m.key = k.key)
+     ORDER BY s.created_at DESC, s.id DESC`,
+  ).all(projectId, repo) as KnowledgeRow[];
+  let best: { rank: number; row: KnowledgeRow } | null = null;
+  for (const row of rows) {
+    const ref = row.value.replace(/\/+$/, "");
+    if (!ref) continue;
+    const exact = ref === path;
+    if (!exact && !path.startsWith(`${ref}/`)) continue;
+    const rank = (exact ? 0 : 10 + (1000 - ref.length)) + (row.status === "rejected" ? 0 : 1); // lower wins; rows are newest first, so a tie keeps the newest
+    if (!best || rank < best.rank) best = { rank, row };
+  }
+  if (!best) return null;
+  const { title, body, status } = best.row;
+  const first = oneLine(firstLine(body));
+  const text = `${status === "rejected" ? "tránh" : "quyết định"}: ${oneLine(title)}${first && first !== oneLine(title) ? ` — ${first}` : ""}`;
+  return cutTo(text, FILE_LINE_BYTES);
+}
+
+type SessionCmd = { id: number; kind: string; text: string | null; file: string | null; exit_code: number | null };
+const sessionRows = (db: Database, id: number) =>
+  db.query("SELECT id, kind, text, file, exit_code FROM session_record WHERE session_id = ? ORDER BY id").all(id) as SessionCmd[];
+
+/** The check command (test, tsc, build, lint) that passed after the file's edit in the most of the earlier sessions that edited it (at least two). */
+function checkLine(db: Database, projectId: number, repo: string, path: string): string | null {
+  const sessions = db.query(
+    `SELECT s.id FROM session s WHERE s.project_id = ?1 AND s.repo = ?2
+       AND EXISTS (SELECT 1 FROM session_record r WHERE r.session_id = s.id AND r.kind = 'edit' AND r.file = ?3)`,
+  ).all(projectId, repo, path) as { id: number }[];
+  if (sessions.length < MIN_SESSIONS_FOR_CHECK) return null;
+  const tally = new Map<string, { sessions: number; last: number }>();
+  for (const { id } of sessions) {
+    const rows = sessionRows(db, id);
+    const firstEdit = rows.find((r) => r.kind === "edit" && r.file === path);
+    if (!firstEdit) continue;
+    const seen = new Set<string>();
+    for (const r of rows) {
+      if (r.id <= firstEdit.id || r.kind !== "command" || r.exit_code !== 0 || !r.text) continue;
+      const command = oneLine(r.text.split("\n")[0]!);
+      if (!command || command.length > MAX_COMMAND_CHARS || !isCheckCommand(command) || isDestructive(r.text) || seen.has(command)) continue;
+      seen.add(command);
+      const t = tally.get(command) ?? { sessions: 0, last: 0 };
+      t.sessions++;
+      t.last = Math.max(t.last, r.id);
+      tally.set(command, t);
+    }
+  }
+  const [top] = [...tally].sort((a, b) => b[1].sessions - a[1].sessions || b[1].last - a[1].last);
+  return top ? cutTo(`lệnh kiểm đã đạt ở các phiên trước khi sửa file này: ${top[0]}`, FILE_LINE_BYTES) : null;
+}
+
+/**
+ * One line (at most 480 bytes) for the first touch of a file: an active decision or a rejected item ("tránh: …") that names
+ * the file or a folder above it, else (dev and admin only, since it reads the session log) the check command that passed
+ * after the file's edit in at least two earlier sessions. Null when there is nothing specific.
+ */
+export function hintForFile(db: Database, user: AuthUser, q: { project: string; repo: string; file: string }): { line: string } | null {
+  const path = q.file.replace(/^\.\//, "");
+  if (!path || path.length > 500) return null;
+  const project = findProject(db, q.project);
+  if (!project) return null;
+  const line = knowledgeLine(db, project.id, q.repo, path) ?? (canReadSessions(user) ? checkLine(db, project.id, q.repo, path) : null);
+  return line ? { line } : null;
+}
+
+// ---- error line ----
+
+/**
+ * Fix commands of earlier sessions for an error line (dev and admin only): in a session whose command failed with the same
+ * signature, the command that ran right after its last such failure and passed, so the error did not come back. At most two,
+ * the most common first; never a destructive command. `signature` is the key the plugin shows each line once under.
+ */
+export function hintForError(db: Database, user: AuthUser, q: { project: string; repo: string; error_line: string }): { lines: string[]; signature: string } | null {
+  if (!canReadSessions(user)) return null;
+  const line = oneLine(q.error_line ?? "");
+  if (!line || line.length > ERROR_LINE_MAX) return null;
+  const sig = errorSignature(line);
+  if (sig.length < 4) return null;
+  const project = findProject(db, q.project);
+  if (!project) return null;
+
+  const failed = db.query(
+    `SELECT DISTINCT r.session_id FROM session_record r JOIN session s ON s.id = r.session_id
+     WHERE s.project_id = ?1 AND s.repo = ?2 AND r.kind = 'command' AND r.exit_code IS NOT NULL AND r.exit_code != 0 AND instr(r.text, char(10)) > 0`,
+  ).all(project.id, q.repo) as { session_id: number }[];
+
+  const failsWith = (r: SessionCmd) => r.exit_code !== null && r.exit_code !== 0 && r.text!.split("\n").slice(1).some((l) => errorSignature(l) === sig);
+  const tally = new Map<string, { sessions: number; last: number }>();
+  for (const { session_id } of failed) {
+    const commands = sessionRows(db, session_id).filter((r) => r.kind === "command" && r.text);
+    let at = -1;
+    commands.forEach((r, i) => { if (failsWith(r)) at = i; });
+    const fix = at >= 0 ? commands[at + 1] : undefined;
+    if (!fix || fix.exit_code !== 0) continue;
+    const command = oneLine(fix.text!.split("\n")[0]!);
+    if (!command || command.length > MAX_COMMAND_CHARS || command === oneLine(commands[at]!.text!.split("\n")[0]!) || isDestructive(fix.text!)) continue;
+    const t = tally.get(command) ?? { sessions: 0, last: 0 };
+    t.sessions++;
+    t.last = Math.max(t.last, fix.id);
+    tally.set(command, t);
+  }
+  const lines = [...tally].sort((a, b) => b[1].sessions - a[1].sessions || b[1].last - a[1].last).slice(0, FIX_MAX).map(([c]) => c);
+  return lines.length ? { lines, signature: sig } : null;
 }

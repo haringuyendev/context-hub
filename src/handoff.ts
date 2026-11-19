@@ -29,7 +29,7 @@ const CHECK_TOOLS = new Set(["test", "tsc", "build", "lint", "eslint"]);
 const RUNNERS = new Set(["bun", "bunx", "npx", "npm", "pnpm", "yarn", "run", "exec", "dotnet", "cargo", "go", "make", "mvn", "gradle", "sudo", "time"]);
 
 /** True when the command runs a check tool (test, tsc, build, lint) as a command word, not as text in an argument or a quoted message. */
-function isCheckCommand(command: string): boolean {
+export function isCheckCommand(command: string): boolean {
   const bare = command.replace(/"[^"]*"|'[^']*'/g, " ");
   return bare.split(/&&|\|\||;|\|/).some((segment) => {
     const words = segment.trim().split(/\s+/).filter((w) => w && !/^[A-Za-z_]\w*=/.test(w));
@@ -116,8 +116,7 @@ export function buildHandoff(db: Database, sessionId: number, currentHead?: stri
     const out: NonNullable<Handoff["last_command"]> = { command: clip(first!.trim()) };
     if (exit_code !== undefined) out.exit_code = exit_code;
     if (exit_code !== undefined && exit_code !== 0) { // only text the record carries; a record that is just the command has no error line
-      const lines = rest.map((l) => l.trim()).filter(Boolean);
-      const err = [...lines].reverse().find((l) => /error|lỗi|fail|exception|fatal/i.test(l)) ?? lines[lines.length - 1];
+      const err = pickErrorLine(rest);
       if (err) out.error_line = clip(err);
     }
     handoff.last_command = out;
@@ -210,4 +209,10 @@ export function renderHandoff(h: Handoff, maxBytes = MAX_REPLY_BYTES): string {
     if (tail.length) tail.unshift(title);
   }
   return [...head, ...kept, ...tail, h.more].join("\n");
+}
+
+/** The line of a failed command's stored text (after its first line) that names the error: the last one that reads like an error, else the last line. */
+export function pickErrorLine(rest: string[]): string | undefined {
+  const lines = rest.map((l) => l.trim()).filter(Boolean);
+  return [...lines].reverse().find((l) => /error|lỗi|fail|exception|fatal/i.test(l)) ?? lines[lines.length - 1];
 }

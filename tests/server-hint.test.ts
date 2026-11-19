@@ -9,7 +9,9 @@ import { initTypeScript } from "../engine/typescript.ts";
 import type { IndexJson } from "../engine/types.ts";
 import { createUser, type AuthUser } from "../src/auth.ts";
 import { openDb } from "../src/db.ts";
-import { hintForName } from "../src/hint.ts";
+import { errorSignature, hintForError, hintForFile, hintForName, isDestructive } from "../src/hint.ts";
+import { putKnowledge } from "../src/knowledge.ts";
+import { ingestRecords } from "../src/sessions.ts";
 import { ingestCodeIndex } from "../src/ingest.ts";
 import { createApp } from "../src/server.ts";
 import { searchTerm } from "../plugin/core/events/search.ts";
@@ -107,5 +109,127 @@ describe("GET /api/hint", () => {
     expect((await res.json()).name).toBe("CUPrescription");
     expect((await get(q("NoSuchThing"))).status).toBe(404);
     expect((await get(q("CUPrescription").replace("kind=name", "kind=x"))).status).toBe(422);
+  });
+});
+
+// ---- Task 38: the decision or avoid line at the point of action ----
+
+describe("action lines", () => {
+  const ba = () => db.query("SELECT id, name, role FROM users WHERE name = 'ba'").get() as AuthUser;
+  const file = (u: AuthUser, f: string) => hintForFile(db, u, { project: "his", repo: "his", file: f });
+  const err = (u: AuthUser, line: string) => hintForError(db, u, { project: "his", repo: "his", error_line: line });
+  const know = (input: Partial<Parameters<typeof putKnowledge>[3]>) =>
+    putKnowledge(db, dataDir, user, { project: "his", kind: "decision", title: "t", body: "b", ...input });
+  let n = 0;
+  type Rec = { kind: "command" | "edit"; text?: string; file?: string; exit_code?: number };
+  /** One stored session: its records in order. */
+  const session = (records: Rec[], id = `s${++n}`) =>
+    ingestRecords(db, user, {
+      agent: "claude-code", session: id, project: "his", repo: "his", branch: "main", head: "abc",
+      records: records.map((r, i) => ({ seq: i + 1, label: "tool" as const, at: new Date().toISOString(), ...r })),
+    });
+  const failing = (command: string, error: string): Rec => ({ kind: "command", text: `${command}\n${error}`, exit_code: 1 });
+  const ran = (command: string): Rec => ({ kind: "command", text: command, exit_code: 0 });
+
+  test("a decision naming the file gives one line under 480 bytes", () => {
+    know({ title: "Giữ nguyên chữ ký hàm Save", body: `${"Lý do rất dài. ".repeat(80)}`, refs: { files: ["src/Billing/Invoice.cs"] } });
+    const got = file(user, "src/Billing/Invoice.cs")!;
+    expect(got.line.startsWith("quyết định: Giữ nguyên chữ ký hàm Save")).toBe(true);
+    expect(got.line).not.toContain("\n");
+    expect(Buffer.byteLength(got.line)).toBeLessThanOrEqual(480);
+  });
+
+  test("a rejected item about the folder gives an avoid line", () => {
+    know({ kind: "fact", status: "rejected", title: "Thử cache theo session", body: "Làm hỏng số liệu.", refs: { files: ["src/Billing/"] } });
+    expect(file(user, "src/Billing/Other.cs")!.line).toBe("tránh: Thử cache theo session — Làm hỏng số liệu.");
+    expect(file(user, "src/Billingx/Other.cs")).toBeNull(); // a folder is a whole path segment
+    know({ title: "Quyết định riêng cho file", body: "x", refs: { files: ["src/Billing/Other.cs"] } });
+    expect(file(user, "src/Billing/Other.cs")!.line.startsWith("quyết định: Quyết định riêng cho file")).toBe(true); // the file itself before its folder
+  });
+
+  test("two earlier sessions that edited the file and ran a passing test give that test command", () => {
+    session([{ kind: "edit", file: "src/A.cs" }, failing("bun test", "error: boom"), ran("bun test tests/a.test.ts")]);
+    expect(file(user, "src/A.cs")).toBeNull(); // one session is not a habit
+    session([ran("bun test tests/before.test.ts"), { kind: "edit", file: "src/A.cs" }, ran("bun test tests/a.test.ts"), ran("git status")]);
+    const got = file(user, "src/A.cs")!;
+    expect(got.line).toContain("bun test tests/a.test.ts");
+    expect(got.line).not.toContain("before.test");
+    expect(Buffer.byteLength(got.line)).toBeLessThanOrEqual(480);
+  });
+
+  test("a ba user gets the knowledge line only: no check command and no fix command", () => {
+    session([{ kind: "edit", file: "src/A.cs" }, ran("bun test tests/a.test.ts")]);
+    session([{ kind: "edit", file: "src/A.cs" }, ran("bun test tests/a.test.ts")]);
+    session([failing("make", "error: missing tool"), ran("make setup"), ran("make")]);
+    expect(file(user, "src/A.cs")).not.toBeNull();
+    expect(file(ba(), "src/A.cs")).toBeNull();
+    expect(err(user, "error: missing tool")).not.toBeNull();
+    expect(err(ba(), "error: missing tool")).toBeNull();
+    know({ title: "Giữ Save", body: "b", refs: { files: ["src/A.cs"] } });
+    expect(file(ba(), "src/A.cs")!.line.startsWith("quyết định: Giữ Save")).toBe(true);
+  });
+
+  test("a file with nothing specific gives no line", () => {
+    know({ title: "Việc khác", body: "b", refs: { files: ["src/Other.cs"] } });
+    know({ kind: "convention", title: "Quy ước", body: "b", refs: { files: ["src/B.cs"] } }); // only decisions and rejected items
+    expect(file(user, "src/B.cs")).toBeNull();
+    expect(file(user, "src/Nope.cs")).toBeNull();
+    expect(hintForFile(db, user, { project: "nope", repo: "his", file: "src/B.cs" })).toBeNull();
+  });
+
+  test("errorSignature drops numbers, paths and quoted strings", () => {
+    const a = errorSignature(`error TS2304: Cannot find name 'Foo' in /Users/x/proj/src/a.ts(12,5)`);
+    const b = errorSignature(`error TS9999: Cannot find name "Bar" in C:\\work\\other\\b.ts(7,1)`);
+    expect(a).toBe(b);
+    expect(a).not.toMatch(/\d|foo|users/);
+    expect(errorSignature("Build failed after 12 s at 0xDEADBEEF")).toBe(errorSignature("Build failed after 400 s at 0x1F"));
+  });
+
+  test("after a failing command the fix command from an earlier session is offered", () => {
+    session([failing("dotnet build", "error CS0246: The type or namespace name 'Foo' could not be found"), { kind: "edit", file: "src/A.cs" }, ran("dotnet restore"), ran("dotnet build")]);
+    const got = err(user, "error CS0999: The type or namespace name 'Bar' could not be found")!;
+    expect(got.lines).toEqual(["dotnet restore"]); // what ran right after, not the rerun that follows it
+    expect(got.signature.length).toBeGreaterThan(3);
+    expect(err(user, "error: something else entirely")).toBeNull();
+    expect(err(user, "Exit code 1")).toBeNull(); // nothing specific
+  });
+
+  test("a fix after which the error came back is not offered, and at most two are", () => {
+    session([failing("bun test", "error: fixture missing"), ran("bun run seed"), failing("bun test", "error: fixture missing"), { kind: "edit", file: "x" }]);
+    expect(err(user, "error: fixture missing")).toBeNull();
+    for (const fix of ["bun run seed", "bun run seed", "bun run reset-db", "bun run other"]) session([failing("bun test", "error: db locked"), ran(fix)]);
+    expect(err(user, "error: db locked")!.lines).toEqual(["bun run seed", "bun run other"]); // the most common first, then the newest
+  });
+
+  test("a force push, hard reset or recursive delete is never offered", () => {
+    const bad = [
+      "git push --force", "git push -f origin main", "git push origin main --force-with-lease", "git push -fu origin main", "git -C repo push --force",
+      "git reset --hard HEAD~1", "git merge main", "git push origin +main", "sudo git reset --hard", "git clean -fd",
+      "rm -rf dist", "rm -fr dist", "rm -Rf dist", "rm -r dist", "rm --recursive dist", "rm dist -rf", "sudo rm -rf /tmp/x", "bash -c 'rm -rf dist'", "bun test && git push --force",
+    ];
+    for (const [i, command] of bad.entries()) session([failing("bun run build", `error: stale output ${i}x`), ran(command)]);
+    session([failing("bun run build", "error: stale output"), ran("bun run clean")]);
+    const got = err(user, "error: stale output")!;
+    expect(got.lines).toEqual(["bun run clean"]);
+    for (const command of bad) expect(isDestructive(command)).toBe(true);
+    for (const command of ["git push origin main", "git commit -m 'merge notes'", "rm dist/a.js", "git reset HEAD file", "bun test"]) expect(isDestructive(command)).toBe(false);
+    // a destructive line anywhere in a stored command's text keeps it out, and out of check lines
+    session([{ kind: "edit", file: "src/D.cs" }, { kind: "command", text: "bun test\nrm -rf node_modules", exit_code: 0 }]);
+    session([{ kind: "edit", file: "src/D.cs" }, { kind: "command", text: "bun test\nrm -rf node_modules", exit_code: 0 }]);
+    expect(file(user, "src/D.cs")).toBeNull();
+  });
+});
+
+describe("GET /api/hint kind=file and kind=error", () => {
+  test("the routes answer 200 with the line, 404 with none, 422 for a long error line", async () => {
+    putKnowledge(db, dataDir, user, { project: "his", kind: "decision", title: "Giữ Save", body: "b", refs: { files: ["src/A.cs"] } });
+    const app = createApp({ db, dataDir });
+    const get = (path: string) => app.request(path, { headers: { authorization: `Bearer ${token}` } });
+    const ok = await get("/api/hint?kind=file&project=his&repo=his&path=src%2FA.cs");
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).line).toContain("Giữ Save");
+    expect((await get("/api/hint?kind=file&project=his&repo=his&path=src%2FZ.cs")).status).toBe(404);
+    expect((await get("/api/hint?kind=error&project=his&repo=his&error_line=error%3A+x+y+z")).status).toBe(404);
+    expect((await get(`/api/hint?kind=error&project=his&repo=his&error_line=${"e".repeat(600)}`)).status).toBe(422);
   });
 });

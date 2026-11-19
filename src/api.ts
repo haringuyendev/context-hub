@@ -12,7 +12,7 @@ import { FIELDS, FORMAT_VERSION } from "./format.ts";
 import { ingestWorkNote, type WorkNoteInput } from "./notes.ts";
 import { fileHistory, isEmpty, recall, repoState } from "./queries.ts";
 import { findProject } from "./queries/common.ts";
-import { HINT_NAME_MAX, hintForName } from "./hint.ts";
+import { ERROR_LINE_MAX, HINT_NAME_MAX, hintForError, hintForFile, hintForName } from "./hint.ts";
 import { latestHandoff, ownHandoff, renderHandoff } from "./handoff.ts";
 import { getSession, ingestRecords, type RecordsBody } from "./sessions.ts";
 import { enrollRepo, findRepoByOrigin, findRepoByPath, type RepoConfig } from "./repos.ts";
@@ -97,10 +97,25 @@ export function registerApiRoutes(app: Hono<ApiEnv>, db: Database, dataDir: stri
   app.get("/api/file", (c) => c.json(orNotFound(fileHistory(db, query(c, "project"), query(c, "repo"), query(c, "path")))));
 
   app.get("/api/hint", (c) => {
-    if (query(c, "kind") !== "name") throw new HttpError(422, "invalid_field:kind");
-    const name = query(c, "q");
-    if (name.length > HINT_NAME_MAX) throw new HttpError(422, "invalid_field:q");
-    const found = hintForName(db, c.get("user"), { project: query(c, "project"), repo: query(c, "repo"), name });
+    const kind = query(c, "kind");
+    if (kind !== "name" && kind !== "file" && kind !== "error") throw new HttpError(422, "invalid_field:kind");
+    const project = query(c, "project");
+    const repo = query(c, "repo");
+    const user = c.get("user");
+    let found: object | null;
+    if (kind === "file") {
+      const file = query(c, "path");
+      if (file.length > 500) throw new HttpError(422, "invalid_field:path");
+      found = hintForFile(db, user, { project, repo, file });
+    } else if (kind === "error") {
+      const error_line = query(c, "error_line");
+      if (error_line.length > ERROR_LINE_MAX) throw new HttpError(422, "invalid_field:error_line");
+      found = hintForError(db, user, { project, repo, error_line });
+    } else {
+      const name = query(c, "q");
+      if (name.length > HINT_NAME_MAX) throw new HttpError(422, "invalid_field:q");
+      found = hintForName(db, user, { project, repo, name });
+    }
     if (!found) throw new HttpError(404, "no_match");
     return c.json(found);
   });

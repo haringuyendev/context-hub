@@ -7,6 +7,7 @@ import { realPath, repoRootOf, resolveRepoAnswer, rootOfDir, type RepoContext } 
 import { stageRecords, toRecord } from "../session-log.ts";
 import { claimStateAttempt, markStateShown, markUnknown, recentlyUnknown, touchRepo } from "../session-index.ts";
 import type { FileView } from "../types.ts";
+import { failedError, onFailure } from "./failure.ts";
 import { onSearch } from "./search.ts";
 import { NO_SESSION, repoStateBlock } from "./session-start.ts";
 
@@ -24,7 +25,11 @@ function inside(base: string, path: string): string | null {
  */
 export async function onTool(a: AgentAdapter, input: any): Promise<string | null> {
   const touches = a.tools ? a.tools(input) : [a.tool(input)].filter((t): t is ToolTouch => t !== null);
-  if (!touches.length) return a.search?.(input) ? onSearch(a, input) : null; // the agent's own search: index lines for the name
+  if (!touches.length) {
+    const error = failedError(a, input); // a command that failed with a specific error: fixes earlier sessions found (the event's one hub call)
+    if (error) return onFailure(a, input, error);
+    return a.search?.(input) ? onSearch(a, input) : null; // the agent's own search: index lines for the name
+  }
   const cwd = a.cwd(input);
   const sessionId = a.sessionId(input) || NO_SESSION;
   const now = new Date();
@@ -91,11 +96,27 @@ async function firstTouchState(ctx: RepoContext, sessionId: string): Promise<str
   return block;
 }
 
+/** The one decision or check-command line asks no more than this; the file view keeps its own timeout. */
+const ACTION_LINE_BUDGET_MS = 150;
+
 async function fileHint(ctx: RepoContext, sessionId: string, rel: string): Promise<string | null> {
   const query = `project=${encodeURIComponent(ctx.cfg.project)}&repo=${encodeURIComponent(ctx.cfg.repo)}&path=${encodeURIComponent(rel)}`;
-  const file = await hub<FileView>("GET", `/api/file?${query}`);
+  // the line is asked beside the file view, not after it: a hub that answers the view in time answers the line in time
+  const [file, action] = await Promise.all([
+    hub<FileView>("GET", `/api/file?${query}`),
+    hub<{ line?: unknown }>("GET", `/api/hint?kind=file&${query}`, undefined, ACTION_LINE_BUDGET_MS),
+  ]);
+  const key = `action:file:${rel}`;
+  let line = typeof action?.line === "string" && action.line ? action.line : null;
+  if (line && loadJournal(ctx, sessionId)?.injected.includes(key)) line = null; // once per session
+  if (line && file?.knowledge?.some((k) => line!.includes(k.title))) line = null; // the file view already says it
   // the hint is for work notes and knowledge items; commits only fill the room they leave
-  if (!file?.notes?.length && !file?.knowledge?.length) return null;
-  updateJournal(ctx, sessionId, (j) => { if (!j.file_hinted.includes(rel)) j.file_hinted.push(rel); });
-  return renderFileHint(ctx, file);
+  const hasView = !!(file?.notes?.length || file?.knowledge?.length);
+  if (!hasView && !line) return null;
+  updateJournal(ctx, sessionId, (j) => {
+    if (!j.file_hinted.includes(rel)) j.file_hinted.push(rel);
+    if (line && !j.injected.includes(key)) j.injected.push(key);
+  });
+  const view: FileView = hasView ? file! : { path: rel, notes: [], commits: [], features: file?.features ?? [], symbols: [] };
+  return renderFileHint(ctx, view, line ?? undefined);
 }

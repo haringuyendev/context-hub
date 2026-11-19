@@ -180,13 +180,15 @@ async function renderHintKnowledge(ctx: RepoContext, k: KnowledgeFileLine, file:
   return lines.join("\n");
 }
 
-export async function renderFileHint(ctx: RepoContext, f: FileView): Promise<string> {
+/** `line` is the one decision, "tránh" or check-command line of the hub (at most 480 bytes), kept right under the header. */
+export async function renderFileHint(ctx: RepoContext, f: FileView, line?: string): Promise<string> {
   const header = `# Context Hub: ${f.path}${f.features.length ? ` (${f.features.join(", ")})` : ""}`;
   const knowledge = await Promise.all((f.knowledge ?? []).map((k) => renderHintKnowledge(ctx, k, f.path)));
   const notes = await Promise.all(f.notes.map((n) => renderHintNote(ctx, n)));
   const item = (text: string): FrameLine => ({ label: "repo-note", text });
-  const base: FrameLine[] = [{ label: "tool", text: header }, ...knowledge.map(item), ...notes.map(item)];
-  const framed = (list: FrameLine[]) => frameItems("file", list, FILE_HINT_BYTES, MORE, 1);
+  const action: FrameLine[] = line ? [{ label: /^(quyết định|tránh): /.test(line) ? "repo-note" : "tool", text: line }] : [];
+  const base: FrameLine[] = [{ label: "tool", text: header }, ...action, ...knowledge.map(item), ...notes.map(item)];
+  const framed = (list: FrameLine[]) => frameItems("file", list, FILE_HINT_BYTES, MORE, 1 + action.length);
   let out = framed(base);
   if (out.includes(MORE)) return out;
   const list = [...base];
