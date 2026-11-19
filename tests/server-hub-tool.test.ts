@@ -282,3 +282,107 @@ describe("hub tool fix round 1", () => {
     expect(props("hub_get")).toContain("đọc từ dòng");
   });
 });
+
+describe("final checks: logs and old tools", () => {
+  test("no session record text, query or answer appears in tool_log or usage", async () => {
+    const REC = "RECMARK-7f3a9", QRY = "QRYMARK-51c2e", FIND = "FINDMARK-88d0b";
+    putRecords([rec({ text: `${REC} lỗi hóa đơn ${QRY}` }), rec({ kind: "conclusion", label: "agent", text: `${REC} đã sửa xong` })]);
+    const sent = [
+      call("hub", { mode: "recall", q: QRY, project: "his", repo: "his-server" }),
+      call("hub", { mode: "recall", q: "1" }),
+      call("hub", { mode: "find", q: FIND, project: "his" }),
+      call("hub_search", { query: FIND, project: "his" }),
+    ];
+    const replies = await Promise.all(sent);
+    // the answers do carry the record text, so the check below is meaningful
+    expect(JSON.stringify(replies[0]!.data)).toContain(REC);
+    expect(JSON.stringify(replies[1]!.data)).toContain(REC);
+    const logRows = db.query("SELECT * FROM tool_log").all();
+    const usageRows = db.query("SELECT * FROM usage").all();
+    expect(logRows.length).toBeGreaterThanOrEqual(4);
+    expect(usageRows.length).toBeGreaterThanOrEqual(4);
+    const logDump = JSON.stringify(logRows);
+    const usageDump = JSON.stringify(usageRows);
+    for (const m of [REC, QRY, "lỗi hóa đơn", "đã sửa xong"]) {
+      expect({ table: "tool_log", m, found: logDump.includes(m) }).toEqual({ table: "tool_log", m, found: false });
+      expect({ table: "usage", m, found: usageDump.includes(m) }).toEqual({ table: "usage", m, found: false });
+    }
+    expect({ table: "usage", found: usageDump.includes(FIND) }).toEqual({ table: "usage", found: false });
+  });
+
+  test("the 13 old tools still answer as before on a hub without a graph", async () => {
+    expect(his.graph).toBeDefined();
+    db.run("DELETE FROM tool_log");
+    const bare = openDb(":memory:");
+    bare.run("INSERT INTO projects(slug, name, default_branch) VALUES ('his', 'HIS', 'main')");
+    const { token } = createUser(bare, "hai", "dev");
+    const bareUser = authenticate(bare, token)!;
+    const { graph: _graph, ...noGraph } = his;
+    const bareData = tempDir("ctxhub-hbare-");
+    ingestCodeIndex(bare, bareData, { user: bareUser, project: "his", indexGz: Bun.gzipSync(new TextEncoder().encode(JSON.stringify({ ...noGraph, repo: "his-server", branch: "main", commit: "abc1234", ancestors: [] }))), summary: "s" });
+    expect((bare.query("SELECT count(*) AS n FROM g_symbol").get() as { n: number }).n).toBe(0);
+    const bareCall = async (name: string, args: Record<string, unknown>) => {
+      const res = await createApp({ db: bare, dataDir: bareData }).fetch(new Request("http://hub/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      }));
+      const r = ((await res.json()) as any).result;
+      return { isError: !!r.isError, data: JSON.parse(r.content[0].text) as any };
+    };
+    const keys = (v: unknown): string[] => Object.keys(v as object).sort();
+
+    const projects = await bareCall("hub_projects", {});
+    expect(projects.isError).toBe(false);
+    expect(Array.isArray(projects.data)).toBe(true);
+    expect(keys(projects.data[0])).toEqual(["branches", "default_branch", "name", "repos", "slug"].filter((k) => k in projects.data[0]).sort());
+    const features = await bareCall("hub_features", { project: "his" });
+    expect(features.isError).toBe(false);
+    expect(features.data.map((f: { code: string }) => f.code)).toContain("M02F00720");
+    expect(keys(features.data[0])).toEqual(expect.arrayContaining(["code", "counts", "module", "name"]));
+    const feature = await bareCall("hub_feature", { project: "his", code: "M02F00720" });
+    expect(feature.isError).toBe(false);
+    expect(feature.data.endpoints.length).toBeGreaterThanOrEqual(1);
+    const found = await bareCall("hub_search", { query: "prescription", project: "his" });
+    expect(found.isError).toBe(false);
+    const hit = (found.data.items ?? found.data).find((h: { kind: string }) => h.kind !== "feature");
+    expect(hit).toBeDefined();
+    expect(keys(hit)).toEqual(expect.arrayContaining(["kind", "ref", "snippet", "title"]));
+    const symbol = await bareCall("hub_symbol", { project: "his", name: "M02_Prescription" });
+    expect(symbol.isError).toBe(false);
+    expect(symbol.data).toHaveProperty("symbol");
+    expect(symbol.data).toHaveProperty("callers");
+    expect(symbol.data).not.toHaveProperty("graph");
+    const impact = await bareCall("hub_impact", { project: "his", target: "M02_Prescription" });
+    expect(impact.isError).toBe(false);
+    expect(impact.data.resolution).toBe("by-name");
+    expect(impact.data.graph).toBe("absent");
+    expect(keys(impact.data)).toEqual(expect.arrayContaining(["levels", "resolution", "target"]));
+    const timelineAnswer = await bareCall("hub_timeline", { project: "his" });
+    expect(timelineAnswer.isError).toBe(false);
+    expect(keys(timelineAnswer.data)).toEqual(expect.arrayContaining(["commits", "submissions"]));
+    const state = await bareCall("hub_state", { project: "his", repo: "his-server" });
+    expect(state.isError).toBe(false);
+    expect(state.data).toHaveProperty("notes");
+    const file = await bareCall("hub_file", { project: "his", repo: "his-server", path: his.symbols.find((x) => x.name.includes("Prescription"))!.loc.file });
+    expect(file.isError).toBe(false);
+    expect(keys(file.data)).toEqual(expect.arrayContaining(["commits", "notes", "symbols"]));
+    const got = await bareCall("hub_get", { ref: hit.ref });
+    expect(got.isError).toBe(false);
+    expect(got.data).toHaveProperty("text");
+    expect(got.data).toHaveProperty("range");
+    const noted = await bareCall("hub_note", {
+      project: "his", repo: "his-server", branch: "main", commit: "abc123",
+      refs: { files: ["src/a.cs"], symbols: [], features: ["M02F00720"], tickets: [] },
+      sections: { doing: "d", done: "x", decisions: "y", abandoned: "z", pointers: "p", next: "n" },
+    });
+    expect(noted.isError).toBe(false);
+    expect(keys(noted.data)).toEqual(["id", "redacted"]);
+    const knowledge = await bareCall("hub_submit", { kind: "knowledge", project: "his", knowledge: { kind: "fact", title: "Quy ước cuối", body: "Nội dung ngắn." } });
+    expect(knowledge.isError).toBe(false);
+    expect(knowledge.data).toHaveProperty("key");
+    const doc = await bareCall("hub_submit_document", { project: "his", filename: "spec.md", content: "# Đặc tả\n\nNội dung đặc tả ngắn." });
+    expect(doc.isError).toBe(false);
+    expect(keys(doc.data)).toEqual(expect.arrayContaining(["chunks", "id"]));
+  });
+});

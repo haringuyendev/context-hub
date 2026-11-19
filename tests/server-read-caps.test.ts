@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { Call, Endpoint, Symbol as Sym } from "../engine/types";
-import { listFeatures, listProjects } from "../src/queries";
+import { listFeatures, listProjects, search, timeline } from "../src/queries";
+import { findFlows, type FlowAnswer } from "../src/queries/flows";
+import { graphImpact, type GraphImpact } from "../src/queries/graph-impact";
+import { MODE_BYTES } from "../src/hub-tool";
 import { fileHistory } from "../src/queries/memory";
 import { MAX_REPLY_BYTES, pageObject } from "../src/reply";
 import { enrollRepo } from "../src/repos";
 import { putKnowledge } from "../src/knowledge";
 import type { AuthUser } from "../src/auth";
-import { syntheticHub, type HubCall } from "./hub-synthetic";
+import { syntheticGraph, syntheticHub, type HubCall } from "./hub-synthetic";
 
 const TARGET_ID = "Target.cs#Target.Run";
 const BODY = "public void Run() { /* BODY-MARK */ }";
@@ -461,4 +464,135 @@ describe("hub_feature summary and hub_get versions stay within the cap", () => {
     for (const p of pages) expect(bytes(p.text)).toBeLessThanOrEqual(MAX_REPLY_BYTES);
     expect(bytes(JSON.stringify(pages[0].data.more.args.query))).toBeLessThanOrEqual(502);
   });
+});
+
+// ---- Task 41: every mode of the `hub` tool on one large hub that has a graph and session records ----
+const MARK_RECORDS = 20;
+let graphedHub: ReturnType<typeof syntheticHub> | undefined;
+function graphed() {
+  graphedHub ??= (() => {
+    const hub = syntheticHub({
+      features: 60, endpointsPerFeature: 2,
+      index: {
+        symbols: [target, ...callers(150), ...longSymbols], calls: callsTo(150), endpoints: endpointsOf(100), docs, commits: hubCommits,
+        features: Array.from({ length: 60 }, (_, i) => ({ code: `M01F${String(i + 1).padStart(5, "0")}`, module: "M01", name: `Tính năng kê đơn ${i + 1}`, files: [`F${i + 1}.cs`] })),
+        graph: syntheticGraph(150, 120),
+      },
+      sessions: {
+        sessions: 2, recordsPerSession: 120,
+        text: (s, i) => `bản ghi ${s}.${i} ${s === 0 && i < MARK_RECORDS ? "ZEBRAMARK " : ""}${"nội dung dài ".repeat(s === 0 && i < MARK_RECORDS ? 40 : 10)}`,
+      },
+    });
+    return hub;
+  })();
+  return graphedHub;
+}
+
+const HUB_MODE_BYTES = { find: 4096, symbol: 4096, impact: 4096, changes: 4096, recall: 8192, get: 8192, note: 4096 } as const;
+const noteBody = () => ({
+  project: "syn", repo: "synthetic", branch: "main", commit: "c1", session_id: "s-final",
+  refs: { files: ["Big.cs"], symbols: [], features: [], tickets: [] },
+  sections: { doing: "d", done: "x", decisions: "y", abandoned: "z", pointers: "p", next: "n" },
+});
+
+describe("hub tool on a large hub with a graph and session records", () => {
+  test("every mode of hub answers within its byte cap on a large synthetic hub", async () => {
+    const hub = graphed();
+    expect((hub.db.query("SELECT count(*) AS n FROM g_symbol").get() as { n: number }).n).toBeGreaterThan(100);
+    expect((hub.db.query("SELECT count(*) AS n FROM session_record").get() as { n: number }).n).toBe(240);
+    const sym = await hub.call("hub_symbol", { project: "syn", name: "Long.Body" });
+    const calls: [keyof typeof HUB_MODE_BYTES, object][] = [
+      ["find", { mode: "find", q: "kê đơn thuốc", project: "syn" }],
+      ["symbol", { mode: "symbol", q: "Target.Run", project: "syn" }],
+      ["impact", { mode: "impact", q: "Target.Run", project: "syn", head: "c1" }],
+      ["changes", { mode: "changes", project: "syn" }],
+      ["recall", { mode: "recall", q: "1" }],
+      ["recall", { mode: "recall", q: "ZEBRAMARK", project: "syn", repo: "synthetic" }],
+      ["get", { mode: "get", ref: sym.data.symbol.ref }],
+      ["note", { mode: "note", note: noteBody() }],
+    ];
+    for (const [mode, args] of calls) {
+      let next: { tool: string; args: object } | undefined = { tool: "hub", args };
+      let pages = 0;
+      while (next && pages < 100) {
+        const r = await hub.call(next.tool, next.args);
+        expect({ mode, error: r.isError ? r.text : undefined }).toEqual({ mode, error: undefined });
+        expect({ mode, page: pages, ok: bytes(r.text) <= HUB_MODE_BYTES[mode] }).toEqual({ mode, page: pages, ok: true });
+        pages++;
+        next = r.data.more;
+      }
+      expect(pages).toBeGreaterThan(0);
+    }
+    // the caps are the ones the tool declares
+    expect(MODE_BYTES).toEqual(HUB_MODE_BYTES);
+  });
+
+  test("following more visits every item once for each paged mode", async () => {
+    const hub = graphed();
+    const pagesOfHub = async (args: object) => {
+      const pages: any[] = [];
+      let next: { tool: string; args: object } | undefined = { tool: "hub", args };
+      while (next && pages.length < 200) {
+        const r = await hub.call(next.tool, next.args);
+        expect(r.isError).toBe(false);
+        pages.push(r.data);
+        next = r.data.more;
+      }
+      return pages;
+    };
+    const once = (items: unknown[], expected: number, what: string) => {
+      const keys = items.map((i) => JSON.stringify(i));
+      expect({ what, unique: new Set(keys).size, total: keys.length }).toEqual({ what, unique: expected, total: expected });
+    };
+
+    // find: flows, features, hits and symbols together
+    const q = "kê đơn thuốc";
+    const flows = findFlows(hub.db, "syn", q, { maxBytes: Number.MAX_SAFE_INTEGER }) as FlowAnswer;
+    const listed = listFeatures(hub.db, "syn", { query: q }) as unknown[];
+    const found = (search(hub.db, q, { project: "syn", limit: 10 }) as { kind: string }[]).filter((h) => h.kind !== "feature");
+    const find = await pagesOf2(await pagesOfHub({ mode: "find", q, project: "syn" }), ["items"]);
+    expect(find.pages).toBeGreaterThan(1);
+    once(find.items, flows.flows.length + flows.symbols.length + listed.length + found.length, "find");
+
+    // symbol: callers, callees, notes
+    const symbol = await pagesOf2(await pagesOfHub({ mode: "symbol", q: "Target.Run", project: "syn" }), ["callers", "callees", "notes"]);
+    expect(symbol.pages).toBeGreaterThan(1);
+    once(symbol.items, 150, "symbol");
+
+    // impact: the symbols of every level, routes, cross_repo, flows, modules
+    const g = graphImpact(hub.db, "syn", "Target.Run", { head: "c1" }) as GraphImpact;
+    const wantImpact = g.levels.reduce((n, l) => n + l.symbols.length, 0) + g.routes.length + g.cross_repo.length + g.flows.length + g.modules.length;
+    const impactPages = await pagesOfHub({ mode: "impact", q: "Target.Run", project: "syn", head: "c1" });
+    const impactItems = impactPages.flatMap((p) => [
+      ...p.levels.flatMap((l: { symbols: unknown[] }) => l.symbols), ...p.routes ?? [], ...p.cross_repo ?? [], ...p.flows ?? [], ...p.modules ?? [],
+    ]);
+    expect(impactPages.length).toBeGreaterThan(1);
+    once(impactItems, wantImpact, "impact");
+
+    // changes: submissions and commits
+    const tl = timeline(hub.db, "syn", {}) as { submissions: unknown[]; commits: unknown[] };
+    const changes = await pagesOf2(await pagesOfHub({ mode: "changes", project: "syn" }), ["submissions", "commits"]);
+    expect(changes.pages).toBeGreaterThan(1);
+    once(changes.items, tl.submissions.length + tl.commits.length, "changes");
+
+    // recall: the records of session 1, and the hits of a text search
+    const rows = (hub.db.query("SELECT seq FROM session_record WHERE session_id = 1 ORDER BY id").all() as { seq: number }[]).length;
+    const recs = await pagesOf2(await pagesOfHub({ mode: "recall", q: "1" }), ["records"]);
+    expect(recs.pages).toBeGreaterThan(1);
+    once(recs.items, rows, "recall records");
+    expect(new Set(recs.items.map((r: any) => r.seq)).size).toBe(rows);
+    const hits = await pagesOf2(await pagesOfHub({ mode: "recall", q: "ZEBRAMARK", project: "syn", repo: "synthetic" }), ["hits"]);
+    expect(hits.pages).toBeGreaterThan(1);
+    once(hits.items, MARK_RECORDS, "recall hits");
+
+    // get: the lines of one body, once each
+    const sym = await hub.call("hub_symbol", { project: "syn", name: "Long.Body" });
+    const get = await pagesOfHub({ mode: "get", ref: sym.data.symbol.ref });
+    expect(get.length).toBeGreaterThan(1);
+    expect(get.map((p) => p.text).join("\n")).toBe(LONG_BODY);
+  });
+
+  function pagesOf2(pages: any[], keys: string[]) {
+    return { pages: pages.length, items: pages.flatMap((p) => keys.flatMap((k) => p[k] ?? [])) };
+  }
 });

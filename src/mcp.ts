@@ -92,6 +92,8 @@ export function loggedArgs(args: Record<string, unknown>): Record<string, unknow
   for (const key of PAYLOAD_OBJECT_ARGS) {
     if (out[key] && typeof out[key] === "object") out[key] = { bytes: Buffer.byteLength(JSON.stringify(out[key])) };
   }
+  // A recall query searches what people said in their sessions: its size is logged, not the words.
+  if (out.mode === "recall" && typeof out.q === "string") out.q = { bytes: Buffer.byteLength(out.q) };
   for (const key of PAYLOAD_ARGS) {
     if (typeof out[key] === "string") out[key] = { bytes: Buffer.byteLength(out[key] as string) };
   }
