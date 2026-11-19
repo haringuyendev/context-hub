@@ -27,7 +27,7 @@ Kết luận lát: sẵn sàng cho lát 3. Phần đo mốc (Task 18 Step 1–4)
 
 **Kết luận: cần sửa** (1 Important, 4 Minor). Reviewer: Opus, Task 29–35 kèm nối matcher.
 
-- **S2-I1 · Important** · `src/db.ts:261`, `src/sessions.ts:155`: xóa sổ phiên 365 ngày chỉ chạy khi mở DB hoặc khi có bản ghi mới; hub nhàn rỗi giữ bản ghi quá hạn và vẫn đọc được (R29). → Đang sửa: xóa khi đọc và theo hẹn giờ mỗi giờ.
+- **S2-I1 · Important** · `src/db.ts:261`, `src/sessions.ts:155`: xóa sổ phiên 365 ngày chỉ chạy khi mở DB hoặc khi có bản ghi mới; hub nhàn rỗi giữ bản ghi quá hạn và vẫn đọc được (R29). → Đã sửa (bd729df): xóa khi đọc và theo hẹn giờ mỗi giờ.
 - **S2-M1 · Minor** · `src/candidates.ts`: ứng viên pending/rejected giữ lời người dùng quá 365 ngày. → Sửa cùng I1.
 - **S2-M2 · Minor** · `candidate UNIQUE(record_id)`: id bản ghi có thể dùng lại sau khi xóa hết. → Hoãn tới review cuối.
 - **S2-M3 · Minor** · `plugin/core/session-log.ts` `trimQueue`: hàng đợi 1 MiB bỏ bản ghi cũ không ghi log. → Sửa.

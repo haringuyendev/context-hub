@@ -690,10 +690,10 @@ Lát 2: sổ phiên và gói chuyển giao
 **Interfaces:**
 - Consumes: Task 29–34.
 
-- [ ] **Step 1: Viết test**: `p95 of every hook event with session recording on stays under 300 ms`; `a hub that never answers costs the hook no more than its timeout and the session no error`; `a crash inside session recording exits silently`.
-- [ ] **Step 2: Chạy.** Run: `bun test tests/plugin-latency-session.test.ts && bun test && bunx tsc --noEmit`. Expected: PASS; đỏ thì sửa mã.
-- [ ] **Step 3: Review lát 2** (controller) bằng ai-native-sdlc:review trên khoảng commit Task 29–35, chú ý Review Focus 6–8; sửa finding Important trở lên.
-- [ ] **Step 4: Commit.** Run: `git add tests sdlc && git commit -m "test: session recording keeps hooks fast; slice 2 checkpoint"`.
+- [x] **Step 1: Viết test**: `p95 of every hook event with session recording on stays under 300 ms`; `a hub that never answers costs the hook no more than its timeout and the session no error`; `a crash inside session recording exits silently`.
+- [x] **Step 2: Chạy.** Run: `bun test tests/plugin-latency-session.test.ts && bun test && bunx tsc --noEmit`. Expected: PASS; đỏ thì sửa mã.
+- [x] **Step 3: Review lát 2** (controller) bằng ai-native-sdlc:review trên khoảng commit Task 29–35, chú ý Review Focus 6–8; sửa finding Important trở lên.
+- [x] **Step 4: Commit.** Run: `git add tests sdlc && git commit -m "test: session recording keeps hooks fast; slice 2 checkpoint"`.
 
 ---
 Lát 4: dẫn agent tới hub
