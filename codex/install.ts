@@ -42,7 +42,7 @@ const REGISTRATION: [event: string, group: HookGroup][] = [
   ["SessionStart", { hooks: [{ type: "command", command: command(HOOK), timeout: 5 }] }],
   ["UserPromptSubmit", { hooks: [{ type: "command", command: command(HOOK), timeout: 5 }] }],
   ["PreToolUse", { matcher: "^Bash$", hooks: [{ type: "command", command: command(HOOK), timeout: 5 }] }],
-  ["PostToolUse", { matcher: "apply_patch", hooks: [{ type: "command", command: command(HOOK), timeout: 5 }] }],
+  ["PostToolUse", { matcher: "apply_patch|^Bash$", hooks: [{ type: "command", command: command(HOOK), timeout: 5 }] }],
   ["Stop", { hooks: [{ type: "command", command: command(STOP), timeout: 30 }] }],
   ["SessionEnd", { hooks: [{ type: "command", command: command(HOOK), timeout: 3 }] }],
 ];

@@ -401,7 +401,7 @@ describe("codex install package", () => {
     for (const x of ours) expect(app.config.hooks.state[x.key]).toEqual({ trusted_hash: x.currentHash });
     expect(hooks.Stop[1].hooks[0].command).toBe(`bun '${join(ROOT, "plugin", "hooks", "stop.ts")}' --agent codex`);
     expect(hooks.SessionEnd[0].hooks[0].timeout).toBe(3);
-    expect(hooks.PostToolUse[0].matcher).toBe("apply_patch");
+    expect(hooks.PostToolUse[0].matcher).toBe("apply_patch|^Bash$");
     expect(hooks.PreToolUse[0].matcher).toBe("^Bash$");
 
     expect(app.config.model).toBe("o-user");

@@ -30,7 +30,7 @@ const hooksJson = () => ({
   [PLUGIN_NAME]: {
     SessionStart: [{ type: "command", command: hookCommand("hook.ts"), timeout: 5 }],
     PreInvocation: [{ type: "command", command: hookCommand("hook.ts"), timeout: 5 }],
-    PostToolUse: [{ matcher: "read_file|edit_file|write_file", hooks: [{ type: "command", command: hookCommand("hook.ts"), timeout: 5 }] }],
+    PostToolUse: [{ matcher: "read_file|edit_file|write_file|run_command", hooks: [{ type: "command", command: hookCommand("hook.ts"), timeout: 5 }] }],
     Stop: [{ type: "command", command: hookCommand("stop.ts"), timeout: 30 }],
   },
 });

@@ -121,7 +121,7 @@ describe("ensureServer", () => {
 describe("plugin wiring", () => {
   test("hooks.json wires five events to the right scripts", () => {
     const { hooks } = JSON.parse(readFileSync(join(INSTALL_DIR, "plugin", "hooks", "hooks.json"), "utf8"));
-    expect(Object.keys(hooks).sort()).toEqual(["PostToolUse", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
+    expect(Object.keys(hooks).sort()).toEqual(["PostToolUse", "PostToolUseFailure", "PreCompact", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
     const entry = (event: string) => {
       expect(hooks[event].length).toBe(1);
       expect(hooks[event][0].hooks.length).toBe(1);
@@ -131,7 +131,7 @@ describe("plugin wiring", () => {
     for (const event of ["SessionStart", "UserPromptSubmit", "SessionEnd"]) {
       expect(entry(event)).toMatchObject({ type: "command", command: viaHook });
     }
-    expect(entry("PostToolUse")).toMatchObject({ matcher: "Read|Edit|Write|NotebookEdit", type: "command", command: viaHook });
+    expect(entry("PostToolUse")).toMatchObject({ matcher: "Read|Edit|Write|NotebookEdit|Bash|Grep|Glob", type: "command", command: viaHook });
     expect(entry("SessionEnd").timeout).toBe(5);
     expect(entry("Stop")).toMatchObject({ type: "command", command: 'bun "${CLAUDE_PLUGIN_ROOT}/hooks/stop.ts"', timeout: 30 });
     for (const event of ["SessionStart", "UserPromptSubmit", "PostToolUse"]) expect(entry(event).timeout).toBeLessThanOrEqual(5);

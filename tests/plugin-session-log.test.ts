@@ -347,3 +347,40 @@ describe("sending the session log", () => {
     expect(rows.map((r) => r.seq)).toEqual(Array.from({ length: rows.length }, (_, i) => rows[0].seq + i));
   });
 });
+
+describe("shell, search and compaction events", () => {
+  test("a PostToolUseFailure Bash payload yields a command record with its non-zero exit code", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    await h.runHook(tool(root, "Bash", { command: "bun test" }, undefined, "PostToolUseFailure", { error: "Exit code 127\ncommand not found" }));
+    await h.runHook(tool(root, "Bash", { command: "make" }, undefined, "PostToolUseFailure", { error: "Command failed", is_interrupt: false }));
+    expect(recordsOf()).toEqual([
+      { kind: "command", label: "tool", text: "bun test", exit_code: 127, at: expect.any(String) },
+      { kind: "command", label: "tool", text: "make", exit_code: 1, at: expect.any(String) },
+    ]);
+  });
+
+  test("a Bash PostToolUse produces no file hint, no read touch and no output", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    for (const [name, input] of [["Bash", { command: "cat a.cs", file_path: join(root, "a.cs") }], ["Grep", { pattern: "x", path: root }], ["Glob", { pattern: "**/*.cs" }]] as const) {
+      const run = await h.runHook(tool(root, name, input));
+      expect(run.stdout).toBe("");
+    }
+    const j = JSON.parse(readFileSync(journalPath("sess-a"), "utf8"));
+    expect(j.file_hinted).toEqual([]);
+    expect(j.edited).toEqual([]);
+    expect(recordsOf().map((r) => r.kind)).toEqual(["command"]);
+  });
+
+  test("PreCompact yields a compaction record", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    await h.runHook({ session_id: "sess-a", cwd: root, hook_event_name: "PreCompact", trigger: "manual", custom_instructions: "giữ lại việc in đơn" });
+    await h.runHook({ session_id: "sess-a", cwd: root, hook_event_name: "PreCompact", trigger: "auto" });
+    expect(recordsOf()).toEqual([
+      { kind: "compaction", label: "agent", text: "giữ lại việc in đơn", at: expect.any(String) },
+      { kind: "compaction", label: "agent", text: "compaction: auto", at: expect.any(String) },
+    ]);
+  });
+});

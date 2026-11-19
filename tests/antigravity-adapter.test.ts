@@ -352,7 +352,7 @@ describe("antigravity install package", () => {
     expect(Object.keys(group).sort()).toEqual(["PostToolUse", "PreInvocation", "SessionStart", "Stop"]);
     expect(group.SessionStart).toEqual([{ type: "command", command: "bun ./hooks/hook.ts --agent antigravity", timeout: 5 }]);
     expect(group.PreInvocation).toEqual([{ type: "command", command: "bun ./hooks/hook.ts --agent antigravity", timeout: 5 }]);
-    expect(group.PostToolUse).toEqual([{ matcher: "read_file|edit_file|write_file", hooks: [{ type: "command", command: "bun ./hooks/hook.ts --agent antigravity", timeout: 5 }] }]);
+    expect(group.PostToolUse).toEqual([{ matcher: "read_file|edit_file|write_file|run_command", hooks: [{ type: "command", command: "bun ./hooks/hook.ts --agent antigravity", timeout: 5 }] }]);
     expect(group.Stop).toEqual([{ type: "command", command: "bun ./hooks/stop.ts --agent antigravity", timeout: 30 }]);
 
     const mcp = JSON.parse(read(dest, "mcp_config.json"));

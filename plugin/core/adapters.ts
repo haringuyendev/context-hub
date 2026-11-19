@@ -112,8 +112,8 @@ const claudeCode: AgentAdapter = {
     if (!command) return null;
     const r = input?.tool_response;
     const code = [r?.exit_code, r?.exitCode].find((c) => Number.isInteger(c)) ?? exitCodeIn(input?.error) ?? exitCodeIn(r);
-    // PostToolUse runs only when the command succeeded; a failure arrives as PostToolUseFailure
-    return { command, ...(code !== undefined ? { exit_code: code } : name === "PostToolUse" ? { exit_code: 0 } : {}) };
+    // PostToolUse runs only when the command succeeded; a failure arrives as PostToolUseFailure (its text may omit the code: still non-zero)
+    return { command, ...(code !== undefined ? { exit_code: code } : name === "PostToolUse" ? { exit_code: 0 } : { exit_code: 1 }) };
   },
   conclusion: finalAnswer,
   compaction: compactionText,
@@ -153,6 +153,8 @@ const codex: AgentAdapter = {
     const event = own(CODEX_EVENTS, text(input?.hook_event_name)) ?? null;
     // PreToolUse only for the shell heredoc: the apply_patch tool itself is seen on PostToolUse
     if (text(input?.hook_event_name) === "PreToolUse" && !(text(input?.tool_name) === "Bash" && codexPatch(input).patch)) return null;
+    // the shell is on PostToolUse for its command record only; its heredoc patch was already seen on PreToolUse
+    if (text(input?.hook_event_name) === "PostToolUse" && text(input?.tool_name) === "Bash") return null;
     return event;
   },
   sessionId: claudeCode.sessionId,
