@@ -570,11 +570,11 @@ Do controller chạy.
 **Interfaces:**
 - Consumes: `bun run index -- run --repo <bản clone his-server>` với mã của nhánh này.
 
-- [ ] **Step 1: Chạy toàn bộ.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
-- [ ] **Step 2: Đo index toàn bộ và index lại.** Trên bản clone dùng một lần của `his-server` (không phải repo làm việc của anh Hai): đo thời gian `--full`; sửa một file, commit tạm trong bản clone, đo lần chạy kế. Expected: dưới 120 giây và dưới 15 giây (R27). Ghi số vào progress.md; không đạt thì ghi nguyên số và nguyên nhân thấy được.
-- [ ] **Step 3: Kiểm dữ liệu cũ.** Mở bản sao cơ sở dữ liệu thật của hub (sao vào thư mục tạm) bằng mã mới; `hub_features`, `hub_feature`, `hub_impact` vẫn trả lời cho repo chưa index lại. Expected: không lỗi, có "chưa có đồ thị".
-- [ ] **Step 4: Review lát 3** bằng ai-native-sdlc:review trên khoảng commit Task 19–27; sửa finding Important trở lên.
-- [ ] **Step 5: Commit.** Run: `git add sdlc && git commit -m "sdlc(hub-hop-nhat): slice 3 checkpoint"`.
+- [x] **Step 1: Chạy toàn bộ.** Run: `bun test && bunx tsc --noEmit`. Expected: PASS.
+- [x] **Step 2: Đo index toàn bộ và index lại.** Trên bản clone dùng một lần của `his-server` (không phải repo làm việc của anh Hai): đo thời gian `--full`; sửa một file, commit tạm trong bản clone, đo lần chạy kế. Expected: dưới 120 giây và dưới 15 giây (R27). Ghi số vào progress.md; không đạt thì ghi nguyên số và nguyên nhân thấy được.
+- [x] **Step 3: Kiểm dữ liệu cũ.** Mở bản sao cơ sở dữ liệu thật của hub (sao vào thư mục tạm) bằng mã mới; `hub_features`, `hub_feature`, `hub_impact` vẫn trả lời cho repo chưa index lại. Expected: không lỗi, có "chưa có đồ thị".
+- [x] **Step 4: Review lát 3** bằng ai-native-sdlc:review trên khoảng commit Task 19–27; sửa finding Important trở lên.
+- [x] **Step 5: Commit.** Run: `git add sdlc && git commit -m "sdlc(hub-hop-nhat): slice 3 checkpoint"`.
 
 ---
 Lát 2: sổ phiên và gói chuyển giao

@@ -13,7 +13,7 @@ Kết luận lát: sẵn sàng cho lát 3. Phần đo mốc (Task 18 Step 1–4)
 
 **Kết luận: cần sửa** (1 Important, 6 Minor, không Critical). Reviewer: Opus, khoảng commit 493c7a6..9f7505e (Task 19–27).
 
-- **S3-I1 · Important** · `src/mcp.ts` nhánh rơi về của `hub_impact`: khi không có đồ thị, câu trả lời theo tên không báo "chưa có đồ thị", không có `epistemic`, không có `staleness`; agent có thể kết luận "ít nơi gọi, an toàn" (R24 cấm). → Đang sửa: thêm `graph: "absent"`, `reason`, `epistemic` cận dưới, `staleness`.
+- **S3-I1 · Important** · `src/mcp.ts` nhánh rơi về của `hub_impact`: khi không có đồ thị, câu trả lời theo tên không báo "chưa có đồ thị", không có `epistemic`, không có `staleness`; agent có thể kết luận "ít nơi gọi, an toàn" (R24 cấm). → Đã sửa (6aea5dd): thêm `graph: "absent"`, `reason`, `epistemic` cận dưới, `staleness`.
 - **S3-M1 · Minor** · R25 `staleness` trên mọi câu trả lời code: phần lớn thuộc Task 36 (tool `hub` nhận `head`). → Ghi vào brief Task 36.
 - **S3-M2 · Minor** · `graph-impact.ts:44-45` `head` là tổ tiên của commit đã index (máy chưa pull) trả `diverged`. → Hoãn tới review cuối (spec chỉ có 4 giá trị).
 - **S3-M3 · Minor** · lý do "lời gọi chưa phân giải" bật cho mọi câu trả lời khi repo có bất kỳ dòng `g_unresolved` (his-server 5.905). → Sửa cùng S3-I1: chỉ bật khi khớp đích.
@@ -30,4 +30,4 @@ Review cuối toàn nhánh chưa chạy. Finding theo lát nằm ở các mục 
 Chưa có (điền khi review cuối toàn nhánh).
 
 ## Verdict
-Đang build: lát 0–1 và lát 3 đã qua điểm dừng (lát 3 còn sửa S3-I1). Kết luận toàn nhánh chờ review cuối sau Task 43.
+Đang build: lát 0–1 và lát 3 đã qua điểm dừng (S3-I1 đã sửa ở 6aea5dd). Kết luận toàn nhánh chờ review cuối sau Task 43.

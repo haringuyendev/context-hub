@@ -3,7 +3,7 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: build
-next: Task 26 vòng sửa 1 (đánh dấu bước entity đoán theo tên, báo repo thiếu đồ thị, truncated) rồi Task 27, điểm dừng Task 28 (đo cỡ index so với trần 50MB); Task 18 Step 1–4 chờ Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
+next: Lát 2 — Task 29–35 (sổ phiên, gói chuyển giao), điểm dừng Task 35; Task 18 Step 1–4 chờ Hai; ledger .ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md
 blocked_by:
 test_lock: false
 approvals:
@@ -109,3 +109,4 @@ links: {}
 - Task 25 xong (94d2135; bảng g_* và liên kết repo theo hợp đồng HTTP, review sạch). Task 26 (53342c7, findFlows) review: 1 Important R20 (bước entity đoán theo tên trình bày như bước thật) → vòng sửa 1 đang chạy. Đã tick plan tới Task 25.
 - Điểm dừng lát 3 (Task 28), số đo trên bản clone dùng một lần của his-server (commit 3fff67109, 937 file): index `--full` 12,3 s (R27 < 120 s, đạt); sửa 1 file + commit tạm, chạy lại 4,6 s (R27 < 15 s, đạt). index.json.gz 1,9 MB (24 MB khi giải nén, đồ thị chiếm 10,9 MB; trần submit 50 MB). Đồ thị: 14.673 symbol, 12.341 cạnh (calls high 6.797), 609 route, 197 entity, 3.468 luồng (data 1.089, http 26), 5.905 lời gọi chưa giải. Full suite 961 pass / 0 fail, tsc sạch.
 - Dữ liệu cũ (bản sao hub.sqlite thật, mã mới, cổng tạm 7791): hub_projects, hub_features, hub_feature, hub_impact trả lời không lỗi, dưới 4.096 byte. Thiếu: câu trả lời cũ không có chữ "chưa có đồ thị" và không có staleness → chuyển vào review lát 3.
+- Lát 3 xong: S3-I1 sửa ở 6aea5dd (hub_impact không đồ thị báo "chưa có đồ thị", epistemic cận dưới, staleness). Sang lát 2.
