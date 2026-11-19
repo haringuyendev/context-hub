@@ -2,7 +2,7 @@ import { closeSync, linkSync, mkdirSync, openSync, readdirSync, statSync, unlink
 import { dirname, join } from "node:path";
 import { hub } from "./hub.ts";
 import { gitQuick, type RepoContext } from "./repo.ts";
-import { flushRecords, type SessionRecord } from "./session-log.ts";
+import { flushRecords, newEpoch, type SessionRecord } from "./session-log.ts";
 import type { WorkNoteInput } from "./types.ts";
 
 export type Journal = {
@@ -13,6 +13,8 @@ export type Journal = {
   records?: SessionRecord[];
   /** How many records this session has produced so far; the record at index i of `records` has seq next_seq - records.length + i + 1. */
   next_seq?: number;
+  /** A random id made with the journal. A journal that is lost and started again restarts `next_seq`, so the hub tells its records from the old ones by epoch + seq. */
+  epoch?: string;
 };
 
 /** Only `[A-Za-z0-9_-]`, at most 100 characters, so a session id can never leave its directory. */
@@ -127,7 +129,7 @@ export async function startJournal(ctx: RepoContext, sessionId: string): Promise
   const existing = loadJournal(ctx, sessionId);
   if (existing) return existing;
   const j: Journal = {
-    session_id: sessionId, started_at: new Date().toISOString(), start_head: ctx.head,
+    session_id: sessionId, started_at: new Date().toISOString(), start_head: ctx.head, epoch: newEpoch(),
     start_dirty: ctx.git === false ? [] : await dirtyFiles(ctx.root), edited: [], injected: [], file_hinted: [], noted_files: [],
   };
   const raced = loadJournal(ctx, sessionId); // another hook may have created it while git status ran

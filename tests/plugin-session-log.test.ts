@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BATCH_RECORDS, CUT_MARKER, flushRecords, MAX_QUEUE_BYTES, MAX_RECORD_BYTES, MAX_RECORD_CHARS, MAX_RECORDS_PER_JOURNAL, pushRecords, toRecord } from "../plugin/core/session-log";
 import { updateJournal, type Journal } from "../plugin/core/journal";
@@ -285,6 +285,39 @@ describe("sending the session log", () => {
         expect(queued()).toHaveLength(kept);
       } finally { fake.stop(true); }
     }
+  });
+
+  test("a journal that is lost and started again still gets its new records stored", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    await h.runHook(h.prompt(root, "before the reset"));
+    await h.runHook(h.sessionStart(root)); // flush
+    expect((await h.call<any>("GET", "/api/session/1")).records.map((r: any) => r.text)).toEqual(["before the reset"]);
+    rmSync(journalPath("sess-a")); // the journal is gone: seq starts at 1 again
+    await h.runHook(h.sessionStart(root));
+    await h.runHook(h.prompt(root, "after the reset"));
+    expect(queued().map((q) => q.seq)).toEqual([1]);
+    await h.runHook(h.sessionStart(root)); // flush
+    const view = await h.call<any>("GET", "/api/session/1");
+    expect(view.records.map((r: any) => [r.seq, r.text])).toEqual([[1, "before the reset"], [1, "after the reset"]]);
+    expect(new Set(view.records.map((r: any) => r.epoch)).size).toBe(2);
+    expect(queued()).toHaveLength(0);
+  });
+
+  test("a batch the hub cannot accept is dropped with one counts-only line in the log", async () => {
+    const root = h.makeRepo();
+    await h.runHook(h.sessionStart(root));
+    h.writeConfig("http://127.0.0.1:1");
+    await h.runHook(h.prompt(root, "SECRET-LOOKING words that must stay out of the log"));
+    const fake = Bun.serve({ port: 0, fetch: () => new Response("{}", { status: 413 }) });
+    try {
+      h.writeConfig(`http://127.0.0.1:${fake.port}`);
+      await flushRecords({ workdir: h.workdir } as any);
+    } finally { fake.stop(true); }
+    expect(queued()).toHaveLength(0);
+    const log = readFileSync(join(h.workdir, "ctxhub.log"), "utf8");
+    expect(log).toMatch(/session log: batch of 1 records dropped, hub answered 413/);
+    expect(log).not.toContain("SECRET-LOOKING");
   });
 
   test("a flush sends at most 200 records per request", async () => {

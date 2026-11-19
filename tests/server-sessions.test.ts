@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createUser } from "../src/auth";
+import { authenticate, createUser } from "../src/auth";
 import { openDb } from "../src/db";
+import { ingestRecords } from "../src/sessions";
 import { createApp } from "../src/server";
 
+const DAY = 86_400_000;
 const dirs: string[] = [];
 const envDays = process.env.CTXHUB_SESSION_DAYS;
 afterEach(() => {
@@ -27,12 +29,13 @@ function hub(dbPath = ":memory:") {
       method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  return { db, dev, ba, send };
+  const devUser = authenticate(db, dev)!;
+  return { db, dev, ba, send, devUser };
 }
 
 const rec = (seq: number, over: Record<string, unknown> = {}) =>
   ({ seq, kind: "user", label: "human", text: `record ${seq}`, at: new Date().toISOString(), ...over });
-const batch = (records: unknown[], over: Record<string, unknown> = {}) =>
+const batch = (records: unknown[], over: Record<string, unknown> = {}): any =>
   ({ agent: "claude-code", session: "sess-1", project: "medviet", repo: "his", branch: "main", head: "abc123", records, ...over });
 const dump = (db: ReturnType<typeof hub>["db"]) =>
   JSON.stringify([db.query("SELECT * FROM session_record").all(), db.query("SELECT * FROM session").all(), db.query("SELECT * FROM session_record_fts").all()]);
@@ -45,11 +48,11 @@ describe("session records on the hub", () => {
       rec(2, { kind: "edit", label: "tool", text: undefined, file: "src/a.cs", line: 3, end_line: 9 }),
     ]));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ stored: 2, duplicates: 0 });
+    expect(await res.json()).toEqual({ stored: 2, duplicates: 0, rejected: 0 });
     const view = await (await h.send(h.dev, "GET", "/api/session/1")).json() as any;
     expect(view.agent).toBe("claude-code");
     expect(view.records).toHaveLength(2);
-    expect(view.records[0].text).toBe("dùng cấu hình sau\n[ctxhub: redacted password_assign]\nxong");
+    expect(view.records[0].text).toBe("dùng cấu hình sau\npassword = [ctxhub: redacted password_prose]\nxong");
     expect(view.records[1]).toMatchObject({ kind: "edit", file: "src/a.cs", line: 3, end_line: 9 });
   });
 
@@ -69,8 +72,8 @@ describe("session records on the hub", () => {
   test("sending the same batch twice stores it once", async () => {
     const h = hub();
     const body = batch([rec(1), rec(2), rec(3)]);
-    expect(await (await h.send(h.dev, "POST", "/api/session/records", body)).json()).toEqual({ stored: 3, duplicates: 0 });
-    expect(await (await h.send(h.dev, "POST", "/api/session/records", body)).json()).toEqual({ stored: 0, duplicates: 3 });
+    expect(await (await h.send(h.dev, "POST", "/api/session/records", body)).json()).toEqual({ stored: 3, duplicates: 0, rejected: 0 });
+    expect(await (await h.send(h.dev, "POST", "/api/session/records", body)).json()).toEqual({ stored: 0, duplicates: 3, rejected: 0 });
     expect((h.db.query("SELECT COUNT(*) AS n FROM session_record").get() as any).n).toBe(3);
     expect((h.db.query("SELECT COUNT(*) AS n FROM session").get() as any).n).toBe(1);
   });
@@ -84,36 +87,110 @@ describe("session records on the hub", () => {
     expect((h.db.query("SELECT COUNT(*) AS n FROM session_record").get() as any).n).toBe(1);
   });
 
-  test("records older than 365 days are purged on open and newer ones stay", async () => {
+  test("records older than 365 days are purged on open and newer ones stay", () => {
     const dir = mkdtempSync(join(tmpdir(), "ctxhub-sess-db-"));
     dirs.push(dir);
     const path = join(dir, "hub.sqlite");
-    const day = 86_400_000;
     const h = hub(path);
-    await h.send(h.dev, "POST", "/api/session/records", batch([
-      rec(1, { text: "ancient", at: new Date(Date.now() - 366 * day).toISOString() }),
-      rec(2, { text: "recent", at: new Date(Date.now() - 364 * day).toISOString() }),
-    ]));
+    const now = Date.now();
+    ingestRecords(h.db, h.devUser, batch([rec(1, { text: "ancient" })]), new Date(now - 366 * DAY));
+    ingestRecords(h.db, h.devUser, batch([rec(2, { text: "recent" })]), new Date(now - 364 * DAY));
     h.db.close();
     const reopened = openDb(path);
     expect(reopened.query("SELECT text FROM session_record ORDER BY seq").all()).toEqual([{ text: "recent" }]);
     expect(reopened.query("SELECT COUNT(*) AS n FROM session_record_fts").get()).toEqual({ n: 1 });
   });
 
-  test("CTXHUB_SESSION_DAYS changes the window", async () => {
+  test("CTXHUB_SESSION_DAYS changes the window", () => {
     const dir = mkdtempSync(join(tmpdir(), "ctxhub-sess-db-"));
     dirs.push(dir);
     const path = join(dir, "hub.sqlite");
-    const day = 86_400_000;
     const h = hub(path);
-    await h.send(h.dev, "POST", "/api/session/records", batch([
-      rec(1, { text: "ten days", at: new Date(Date.now() - 10 * day).toISOString() }),
-      rec(2, { text: "two days", at: new Date(Date.now() - 2 * day).toISOString() }),
-    ]));
+    const now = Date.now();
+    ingestRecords(h.db, h.devUser, batch([rec(1, { text: "ten days" })]), new Date(now - 10 * DAY));
+    ingestRecords(h.db, h.devUser, batch([rec(2, { text: "two days" })]), new Date(now - 2 * DAY));
     h.db.close();
     process.env.CTXHUB_SESSION_DAYS = "5";
     const reopened = openDb(path);
     expect(reopened.query("SELECT text FROM session_record ORDER BY seq").all()).toEqual([{ text: "two days" }]);
+  });
+
+  test("a long-running hub purges at most once an hour, from the ingest path", () => {
+    const h = hub();
+    const t0 = Date.now();
+    ingestRecords(h.db, h.devUser, batch([rec(1, { text: "old" })]), new Date(t0 - 400 * DAY)); // received 400 days before t0
+    ingestRecords(h.db, h.devUser, batch([rec(2, { text: "new" })]), new Date(t0));
+    expect(h.db.query("SELECT text FROM session_record ORDER BY seq").all()).toEqual([{ text: "new" }]);
+    // an old row slipped in now stays until the hour is up...
+    h.db.run("INSERT INTO session_record(session_id, seq, epoch, kind, label, text, at, received_at) SELECT id, 99, '', 'user', 'human', 'late old', ?, ? FROM session LIMIT 1", [new Date(t0 - 400 * DAY).toISOString(), new Date(t0 - 400 * DAY).toISOString()]);
+    ingestRecords(h.db, h.devUser, batch([rec(3, { text: "ten min" })]), new Date(t0 + 10 * 60_000));
+    expect(h.db.query("SELECT COUNT(*) AS n FROM session_record WHERE text = 'late old'").get()).toEqual({ n: 1 });
+    // ...and goes with the first ingest after it
+    ingestRecords(h.db, h.devUser, batch([rec(4, { text: "two hours" })]), new Date(t0 + 2 * 3600_000));
+    expect(h.db.query("SELECT COUNT(*) AS n FROM session_record WHERE text = 'late old'").get()).toEqual({ n: 0 });
+  });
+
+  test("a record dated in the future is still purged by the time the hub received it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ctxhub-sess-db-"));
+    dirs.push(dir);
+    const path = join(dir, "hub.sqlite");
+    const h = hub(path);
+    const future = new Date(Date.now() + 3650 * DAY).toISOString();
+    ingestRecords(h.db, h.devUser, batch([rec(1, { text: "from the future", at: future })]), new Date(Date.now() - 400 * DAY));
+    h.db.close();
+    expect(openDb(path).query("SELECT COUNT(*) AS n FROM session_record").get()).toEqual({ n: 0 });
+  });
+
+  test("a batch with bad records stores the good ones and counts the rest", async () => {
+    const h = hub();
+    const res = await h.send(h.dev, "POST", "/api/session/records", batch([
+      rec(1), rec(2, { kind: "nonsense" }), rec(3, { at: "not a date" }), rec(4, { seq: -1 }), rec(5, { label: 7 }), rec(6),
+    ]));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ stored: 2, duplicates: 0, rejected: 4 });
+    expect(h.db.query("SELECT seq FROM session_record ORDER BY seq").all()).toEqual([{ seq: 1 }, { seq: 6 }]);
+  });
+
+  test("the same seq under a new journal epoch is a new record", async () => {
+    const h = hub();
+    await h.send(h.dev, "POST", "/api/session/records", batch([rec(1, { epoch: "aaa", text: "first life" })]));
+    const res = await h.send(h.dev, "POST", "/api/session/records", batch([rec(1, { epoch: "bbb", text: "second life" }), rec(1, { epoch: "aaa", text: "first life" })]));
+    expect(await res.json()).toEqual({ stored: 1, duplicates: 1, rejected: 0 });
+    expect(h.db.query("SELECT text FROM session_record ORDER BY id").all()).toEqual([{ text: "first life" }, { text: "second life" }]);
+  });
+
+  test("free-text secrets never reach the database file, its log, or the search index", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ctxhub-sess-db-"));
+    dirs.push(dir);
+    const path = join(dir, "hub.sqlite");
+    const h = hub(path);
+    const secrets = [
+      "sk-proj-Zq81LmN4pQ7rT0vXyAbCdEf", "ghp_Zq81LmN4pQ7rT0vXyAbCdEfGh1", "xoxb-1234567890-Zq81LmN4pQ7rT0v",
+      "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJxbHp4In0.Zq81LmN4pQ7rT0vXyAb", "S3cretPwUrl77", "Hunter2Secret", "Hunter3Prose",
+      "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", "BodyLineTwoOfTheKey", "Bearer-Value-Zq81LmN4pQ7rT0vXy", "MatKhauVN12345",
+    ];
+    const lines = [
+      `export KEY=${secrets[0]}`, `git push https://${secrets[1]}@github.com/x/y`, `slack ${secrets[2]}`, `jwt ${secrets[3]}`,
+      `postgres://admin:${secrets[4]}@db.local:5432/his`, `for example password=${secrets[5]}!`, `set the DB password to ${secrets[6]}`,
+      `-----BEGIN RSA PRIVATE KEY-----\n${secrets[7]}\n${secrets[8]}\n-----END RSA PRIVATE KEY-----\nafter the key`,
+      `curl -H "Authorization: Bearer ${secrets[9]}" https://api.example.com/v1`, `mật khẩu là ${secrets[10]}`,
+    ];
+    const res = await h.send(h.dev, "POST", "/api/session/records", batch([
+      ...lines.map((text, i) => rec(i + 1, { text })),
+      rec(50, { kind: "edit", label: "tool", text: undefined, file: `dumps/password=${secrets[5]}/a.cs` }),
+    ]));
+    expect(await res.json()).toEqual({ stored: lines.length + 1, duplicates: 0, rejected: 0 });
+    const stored = h.db.query("SELECT text FROM session_record WHERE kind = 'user' ORDER BY seq").all().map((r: any) => r.text).join("\n");
+    expect(stored).toContain("after the key"); // the rest of the text stays readable
+    expect(stored).toContain("postgres://admin:");
+    const fts = JSON.stringify(h.db.query("SELECT rowid, * FROM session_record_fts").all());
+    h.db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+    const files = [path, path + "-wal"].filter(existsSync).map((f) => readFileSync(f).toString("latin1")).join("");
+    for (const secret of secrets) {
+      expect(stored).not.toContain(secret);
+      expect(fts).not.toContain(secret);
+      expect(files).not.toContain(secret);
+    }
   });
 
   test("the server log has counts and sizes, no record text", async () => {

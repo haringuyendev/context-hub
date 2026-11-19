@@ -5,9 +5,8 @@
  * Only dev and admin read or write this log.
  */
 import type { Database } from "bun:sqlite";
-import { redactLines } from "../engine/secrets.ts";
 import { HttpError, type AuthUser } from "./auth.ts";
-import { redactionMarker } from "./notes.ts";
+import { maskSessionText } from "./session-mask.ts";
 import { findProject } from "./queries/common.ts";
 import { logTool } from "./queries/history.ts";
 
@@ -19,7 +18,8 @@ const MAX_TEXT_CHARS = 8000;
 
 export type RecordKind = "user" | "conclusion" | "command" | "edit" | "compaction";
 export type SessionRecordIn = {
-  seq: number; kind: RecordKind; label: "human" | "agent" | "tool" | "repo-note";
+  /** With `epoch` (one per journal) and the session, the identity of a record: a reset journal restarts `seq` under a new epoch. */
+  seq: number; epoch?: string; kind: RecordKind; label: "human" | "agent" | "tool" | "repo-note";
   text?: string; file?: string; line?: number; end_line?: number; exit_code?: number; at: string;
 };
 export type RecordsBody = {
@@ -38,9 +38,11 @@ CREATE TABLE IF NOT EXISTS session (
 CREATE TABLE IF NOT EXISTS session_record (
   id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES session(id), seq INTEGER NOT NULL, kind TEXT NOT NULL,
   label TEXT NOT NULL, text TEXT, file TEXT, line INTEGER, end_line INTEGER, exit_code INTEGER, at TEXT NOT NULL,
-  UNIQUE (session_id, seq)
+  epoch TEXT NOT NULL DEFAULT '', received_at TEXT NOT NULL,
+  UNIQUE (session_id, epoch, seq)
 );
-CREATE INDEX IF NOT EXISTS idx_session_record_at ON session_record(at);
+CREATE INDEX IF NOT EXISTS idx_session_record_received ON session_record(received_at);
+CREATE INDEX IF NOT EXISTS idx_session_last ON session(last_at);
 CREATE VIRTUAL TABLE IF NOT EXISTS session_record_fts USING fts5(text, tokenize="unicode61 remove_diacritics 2");
 `;
 
@@ -56,18 +58,23 @@ export function sessionDays(): number {
 
 export const canReadSessions = (user: AuthUser): boolean => user.role === "dev" || user.role === "admin";
 
-/** Deletes records older than `days` (by their own time) and the sessions left empty; returns how many records went. */
+/**
+ * Deletes records the hub received more than `days` ago and the sessions left empty; returns how many records went.
+ * Server time decides, never the `at` a client wrote (a record dated in the future would never expire).
+ */
 export function purgeExpired(db: Database, now: Date, days = DEFAULT_SESSION_DAYS): number {
   const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
   return db.transaction(() => {
-    db.query("DELETE FROM session_record_fts WHERE rowid IN (SELECT id FROM session_record WHERE at < ?)").run(cutoff);
-    const removed = db.query("DELETE FROM session_record WHERE at < ?").run(cutoff).changes;
+    db.query("DELETE FROM session_record_fts WHERE rowid IN (SELECT id FROM session_record WHERE received_at < ?)").run(cutoff);
+    const removed = db.query("DELETE FROM session_record WHERE received_at < ?").run(cutoff).changes;
     db.query("DELETE FROM session WHERE last_at < ? AND NOT EXISTS (SELECT 1 FROM session_record r WHERE r.session_id = session.id)").run(cutoff);
     return removed;
   }).immediate();
 }
 
-const mask = (text: string): string => redactLines(text, redactionMarker).text;
+const mask = maskSessionText;
+const PURGE_EVERY_MS = 60 * 60 * 1000;
+const lastPurge = new WeakMap<Database, number>();
 
 const str = (v: unknown, name: string): string => {
   if (typeof v !== "string" || v === "") throw new HttpError(422, `missing_field:${name}`);
@@ -79,8 +86,17 @@ const optInt = (v: unknown, name: string): number | null => {
   return v;
 };
 
-/** One validated, masked row of a batch. */
+/** One validated, masked row of a batch; null when the record itself is malformed (the rest of the batch still counts). */
 function cleanRecord(r: SessionRecordIn) {
+  try {
+    return cleanOrThrow(r);
+  } catch (e) {
+    if (e instanceof HttpError) return null;
+    throw e;
+  }
+}
+
+function cleanOrThrow(r: SessionRecordIn) {
   if (r === null || typeof r !== "object") throw new HttpError(422, "invalid_field:records");
   if (!Number.isInteger(r.seq) || r.seq < 1) throw new HttpError(422, "invalid_field:seq");
   if (!KINDS.includes(r.kind)) throw new HttpError(422, "invalid_field:kind");
@@ -89,8 +105,9 @@ function cleanRecord(r: SessionRecordIn) {
   if (!when || Number.isNaN(when.getTime())) throw new HttpError(422, "invalid_field:at");
   if (r.text !== undefined && typeof r.text !== "string") throw new HttpError(422, "invalid_field:text");
   if (r.file !== undefined && typeof r.file !== "string") throw new HttpError(422, "invalid_field:file");
+  if (r.epoch !== undefined && (typeof r.epoch !== "string" || r.epoch.length > 64)) throw new HttpError(422, "invalid_field:epoch");
   return {
-    seq: r.seq, kind: r.kind, label: r.label, at: when.toISOString(),
+    seq: r.seq, epoch: r.epoch ?? "", kind: r.kind, label: r.label, at: when.toISOString(),
     text: r.text === undefined ? null : mask(r.text.slice(0, MAX_TEXT_CHARS)),
     file: r.file === undefined ? null : mask(r.file),
     line: optInt(r.line, "line"), end_line: optInt(r.end_line, "end_line"), exit_code: optInt(r.exit_code, "exit_code"),
@@ -101,7 +118,7 @@ function cleanRecord(r: SessionRecordIn) {
  * Stores a batch for one agent session. A record whose `seq` is already stored is skipped, so a resend changes nothing.
  * The tool log gets the counts and sizes of the batch, never its text.
  */
-export function ingestRecords(db: Database, user: AuthUser, body: RecordsBody): { stored: number; duplicates: number } {
+export function ingestRecords(db: Database, user: AuthUser, body: RecordsBody, now = new Date()): { stored: number; duplicates: number; rejected: number } {
   if (!canReadSessions(user)) throw new HttpError(403, `role ${user.role} không được phép`);
   const agent = str(body.agent, "agent");
   const session = str(body.session, "session");
@@ -110,27 +127,37 @@ export function ingestRecords(db: Database, user: AuthUser, body: RecordsBody): 
   if (!project) throw new HttpError(404, "project_not_found");
   if (!Array.isArray(body.records) || body.records.length === 0) throw new HttpError(422, "missing_field:records");
   if (body.records.length > MAX_BATCH_RECORDS) throw new HttpError(422, "invalid_field:records");
-  const rows = body.records.map(cleanRecord);
+  const cleaned = body.records.map(cleanRecord);
+  const rows = cleaned.filter((r): r is NonNullable<typeof r> => r !== null);
+  const rejected = cleaned.length - rows.length;
+  const received = now.toISOString();
+  if (now.getTime() - (lastPurge.get(db) ?? 0) >= PURGE_EVERY_MS) { // a long-running hub does not wait for a restart to forget
+    lastPurge.set(db, now.getTime());
+    purgeExpired(db, now, sessionDays());
+  }
+  if (rows.length === 0) {
+    logTool(db, user.id, "session_records", { records: cleaned.length, bytes: Buffer.byteLength(JSON.stringify(body.records)), rejected }, 0);
+    return { stored: 0, duplicates: 0, rejected };
+  }
   const branch = typeof body.branch === "string" ? body.branch : "";
   const head = typeof body.head === "string" ? body.head : "";
   const first = rows.reduce((a, r) => (r.at < a ? r.at : a), rows[0]!.at);
-  const last = rows.reduce((a, r) => (r.at > a ? r.at : a), rows[0]!.at);
 
   const result = db.transaction(() => {
     db.query(
       `INSERT INTO session(agent_session, agent, project_id, repo, branch, head, started_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(agent, agent_session, repo) DO UPDATE SET branch = excluded.branch, head = excluded.head,
-         started_at = MIN(started_at, excluded.started_at), last_at = MAX(last_at, excluded.last_at)`,
-    ).run(session, agent, project.id, repo, branch, head, first, last);
+         started_at = MIN(started_at, excluded.started_at), last_at = excluded.last_at`,
+    ).run(session, agent, project.id, repo, branch, head, first, received); // last_at is server time: it decides when an empty session goes
     const id = (db.query("SELECT id FROM session WHERE agent = ? AND agent_session = ? AND repo = ?").get(agent, session, repo) as { id: number }).id;
     const insert = db.query(
-      `INSERT OR IGNORE INTO session_record(session_id, seq, kind, label, text, file, line, end_line, exit_code, at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO session_record(session_id, seq, epoch, kind, label, text, file, line, end_line, exit_code, at, received_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const fts = db.query("INSERT INTO session_record_fts(rowid, text) VALUES (?, ?)");
     let stored = 0;
     for (const r of rows) {
-      const res = insert.run(id, r.seq, r.kind, r.label, r.text, r.file, r.line, r.end_line, r.exit_code, r.at);
+      const res = insert.run(id, r.seq, r.epoch, r.kind, r.label, r.text, r.file, r.line, r.end_line, r.exit_code, r.at, received);
       if (res.changes === 0) continue;
       stored++;
       if (r.text) fts.run(Number(res.lastInsertRowid), r.text);
@@ -138,8 +165,8 @@ export function ingestRecords(db: Database, user: AuthUser, body: RecordsBody): 
     return { stored, duplicates: rows.length - stored };
   }).immediate();
 
-  logTool(db, user.id, "session_records", { records: rows.length, bytes: Buffer.byteLength(JSON.stringify(body.records)) }, result.stored);
-  return result;
+  logTool(db, user.id, "session_records", { records: cleaned.length, bytes: Buffer.byteLength(JSON.stringify(body.records)), rejected }, result.stored);
+  return { ...result, rejected };
 }
 
 export type SessionView = {
@@ -155,7 +182,7 @@ export function getSession(db: Database, user: AuthUser, id: number, from = 0, l
     .get(id) as Omit<SessionView, "records"> | null;
   if (!s) return null;
   const records = db
-    .query("SELECT seq, kind, label, text, file, line, end_line, exit_code, at FROM session_record WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?")
+    .query("SELECT seq, epoch, kind, label, text, file, line, end_line, exit_code, at FROM session_record WHERE session_id = ? AND seq > ? ORDER BY id LIMIT ?")
     .all(id, from, limit);
   return { ...s, records };
 }

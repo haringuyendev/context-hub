@@ -2,14 +2,14 @@ export type SecretHit = { line: number; rule: string };
 export type SecretLocation = { file: string; line: number; rule: string };
 
 /** A rule with an optional post-match check; a match counts only when `accept` returns true. */
-type Rule = { name: string; re: RegExp; accept?: (match: string) => boolean };
+export type Rule = { name: string; re: RegExp; accept?: (match: string) => boolean };
 
 /** Value part of a `password_assign` match: what follows `=`/`:`, spaces and an optional quote. */
 const ASSIGNED_VALUE = /[=:]\s*["']?(.*)$/;
 /** C# literal keywords assigned as defaults (`CancellationToken cancellationToken = default`), not secrets. */
 const LITERAL_KEYWORD = /^(default|null|true|false|string\.Empty|String\.Empty)(?![A-Za-z0-9_])/;
 
-const RULES: Rule[] = [
+export const RULES: Rule[] = [
   { name: "aws_key", re: /AKIA[0-9A-Z]{16}/ },
   { name: "private_key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
   {

@@ -66,7 +66,8 @@ export function pushRecords(j: Journal, recs: SessionRecord[], ctx?: RepoContext
   if (recs.length === 0) return;
   const base = j.next_seq ?? (j.records?.length ?? 0);
   j.next_seq = base + recs.length;
-  if (ctx) enqueueRecords(ctx, j.session_id, base, recs); // under the journal lock the caller holds, so a seq is never handed out twice
+  j.epoch ??= newEpoch(); // a journal written before epochs existed
+  if (ctx) enqueueRecords(ctx, j.session_id, j.epoch, base, recs); // under the journal lock the caller holds, so a seq is never handed out twice
   const all = [...(j.records ?? []), ...recs].slice(-MAX_RECORDS_PER_JOURNAL);
   let bytes = all.reduce((n, r) => n + (r.text ? Buffer.byteLength(r.text) : 0), 0);
   let drop = 0;
@@ -156,7 +157,10 @@ export const BATCH_RECORDS = 200;
 /** Bytes of records per request, so 200 long records do not make one huge body. */
 const BATCH_BYTES = 1024 * 1024;
 
-type Queued = { session: string; seq: number; agent: string; project: string; repo: string; branch: string; head: string; rec: SessionRecord };
+type Queued = { session: string; epoch?: string; seq: number; agent: string; project: string; repo: string; branch: string; head: string; rec: SessionRecord };
+
+/** A short random id for one journal. */
+export const newEpoch = (): string => crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 
 const queueFile = (ctx: RepoContext) => join(ctx.workdir, "session-outbox.jsonl");
 
@@ -167,11 +171,11 @@ function agentId(): string {
 }
 
 /** Appends one line per record (seq = base + 1 + index). Never throws. */
-function enqueueRecords(ctx: RepoContext, sessionId: string, base: number, recs: SessionRecord[]): void {
+function enqueueRecords(ctx: RepoContext, sessionId: string, epoch: string, base: number, recs: SessionRecord[]): void {
   try {
     const agent = agentId();
     const lines = recs.map((rec, i) => JSON.stringify({
-      session: sessionId, seq: base + 1 + i, agent, project: ctx.cfg.project, repo: ctx.cfg.repo, branch: ctx.branch, head: ctx.head, rec,
+      session: sessionId, epoch, seq: base + 1 + i, agent, project: ctx.cfg.project, repo: ctx.cfg.repo, branch: ctx.branch, head: ctx.head, rec,
     } satisfies Queued) + "\n").join("");
     const file = queueFile(ctx);
     withLock(`${file}.lock`, () => {
@@ -207,10 +211,13 @@ function readQueue(file: string): Queued[] {
   return out;
 }
 
+/** What identifies a queued record: the same four parts the hub keys on. */
+const entryKey = (q: Queued): string => [q.agent, q.session, q.epoch ?? "", q.seq].join("\u0000");
+
 /** Removes the sent entries, keeping everything queued since the queue was read. */
 function dropSent(file: string, sent: Set<string>): void {
   withLock(`${file}.lock`, () => {
-    const rest = readQueue(file).filter((q) => !sent.has(`${q.session}\u0000${q.seq}`));
+    const rest = readQueue(file).filter((q) => !sent.has(entryKey(q)));
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, rest.map((q) => JSON.stringify(q) + "\n").join(""));
     renameSync(tmp, file);
@@ -218,8 +225,16 @@ function dropSent(file: string, sent: Set<string>): void {
   });
 }
 
-/** 4xx answers that retrying cannot fix (the batch itself is refused); auth, rate and unknown-project answers keep the batch. */
-const refused = (status: number | null): boolean => status !== null && status >= 400 && status < 500 && ![401, 403, 404, 408, 429].includes(status);
+/**
+ * Answers that retrying cannot fix: the body is too large (413) or not a usable request (400, 422). A bad single record does
+ * not get here (the hub skips it and stores the rest); auth, rate and unknown-project answers keep the batch.
+ */
+const refused = (status: number | null): boolean => status === 400 || status === 413 || status === 422;
+
+/** One line with counts only, never record text, in the repo's plugin log. */
+function logSend(ctx: RepoContext, message: string): void {
+  try { appendFileSync(join(ctx.workdir, "ctxhub.log"), `[${new Date().toISOString()}] session log: ${message}\n`); } catch { /* a log line is never worth a failure */ }
+}
 
 /**
  * Sends the queued records to the hub in batches of at most 200 (one session per request, in `seq` order) and returns how
@@ -232,7 +247,7 @@ export async function flushRecords(ctx: RepoContext, deadline = Date.now() + 200
   if (queued.length === 0) return 0;
   const groups = new Map<string, Queued[]>();
   for (const q of queued) {
-    const key = [q.session, q.agent, q.project, q.repo, q.branch, q.head].join("\u0000");
+    const key = [q.session, q.epoch ?? "", q.agent, q.project, q.repo, q.branch, q.head].join("\u0000");
     (groups.get(key) ?? groups.set(key, []).get(key)!).push(q);
   }
   const done = new Set<string>();
@@ -251,13 +266,17 @@ export async function flushRecords(ctx: RepoContext, deadline = Date.now() + 200
       const f = batch[0]!;
       const body = {
         agent: f.agent, session: f.session, project: f.project, repo: f.repo, branch: f.branch, head: f.head,
-        records: batch.map((q) => ({ ...q.rec, seq: q.seq })),
+        records: batch.map((q) => ({ ...q.rec, seq: q.seq, epoch: q.epoch ?? "" })),
       };
-      const res = await hubCall("POST", "/api/session/records", body, left);
-      if (res.body !== null) accepted += batch.length;
+      const res = await hubCall<{ stored?: number; duplicates?: number; rejected?: number }>("POST", "/api/session/records", body, left);
+      if (res.body !== null) {
+        accepted += batch.length;
+        if (res.body.rejected) logSend(ctx, `${res.body.rejected} of ${batch.length} records refused by the hub`);
+      }
       else if (res.status === null) break outer; // no answer at all: the hub is down, the rest waits for the next flush
       else if (!refused(res.status)) break; // hub busy or not allowing this one: keep this and the rest of the session for later
-      for (const q of batch) done.add(`${q.session}\u0000${q.seq}`);
+      if (res.body === null) logSend(ctx, `batch of ${batch.length} records dropped, hub answered ${res.status}`);
+      for (const q of batch) done.add(entryKey(q));
       at = end;
     }
   }
