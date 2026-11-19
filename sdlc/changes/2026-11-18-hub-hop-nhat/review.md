@@ -8,3 +8,26 @@ Phạm vi: df49272..db00271. Reviewer độc lập (model mạnh nhất), theo R
 - Kiểm: chỉ ba file test cũ bị đổi, mọi khẳng định đổi đều nằm trong danh sách được phép; plugin/codex/antigravity/desktop không đọc hình dạng cũ.
 - Test: 830 pass / 5 skip / 0 fail; `bunx tsc --noEmit` sạch.
 Kết luận lát: sẵn sàng cho lát 3. Phần đo mốc (Task 18 Step 1–4) chờ anh Hai cho phép khởi động lại hub thật.
+
+## Lát 3 (điểm dừng Task 28, 2026-11-19)
+
+**Kết luận: cần sửa** (1 Important, 6 Minor, không Critical). Reviewer: Opus, khoảng commit 493c7a6..9f7505e (Task 19–27).
+
+- **S3-I1 · Important** · `src/mcp.ts` nhánh rơi về của `hub_impact`: khi không có đồ thị, câu trả lời theo tên không báo "chưa có đồ thị", không có `epistemic`, không có `staleness`; agent có thể kết luận "ít nơi gọi, an toàn" (R24 cấm). → Đang sửa: thêm `graph: "absent"`, `reason`, `epistemic` cận dưới, `staleness`.
+- **S3-M1 · Minor** · R25 `staleness` trên mọi câu trả lời code: phần lớn thuộc Task 36 (tool `hub` nhận `head`). → Ghi vào brief Task 36.
+- **S3-M2 · Minor** · `graph-impact.ts:44-45` `head` là tổ tiên của commit đã index (máy chưa pull) trả `diverged`. → Hoãn tới review cuối (spec chỉ có 4 giá trị).
+- **S3-M3 · Minor** · lý do "lời gọi chưa phân giải" bật cho mọi câu trả lời khi repo có bất kỳ dòng `g_unresolved` (his-server 5.905). → Sửa cùng S3-I1: chỉ bật khi khớp đích.
+- **S3-M4 · Minor** · impact đi cả cạnh `calls` độ tin thấp, `Reached` không mang `confidence`, cạnh đoán làm phồng `risk`. → Hoãn (cờ `resolution: "by-name"` đang che).
+- **S3-M5 · Minor** · `findFlows` trả `more.tool = "find_flows"` (tool chưa có). → Ghi vào brief Task 36.
+- **S3-M6 · Minor** · trần 50 MB áp trên bản gzip (1,9 MB ở his-server, dư khoảng 25 lần); rủi ro thật là server không giới hạn kích thước sau giải nén. → Hoãn (có từ trước).
+
+Đã kiểm: tsc sạch; 128 test lát 3 pass; interface engine → index → ingest → query khớp; verb viết hoa và `normalizeRoute` thống nhất; chỉ lần nộp mới nhất mỗi repo–nhánh; đồ thị qua bộ che secret; không lưu mã nguồn (R19); `engine` không import `src`; chỉ thêm gói `tree-sitter-typescript` 0.23.2; mỗi R19–R27 có test (R23 qua tool chờ Task 36).
+
+## Findings
+Review cuối toàn nhánh chưa chạy. Finding theo lát nằm ở các mục "Lát 0–1" và "Lát 3" phía trên; minor hoãn và ruling ở ledger `.ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md`.
+
+## Declined to judge
+Chưa có (điền khi review cuối toàn nhánh).
+
+## Verdict
+Đang build: lát 0–1 và lát 3 đã qua điểm dừng (lát 3 còn sửa S3-I1). Kết luận toàn nhánh chờ review cuối sau Task 43.
