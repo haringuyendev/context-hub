@@ -35,6 +35,21 @@ Kết luận lát: sẵn sàng cho lát 3. Phần đo mốc (Task 18 Step 1–4)
 
 Đã kiểm: danh tính bản ghi khớp hook → file theo lô → gộp dưới khóa → outbox → server (agent, session, epoch, seq); secret không vào SQLite/log/gói chuyển giao (RF6); hub tắt không chặn hook, hàng đợi có trần, gửi bù một lần (RF7); khung kín (RF8); chỉ dev/admin; migration an toàn; plugin chỉ import plugin; p95 lúc máy rảnh ≤163 ms.
 
+## Lát 4 (điểm dừng Task 42, 2026-11-19)
+
+**Kết luận: đã sửa xong** (2 Critical, 4 Important, 2 Minor ban đầu). Reviewer: Opus, Task 36–41.
+
+- **S4-C1 · Critical** · `hub` mang readOnlyHint false vì có mode note nên agent chạy không người trực không gọi được. → Hai quyết: bỏ mode note, `hub` chỉ đọc (b57786c).
+- **S4-C2 · Critical** · note của `hub` ghi nguyên văn vào tool_log. → Sửa (1193b18), rồi mode note bị bỏ.
+- **S4-I1 · Important** · tool_log ghi nguyên văn câu hỏi. → Hai cho đổi khẳng định cũ; mọi q/query/text chỉ ghi kích thước (b57786c).
+- **S4-I2 · Important** · `hub` find với đường dẫn file không trả dữ liệu như hub_file. → Sửa (1193b18).
+- **S4-I3 · Important** · gợi ý sửa lỗi đưa ra bất kỳ lệnh nào. → Danh sách cho phép build/test/setup, chặn $( ), backtick, redirect, pipe vào shell, make chỉ build/setup (1193b18, bc35619, 1fb9f9e).
+- **S4-I4 · Important** · bộ đo chỉ đúng câu "làm tiếp" ở lượt đầu. → Seed trước mỗi lượt với epoch mới (1193b18).
+- **S4-M1 · Minor** · gợi ý file gọi 2 lần mạng song song. → Hoãn tới review cuối.
+- **S4-M2 · Minor** · recall theo id không cắt bản ghi. → Sửa (1193b18).
+
+Kiểm: full suite 1151 pass / 0 fail, tsc sạch (load 2,9).
+
 ## Findings
 Review cuối toàn nhánh chưa chạy. Finding theo lát nằm ở các mục "Lát 0–1" và "Lát 3" phía trên; minor hoãn và ruling ở ledger `.ai-sdlc/sdd/2026-11-18-hub-hop-nhat/ledger.md`.
 
@@ -42,4 +57,4 @@ Review cuối toàn nhánh chưa chạy. Finding theo lát nằm ở các mục 
 Chưa có (điền khi review cuối toàn nhánh).
 
 ## Verdict
-Đang build: lát 0–1, 3 và 2 đã qua điểm dừng (S3-I1 đã sửa ở 6aea5dd). Kết luận toàn nhánh chờ review cuối sau Task 43.
+Đang build: lát 0–1, 3, 2 và 4 đã qua điểm dừng (S3-I1 đã sửa ở 6aea5dd). Kết luận toàn nhánh chờ review cuối sau Task 43.

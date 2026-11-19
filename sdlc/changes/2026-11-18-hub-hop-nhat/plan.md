@@ -800,8 +800,8 @@ Lát 4: dẫn agent tới hub
 
 Do controller chạy.
 
-- [ ] **Step 1: Review lát 4** bằng ai-native-sdlc:review trên khoảng commit Task 36–41; sửa finding Important trở lên.
-- [ ] **Step 2: Commit.** Run: `git add sdlc && git commit -m "sdlc(hub-hop-nhat): slice 4 checkpoint"`.
+- [x] **Step 1: Review lát 4** bằng ai-native-sdlc:review trên khoảng commit Task 36–41; sửa finding Important trở lên.
+- [x] **Step 2: Commit.** Run: `git add sdlc && git commit -m "sdlc(hub-hop-nhat): slice 4 checkpoint"`.
 
 ### Task 43: Đo cuối trên máy anh Hai (R40)
 
