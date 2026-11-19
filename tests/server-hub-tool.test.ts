@@ -257,3 +257,28 @@ describe("hub tool", () => {
     ]) expect(names).toContain(old);
   });
 });
+
+describe("hub tool fix round 1", () => {
+  test("hub mode note by a ba is 403, checked before the note is validated", async () => {
+    const ba2 = createUser(db, "ba2", "ba").token;
+    const r = await call("hub", { mode: "note", note: { junk: true } }, ba2);
+    expect(r.isError).toBe(true);
+    expect(r.data).toEqual({ error: 403, reason: "role ba không được phép" });
+  });
+
+  test("hub does not carry readOnlyHint true", async () => {
+    const tool = ((await rpc("tools/list")).result.tools as any[]).find((t) => t.name === "hub");
+    expect(tool.annotations.readOnlyHint).not.toBe(true);
+  });
+
+  test("the hints cut from tool descriptions live in field descriptions", async () => {
+    const tools = (await rpc("tools/list")).result.tools as any[];
+    const props = (n: string) => JSON.stringify(tools.find((t) => t.name === n).inputSchema);
+    expect(props("hub_submit")).toContain("from_candidate");
+    expect(props("hub_submit")).toContain("ứng viên");
+    expect(props("hub_submit")).toContain("key_exists");
+    expect(props("hub_submit")).toContain("convention");
+    expect(props("hub_search")).toContain("tối đa 20");
+    expect(props("hub_get")).toContain("đọc từ dòng");
+  });
+});

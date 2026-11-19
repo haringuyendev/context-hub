@@ -223,8 +223,8 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     {
       query: z.string(),
       project: z.string().optional().describe("trống = mọi project"),
-      kinds: z.array(z.enum(["doc", "feature", "symbol", "commit", "note", "file", "knowledge"])).optional(),
-      limit: z.number().int().positive().optional(),
+      kinds: z.array(z.enum(["doc", "feature", "symbol", "commit", "note", "file", "knowledge"])).optional().describe("thu hẹp loại kết quả; knowledge có status, kể cả đã nghỉ"),
+      limit: z.number().int().positive().optional().describe("tối đa 20"),
       branch,
       cursor: z.string().optional(),
     },
@@ -244,7 +244,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     {
       project,
       code: z.string(),
-      branch,
+      branch: z.string().optional().describe("nhánh đã đọc; other_branches trong kết quả là nhánh khác"),
       section: z.string().optional().describe("endpoints, handlers, services, entities, migrations, tests, reports, docs, commits; trống = tóm tắt"),
       cursor: z.string().optional(),
     },
@@ -269,7 +269,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     "Một class/hàm: vị trí, callers, callees, notes; reason \"ambiguous\" thì gọi lại bằng tên từ candidates.",
     {
       project,
-      name: z.string().describe("Container.Name"),
+      name: z.string().describe("Container.Name, hoặc tên đầy đủ (qualified) từ candidates"),
       branch,
       cursor: z.string().optional(),
     },
@@ -331,7 +331,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     {
       ref: z.string().optional(),
       source: sourceSchema.optional(),
-      from_line: z.number().int().min(1).optional(),
+      from_line: z.number().int().min(1).optional().describe("đọc từ dòng này"),
       cursor,
     },
     ({ ref, source, from_line, cursor: c }) => {
@@ -359,7 +359,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
   readTool(
     "hub_file",
     "Hub biết gì về file: ghi chú, tri thức, commit, tính năng. Gọi trước khi sửa file.",
-    { project, repo: z.string(), path: z.string(), cursor },
+    { project, repo: z.string(), path: z.string().describe("mục knowledge của file có dấu stale"), cursor },
     ({ project: p, repo, path, cursor: c }) => {
       const start = decodeCursor("hub_file", c);
       const result = fileHistory(db, p, repo, path);
@@ -385,6 +385,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     },
     (a) => {
       if (a.mode === "note" && a.note !== undefined) {
+        requireRole(user, "dev", "admin");
         const parsed = z.object(noteShape).safeParse(a.note);
         if (!parsed.success) throw new HttpError(422, "invalid_field:note");
         return hubTool(db, dataDir, user, { ...a, note: parsed.data });
@@ -433,11 +434,11 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
       branch: z.string().optional(),
       commit: z.string().optional(),
       text: z.string().optional(),
-      from_candidate: z.number().int().optional(),
+      from_candidate: z.number().int().optional().describe("kind knowledge: id ứng viên được nhận (accept)"),
       knowledge: z.object({
         repo: z.string().optional(),
-        key: z.string().optional().describe("trống = từ tiêu đề"),
-        kind: z.enum(["decision", "convention", "fact", "guide"]),
+        key: z.string().optional().describe("trống = từ tiêu đề; cùng key = phiên bản mới; lỗi key_exists thì đặt key rõ ràng"),
+        kind: z.enum(["decision", "convention", "fact", "guide"]).describe("decision, convention, fact hoặc guide"),
         title: z.string().describe("≤200 ký tự"),
         body: z.string().describe("≤2.000 ký tự"),
         refs: z.object({
