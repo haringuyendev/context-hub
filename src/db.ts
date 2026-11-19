@@ -206,20 +206,21 @@ CREATE VIRTUAL TABLE IF NOT EXISTS feature_search_fts USING fts5(text, ${FTS_TOK
  * rebuilt once (copying every row as it is); the column is added the same way as the others above.
  */
 function migrateKnowledge(db: Database): void {
-  const sql = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'knowledge'").get() as { sql: string } | null)?.sql ?? "";
-  if (sql !== "" && !sql.includes("'rejected'")) {
-    const cols = (db.query("PRAGMA table_info(knowledge)").all() as { name: string }[]).map((c) => c.name).join(", ");
-    const next = sql.replace("'superseded','retired'", "'superseded','retired','rejected'").replace(/CREATE TABLE\s+(IF NOT EXISTS\s+)?"?knowledge"?/, "CREATE TABLE knowledge_new");
-    db.transaction(() => {
+  // Everything is read after the write lock is taken, so two processes opening the same old file cannot both rebuild.
+  db.transaction(() => {
+    const sql = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'knowledge'").get() as { sql: string } | null)?.sql ?? "";
+    if (sql !== "" && !sql.includes("'rejected'")) {
+      const names = (db.query("PRAGMA table_info(knowledge)").all() as { name: string }[]).map((c) => c.name).join(", ");
+      const next = sql.replace("'superseded','retired'", "'superseded','retired','rejected'").replace(/CREATE TABLE\s+(IF NOT EXISTS\s+)?"?knowledge"?/, "CREATE TABLE knowledge_new");
       db.run("DROP TABLE IF EXISTS knowledge_new");
       db.run(next);
-      db.run(`INSERT INTO knowledge_new(${cols}) SELECT ${cols} FROM knowledge`);
+      db.run(`INSERT INTO knowledge_new(${names}) SELECT ${names} FROM knowledge`);
       db.run("DROP TABLE knowledge");
       db.run("ALTER TABLE knowledge_new RENAME TO knowledge");
-    }).immediate();
-  }
-  const cols = db.query("PRAGMA table_info(knowledge)").all() as { name: string }[];
-  if (!cols.some((c) => c.name === "source_session")) db.run("ALTER TABLE knowledge ADD COLUMN source_session INTEGER");
+    }
+    const cols = db.query("PRAGMA table_info(knowledge)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "source_session")) db.run("ALTER TABLE knowledge ADD COLUMN source_session INTEGER");
+  }).immediate();
 }
 
 export function openDb(path: string): Database {
@@ -227,6 +228,7 @@ export function openDb(path: string): Database {
   const db = new Database(path, { create: true });
   db.run("PRAGMA journal_mode=WAL");
   db.run("PRAGMA foreign_keys=ON");
+  db.run("PRAGMA busy_timeout=5000"); // another process opening or migrating the same file is waited for, not refused
   db.exec(SCHEMA);
   ensureGraphSchema(db);
   // DBs created before chunks.origin existed: CREATE TABLE IF NOT EXISTS left the old shape.

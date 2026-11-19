@@ -108,42 +108,46 @@ const evidenceLine = (e: Evidence): string => {
   return parts.join("; ");
 };
 
+/** The candidate `id` of project `project` (slug); one of another project is reported as missing. */
+function ownCandidate(db: Database, project: string, id: number): Candidate {
+  const c = getCandidate(db, id);
+  const p = db.query("SELECT id FROM projects WHERE slug = ?").get(project) as { id: number } | null;
+  if (!c || !p || c.project_id !== p.id) throw new HttpError(404, "candidate_not_found");
+  return c;
+}
+
 /**
- * Turns a pending candidate into a knowledge item (kind and title are the reviewer's) and returns its key. The item names the
- * session it came from and refs the edited files of the evidence. Role: dev or admin. Unless `extra.status` says otherwise
- * the item is active.
+ * Turns a pending candidate of `project` into a knowledge item (kind and title are the reviewer's) and returns its key. The
+ * item names the session it came from and refs the edited files of the evidence. Role: dev or admin. Unless `extra.status`
+ * says otherwise the item is active. The claim and the write share one transaction, so a refused write leaves the
+ * candidate pending (the payload file putKnowledge writes under dataDir is outside SQLite and is not rolled back).
  */
 export function acceptCandidate(
-  db: Database, dataDir: string, user: AuthUser, id: number, kind: KnowledgeKind, title: string, extra: AcceptExtra = {},
+  db: Database, dataDir: string, user: AuthUser, project: string, id: number, kind: KnowledgeKind, title: string, extra: AcceptExtra = {},
 ): string {
   requireRole(user, "dev", "admin");
-  const c = getCandidate(db, id);
-  if (!c) throw new HttpError(404, "candidate_not_found");
-  const claimed = db.query("UPDATE candidate SET state = 'accepted' WHERE id = ? AND state = 'pending'").run(id).changes;
-  if (claimed === 0) throw new HttpError(409, "candidate_not_pending");
-  try {
-    const project = db.query("SELECT slug FROM projects WHERE id = ?").get(c.project_id) as { slug: string } | null;
-    if (!project) throw new HttpError(404, "project_not_found");
+  return db.transaction(() => {
+    const c = ownCandidate(db, project, id);
+    if (db.query("UPDATE candidate SET state = 'accepted' WHERE id = ? AND state = 'pending'").run(id).changes === 0) {
+      throw new HttpError(409, "candidate_not_pending");
+    }
     const evidence = evidenceLine(c.evidence);
     const body = extra.body ?? (evidence ? `${c.text}\n\n${evidence}` : c.text).slice(0, 2000);
-    const known = listRepos(db, project.slug).some((r) => r.repo === c.repo);
+    const known = listRepos(db, project).some((r) => r.repo === c.repo);
     const files = [...new Set([...(extra.refs?.files ?? []), ...c.evidence.files])];
     const done = putKnowledge(db, dataDir, user, {
-      project: project.slug, ...(known ? { repo: c.repo } : {}), ...(extra.key ? { key: extra.key } : {}), kind, title, body,
+      project, ...(known ? { repo: c.repo } : {}), ...(extra.key ? { key: extra.key } : {}), kind, title, body,
       ...(extra.status ? { status: extra.status } : {}), ...(extra.agent ? { agent: extra.agent } : {}),
       refs: { files, features: extra.refs?.features, tickets: extra.refs?.tickets },
     }, { sourceSession: c.session_id });
     return done.key;
-  } catch (e) {
-    db.query("UPDATE candidate SET state = 'pending' WHERE id = ?").run(id); // a refused write leaves the candidate waiting
-    throw e;
-  }
+  }).immediate();
 }
 
-/** Marks a pending candidate rejected; nothing else is created. Role: dev or admin. */
-export function rejectCandidate(db: Database, user: AuthUser, id: number): void {
+/** Marks a pending candidate of `project` rejected; nothing else is created. Role: dev or admin. */
+export function rejectCandidate(db: Database, user: AuthUser, project: string, id: number): void {
   requireRole(user, "dev", "admin");
-  if (!getCandidate(db, id)) throw new HttpError(404, "candidate_not_found");
+  ownCandidate(db, project, id);
   if (db.query("UPDATE candidate SET state = 'rejected' WHERE id = ? AND state = 'pending'").run(id).changes === 0) {
     throw new HttpError(409, "candidate_not_pending");
   }

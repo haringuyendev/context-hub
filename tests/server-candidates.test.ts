@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUser, type AuthUser } from "../src/auth";
@@ -75,21 +75,21 @@ describe("reversal candidates", () => {
       rec({ kind: "conclusion", label: "agent", text: "Đã revert cách cache theo file." }),
     ]);
     const c = listCandidates(h.db, h.projectId)[0]!;
-    const key = acceptCandidate(h.db, h.dataDir, h.dev, c.id, "decision", "Không cache theo file");
+    const key = acceptCandidate(h.db, h.dataDir, h.dev, "syn", c.id, "decision", "Không cache theo file");
     const item = getKnowledge(h.db, "syn", undefined, key)!;
     expect(item.status).toBe("active");
     expect(item.refs.files).toEqual(["src/Cache.cs"]);
     const row = h.db.query("SELECT source_session FROM knowledge WHERE key = ?").get(key) as { source_session: number };
     expect(row.source_session).toBe(c.session_id);
     expect(listCandidates(h.db, h.projectId, "accepted")).toHaveLength(1);
-    expect(() => acceptCandidate(h.db, h.dataDir, h.dev, c.id, "decision", "Lần hai")).toThrow();
+    expect(() => acceptCandidate(h.db, h.dataDir, h.dev, "syn", c.id, "decision", "Lần hai")).toThrow();
   });
 
   test("rejecting a candidate creates nothing", () => {
     const h = setup();
     h.put([rec({ text: "bỏ cách này đi" })]);
     const c = listCandidates(h.db, h.projectId)[0]!;
-    rejectCandidate(h.db, h.dev, c.id);
+    rejectCandidate(h.db, h.dev, "syn", c.id);
     expect(listCandidates(h.db, h.projectId, "rejected")).toHaveLength(1);
     expect((h.db.query("SELECT count(*) AS n FROM knowledge").get() as { n: number }).n).toBe(0);
   });
@@ -130,8 +130,8 @@ describe("reversal candidates", () => {
     const h = setup();
     h.put([rec({ text: "rollback" })]);
     const c = listCandidates(h.db, h.projectId)[0]!;
-    expect(() => acceptCandidate(h.db, h.dataDir, h.ba, c.id, "fact", "x")).toThrow(/không được phép/);
-    expect(() => rejectCandidate(h.db, h.ba, c.id)).toThrow(/không được phép/);
+    expect(() => acceptCandidate(h.db, h.dataDir, h.ba, "syn", c.id, "fact", "x")).toThrow(/không được phép/);
+    expect(() => rejectCandidate(h.db, h.ba, "syn", c.id)).toThrow(/không được phép/);
     expect(listCandidates(h.db, h.projectId, "pending")).toHaveLength(1);
   });
 
@@ -163,6 +163,105 @@ describe("reversal candidates", () => {
       expect(getKnowledge(again, "p", undefined, "moi")!.status).toBe("rejected");
       again.close();
       openDb(path).close(); // a second open changes nothing
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("accept or reject on a candidate that is not pending is a 409", () => {
+    const h = setup();
+    h.put([rec({ text: "rollback" }), rec({ text: "bỏ cách này" })]);
+    const [a, b] = listCandidates(h.db, h.projectId);
+    rejectCandidate(h.db, h.dev, "syn", a!.id);
+    expect(() => rejectCandidate(h.db, h.dev, "syn", a!.id)).toThrow(expect.objectContaining({ status: 409 }));
+    expect(() => acceptCandidate(h.db, h.dataDir, h.dev, "syn", a!.id, "fact", "x")).toThrow(expect.objectContaining({ status: 409 }));
+    acceptCandidate(h.db, h.dataDir, h.dev, "syn", b!.id, "fact", "Hai");
+    expect(() => rejectCandidate(h.db, h.dev, "syn", b!.id)).toThrow(expect.objectContaining({ status: 409 }));
+    expect(() => acceptCandidate(h.db, h.dataDir, h.dev, "syn", b!.id, "fact", "Ba")).toThrow(expect.objectContaining({ status: 409 }));
+  });
+
+  test("a candidate of another project cannot be accepted or rejected through this project, by function or hub_submit", async () => {
+    const h = setup();
+    h.db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('other', 'O', 'main')");
+    h.put([rec({ text: "rollback" })]);
+    const c = listCandidates(h.db, h.projectId)[0]!;
+    expect(() => acceptCandidate(h.db, h.dataDir, h.dev, "other", c.id, "fact", "x")).toThrow(expect.objectContaining({ status: 404 }));
+    expect(() => rejectCandidate(h.db, h.dev, "other", c.id)).toThrow(expect.objectContaining({ status: 404 }));
+    const r = await h.call("hub_submit", { kind: "knowledge", project: "other", from_candidate: c.id, knowledge: { kind: "fact", title: "x", body: "y" } });
+    expect(r.isError).toBe(true);
+    expect(listCandidates(h.db, h.projectId, "pending")).toHaveLength(1);
+    expect((h.db.query("SELECT count(*) AS n FROM knowledge").get() as { n: number }).n).toBe(0);
+  });
+
+  test("a refused knowledge write leaves the candidate pending", () => {
+    const h = setup();
+    h.put([rec({ text: "rollback" })]);
+    const c = listCandidates(h.db, h.projectId)[0]!;
+    expect(() => acceptCandidate(h.db, h.dataDir, h.dev, "syn", c.id, "fact", "x".repeat(300))).toThrow(expect.objectContaining({ status: 422 }));
+    expect(listCandidates(h.db, h.projectId, "pending")).toHaveLength(1);
+    expect(acceptCandidate(h.db, h.dataDir, h.dev, "syn", c.id, "fact", "Ngắn")).toBe("ngan");
+  });
+});
+
+describe("admin candidate CLI", () => {
+  function cliHub() {
+    const dir = mkdtempSync(join(tmpdir(), "ctxhub-cand-cli-"));
+    const db = openDb(join(dir, "hub.sqlite"));
+    db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('syn', 'S', 'main')");
+    db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('other', 'O', 'main')");
+    createUser(db, "dev1", "dev");
+    createUser(db, "admin1", "admin");
+    createUser(db, "admin2", "admin");
+    createUser(db, "ba1", "ba");
+    const dev = db.query("SELECT id, name, role FROM users WHERE name = 'dev1'").get() as AuthUser;
+    ingestRecords(db, dev, {
+      agent: "claude-code", session: "s", project: "syn", repo: "synthetic", branch: "main", head: "a",
+      records: [rec({ text: "đã revert cách cache" }), rec({ text: "rollback nữa" })],
+    } as any);
+    db.close();
+    const cli = (...args: string[]) => {
+      const p = Bun.spawnSync(["bun", join(import.meta.dir, "..", "src", "admin.ts"), ...args], { env: { ...process.env, CTXHUB_DATA: dir }, cwd: dir });
+      return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
+    };
+    return { dir, cli };
+  }
+
+  test("list, accept and reject work and name the reviewer", () => {
+    const { dir, cli } = cliHub();
+    try {
+      const list = cli("candidate", "list", "syn", "--state", "pending");
+      expect(list.code).toBe(0);
+      expect(list.out).toContain("đã revert cách cache");
+      const ok = cli("candidate", "accept", "1", "--project", "syn", "--as", "admin2", "--kind", "decision", "--title", "Không cache theo file");
+      expect(ok.err).toBe("");
+      expect(ok.code).toBe(0);
+      expect(ok.out).toContain("admin2");
+      const no = cli("candidate", "reject", "2", "--project", "syn", "--as", "dev1");
+      expect(no.code).toBe(0);
+      const db = openDb(join(dir, "hub.sqlite"));
+      const row = db.query("SELECT k.agent, k.source_session, s.submitter_id, u.name FROM knowledge k JOIN submissions s ON s.id = k.submission_id JOIN users u ON u.id = s.submitter_id").get() as any;
+      expect(row.agent).toBe("admin-cli");
+      expect(row.name).toBe("admin2");
+      expect(row.source_session).toBe(1);
+      expect(listCandidates(db, 1, "pending")).toHaveLength(0);
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("--as and --project are required, ba and unknown users are refused, a candidate of another project is refused", () => {
+    const { dir, cli } = cliHub();
+    try {
+      expect(cli("candidate", "reject", "1", "--project", "syn").code).toBe(1);
+      expect(cli("candidate", "reject", "1", "--as", "admin1").code).toBe(1);
+      expect(cli("candidate", "reject", "1", "--project", "syn", "--as", "ba1").code).toBe(1);
+      expect(cli("candidate", "reject", "1", "--project", "syn", "--as", "nobody").code).toBe(1);
+      expect(cli("candidate", "accept", "1", "--project", "syn", "--as", "admin1", "--kind", "fact").code).toBe(1);
+      const cross = cli("candidate", "reject", "1", "--project", "other", "--as", "admin1");
+      expect(cross.code).toBe(1);
+      expect(cross.err).toContain("candidate_not_found");
+      expect(cli("candidate", "list", "syn", "--state", "pending").out).toContain("đã revert");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

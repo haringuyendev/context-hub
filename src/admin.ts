@@ -21,8 +21,8 @@ const USAGE = `hub-admin
   project add <slug> <name> --default-branch <b>
   repo list
   candidate list <project-slug> [--state pending|accepted|rejected]
-  candidate accept <id> --kind decision|convention|fact|guide --title <t>
-  candidate reject <id>
+  candidate accept <id> --project <slug> --as <user> --kind decision|convention|fact|guide --title <t>
+  candidate reject <id> --project <slug> --as <user>
   log scrub [--dry-run]
   init [--owner <name>] [--port <n>]
   backup <file>
@@ -36,7 +36,7 @@ function fail(msg: string): never {
 const { positionals, values } = parseArgs({
   args: Bun.argv.slice(2),
   allowPositionals: true,
-  options: { role: { type: "string" }, "default-branch": { type: "string" }, owner: { type: "string" }, port: { type: "string" }, kind: { type: "string" }, title: { type: "string" }, state: { type: "string" }, "dry-run": { type: "boolean" } },
+  options: { role: { type: "string" }, "default-branch": { type: "string" }, owner: { type: "string" }, port: { type: "string" }, kind: { type: "string" }, project: { type: "string" }, as: { type: "string" }, title: { type: "string" }, state: { type: "string" }, "dry-run": { type: "boolean" } },
 });
 
 const [group, action, ...rest] = positionals;
@@ -125,17 +125,22 @@ try {
     }
   } else if (group === "candidate" && (action === "accept" || action === "reject") && rest.length === 1) {
     if (!/^\d+$/.test(rest[0])) fail("id phải là số nguyên");
-    const admin = db.query("SELECT id, name, role FROM users WHERE role = admin AND revoked_at IS NULL ORDER BY id LIMIT 1").get() as AuthUser | null;
-    if (!admin) fail("chưa có user admin để ghi tên người duyệt");
+    const projectSlug = values.project;
+    if (!projectSlug) fail("thiếu --project <slug>");
+    if (!db.query("SELECT 1 FROM projects WHERE slug = ?").get(projectSlug)) fail(`project ${projectSlug} không tồn tại`);
+    const asName = values.as;
+    if (!asName) fail("thiếu --as <user> (admin hoặc dev đang duyệt)");
+    const actor = db.query("SELECT id, name, role FROM users WHERE name = ? AND role IN ('admin', 'dev') AND revoked_at IS NULL").get(asName) as AuthUser | null;
+    if (!actor) fail(`--as ${asName}: không phải admin hoặc dev còn hiệu lực`);
     if (action === "reject") {
-      rejectCandidate(db, admin, Number(rest[0]));
-      console.log(`ứng viên ${rest[0]} đã bị từ chối`);
+      rejectCandidate(db, actor, projectSlug, Number(rest[0]));
+      console.log(`ứng viên ${rest[0]} đã bị từ chối bởi ${actor.name}`);
     } else {
       const kind = values.kind;
       if (!kind || !(KNOWLEDGE_KINDS as readonly string[]).includes(kind)) fail("--kind phải là decision, convention, fact hoặc guide");
       if (!values.title) fail("thiếu --title <t>");
-      const key = acceptCandidate(db, dataDir, admin, Number(rest[0]), kind as KnowledgeKind, values.title);
-      console.log(`ứng viên ${rest[0]} thành mục tri thức ${key}`);
+      const key = acceptCandidate(db, dataDir, actor, projectSlug, Number(rest[0]), kind as KnowledgeKind, values.title, { agent: "admin-cli" });
+      console.log(`ứng viên ${rest[0]} thành mục tri thức ${key} (duyệt bởi ${actor.name})`);
     }
   } else if (group === "repo" && action === "list" && rest.length === 0) {
     for (const r of listRepos(db)) console.log([r.project, r.repo, r.origin, r.conventions, r.default_branch].join("\t"));

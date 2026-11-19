@@ -470,7 +470,7 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
       if (args.kind === "knowledge") {
         const item = requireField<Record<string, unknown>>(a, "knowledge");
         if (args.from_candidate !== undefined) {
-          const key = acceptCandidate(db, dataDir, user, args.from_candidate, item.kind as KnowledgeKind, item.title as string, {
+          const key = acceptCandidate(db, dataDir, user, args.project, args.from_candidate, item.kind as KnowledgeKind, item.title as string, {
             body: item.body as string, key: item.key as string | undefined, status: item.status as "active" | "retired" | "rejected" | undefined,
             refs: item.refs as Partial<KnowledgeRefs> | undefined, agent: item.agent as string | undefined,
           });
