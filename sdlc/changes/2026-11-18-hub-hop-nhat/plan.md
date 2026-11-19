@@ -591,11 +591,11 @@ Lát 2: sổ phiên và gói chuyển giao
 - Produces: `type RecordKind = "user" | "conclusion" | "command" | "edit" | "compaction"`; `type SourceLabel = "human" | "agent" | "tool" | "repo-note"`; `type SessionRecord = { kind: RecordKind; label: SourceLabel; text?: string; file?: string; line?: number; end_line?: number; exit_code?: number; at: string }`; `MAX_RECORD_CHARS = 2000`; `toRecord(kind: RecordKind, raw: Partial<SessionRecord>): SessionRecord | null` (cắt văn bản quá 2.000 ký tự, thêm `…[cắt]`; trả `null` cho đường dẫn nhạy cảm `.env*`, `*.pem`, `*.key`, `*.pfx`, `id_rsa*`, và cho lệnh đọc các file đó); `appendRecords(ctx: RepoContext, sessionId: string, recs: SessionRecord[]): void`. Bản ghi `edit` chỉ mang file và khoảng dòng, không mang nội dung sửa. Bản ghi `conclusion` là đoạn cuối của lượt trả lời cuối, đọc từ transcript ở sự kiện Stop. Phiên ở thư mục không ghi danh: không ghi gì.
 - Adapter thêm `command?(input): { command: string; exit_code?: number } | null`, `conclusion?(input): string | null`, `compaction?(input): string | null`; agent không có trường đó thì trả `null`.
 
-- [ ] **Step 1: Viết test thất bại** (dùng `tests/plugin-hook-harness.ts`): `a user prompt becomes a human record`; `a Bash call becomes a command record with its exit code`; `an Edit becomes an edit record with file and line range and no content`; `the last paragraph of the final answer becomes a conclusion record at Stop`; `a compaction summary becomes a compaction record`; `text over 2000 characters is cut and marked`; `reading .env or a key file records nothing`; `an unenrolled folder records nothing`; `Codex and Antigravity payloads produce the same records where they carry the fields`.
-- [ ] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-session-log.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Viết code và sửa matcher của ba agent.** Không đổi hành vi hiện có của gợi ý file và khối trạng thái.
-- [ ] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit && bun test tests/plugin-latency.test.ts`. Expected: PASS.
-- [ ] **Step 5: Commit.** Run: `git add plugin codex antigravity tests && git commit -m "feat(plugin): typed session records in the journal"`.
+- [x] **Step 1: Viết test thất bại** (dùng `tests/plugin-hook-harness.ts`): `a user prompt becomes a human record`; `a Bash call becomes a command record with its exit code`; `an Edit becomes an edit record with file and line range and no content`; `the last paragraph of the final answer becomes a conclusion record at Stop`; `a compaction summary becomes a compaction record`; `text over 2000 characters is cut and marked`; `reading .env or a key file records nothing`; `an unenrolled folder records nothing`; `Codex and Antigravity payloads produce the same records where they carry the fields`.
+- [x] **Step 2: Chạy, thấy thất bại.** Run: `bun test tests/plugin-session-log.test.ts`. Expected: FAIL.
+- [x] **Step 3: Viết code và sửa matcher của ba agent.** Không đổi hành vi hiện có của gợi ý file và khối trạng thái.
+- [x] **Step 4: Chạy, thấy pass.** Run: `bun test && bunx tsc --noEmit && bun test tests/plugin-latency.test.ts`. Expected: PASS.
+- [x] **Step 5: Commit.** Run: `git add plugin codex antigravity tests && git commit -m "feat(plugin): typed session records in the journal"`.
 
 ### Task 30: Gửi bản ghi lên hub và lưu trữ
 
