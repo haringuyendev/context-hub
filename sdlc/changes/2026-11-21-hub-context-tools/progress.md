@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 3 (hub_exec) chờ suite; rồi Task 4–11
+next: ai-native-sdlc:build — Task 4 (hub_batch) đang chạy; sau đó vòng sửa 1 Task 3 (AGENTS.md còn nói danh sách trắng); rồi Task 5–11
 blocked_by:
 test_lock: false
 approvals:
@@ -28,3 +28,4 @@ Viết plan.md 11 task (Task 11 đo thật cần Hai). Hai duyệt, subagent-dri
 - Task 1 complete (cc1dae2: kho v2 — kind, usage_local, current_session, purge, stats; review sạch).
 - Task 2 (chạy script) đang chạy. Rủi ro: chưa có.
 - 2026-11-21: Task 2 complete (9e3f18b: runScript shell/js/ts, buildExcerpt; review sạch). Task 3 đang chạy suite.
+- 2026-11-21: Task 3 code 3606002 (hub_exec thay hub_run, suite 1296/0); review cần sửa: AGENTS.md mô tả sai an toàn của hub_exec + 3 sửa nhỏ. Task 4 đang chạy.
