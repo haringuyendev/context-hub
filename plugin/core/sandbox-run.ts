@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { resolve } from "node:path";
 import type { OutputStore } from "./output-store.ts";
 import { isSensitiveCommand, isSensitivePath } from "./session-log.ts";
@@ -67,14 +67,26 @@ async function runCommand(command: string, cwd: string, timeoutMs: number, maxBy
   closed = true;
   for (const st of [proc.stdout, proc.stderr]) { try { void (st as ReadableStream<Uint8Array>).cancel().catch(() => {}); } catch {} }
   let text = parts.join("");
-  if (capped) text += "\n…[dừng: output vượt 50 MB]";
+  if (capped) text += CAP_MARKER;
   return { text, code: timedOut ? 124 : exit };
 }
 
-function readTextFile(cwd: string, path: string): string {
-  const buf = readFileSync(resolve(cwd, path));
-  if (buf.subarray(0, 512).includes(0)) throw new Error("file nhị phân: dùng Read");
-  return buf.toString("utf8");
+const CAP_MARKER = "\n…[dừng: output vượt 50 MB]";
+
+function readTextFile(cwd: string, path: string, maxBytes: number): string {
+  const fd = openSync(resolve(cwd, path), "r");
+  try {
+    const size = fstatSync(fd).size;
+    const buf = Buffer.alloc(Math.min(size, maxBytes));
+    let got = 0;
+    while (got < buf.length) {
+      const n = readSync(fd, buf, got, buf.length - got, got);
+      if (n === 0) break;
+      got += n;
+    }
+    if (buf.subarray(0, 512).includes(0)) throw new Error("file nhị phân: dùng Read");
+    return buf.subarray(0, got).toString("utf8") + (size > maxBytes ? CAP_MARKER : "");
+  } finally { closeSync(fd); }
 }
 
 const tokens = (q: string) => q.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length > 1);
@@ -118,7 +130,7 @@ export async function runInSandbox(o: RunOptions): Promise<RunReply> {
     text = r.text;
     exit_code = r.code;
   } else {
-    text = readTextFile(o.cwd, o.path!);
+    text = readTextFile(o.cwd, o.path!, o.maxOutputBytes ?? MAX_OUTPUT_BYTES);
     exit_code = 0;
   }
 

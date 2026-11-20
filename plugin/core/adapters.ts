@@ -167,7 +167,9 @@ const claudeCode: AgentAdapter = {
   deny: (reason) => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }),
   // only an MCP tool's output can be replaced (docs/hook-contract.md row 11)
   withOutput(context, output) {
-    const body = context ? JSON.parse(context) : { hookSpecificOutput: { hookEventName: "PostToolUse" } };
+    let body: any;
+    try { body = context ? JSON.parse(context) : null; } catch { body = null; } // an unreadable context is dropped, the replacement still goes out
+    if (!body?.hookSpecificOutput) body = { hookSpecificOutput: { hookEventName: "PostToolUse" } };
     body.hookSpecificOutput.updatedMCPToolOutput = output;
     return JSON.stringify(body);
   },

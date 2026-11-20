@@ -29,6 +29,15 @@ const records = (): string => {
 };
 
 describe("sandbox hooks", () => {
+  test("a build command under a Bash ask rule gets no deny from the hook", async () => {
+    mkdirSync(join(home, ".claude"), { recursive: true });
+    writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ permissions: { ask: ["Bash(bun test:*)"] } }));
+    try {
+      expect((await run(pre("bun test"))).trim()).toBe("");
+      expect(JSON.parse(await run(pre("bunx tsc --noEmit"))).hookSpecificOutput.permissionDecision).toBe("deny");
+    } finally { rmSync(join(home, ".claude"), { recursive: true, force: true }); }
+  });
+
   test("PreToolUse on bun test returns a deny naming hub_run", async () => {
     const out = JSON.parse(await run(pre("bun test")));
     expect(out.hookSpecificOutput.hookEventName).toBe("PreToolUse");

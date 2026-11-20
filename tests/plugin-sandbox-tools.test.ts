@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { LOCAL_TOOLS } from "../plugin/core/local-tools";
@@ -19,7 +19,8 @@ let bridges: B[];
 function startBridge(serverUrl: string): B {
   writeFileSync(join(cfg, "config.json"), JSON.stringify({ server_url: serverUrl, mode: "remote", install_dir: ROOT }));
   writeFileSync(join(cfg, "token"), "tok-test");
-  const env: Record<string, string> = { ...(process.env as Record<string, string>), CTXHUB_CONFIG_DIR: cfg };
+  const env: Record<string, string> = { ...(process.env as Record<string, string>), CTXHUB_CONFIG_DIR: cfg, HOME: join(cfg, "home") }; // never the real ~/.claude
+  mkdirSync(join(cfg, "home", ".claude"), { recursive: true });
   delete env.CTXHUB_TOKEN;
   const proc = Bun.spawn(["bun", BRIDGE], { cwd: work, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   const reader = proc.stdout.getReader();
@@ -139,5 +140,43 @@ describe("bridge local tools", () => {
     const r = await call(b, "hub_run", { command: "echo hi" });
     expect(r.result.isError).toBe(true);
     expect((await listTools(b)).length).toBeGreaterThan(0); // still alive
+  });
+});
+
+describe("hub_run cwd and Bash rules", () => {
+  test("cwd runs the command there and resolves a relative path against it", async () => {
+    const sub = join(work, "sub");
+    mkdirSync(sub);
+    writeFileSync(join(sub, "note.txt"), "marker-in-sub\n");
+    const b = withHub();
+    const pwd = await call(b, "hub_run", { command: "pwd", cwd: sub });
+    expect(pwd.result.content[0].text).toContain(realpathSync(sub));
+    const file = await call(b, "hub_run", { path: "note.txt", cwd: sub });
+    expect(file.result.content[0].text).toContain("marker-in-sub");
+  });
+
+  test("a missing or non-directory cwd is an error", async () => {
+    writeFileSync(join(work, "f.txt"), "x");
+    const b = withHub();
+    for (const cwd of [join(work, "nope"), join(work, "f.txt")]) {
+      const r = await call(b, "hub_run", { command: "pwd", cwd });
+      expect(r.result.isError).toBe(true);
+      expect(r.result.content[0].text).toContain("cwd");
+    }
+  });
+
+  test("hub_run refuses a command under a deny or ask Bash rule and runs an unmatched one", async () => {
+    mkdirSync(join(cfg, "home", ".claude"), { recursive: true });
+    writeFileSync(join(cfg, "home", ".claude", "settings.json"), JSON.stringify({ permissions: { deny: ["Bash(rm:*)"], ask: ["Bash(echo ask-me:*)"] } }));
+    const b = withHub();
+    const d = await call(b, "hub_run", { command: "echo x && rm -rf nothing" });
+    expect(d.result.isError).toBe(true);
+    expect(d.result.content[0].text).toContain("từ chối");
+    const a = await call(b, "hub_run", { command: "echo ask-me now" });
+    expect(a.result.isError).toBe(true);
+    expect(a.result.content[0].text).toContain("CTXHUB_RAW=1");
+    const ok = await call(b, "hub_run", { command: "echo fine-to-run" });
+    expect(ok.result.isError).toBeUndefined();
+    expect(ok.result.content[0].text).toContain("fine-to-run");
   });
 });

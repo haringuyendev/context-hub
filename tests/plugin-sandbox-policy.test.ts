@@ -7,8 +7,10 @@ import { decidePre, FIND_TOOL, RUN_TOOL, READ_BLOCK_BYTES } from "../plugin/core
 let cwd = "";
 let bigLog = "", smallFile = "", bigTs = "", bigPng = "", bigBinary = "";
 
+const realHome = process.env.HOME;
 beforeAll(() => {
   cwd = mkdtempSync(join(tmpdir(), "ctxhub-policy-"));
+  process.env.HOME = join(cwd, "home"); // never the real ~/.claude/settings.json
   const text = "line of log text\n".repeat(1200);
   bigLog = join(cwd, "big.log"); writeFileSync(bigLog, text);
   smallFile = join(cwd, "small.txt"); writeFileSync(smallFile, "tiny\n");
@@ -81,4 +83,12 @@ test("fix round 1: replacement carries the whole original command", () => {
 test("fix round 1: informational flags let build tools run", () => {
   for (const command of ["tsc --version", "bun test --help", "mvn -v", "gradle --version"]) expect([command, decidePre("Bash", { command }, cwd)]).toEqual([command, null]);
   expect(decidePre("Bash", { command: "bun test" }, cwd)?.kind).toBe("build");
+});
+
+test("reason carries the hook's cwd in the replacement call and stays within 600 bytes", () => {
+  for (const [tool, input] of [["Bash", { command: "bun test" }], ["WebFetch", { url: "https://a.b/c" }]] as const) {
+    const r = decidePre(tool, input, cwd)!;
+    expect(r.reason).toContain(`"cwd":${JSON.stringify(cwd)}`);
+    expect(Buffer.byteLength(r.reason)).toBeLessThanOrEqual(600);
+  }
 });

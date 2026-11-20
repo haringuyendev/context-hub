@@ -1,6 +1,7 @@
 // Pre-tool decision for the output sandbox: pure, fast (statSync + 512 bytes), and on any doubt returns null (let it run).
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { extname, isAbsolute, resolve } from "node:path";
+import { bashRuleFor } from "./bash-rules";
 import { isRaw } from "./sandbox-config";
 
 export const READ_BLOCK_BYTES = 16_384;
@@ -17,13 +18,13 @@ const BUILD = /^(bun (test|run (test|build))|npm (test|run (test|build))|pnpm (t
 const INFO_FLAGS = new Set(["--version", "-v", "--help", "-h"]);
 const LIMITER_VERBS = new Set(["head", "tail", "grep", "wc", "rg"]);
 
-function reasonFor(why: string, args: Record<string, string>): string | null {
-  const reason = `${why}\nGọi thay: ${RUN_TOOL}(${JSON.stringify({ ...args, intent: "<điều cần tìm>" })})\nCần xem đầy đủ: thêm tiền tố CTXHUB_RAW=1`;
+function reasonFor(why: string, args: Record<string, string>, cwd: string): string | null {
+  const reason = `${why}\nGọi thay: ${RUN_TOOL}(${JSON.stringify({ ...args, cwd, intent: "<điều cần tìm>" })})\nCần xem đầy đủ: thêm tiền tố CTXHUB_RAW=1`;
   return Buffer.byteLength(reason) <= MAX_REASON_BYTES ? reason : null;
 }
 
-function decision(kind: Kind, why: string, args: Record<string, string>): Decision {
-  const reason = reasonFor(why, args);
+function decision(kind: Kind, why: string, args: Record<string, string>, cwd: string): Decision {
+  const reason = reasonFor(why, args, cwd);
   return reason ? { kind, reason } : null;
 }
 
@@ -120,7 +121,8 @@ function decideBash(command: string, cwd: string): Decision {
     const hit = classify(parts[i], cwd, command);
     if (!hit) continue;
     if (redirectsToFile(parts[i]) || parts.slice(i + 1).some(limits)) return null;
-    return decision(hit.kind, hit.why, hit.args);
+    if (bashRuleFor(command, cwd)) return null; // under the user's Bash deny/ask rule: Claude Code decides, no redirect around it
+    return decision(hit.kind, hit.why, hit.args, cwd);
   }
   return null;
 }
@@ -133,20 +135,20 @@ function decideRead(input: any, cwd: string): Decision {
   if (SKIP_EXT.has(ext) || SOURCE_EXT.has(ext)) return null;
   const abs = bigFile(file, cwd);
   if (!abs || hasNul(abs)) return null;
-  return decision("read", "File này lớn hơn 16 KB, đọc cả file sẽ tràn ngữ cảnh.", { path: abs });
+  return decision("read", "File này lớn hơn 16 KB, đọc cả file sẽ tràn ngữ cảnh.", { path: abs }, cwd);
 }
 
-function decideFetch(input: any): Decision {
+function decideFetch(input: any, cwd: string): Decision {
   const url = input?.url;
   if (typeof url !== "string" || !url) return null;
   const snippet = `console.log(await (await fetch(${JSON.stringify(url)})).text())`;
   const command = `bun -e '${snippet.replace(/'/g, `'\\''`)}'`;
-  return decision("fetch", "Trang web có thể rất dài.", { command });
+  return decision("fetch", "Trang web có thể rất dài.", { command }, cwd);
 }
 
 export function decidePre(tool: string, input: any, cwd: string): Decision {
   try {
-    if (tool === "WebFetch") return decideFetch(input);
+    if (tool === "WebFetch") return decideFetch(input, cwd);
     if (tool === "Bash") return typeof input?.command === "string" ? decideBash(input.command, cwd) : null;
     if (tool === "Read") return decideRead(input, cwd);
     return null;

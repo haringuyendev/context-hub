@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
+import { resolve } from "node:path";
+import { bashRuleFor } from "./bash-rules.ts";
 import { readConfig, readToken } from "./config.ts";
 import { openStore, type OutputStore } from "./output-store.ts";
 import { runInSandbox } from "./sandbox-run.ts";
@@ -18,6 +21,7 @@ export const LOCAL_TOOLS: { name: "hub_run" | "hub_find_output"; description: st
         command: { type: "string", description: "Lệnh shell cần chạy" },
         path: { type: "string", description: "File cần đọc thay vì chạy lệnh" },
         intent: { type: "string", description: "Điều cần tìm trong output" },
+        cwd: { type: "string", description: "Thư mục chạy lệnh (và gốc của path tương đối); mặc định là thư mục khởi động" },
       },
     },
   },
@@ -71,16 +75,30 @@ export function reportUsage(tool: string, served: number, source: number): void 
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
-export async function callLocalTool(name: string, args: unknown, ctx: { cwd: string; session: string }): Promise<ToolResult> {
+export async function callLocalTool(name: string, args: unknown, ctx: { cwd: string; session: string; replyLimit?: number }): Promise<ToolResult> {
   const a = (args !== null && typeof args === "object" ? args : {}) as Record<string, unknown>;
   const s = getStore();
   if (!s) return fail("không mở được kho output cục bộ");
 
   if (name === "hub_run") {
+    let cwd = ctx.cwd;
+    if (a.cwd !== undefined && a.cwd !== "") {
+      const asked = str(a.cwd) !== undefined ? resolve(ctx.cwd, str(a.cwd)!) : "";
+      try { if (!asked || !statSync(asked).isDirectory()) throw new Error("not a directory"); } catch { return fail("cwd không tồn tại hoặc không phải thư mục"); }
+      cwd = asked;
+    }
+    const command = str(a.command);
+    if (command) { // the user's Bash deny/ask rules still hold: hub_run is pre-approved, so it checks them itself and never runs such a command
+      const rule = bashRuleFor(command, cwd);
+      if (rule === "deny") return fail("từ chối: lệnh bị cấm bởi luật Bash trong settings");
+      if (rule === "ask") return fail("lệnh cần anh xác nhận: chạy bằng Bash (thêm tiền tố CTXHUB_RAW=1) để Claude Code hỏi");
+    }
     try {
-      const reply = await runInSandbox({ store: s, session: ctx.session, cwd: ctx.cwd, command: str(a.command), path: str(a.path), intent: str(a.intent) });
+      const reply = await runInSandbox({ store: s, session: ctx.session, cwd, command, path: str(a.path), intent: str(a.intent) });
       const text = JSON.stringify(reply);
-      if (byteLen(text) > REPLY_LIMIT) return fail("kết quả vượt giới hạn trả lời");
+      if (byteLen(text) > (ctx.replyLimit ?? REPLY_LIMIT)) {
+        return fail(reply.id ? `kết quả vượt giới hạn trả lời; output đã cất, id: ${reply.id}. Tìm bằng hub_find_output({"q":"…","id":"${reply.id}"})` : "kết quả vượt giới hạn trả lời");
+      }
       reportUsage("hub_run", byteLen(text), reply.bytes);
       return ok(text);
     } catch (e) {

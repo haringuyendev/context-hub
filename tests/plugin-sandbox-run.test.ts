@@ -119,3 +119,11 @@ test("the full command is passed to the store as the label (masking happens ther
   await runInSandbox({ store: spy, session: "s", cwd, command: cmd });
   expect(seen).toBe(cmd);
 });
+
+test("reading a file stops at the byte cap and appends the stop marker", async () => {
+  writeFileSync(join(cwd, "big.log"), "x".repeat(50) + "\n" + "tail-line-after-cap\n");
+  const r = await runInSandbox({ store, session: "s", cwd, path: "big.log", maxOutputBytes: 30 });
+  expect(r.bytes).toBeLessThan(80);
+  expect(r.excerpt).toContain("…[dừng: output vượt 50 MB]");
+  expect(r.excerpt).not.toContain("tail-line-after-cap");
+});
