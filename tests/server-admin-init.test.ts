@@ -7,6 +7,7 @@ import * as policy from "../plugin/core/sandbox-policy";
 
 const dir = mkdtempSync(join(tmpdir(), "admin-init-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const STALE_RUN_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_run"; // what a 0.3.0-era init may have left in settings
 const readJson = (p: string) => JSON.parse(readFileSync(p, "utf8"));
 
 describe("allowRunTool", () => {
@@ -42,11 +43,11 @@ describe("allowRunTool", () => {
     expect(readJson(p).permissions.allow).toEqual([FIND_TOOL]);
   });
 
-  test("a hub_exec already allowed by an earlier init is left alone, not removed or duplicated", () => {
+  test("a stale hub_run entry from 0.3.0-era settings is left alone, not removed or duplicated", () => {
     const p = join(dir, "old.json");
-    writeFileSync(p, JSON.stringify({ permissions: { allow: [EXEC_TOOL] } }));
+    writeFileSync(p, JSON.stringify({ permissions: { allow: [STALE_RUN_TOOL] } }));
     expect(allowRunTool(p)).toBe("added");
-    expect(readJson(p).permissions.allow).toEqual([EXEC_TOOL, FIND_TOOL]);
+    expect(readJson(p).permissions.allow).toEqual([STALE_RUN_TOOL, FIND_TOOL]);
     expect(allowRunTool(p)).toBe("present");
   });
 

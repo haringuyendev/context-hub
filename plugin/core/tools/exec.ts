@@ -73,7 +73,7 @@ export async function execTool(args: ExecArgs, ctx: ToolCtx): Promise<ToolResult
     let reply = small;
     if (bytes > limit || size(small) > limit) {
       const put = await s.put({ session: ctx.session, label: code, text: r.output, kind: "exec" });
-      const intent = args.intent?.trim() ?? "";
+      const intent = str(args.intent)?.trim() ?? "";
       const base: Reply = { exit_code: r.exit_code, bytes, stored: put !== null, excerpt: "" };
       if (put) {
         base.id = put.id;

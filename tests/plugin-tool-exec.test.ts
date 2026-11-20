@@ -159,6 +159,15 @@ describe("hub_exec", () => {
     expect(JSON.parse(text(r)).excerpt).toBe("ok\n");
   });
 
+  test("a non-string intent gets a normal reply", async () => {
+    const r = await call(startBridge(), "hub_exec", { language: "shell", code: "echo ok", intent: 5 });
+    expect(r.result.isError).toBeUndefined();
+    expect(JSON.parse(text(r)).excerpt).toBe("ok\n");
+    const big = await call(startBridge(), "hub_exec", { language: "shell", code: "seq 1 20000", intent: 5 });
+    expect(big.result.isError).toBeUndefined();
+    expect(JSON.parse(text(big)).stored).toBe(true);
+  });
+
   test("a timeout reports exit code 124", async () => {
     const r = JSON.parse(text(await call(startBridge(), "hub_exec", { language: "shell", code: "sleep 30", timeout_ms: 300 })));
     expect(r.exit_code).toBe(124);

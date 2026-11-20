@@ -212,6 +212,12 @@ describe("hub_exec cwd and Bash rules", () => {
     expect(r.result.isError).toBeUndefined();
   });
 
+  test("a shell snippet that names a secret file is refused by the secret rule", async () => {
+    const r = await call(withHub(), "hub_exec", { language: "shell", code: "cat ~/.ssh/id_rsa" });
+    expect(r.result.isError).toBe(true);
+    expect(r.result.content[0].text).toBe("từ chối: file chứa secret");
+  });
+
   test("a cwd outside the project dir is refused", async () => {
     const outside = mkdtempSync(join(tmpdir(), "ctxhub-outside-"));
     try {
