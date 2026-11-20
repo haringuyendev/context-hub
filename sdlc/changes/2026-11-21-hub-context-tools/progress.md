@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:worktree → build
+next: ai-native-sdlc:build — Task 2 đang chạy; rồi Task 3–11
 blocked_by:
 test_lock: false
 approvals:
@@ -23,3 +23,7 @@ Viết spec.md R1–R16: hub_exec thay hub_run, hub_batch, hub_index + hub_fetch
 ### 2026-11-21 — Hai + Claude (plan)
 Viết plan.md 11 task (Task 11 đo thật cần Hai). Hai duyệt, subagent-driven (implementer Sonnet).
 - 2026-11-21: worktree .claude/worktrees/hub-context-tools, nhánh change/hub-context-tools; baseline 1274 pass/0 fail.
+
+### 2026-11-21 — Hai + Claude (build)
+- Task 1 complete (cc1dae2: kho v2 — kind, usage_local, current_session, purge, stats; review sạch).
+- Task 2 (chạy script) đang chạy. Rủi ro: chưa có.

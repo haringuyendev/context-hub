@@ -75,7 +75,7 @@
   - `purge(scope: { session: string } | { label: string } | { all: true }): { removed: number }` — không đụng `usage_local`
   - `stats(): { outputs: number; bytes: number; byKind: Record<string, number> }`
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("a 0.3.0 store without kind opens, upgrades and old rows stay searchable", async () => { /* create old schema by hand, insert a row */ expect(openStore(dir).find("legacy").hits.length).toBe(1); });
@@ -87,10 +87,10 @@ test("current session per repo", () => { s.setCurrentSession("/r", "s1"); s.setC
 test("purge by session, by label, all", async () => { /* put session a (2), b (1, label L) */ expect(s.purge({ session: "a" }).removed).toBe(2); expect(s.purge({ label: "L" }).removed).toBe(1); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-store-v2.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết thay đổi trong `output-store.ts`** (nâng cấp lược đồ bằng `PRAGMA table_info` rồi `ALTER TABLE outputs ADD COLUMN kind TEXT DEFAULT 'exec'`)
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-store-v2.test.ts tests/plugin-sandbox-store.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin/core/output-store.ts tests/plugin-store-v2.test.ts && git commit -m "feat(plugin): output store v2"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-store-v2.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết thay đổi trong `output-store.ts`** (nâng cấp lược đồ bằng `PRAGMA table_info` rồi `ALTER TABLE outputs ADD COLUMN kind TEXT DEFAULT 'exec'`)
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-store-v2.test.ts tests/plugin-sandbox-store.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin/core/output-store.ts tests/plugin-store-v2.test.ts && git commit -m "feat(plugin): output store v2"` — Expected: một commit
 
 ### Task 2: Chạy script
 
