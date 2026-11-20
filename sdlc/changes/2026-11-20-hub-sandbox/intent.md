@@ -9,16 +9,16 @@ Author: Hai (chủ repo). Status: draft. Source: idea.
 ## Proposed outcome
 - Context Hub tự làm được việc của context-mode: lệnh hay đọc file ra output lớn được chạy trong hộp cách ly, toàn bộ output cất vào kho cục bộ, agent chỉ nhận phần cần, và tìm lại được phần còn lại sau mà không chạy lại.
 - Anh Hai tắt được context-mode mà không tốn ngữ cảnh hơn.
+- Lần này chỉ làm cho Claude Code (anh Hai, 2026-11-20: "Làm cho Claude code trước thôi!"). Codex và Antigravity để change sau.
 - Hook chặn lệnh như context-mode (anh Hai chọn 2026-11-20: "Chặn như context-mode"): lệnh shell hay đọc file có thể ra output lớn bị chặn và chỉ sang tool cách ly.
 
 Giả định của Claude (chưa phải lời anh Hai):
 - "Thành công" đo bằng bộ đo `bench/` có sẵn: cấu hình chỉ hub (bản mới) không tốn hơn cấu hình hub + context-mode hiện tại, trên cùng bộ câu.
-- Làm cho Claude Code trước; Codex và Antigravity theo khả năng hook của từng agent.
 
 ## Affected users and systems
 - Người dùng: anh Hai, trên máy của mình.
-- Agent: Claude Code, Codex CLI, Antigravity.
-- Hệ thống: plugin `plugin/` (hook, cầu nối MCP), server Context Hub (`src/`), gói `codex/`, `antigravity/`.
+- Agent: Claude Code. Codex và Antigravity ngoài phạm vi lần này.
+- Hệ thống: plugin `plugin/` (hook, cầu nối MCP), server Context Hub (`src/`).
 
 ## Current system
 - Hub v0.2.0 (master, 2026-11-20): mọi tool đọc trả tối đa 4.096 byte (`get`/`recall` 8.192), lật trang bằng `more` (`src/reply.ts`); không đụng tới output của các lệnh khác.
@@ -36,5 +36,4 @@ Giả định của Claude (chưa phải lời anh Hai):
 ## Open questions
 - Kho output nằm ở máy dev (cục bộ) hay gửi lên server hub?
 - Chặn những lệnh nào: mọi Bash/Read/Grep có thể ra output lớn, hay theo ngưỡng kích thước?
-- Codex và Antigravity có cơ chế hook chặn tương đương không; nếu không thì làm gì?
 - Có cần công tắc tắt chặn theo repo hoặc theo phiên không?
