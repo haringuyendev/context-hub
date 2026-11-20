@@ -7,7 +7,7 @@ import { createUser, rotateToken } from "./auth";
 import { openDb } from "./db";
 
 /** What the plugin reads from `<config dir>/config.json`; tests/local-backup.test.ts fails when it drifts from plugin/core/config.ts. */
-export type HubConfig = { server_url: string; mode: "local" | "remote"; data_dir?: string; install_dir: string };
+export type HubConfig = { server_url: string; mode: "local" | "remote"; data_dir?: string; install_dir: string; fetch_allow?: string[] };
 
 const DEFAULT_PORT = 7777;
 const DB_FILE = "hub.sqlite";

@@ -101,7 +101,7 @@ describe("bridge local tools", () => {
     const init = await b.rpc("initialize", { protocolVersion: "2025-03-26", capabilities: {} });
     expect(init.result.serverInfo.name).toBe("context-hub");
     expect(init.result.protocolVersion).toBe("2025-03-26");
-    expect((await listTools(b)).map((t) => t.name)).toEqual(["hub_exec", "hub_batch", "hub_find_output"]);
+    expect((await listTools(b)).map((t) => t.name)).toEqual(["hub_exec", "hub_batch", "hub_index", "hub_fetch", "hub_find_output"]);
   });
 
   test("hub_exec call is served locally and never reaches the hub", async () => {

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export type HubConfig = { server_url: string; mode: "local" | "remote"; data_dir?: string; install_dir: string };
+export type HubConfig = { server_url: string; mode: "local" | "remote"; data_dir?: string; install_dir: string; fetch_allow?: string[] };
 
 export function configDir(): string {
   return process.env.CTXHUB_CONFIG_DIR || join(homedir(), ".config", "ctxhub");
@@ -19,6 +19,7 @@ export function readConfig(): HubConfig | null {
       install_dir: typeof raw.install_dir === "string" ? raw.install_dir : "",
     };
     if (typeof raw.data_dir === "string") cfg.data_dir = raw.data_dir;
+    if (Array.isArray(raw.fetch_allow)) cfg.fetch_allow = raw.fetch_allow.filter((h: unknown): h is string => typeof h === "string" && h.trim() !== "").map((h: string) => h.trim().toLowerCase());
     return cfg;
   } catch {
     return null;

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { openStore, type OutputStore } from "./output-store.ts";
 import { batchTool, type BatchArgs } from "./tools/batch.ts";
 import { execTool, type ExecArgs } from "./tools/exec.ts";
+import { fetchTool } from "./tools/fetch.ts";
+import { indexTool, type IndexArgs } from "./tools/index.ts";
 import { byteLen, fail, ok, str, type ToolResult } from "./tools/result.ts";
 import { reportUsage } from "./usage.ts";
 
@@ -22,7 +24,7 @@ export type ToolCtx = {
   callHub?: (args: object) => Promise<unknown>;
 };
 
-type LocalName = "hub_exec" | "hub_batch" | "hub_find_output";
+type LocalName = "hub_exec" | "hub_batch" | "hub_index" | "hub_fetch" | "hub_find_output";
 
 export const LOCAL_TOOLS: { name: LocalName; description: string; inputSchema: object; annotations?: object }[] = [
   {
@@ -63,6 +65,33 @@ export const LOCAL_TOOLS: { name: LocalName; description: string; inputSchema: o
         timeout_ms: { type: "number", description: "Giới hạn thời gian mỗi lệnh (ms); mặc định 120000, tối đa 600000" },
       },
       required: ["commands"],
+    },
+  },
+  {
+    name: "hub_index",
+    description:
+      "Cất một file trong dự án hoặc một đoạn văn bản vào kho output trên máy để tìm lại bằng hub_find_output mà không tốn ngữ cảnh. Truyền đúng một trong `path` hoặc `text`; không nhận file secret hay file nhị phân.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "File trong thư mục dự án (tối đa 50 MB)" },
+        text: { type: "string", description: "Văn bản cần cất, thay cho path" },
+        label: { type: "string", description: "Tên gợi nhớ; cất lại cùng label thì thay bản cũ" },
+      },
+      required: ["label"],
+    },
+  },
+  {
+    name: "hub_fetch",
+    description:
+      "Tải một trang web (http/https) về máy, bỏ thẻ HTML, cất vào kho output rồi trả số đoạn; đọc bằng hub_find_output. Từ chối địa chỉ nội bộ trừ host nằm trong `fetch_allow` của config.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "Địa chỉ http hoặc https" },
+        label: { type: "string", description: "Tên gợi nhớ; mặc định là URL" },
+      },
+      required: ["url"],
     },
   },
   {
@@ -113,6 +142,8 @@ export async function callLocalTool(name: string, args: unknown, c: { cwd: strin
   const ctx: ToolCtx = { cwd: c.cwd, projectDir: c.projectDir ?? c.cwd, session: c.session, store: getStore, replyLimit: c.replyLimit };
   if (name === "hub_exec") return execTool(a as unknown as ExecArgs, ctx);
   if (name === "hub_batch") return batchTool(a as unknown as BatchArgs, ctx);
+  if (name === "hub_index") return indexTool(a as unknown as IndexArgs, ctx);
+  if (name === "hub_fetch") return fetchTool(a as unknown as { url: string; label?: string }, ctx);
   if (name === "hub_find_output") return findOutput(a, ctx);
   return fail(`không có tool ${name}`);
 }
