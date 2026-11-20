@@ -311,7 +311,7 @@ test("read-only annotations", () => { for (const n of ["hub_stats", "hub_doctor"
   - Skill `doctor`: kích hoạt khi hỏi "kiểm tra cài đặt hub", "hub có chạy không"; gọi `hub_doctor`, giải thích từng LỖI. Skill `stats`: "hub tiết kiệm được bao nhiêu", "thống kê hub"; gọi `hub_stats`. Skill `ask` thêm: output lớn → `hub_exec`/`hub_batch`, tra lại → `hub_find_output` (kho + code), sau nén → `hub_resume`.
   - AGENTS.md: đoạn hộp cách ly mô tả tool mới, quyền (5 cho phép sẵn, 4 hỏi), `fetch_allow`; version 0.4.0
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("init pre-allows exactly the five tools", () => { allowRunTool(p); expect(readJson(p).permissions.allow.sort()).toEqual([...PREALLOWED_TOOLS].sort()); });
@@ -320,10 +320,10 @@ test("usage route accepts the new names and refuses hub_run", async () => { expe
 test("doctor and stats skills have name and description", () => { for (const s of ["doctor", "stats"]) expect(readFileSync(`plugin/skills/${s}/SKILL.md`, "utf8")).toMatch(/^---\nname: .+\ndescription: .+/m); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/server-admin-init.test.ts tests/server-usage-route.test.ts tests/plugin-hooks.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết thay đổi**
-- [ ] **Step 4: Chạy toàn bộ** — Run: `bunx tsc --noEmit && bun test` — Expected: tsc sạch, 0 fail (ca độ trễ chập chờn khi máy tải: chạy riêng và ghi số)
-- [ ] **Step 5: Commit** — Run: `git add -A plugin src AGENTS.md docs .claude-plugin package.json tests && git commit -m "feat: skills, permissions, docs, 0.4.0"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/server-admin-init.test.ts tests/server-usage-route.test.ts tests/plugin-hooks.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết thay đổi**
+- [x] **Step 4: Chạy toàn bộ** — Run: `bunx tsc --noEmit && bun test` — Expected: tsc sạch, 0 fail (ca độ trễ chập chờn khi máy tải: chạy riêng và ghi số)
+- [x] **Step 5: Commit** — Run: `git add -A plugin src AGENTS.md docs .claude-plugin package.json tests && git commit -m "feat: skills, permissions, docs, 0.4.0"` — Expected: một commit
 
 ### Task 10: Bộ đo công bằng
 

@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 9 (skill, init, docs, 0.4.0) đang chạy; rồi Task 10–11
+next: ai-native-sdlc:build — Task 10 (bộ đo) đang chạy; rồi review toàn nhánh; Task 11 cần Hai
 blocked_by:
 test_lock: false
 approvals:
@@ -37,3 +37,4 @@ Viết plan.md 11 task (Task 11 đo thật cần Hai). Hai duyệt, subagent-dri
 - 2026-11-21: Task 7 complete sau vòng sửa 1 (8bd8710: dấu vân tay script, lật trang không lặp). Task 8 (stats/doctor/purge) chờ suite.
 - 2026-11-21: Task 8 complete (37290c8: hub_stats, hub_doctor, hub_purge; review sạch, 2 sửa nhỏ chuyển sang Task 9). Task 9 đang chạy.
 - 2026-11-21: Task 9 chờ suite; chưa commit/review.
+- 2026-11-21: Task 9 complete (3f7c256: skill doctor/stats, init cho phép sẵn 5 tool, fetch_allow giữ + chuẩn hóa, 0.4.0; suite 1400/0).
