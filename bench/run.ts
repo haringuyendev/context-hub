@@ -3,8 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parseClaudeStream, parseCodexStream } from "./collect";
+import { generateBigLog, startPageServer } from "./fixtures";
 import { buildCommand, prepareClaudeSettings, prepareCodexHome, type Agent, type ConfigName } from "./configs";
-import { renderTable, type ReportRow, type RunStats } from "./report";
+import { renderTable, renderTotals, type ReportRow, type RunStats } from "./report";
 import { scoreAnswer } from "./score";
 import { seedSession, type SeedSpec } from "./seed-session";
 
@@ -19,6 +20,10 @@ export type BenchOptions = {
   /** Repository the agents work in. */
   cwd: string;
   runs?: number;
+  /** Warm-up runs per configuration (first question, not counted), default 1. */
+  warmup?: number;
+  /** Serve the local page that `{{PAGE_URL}}` questions need; without it those questions are skipped. */
+  webFixture?: boolean;
   agents: Agent[];
   configs: ConfigName[];
   spawn?: Spawn;
@@ -35,7 +40,8 @@ export type BenchOptions = {
   seed?: string;
 };
 
-export const DEFAULT_RUNS = 3;
+export const DEFAULT_RUNS = 5
+export const DEFAULT_WARMUP = 1;
 const EMPTY_STATS: RunStats = { wallSeconds: 0, rounds: 0, inputTokens: 0, cachedTokens: 0, outputTokens: 0, cost: 0, costKind: "usd", toolCalls: {}, gitDenied: 0, broken: false, answer: "" };
 
 export function loadQuestions(path: string): Question[] {
@@ -58,14 +64,23 @@ async function defaultSpawn(cmd: string[], env: Record<string, string>, cwd: str
 
 /** Runs the whole matrix and returns the markdown table (also written to `<outDir>/report.md`). */
 export async function runBench(opts: BenchOptions): Promise<string> {
-  const questions = loadQuestions(opts.questionsFile);
   const runs = opts.runs ?? DEFAULT_RUNS;
+  const warmup = opts.warmup ?? DEFAULT_WARMUP;
   const spawn = opts.spawn ?? defaultSpawn;
   const outDir = resolve(opts.outDir);
   const rawDir = join(outDir, "raw");
   const setupDir = join(outDir, "setup");
   mkdirSync(rawDir, { recursive: true });
   mkdirSync(setupDir, { recursive: true });
+
+  // Large-output fixtures: {{BIG_LOG}} is a log generated into the output dir; {{PAGE_URL}} is a local page (only with webFixture).
+  let questions = loadQuestions(opts.questionsFile);
+  const bigLog = join(outDir, "fixtures", "big.log");
+  if (questions.some((q) => q.text.includes("{{BIG_LOG}}"))) generateBigLog(bigLog);
+  const pageServer = opts.webFixture && questions.some((q) => q.text.includes("{{PAGE_URL}}")) ? startPageServer() : undefined;
+  questions = questions
+    .filter((q) => pageServer || !q.text.includes("{{PAGE_URL}}"))
+    .map((q) => ({ ...q, text: q.text.replaceAll("{{BIG_LOG}}", bigLog).replaceAll("{{PAGE_URL}}", pageServer?.url ?? "") }));
 
   const settingsFile = join(setupDir, "claude-settings.json");
   if (opts.agents.includes("claude")) prepareClaudeSettings(settingsFile);
@@ -97,50 +112,67 @@ export async function runBench(opts: BenchOptions): Promise<string> {
     }
   };
 
+  const runOne = (agent: Agent, config: ConfigName, question: Question) => {
+    const { cmd, env } = buildCommand(agent, config, question.text, {
+      cwd: opts.cwd,
+      hubPlugin: opts.hubPlugin ?? "",
+      extraPlugins: opts.extraPlugins ?? [],
+      settingsFile,
+      codexHome: codexHomes.get(config),
+      model: opts.model,
+      seeded: !!question.seed,
+    });
+    return spawn(cmd, env, opts.cwd);
+  };
+
   const rows: ReportRow[] = [];
-  for (const agent of opts.agents) {
-    for (const config of opts.configs) {
-      for (const question of questions) {
-        const seedError = await seedRun(question);
-        if (seedError) {
-          const answer = `seed failed: ${seedError}`;
-          writeFileSync(join(rawDir, `${agent}-${config}-${question.key}-run1.txt`), answer + "\n");
-          rows.push({ agent, config, question: question.key, runs: [{ ...EMPTY_STATS, broken: true, answer }], scores: [null] });
-          continue;
-        }
-        const stats: RunStats[] = [];
-        const scores: (number | null)[] = [];
-        for (let n = 1; n <= runs; n++) {
-          const later = n > 1 ? await seedRun(question) : null;
-          if (later) {
-            const answer = `seed failed: ${later}`;
-            writeFileSync(join(rawDir, `${agent}-${config}-${question.key}-run${n}.txt`), answer + "\n");
-            stats.push({ ...EMPTY_STATS, broken: true, answer });
-            scores.push(null);
-            continue;
+  try {
+    for (const agent of opts.agents) {
+      // Warm-up: the first question once per configuration, before any counted run, so no configuration pays alone for a cold prompt cache.
+      if (warmup > 0 && questions[0]) {
+        for (let w = 1; w <= warmup; w++) {
+          for (const config of opts.configs) {
+            const first = questions[0];
+            const seedError = await seedRun(first);
+            const name = `${agent}-${config}-${w === 1 ? "warmup" : `warmup${w}`}.txt`;
+            if (seedError) { writeFileSync(join(rawDir, name), `seed failed: ${seedError}\n`); continue; }
+            const result = await runOne(agent, config, first);
+            writeFileSync(join(rawDir, name), result.stdout);
           }
-          const { cmd, env } = buildCommand(agent, config, question.text, {
-            cwd: opts.cwd,
-            hubPlugin: opts.hubPlugin ?? "",
-            extraPlugins: opts.extraPlugins ?? [],
-            settingsFile,
-            codexHome: codexHomes.get(config),
-            model: opts.model,
-            seeded: !!question.seed,
-          });
-          const result = await spawn(cmd, env, opts.cwd);
-          writeFileSync(join(rawDir, `${agent}-${config}-${question.key}-run${n}.txt`), result.stdout);
-          const run = agent === "claude" ? parseClaudeStream(result.stdout) : parseCodexStream(result.stdout);
-          run.wallSeconds = result.seconds;
-          if (result.code !== 0) run.broken = true;
-          stats.push(run);
-          scores.push(scoreAnswer(run.answer, question.expected).score);
         }
-        rows.push({ agent, config, question: question.key, runs: stats, scores });
       }
+      // Counted runs: round by round, question by question, configuration by configuration (interleaved).
+      const cells = new Map<string, ReportRow>();
+      for (const config of opts.configs) for (const q of questions) cells.set(`${config}\0${q.key}`, { agent, config, question: q.key, runs: [], scores: [] });
+      for (let n = 1; n <= runs; n++) {
+        for (const question of questions) {
+          for (const config of opts.configs) {
+            const row = cells.get(`${config}\0${question.key}`)!;
+            const rawFile = join(rawDir, `${agent}-${config}-${question.key}-run${n}.txt`);
+            const seedError = await seedRun(question);
+            if (seedError) {
+              const answer = `seed failed: ${seedError}`;
+              writeFileSync(rawFile, answer + "\n");
+              row.runs.push({ ...EMPTY_STATS, broken: true, answer });
+              row.scores.push(null);
+              continue;
+            }
+            const result = await runOne(agent, config, question);
+            writeFileSync(rawFile, result.stdout);
+            const run = agent === "claude" ? parseClaudeStream(result.stdout) : parseCodexStream(result.stdout);
+            run.wallSeconds = result.seconds;
+            if (result.code !== 0) run.broken = true;
+            row.runs.push(run);
+            row.scores.push(scoreAnswer(run.answer, question.expected).score);
+          }
+        }
+      }
+      rows.push(...cells.values());
     }
+  } finally {
+    pageServer?.stop();
   }
-  const table = renderTable(rows);
+  const table = [renderTable(rows), "", ...renderTotals(rows)].join("\n");
   writeFileSync(join(outDir, "report.md"), table + "\n");
   return table;
 }
@@ -175,6 +207,8 @@ async function main() {
     outDir: need("out"),
     cwd: resolve(need("cwd")),
     runs: flags.has("runs") ? Number(flags.get("runs")) : undefined,
+    warmup: flags.has("warmup") ? Number(flags.get("warmup")) : undefined,
+    webFixture: flags.get("web-fixture") === "true",
     agents,
     configs,
     hubPlugin: flags.get("hub-plugin") ? resolve(flags.get("hub-plugin")!) : undefined,

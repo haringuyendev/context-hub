@@ -44,6 +44,26 @@ function costCell(runs: RunStats[]): string {
   return unit === "$" ? `$${text}` : `${text}${unit}`;
 }
 
+/** One line per agent/config: median (min-max) over run numbers of the cost summed over all questions. */
+export function renderTotals(rows: ReportRow[]): string[] {
+  const groups = new Map<string, ReportRow[]>();
+  for (const row of rows) {
+    const key = `${row.agent}/${row.config}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  const lines: string[] = [];
+  for (const [key, group] of groups) {
+    const count = Math.max(...group.map((r) => r.runs.length));
+    const totals: RunStats[] = [];
+    for (let n = 0; n < count; n++) {
+      const present = group.map((r) => r.runs[n]).filter((r): r is RunStats => !!r);
+      totals.push({ ...present[0]!, cost: present.reduce((sum, r) => sum + r.cost, 0), costKind: present.every((r) => r.costKind === "usd") ? "usd" : "tokens" });
+    }
+    lines.push(`Tổng chi phí ${key} (${group.length} câu, trung vị theo lượt): ${costCell(totals)}`);
+  }
+  return lines;
+}
+
 /** Markdown table: one row per agent/config/question, median (min-max) over runs. */
 export function renderTable(rows: ReportRow[]): string {
   const header = ["agent", "config", "question", "runs", "score", "wall s", "rounds", "output tok", "cost", "git denied", "status"];

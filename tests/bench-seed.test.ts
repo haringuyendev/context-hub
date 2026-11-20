@@ -104,7 +104,7 @@ describe("bench seed", () => {
   test("a seeded question without a hub is marked failed and the run continues", async () => {
     const calls: string[] = [];
     const spawn: Spawn = async (cmd) => { calls.push(cmd.join(" ")); return { stdout: claudeStream("a"), code: 0, seconds: 1 }; };
-    const table = await runBench({ questionsFile: questionsFile(), outDir: join(dir, "o"), cwd: dir, runs: 1, agents: ["claude"], configs: ["none"], spawn });
+    const table = await runBench({ questionsFile: questionsFile(), outDir: join(dir, "o"), cwd: dir, runs: 1, warmup: 0, agents: ["claude"], configs: ["none"], spawn });
     expect(calls).toHaveLength(1);
     expect(table).toContain("broken 1/1");
   });

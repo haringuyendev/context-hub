@@ -30,8 +30,8 @@ const READ_ONLY_TOOLS = [
 const HUB_READ_TOOLS = [
   "hub_projects", "hub_features", "hub_feature", "hub_search", "hub_symbol", "hub_impact",
   "hub_timeline", "hub_state", "hub_file", "hub_get", "hub",
-  // local sandbox tools of the plugin bridge (no hub writes)
-  "hub_run", "hub_find_output",
+  // local sandbox tools of the plugin bridge (no hub writes; hub_purge is never allowed)
+  "hub_exec", "hub_batch", "hub_index", "hub_fetch", "hub_find_output", "hub_resume", "hub_stats", "hub_doctor",
 ];
 const DISALLOWED_TOOLS = ["Edit", "Write", "NotebookEdit", "Agent"];
 

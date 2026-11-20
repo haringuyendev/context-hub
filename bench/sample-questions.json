@@ -13,5 +13,20 @@
     "key": "users-endpoint",
     "text": "Tính năng IAMF40030 có endpoint nào để lấy danh sách người dùng? Nêu phương thức HTTP và đường dẫn đầy đủ.",
     "expected": ["GET api/IAMF40030/GetUsers"]
+  },
+  {
+    "key": "failing-test-log",
+    "text": "Chạy lệnh `bun scripts/run-tests.ts` trong repo này (log rất dài). Test nào bị lỗi và thông báo lỗi là gì? Chỉ nêu tên test và thông báo.",
+    "expected": ["Case287_RoundsHalfTablet", "expected 0.5 but was 0.4999"]
+  },
+  {
+    "key": "big-log-line",
+    "text": "File log {{BIG_LOG}} rất lớn. Tìm dòng ERROR duy nhất trong đó và cho biết mã lỗi (code=) cùng lý do (reason=).",
+    "expected": ["E-7431", "duplicate invoice batch"]
+  },
+  {
+    "key": "local-web-page",
+    "text": "Trang {{PAGE_URL}} là một trang dài. Theo ghi chú phát hành số 412, mã phòng khám của khoa thí điểm là gì? Hãy tải trang bằng công cụ chạy lệnh, đừng đọc hết vào hội thoại.",
+    "expected": ["PX-2290"]
   }
 ]
