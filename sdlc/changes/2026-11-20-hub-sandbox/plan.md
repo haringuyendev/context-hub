@@ -89,7 +89,7 @@ Expected: một commit
 
 Thứ tự quyết: `CTXHUB_SANDBOX=0` → off; `CTXHUB_SANDBOX=force` → on; `ctxhub.json` ở gốc repo có `"sandbox": false` → off; context-mode bật (khóa bắt đầu `context-mode@` có giá trị `true` trong `enabledPlugins` của `<home>/.claude/settings.json`, `<root>/.claude/settings.json` hoặc `<root>/.claude/settings.local.json`) → off; còn lại → on. File không đọc được hay JSON hỏng thì bỏ qua file đó.
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("CTXHUB_SANDBOX=0 turns it off", () => expect(sandboxMode(repo, { CTXHUB_SANDBOX: "0" }, home)).toBe("off"));
@@ -101,10 +101,10 @@ test("broken settings JSON is ignored", () => { writeFileSync(join(home, ".claud
 test("isRaw sees the prefix only at the start", () => { expect(isRaw("CTXHUB_RAW=1 bun test")).toBe(true); expect(isRaw("echo CTXHUB_RAW=1 bun test")).toBe(false); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-sandbox-config.test.ts` — Expected: FAIL, module không tồn tại
-- [ ] **Step 3: Viết `sandboxMode`, `isRaw` trong `plugin/core/sandbox-config.ts`**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-sandbox-config.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin/core/sandbox-config.ts tests/plugin-sandbox-config.test.ts && git commit -m "feat(plugin): sandbox switches"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-sandbox-config.test.ts` — Expected: FAIL, module không tồn tại
+- [x] **Step 3: Viết `sandboxMode`, `isRaw` trong `plugin/core/sandbox-config.ts`**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-sandbox-config.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin/core/sandbox-config.ts tests/plugin-sandbox-config.test.ts && git commit -m "feat(plugin): sandbox switches"` — Expected: một commit
 
 ### Task 3: Kho output cục bộ
 

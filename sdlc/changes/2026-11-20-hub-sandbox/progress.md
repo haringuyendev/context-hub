@@ -3,7 +3,7 @@ change: 2026-11-20-hub-sandbox
 title: Hộp cách ly output trong Context Hub (thay context-mode)
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — review Task 2 (09f8d63), rồi Task 3–10
+next: ai-native-sdlc:build — Task 4 đang chạy; sau đó vòng sửa 1 Task 3 (3 Important), rồi Task 5–10
 blocked_by:
 test_lock: false
 approvals:
@@ -28,3 +28,8 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 - Task 1 xong (fffe50c): deny tới model; updatedMCPToolOutput chỉ cho MCP, Bash không; Read offset/limit đủ để Edit. Ruling: Task 8 chỉ thay output MCP bên thứ ba.
 - Sửa package.json 0.2.0 (272952e).
 - Task 2 code xong (09f8d63, 8 test, suite 1171 pass/0 fail), chưa review. Dừng vì hết hạn mức sử dụng.
+
+### 2026-11-20 — Hai + Claude (build, tiếp)
+- Task 2 review sạch, complete (09f8d63).
+- Task 3 code 33e92cf; review cần sửa 3 Important (cắt dòng dài bậc hai, find nuốt lỗi DB, nhãn chưa che secret) — chờ Task 4 xong mới sửa.
+- Task 4 implementer đang chạy. Rủi ro: test plugin-latency chập chờn khi chạy cả suite.
