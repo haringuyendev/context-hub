@@ -58,3 +58,4 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 ### 2026-11-20 — Hai + Claude (build, tiếp 6)
 - Task 7 code 8fd50e1 (suite 1220/0); review cần sửa: lời gọi thay chỉ giữ đoạn khớp (cd x && build chạy sai thư mục) + chặn nhầm --version/--help. Chờ Task 8 xong mới sửa.
 - Task 8 (nối hook) đang chạy suite.
+- 2026-11-20: Task 8 suite đầy đủ có 3 fail, implementer đang chạy lại để xác định. Chưa commit/review Task 8.
