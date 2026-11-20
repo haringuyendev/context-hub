@@ -2,13 +2,14 @@
 change: 2026-11-20-hub-sandbox
 title: Hộp cách ly output trong Context Hub (thay context-mode)
 owner: Hai
-stage: plan
-next: ai-native-sdlc:plan → plan.md
+stage: build
+next: ai-native-sdlc:worktree → build
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-20 }
   spec: { by: Hai, at: 2026-11-20 }
+  plan: { by: Hai, at: 2026-11-20 }
 ---
 
 ## Log
@@ -18,3 +19,6 @@ Viết intent: hộp cách ly output trong Context Hub thay context-mode, chỉ 
 
 ### 2026-11-20 — Hai + Claude (spec)
 Viết spec.md (R1–R14): hai lớp chặn cho Claude Code, hub_run/hub_find_output trong cầu nối MCP, kho ở máy dev, ba công tắc. Builder check 10 câu: 8 tự trả lời (đánh dấu quyết định của Claude), 2 hỏi Hai: cho phép sẵn hub_run; không chặn Read file mã nguồn. Hai duyệt.
+
+### 2026-11-20 — Hai + Claude (plan)
+Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai duyệt plan, cách làm subagent-driven (implementer Sonnet, Claude điều phối).
