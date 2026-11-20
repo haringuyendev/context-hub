@@ -78,6 +78,8 @@ export async function runBench(opts: BenchOptions): Promise<string> {
   const bigLog = join(outDir, "fixtures", "big.log");
   if (questions.some((q) => q.text.includes("{{BIG_LOG}}"))) generateBigLog(bigLog);
   const pageServer = opts.webFixture && questions.some((q) => q.text.includes("{{PAGE_URL}}")) ? startPageServer() : undefined;
+  const skippedWeb = pageServer ? [] : questions.filter((q) => q.text.includes("{{PAGE_URL}}"));
+  if (skippedWeb.length) console.error(`bench: skipping ${skippedWeb.map((q) => q.key).join(", ")}: {{PAGE_URL}} needs --web-fixture true`);
   questions = questions
     .filter((q) => pageServer || !q.text.includes("{{PAGE_URL}}"))
     .map((q) => ({ ...q, text: q.text.replaceAll("{{BIG_LOG}}", bigLog).replaceAll("{{PAGE_URL}}", pageServer?.url ?? "") }));
@@ -138,6 +140,8 @@ export async function runBench(opts: BenchOptions): Promise<string> {
             if (seedError) { writeFileSync(join(rawDir, name), `seed failed: ${seedError}\n`); continue; }
             const result = await runOne(agent, config, first);
             writeFileSync(join(rawDir, name), result.stdout);
+            const probe = agent === "claude" ? parseClaudeStream(result.stdout) : parseCodexStream(result.stdout);
+            if (result.code !== 0 || probe.broken) console.error(`bench: warm-up ${w} failed for ${agent}/${config} (exit ${result.code}); see raw/${name}`);
           }
         }
       }

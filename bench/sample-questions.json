@@ -21,8 +21,8 @@
   },
   {
     "key": "big-log-line",
-    "text": "File log {{BIG_LOG}} rất lớn. Tìm dòng ERROR duy nhất trong đó và cho biết mã lỗi (code=) cùng lý do (reason=).",
-    "expected": ["E-7431", "duplicate invoice batch"]
+    "text": "File log {{BIG_LOG}} rất lớn (mỗi dòng có dạng \"<giờ> <INFO|WARN> worker-N ...\"). Có bao nhiêu worker khác nhau xuất hiện trong log, và worker nào có nhiều dòng WARN nhất (kèm số dòng WARN đó)?",
+    "expected": ["13", "worker-4", "320"]
   },
   {
     "key": "local-web-page",

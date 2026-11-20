@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bigLogFacts } from "../bench/fixtures";
 import { loadQuestions, runBench, type Spawn } from "../bench/run";
 
 let dir: string;
@@ -103,7 +104,7 @@ describe("bench runner", () => {
     }
     expect(questions.flatMap((q) => q.expected!)).toEqual([
       "POST api/M02F00720/CUPrescription", "GET api/M02F00720/GetPrescription", "M02_Prescription", "GET api/IAMF40030/GetUsers",
-      "Case287_RoundsHalfTablet", "expected 0.5 but was 0.4999", "E-7431", "duplicate invoice batch", "PX-2290",
+      "Case287_RoundsHalfTablet", "expected 0.5 but was 0.4999", "13", "worker-4", "320", "PX-2290",
     ]);
   });
 });
@@ -148,14 +149,19 @@ describe("fair measurement", () => {
   test("large-output questions: the log is generated in the output dir and the web question is skipped without the flag", async () => {
     const file = join(dir, "big.json");
     writeFileSync(file, JSON.stringify([
-      { key: "log", text: "find in {{BIG_LOG}}", expected: ["E-7431"] },
+      { key: "log", text: "find in {{BIG_LOG}}", expected: ["worker-4"] },
       { key: "web", text: "fetch {{PAGE_URL}}", expected: ["PX-2290"] },
     ]));
     const prompts: string[] = [];
-    const spawn: Spawn = async (cmd) => { prompts.push(cmd.join(" ")); return { stdout: codexStream("E-7431"), code: 0, seconds: 1 }; };
+    const spawn: Spawn = async (cmd) => { prompts.push(cmd.join(" ")); return { stdout: codexStream("worker-4"), code: 0, seconds: 1 }; };
     const table = await runBench({ ...base(), questionsFile: file, runs: 1, warmup: 0, agents: ["codex"], configs: ["none"], spawn });
     const log = join(dir, "out", "fixtures", "big.log");
-    expect(readFileSync(log, "utf8")).toContain("code=E-7431");
+    const text = readFileSync(log, "utf8");
+    const facts = bigLogFacts();
+    expect(facts).toEqual({ workers: 13, topWarnWorker: "worker-4", topWarnCount: 320 });
+    expect(new Set([...text.matchAll(/worker-(\d+)/g)].map((m) => m[1])).size).toBe(facts.workers);
+    expect(text.split("\n").filter((l) => l.includes(" WARN worker-4 ")).length).toBe(facts.topWarnCount);
+    expect(text).not.toContain("ERROR");
     expect(prompts.length).toBe(1);
     expect(prompts[0]).toContain(log);
     expect(table).not.toContain("| web |");
@@ -174,5 +180,19 @@ describe("fair measurement", () => {
     await runBench({ ...base(), questionsFile: file, runs: 1, warmup: 0, agents: ["codex"], configs: ["none"], webFixture: true, spawn });
     expect(body).toContain("PX-2290");
     await expect(fetch(url)).rejects.toThrow();
+  });
+  test("the total line shows broken runs; a skipped web question and a failed warm-up are reported on stderr", async () => {
+    const file = join(dir, "w.json");
+    writeFileSync(file, JSON.stringify([{ key: "q1", text: "first?" }, { key: "web", text: "fetch {{PAGE_URL}}" }]));
+    let n = 0;
+    const spawn: Spawn = async () => ({ stdout: codexStream("a"), code: n++ === 0 ? 1 : n === 3 ? 2 : 0, seconds: 1 });
+    const lines: string[] = [];
+    const orig = console.error;
+    console.error = (...a: unknown[]) => { lines.push(a.join(" ")); };
+    let table: string;
+    try { table = await runBench({ ...base(), questionsFile: file, runs: 2, warmup: 1, agents: ["codex"], configs: ["none"], spawn }); } finally { console.error = orig; }
+    expect(table.split("\n").find((l) => /tổng/i.test(l))).toContain("broken 1");
+    expect(lines.some((l) => l.includes("PAGE_URL") && l.includes("web"))).toBe(true);
+    expect(lines.some((l) => /warm-up/i.test(l) && l.includes("codex") && l.includes("none"))).toBe(true);
   });
 });

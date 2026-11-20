@@ -59,7 +59,8 @@ export function renderTotals(rows: ReportRow[]): string[] {
       const present = group.map((r) => r.runs[n]).filter((r): r is RunStats => !!r);
       totals.push({ ...present[0]!, cost: present.reduce((sum, r) => sum + r.cost, 0), costKind: present.every((r) => r.costKind === "usd") ? "usd" : "tokens" });
     }
-    lines.push(`Tổng chi phí ${key} (${group.length} câu, trung vị theo lượt): ${costCell(totals)}`);
+    const broken = group.reduce((sum, r) => sum + r.runs.filter((x) => x.broken).length, 0);
+    lines.push(`Tổng chi phí ${key} (${group.length} câu, trung vị theo lượt): ${costCell(totals)}${broken ? ` | broken ${broken}` : ""}`);
   }
   return lines;
 }

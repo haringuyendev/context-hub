@@ -2,17 +2,32 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const BIG_LOG_MARKER = "E-7431";
 export const PAGE_MARKER = "PX-2290";
 
-/** Writes ~20k deterministic log lines with exactly one ERROR line carrying `E-7431` (not committed: generated into the output dir). */
+const WORKERS = 13;
+const isWarn = (i: number) => (i % 5 === 0 && (i * i) % WORKERS < 6) || (i % 97 === 0 && i % WORKERS === 4);
+
+/** What the generated log holds, computed with the same rules as the file: distinct worker ids and the worker with most WARN lines. */
+export function bigLogFacts(lines = 20000): { workers: number; topWarnWorker: string; topWarnCount: number } {
+  const warn = new Map<number, number>();
+  const seen = new Set<number>();
+  for (let i = 1; i <= lines; i++) {
+    seen.add(i % WORKERS);
+    if (isWarn(i)) warn.set(i % WORKERS, (warn.get(i % WORKERS) ?? 0) + 1);
+  }
+  const [top, count] = [...warn].sort((x, y) => y[1] - x[1])[0]!;
+  return { workers: seen.size, topWarnWorker: `worker-${top}`, topWarnCount: count };
+}
+
+/** Writes ~20k deterministic log lines (not committed: generated into the output dir). Answering needs the whole file: ids and WARN lines are spread over all of it. */
 export function generateBigLog(path: string, lines = 20000): void {
   mkdirSync(dirname(path), { recursive: true });
   const out: string[] = [];
   for (let i = 1; i <= lines; i++) {
-    out.push(i === Math.floor(lines * 0.73)
-      ? `2026-11-21T10:${String(i % 60).padStart(2, "0")}:00Z ERROR payment-sync code=${BIG_LOG_MARKER} reason="duplicate invoice batch" line=${i}`
-      : `2026-11-21T10:${String(i % 60).padStart(2, "0")}:00Z INFO worker-${i % 8} handled request id=${i} status=200 took=${(i * 7) % 90}ms`);
+    const ts = `2026-11-21T10:${String(i % 60).padStart(2, "0")}:00Z`;
+    out.push(isWarn(i)
+      ? `${ts} WARN worker-${i % WORKERS} slow request id=${i} took=${900 + (i % 90)}ms`
+      : `${ts} INFO worker-${i % WORKERS} handled request id=${i} status=200 took=${(i * 7) % 90}ms`);
   }
   writeFileSync(path, out.join("\n") + "\n");
 }
