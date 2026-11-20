@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configDir, engineModule } from "./config.ts";
+import { clipAround } from "./clip-window.ts";
 
 export const STORE_CHUNK_BYTES = 4096;
 export const STORE_MAX_BYTES = 500 * 1024 * 1024;
@@ -183,9 +184,7 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
       if (size([...hits, hit], probe) > maxBytes) {
         const room = maxBytes - size([...hits, { ...hit, text: "" }], probe);
         if (hits.length > 0 && room < 64) { more = true; break; }
-        let text = r.text.slice(0, Math.max(0, room));
-        while (text && size([...hits, { ...hit, text }], probe) > maxBytes) text = text.slice(0, Math.floor(text.length * 0.9));
-        hit.text = text;
+        hit.text = clipAround(r.text, q, room, (t) => size([...hits, { ...hit, text: t }], probe) <= maxBytes);
         hits.push(hit);
         last = r.rid;
         more = i < rows.length - 1;

@@ -53,9 +53,9 @@ describe("POST /api/usage", () => {
     }
   });
 
-  test("refuses hub_run, which no longer exists", async () => {
+  test("still accepts hub_run from plugins <=0.3.0", async () => {
     expect((await post("/api/usage", { tool: "hub_exec", served: 1, source: 2 }, token)).status).toBe(200);
-    expect((await post("/api/usage", { tool: "hub_run", served: 1, source: 2 }, token)).status).toBe(400);
+    expect((await post("/api/usage", { tool: "hub_run", served: 1, source: 2 }, token)).status).toBe(200);
   });
 
   test("extra fields such as text are never stored", async () => {

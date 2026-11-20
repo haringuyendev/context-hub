@@ -139,12 +139,12 @@ export const LOCAL_TOOLS: { name: LocalName; description: string; inputSchema: o
   {
     name: "hub_purge",
     description:
-      "Xóa output đã cất trên máy. Cần `confirm: true` và đúng một phạm vi: `session` (id phiên), `label` (tên gợi nhớ) hoặc `all: true`. Trả số mục đã xóa.",
+      "Xóa output đã cất trên máy. Cần `confirm: true` và đúng một phạm vi: `session` (id phiên, hoặc \"current\" cho phiên này; id hiện ở hub_stats), `label` (tên gợi nhớ) hoặc `all: true`. Trả số mục đã xóa.",
     inputSchema: {
       type: "object",
       properties: {
         confirm: { type: "boolean", description: "Phải là true để xóa" },
-        session: { type: "string", description: "Xóa output của phiên này" },
+        session: { type: "string", description: "Id phiên, hoặc \"current\" cho phiên này" },
         label: { type: "string", description: "Xóa output mang label này" },
         all: { type: "boolean", description: "Xóa toàn bộ output" },
       },

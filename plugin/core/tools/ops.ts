@@ -35,6 +35,7 @@ export async function statsTool(_args: object, ctx: ToolCtx): Promise<ToolResult
   if (!s) return fail("không mở được kho output cục bộ");
   try {
     const lines = [
+      `id phiên này: ${ctx.session} (hub_purge session: "current" xóa output của phiên này)`,
       ...usageLines("phiên này", s.usageSince(0, ctx.session)),
       ...usageLines("7 ngày", s.usageSince(Date.now() - 7 * DAY_MS)),
     ];
@@ -115,7 +116,7 @@ export type PurgeArgs = { confirm?: boolean; session?: string; label?: string; a
 export async function purgeTool(args: PurgeArgs, ctx: ToolCtx): Promise<ToolResult> {
   if (args.confirm !== true) return fail("cần confirm: true để xóa");
   const scopes: ({ session: string } | { label: string } | { all: true })[] = [];
-  if (typeof args.session === "string" && args.session !== "") scopes.push({ session: args.session });
+  if (typeof args.session === "string" && args.session !== "") scopes.push({ session: args.session === "current" ? ctx.session : args.session });
   if (typeof args.label === "string" && args.label !== "") scopes.push({ label: args.label });
   if (args.all === true) scopes.push({ all: true });
   if (scopes.length !== 1) return fail("truyền đúng một phạm vi: session, label hoặc all");

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { bashRuleFor } from "../bash-rules.ts";
@@ -32,6 +33,12 @@ export function resolveCwd(askedCwd: unknown, ctx: ToolCtx): string | { error: s
   try { if (!asked || !statSync(asked).isDirectory()) throw new Error("not a directory"); } catch { return { error: "cwd không tồn tại hoặc không phải thư mục" }; }
   if (!isInside(asked, ctx.projectDir)) return { error: "cwd phải nằm trong thư mục dự án" };
   return asked;
+}
+
+/** A short name for the stored output: language, a fingerprint of the code and its first line; never the whole script. */
+function execLabel(language: string, code: string): string {
+  const fp = createHash("sha256").update(code).digest("hex").slice(0, 8);
+  return `hub_exec ${language} [${fp}] ${(code.trim().split("\n")[0] ?? "").slice(0, 120)}`;
 }
 
 const size = (r: Reply) => byteLen(JSON.stringify(r));
@@ -72,7 +79,7 @@ export async function execTool(args: ExecArgs, ctx: ToolCtx): Promise<ToolResult
     const small: Reply = { exit_code: r.exit_code, bytes, stored: false, excerpt: r.output };
     let reply = small;
     if (bytes > limit || size(small) > limit) {
-      const put = await s.put({ session: ctx.session, label: code, text: r.output, kind: "exec" });
+      const put = await s.put({ session: ctx.session, label: execLabel(language, code), text: r.output, kind: "exec" });
       const intent = str(args.intent)?.trim() ?? "";
       const base: Reply = { exit_code: r.exit_code, bytes, stored: put !== null, excerpt: "" };
       if (put) {

@@ -100,11 +100,13 @@ test("a throwing find falls back to head, errors, tail without losing output", a
   expect(r.excerpt.startsWith("1\n2\n")).toBe(true);
   expect(r.excerpt).toContain("25000");
 });
-test("the full command is passed to the store as the label (masking happens there)", async () => {
+test("a short label (language, fingerprint, first line clipped to 120) is passed to the store, never the whole command", async () => {
   let seen = "";
   const spy = { ...store, put: async (o: { label: string }) => { seen = o.label; return null; } } as unknown as OutputStore;
   const cmd = "echo " + "a".repeat(300) + "; seq 1 5000";
   await run(spy, { language: "shell", code: cmd });
-  expect(seen).toBe(cmd);
+  expect(seen).toMatch(/^hub_exec shell \[[0-9a-f]{8}\] echo a+/);
+  expect(seen.length).toBeLessThan(160);
+  expect(seen).not.toBe(cmd);
 });
 

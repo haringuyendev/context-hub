@@ -178,6 +178,15 @@ describe("hub_purge", () => {
     expect(text(await call(b, "hub_stats", {}))).toContain("kho: 0 mục");
   });
 
+  test("session \"current\" means this bridge's session, and hub_stats shows its id", async () => {
+    const b = startBridge(url(), { session: "sess-42" });
+    await call(b, "hub_index", { text: "one", label: "l1" });
+    expect(text(await call(b, "hub_stats", {}))).toContain("sess-42");
+    expect(LOCAL_TOOLS.find((t) => t.name === "hub_purge")!.description).toContain("current");
+    expect(JSON.parse(text(await call(b, "hub_purge", { confirm: true, session: "current" }))).removed).toBe(1);
+    expect(text(await call(b, "hub_stats", {}))).toContain("kho: 0 mục");
+  });
+
   test("purge by label and by all", async () => {
     const b = startBridge(url(), { session: "a" });
     await call(b, "hub_index", { text: "one", label: "l1" });

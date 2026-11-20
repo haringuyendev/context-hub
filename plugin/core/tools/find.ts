@@ -1,5 +1,6 @@
 import type { StoreHit } from "../output-store.ts";
 import type { ToolCtx } from "../local-tools.ts";
+import { clipAround } from "../clip-window.ts";
 import { reportUsage } from "../usage.ts";
 import { byteLen, fail, ok, str, type ToolResult } from "./result.ts";
 
@@ -7,6 +8,7 @@ const REPLY_LIMIT = 4096;
 const OUTPUT_BUDGET = 2400; // the store part when a code part sits next to it
 const OUTPUT_ONLY_BUDGET = 3900; // the store part alone (a call with `id`)
 const CODE_BUDGET = 1600;
+const LABEL_CHARS = 120;
 const RANKED = 100; // how many store hits are ranked; the cursor is a position in this list
 const IDENT = /^[A-Za-z_][\w.]*$/;
 const FILE_LINE = /^\S+:\d+$/;
@@ -96,16 +98,15 @@ function codeFrom(result: unknown): { items: unknown[]; reason?: string } | { re
 }
 
 /** The first hits of `ranked` from `start` that fit `budget` with their cursor; the first one is cut when it alone is too big. */
-function page(ranked: StoreHit[], start: number, budget: number): { hits: StoreHit[]; next?: string } {
+function page(ranked: StoreHit[], start: number, budget: number, q: string): { hits: StoreHit[]; next?: string } {
   const hits: StoreHit[] = [];
   const wrap = (h: StoreHit[], at: number) => ({ hits: h, ...(at < ranked.length ? { next: String(at) } : {}) });
   let at = start;
   for (; at < ranked.length; at++) {
-    const hit = ranked[at]!;
+    const hit = { ...ranked[at]!, label: ranked[at]!.label.slice(0, LABEL_CHARS) };
     if (size(wrap([...hits, hit], at + 1)) <= budget) { hits.push(hit); continue; }
     if (hits.length === 0) {
-      let text = hit.text.slice(0, Math.max(0, budget - size(wrap([{ ...hit, text: "" }], at + 1))));
-      while (text && size(wrap([{ ...hit, text }], at + 1)) > budget) text = text.slice(0, Math.floor(text.length * 0.9));
+      const text = clipAround(hit.text, q, budget - size(wrap([{ ...hit, text: "" }], at + 1)), (t) => size(wrap([{ ...hit, text: t }], at + 1)) <= budget);
       hits.push({ ...hit, text });
       at++;
     }
@@ -133,7 +134,7 @@ export async function findTool(args: FindArgs, ctx: ToolCtx): Promise<ToolResult
     const ranked = rankHits(hits, terms);
     const cursor = Number(str(args.cursor));
     const start = Number.isInteger(cursor) && cursor > 0 ? cursor : 0;
-    const output = page(ranked, start, code ? OUTPUT_BUDGET : OUTPUT_ONLY_BUDGET);
+    const output = page(ranked, start, code ? OUTPUT_BUDGET : OUTPUT_ONLY_BUDGET, q);
     const reply = JSON.stringify(code ? { output, code } : { output });
     if (byteLen(reply) > limit) return fail("kết quả vượt giới hạn trả lời");
     const source = output.hits.reduce((n, h) => n + byteLen(h.text), 0);
