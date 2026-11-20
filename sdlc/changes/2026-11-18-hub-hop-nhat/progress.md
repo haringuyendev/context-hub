@@ -3,7 +3,7 @@ change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
 stage: review
-next: Task 18 và 43 (đo mốc, đo cuối) cần Hai cho khởi động lại hub thật 127.0.0.1:7777 bằng mã nhánh này và chạy bộ đo bằng tài khoản Claude/Codex của Hai; sau đó ai-native-sdlc:finish. Follow-up: dọn bảng usage, tool_log ghi kích thước mọi nơi.
+next: ai-native-sdlc:finish (Hai chọn merge / PR / giữ nhánh). Follow-up: dọn bảng usage; tool_log kích thước mọi nơi; Codex vẫn đọc lại file ở câu làm tiếp; Codex real câu làm tiếp điểm 0.
 blocked_by:
 test_lock: false
 approvals:
@@ -140,3 +140,10 @@ links: {}
 - Claude cấu hình thật (hub + context-mode): câu API gọi hub 0 lần; dấu vết con trỏ context-mode trong lượt chạy 0–32 lần (chưa tách được bao nhiêu là câu trả lời của hub; R18 "phải là 0" coi như chưa đạt/chưa chứng minh).
 - Tổng chi phí 5 câu (trung vị, Claude): none ≈ $0,66, hub ≈ $1,13, real ≈ $0,77.
 - Task 18 xong (mốc). Hub thật đã chuyển sang mã nhánh này (sao lưu ở ~/.ctxhub/backup-2026-11-20-pre-hub-hop-nhat, khôi phục bằng cách chép lại data, config.json, codex-config.toml). Index lại his-server, auth-server, dhs-studio; cài gói Codex mới. Đo cuối Task 43 đang chạy.
+
+#### Đo cuối Task 43 (2026-11-20, hub mã hub-hop-nhat, index lại his-server/auth-server/dhs-studio, 90/90 + 18/18 lượt ok, kết quả ~/.ctxhub/bench/2026-11-20/final và final-cont)
+Đối chiếu R40:
+- Claude chỉ bật hub gọi hub ở mọi câu về code: trung vị số lần gọi api 4, anh-huong 6, dang-do 3, lich-su 5 (mốc: lich-su 0) → ĐẠT. Điểm câu api 1 = không hub 1 → ĐẠT (các câu khác chưa chấm).
+- Codex chỉ bật hub rẻ hơn không hub ở ít nhất 3/5 câu (token trung vị): anh-huong 26k < 40k, lich-su 19k < 21k, ngoai-le 10k < 15k; api 35,2k ≈ 35,1k (hơn 0,3%), dang-do 23,5k > 20,4k → 3/5, ĐẠT sát ngưỡng.
+- Câu "làm tiếp" (phiên giả dựng từ commit thật 3fff67109): Claude hub điểm 1 (1–1), 6 vòng, đọc 1–2 lần (không hub: 0,67, 13 vòng); Codex hub điểm 1 (0,67–1) nhưng 2/3 lượt vẫn chạy 8 lệnh shell → Claude ĐẠT, Codex đúng nhưng chưa hẳn "không đọc lại file".
+So với mốc (Task 18): Codex hub câu api điểm 0 → 0,88; Claude hub câu api $0,36 → $0,15; tổng 5 câu Claude hub $1,13 → $0,77 (không hub $0,59). Codex cấu hình thật câu "làm tiếp" điểm 0 (deja/gitnexus kéo Codex sang hướng khác) — ghi nhận, chưa phân tích sâu.

@@ -813,10 +813,10 @@ Do controller chạy, cùng phép của anh Hai như Task 18.
 **Interfaces:**
 - Consumes: `bun bench/run.ts` (Task 4, 40); hub thật chạy mã của nhánh này; các gói cài lại cho Claude Code, Codex.
 
-- [ ] **Step 1: Index lại các repo ghi danh bằng engine mới và cài lại gói cho Codex** (sau khi anh Hai đồng ý); kiểm `/health`.
-- [ ] **Step 2: Chuẩn bị phiên giả "làm tiếp"** từ một phiên thật gần đây của anh Hai trên `his-server` (file ngoài repo).
-- [ ] **Step 3: Chạy.** Run: `bun bench/run.ts --questions <file ngoài repo> --out <thư mục ngoài repo> --cwd ~/MedViet --runs 3 --agents claude,codex --configs none,hub,real`. Expected: đủ hàng, không lượt hỏng.
-- [ ] **Step 4: Đối chiếu R40** và ghi vào progress.md: Claude Code chỉ bật hub có gọi hub ở mọi câu về code (trung vị) và điểm đúng không thấp hơn không hub; Codex chỉ bật hub rẻ hơn ở ít nhất 3/5 câu; câu "làm tiếp" đúng mà không đọc lại file ở cả hai agent. Không đạt thì ghi nguyên số và phân tích nguyên nhân, không sửa đích.
+- [x] **Step 1: Index lại các repo ghi danh bằng engine mới và cài lại gói cho Codex** (sau khi anh Hai đồng ý); kiểm `/health`.
+- [x] **Step 2: Chuẩn bị phiên giả "làm tiếp"** từ một phiên thật gần đây của anh Hai trên `his-server` (file ngoài repo).
+- [x] **Step 3: Chạy.** Run: `bun bench/run.ts --questions <file ngoài repo> --out <thư mục ngoài repo> --cwd ~/MedViet --runs 3 --agents claude,codex --configs none,hub,real`. Expected: đủ hàng, không lượt hỏng.
+- [x] **Step 4: Đối chiếu R40** và ghi vào progress.md: Claude Code chỉ bật hub có gọi hub ở mọi câu về code (trung vị) và điểm đúng không thấp hơn không hub; Codex chỉ bật hub rẻ hơn ở ít nhất 3/5 câu; câu "làm tiếp" đúng mà không đọc lại file ở cả hai agent. Không đạt thì ghi nguyên số và phân tích nguyên nhân, không sửa đích.
 
 ## Risks
 - **Con trỏ và dữ liệu đổi giữa hai lần gọi**: con trỏ là vị trí trong một thứ tự ổn định; index mới nộp giữa chừng có thể làm lệch một mục. Chấp nhận, miễn không lỗi và không lặp vô hạn (Review Focus 1).
