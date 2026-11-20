@@ -136,7 +136,9 @@ export async function findTool(args: FindArgs, ctx: ToolCtx): Promise<ToolResult
     const output = page(ranked, start, code ? OUTPUT_BUDGET : OUTPUT_ONLY_BUDGET);
     const reply = JSON.stringify(code ? { output, code } : { output });
     if (byteLen(reply) > limit) return fail("kết quả vượt giới hạn trả lời");
-    reportUsage("hub_find_output", byteLen(reply), output.hits.reduce((n, h) => n + byteLen(h.text), 0));
+    const source = output.hits.reduce((n, h) => n + byteLen(h.text), 0);
+    reportUsage("hub_find_output", byteLen(reply), source);
+    try { s.recordUsage({ session: ctx.session, tool: "hub_find_output", served: byteLen(reply), source }); } catch { /* best effort */ }
     return ok(reply);
   } catch {
     return fail("tìm trong kho output lỗi");

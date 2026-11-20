@@ -13,7 +13,7 @@ function readJson(file: string): any {
   try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; }
 }
 
-function contextModeOn(file: string): boolean {
+export function contextModeOn(file: string): boolean {
   const plugins = readJson(file)?.enabledPlugins;
   if (!plugins || typeof plugins !== "object") return false;
   return Object.entries(plugins).some(([key, value]) => key.startsWith("context-mode@") && value === true);

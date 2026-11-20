@@ -5,7 +5,8 @@ import { execTool, type ExecArgs } from "./tools/exec.ts";
 import { fetchTool } from "./tools/fetch.ts";
 import { indexTool, type IndexArgs } from "./tools/index.ts";
 import { findTool, type FindArgs } from "./tools/find.ts";
-import { fail, type ToolResult } from "./tools/result.ts";
+import { byteLen, fail, type ToolResult } from "./tools/result.ts";
+import { doctorTool, purgeTool, statsTool, type PurgeArgs } from "./tools/ops.ts";
 import { resumeTool, type ResumeArgs } from "./tools/resume.ts";
 
 export type { ToolResult } from "./tools/result.ts";
@@ -24,7 +25,7 @@ export type ToolCtx = {
   callHub?: (args: object) => Promise<unknown>;
 };
 
-type LocalName = "hub_exec" | "hub_batch" | "hub_index" | "hub_fetch" | "hub_find_output" | "hub_resume";
+type LocalName = "hub_exec" | "hub_batch" | "hub_index" | "hub_fetch" | "hub_find_output" | "hub_resume" | "hub_stats" | "hub_doctor" | "hub_purge";
 
 export const LOCAL_TOOLS: { name: LocalName; description: string; inputSchema: object; annotations?: object }[] = [
   {
@@ -121,6 +122,35 @@ export const LOCAL_TOOLS: { name: LocalName; description: string; inputSchema: o
     },
     annotations: { readOnlyHint: true },
   },
+  {
+    name: "hub_stats",
+    description:
+      "Xem các tool cục bộ đã tiết kiệm bao nhiêu: theo phiên này và 7 ngày (dữ liệu gốc, phần agent nhận, tỉ lệ giữ lại, theo từng tool) và dung lượng kho output trên máy. Số của máy này, không cộng với số của server.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "hub_doctor",
+    description:
+      "Kiểm tra cài đặt hub trên máy này: cấu hình và token, hub tới được, kho output và FTS5, hook hub đã bật, context-mode, 5 tool được cho phép sẵn. Mỗi dòng ĐẠT, LỖI (kèm lệnh sửa) hoặc CHÚ Ý.",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "hub_purge",
+    description:
+      "Xóa output đã cất trên máy. Cần `confirm: true` và đúng một phạm vi: `session` (id phiên), `label` (tên gợi nhớ) hoặc `all: true`. Trả số mục đã xóa.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        confirm: { type: "boolean", description: "Phải là true để xóa" },
+        session: { type: "string", description: "Xóa output của phiên này" },
+        label: { type: "string", description: "Xóa output mang label này" },
+        all: { type: "boolean", description: "Xóa toàn bộ output" },
+      },
+      required: ["confirm"],
+    },
+  },
 ];
 
 let store: OutputStore | null = null;
@@ -142,7 +172,16 @@ export async function callLocalTool(name: string, args: unknown, c: { cwd: strin
   if (name === "hub_index") return indexTool(a as unknown as IndexArgs, ctx);
   if (name === "hub_fetch") return fetchTool(a as unknown as { url: string; label?: string }, ctx);
   if (name === "hub_find_output") return findTool(a as unknown as FindArgs, ctx);
-  if (name === "hub_resume") return resumeTool(a as unknown as ResumeArgs, ctx);
+  if (name === "hub_resume") {
+    const r = await resumeTool(a as unknown as ResumeArgs, ctx);
+    const text = r.content.map((x) => x.text).join("");
+    // resume reads the session journal, not stored output: served and source are the same bytes
+    if (!r.isError) try { ctx.store()?.recordUsage({ session: ctx.session, tool: "hub_resume", served: byteLen(text), source: byteLen(text) }); } catch { /* best effort */ }
+    return r;
+  }
+  if (name === "hub_stats") return statsTool(a, ctx);
+  if (name === "hub_doctor") return doctorTool(a, ctx);
+  if (name === "hub_purge") return purgeTool(a as unknown as PurgeArgs, ctx);
   return fail(`không có tool ${name}`);
 }
 
