@@ -133,3 +133,9 @@ links: {}
 - Review cuối toàn nhánh (Opus): merge sau khi sửa. F1 (bộ đo nhiễm phiên, ghi vào hub thật) sửa ở 2c77f2e bằng CTXHUB_SESSION_LOG=0 cho câu không seed; F2 bộ chặn từ chối rg --pre và redirect; F4 README. F3 (dọn bảng usage) để change sau. Re-review sạch. Full suite 1159 pass / 0 fail.
 - Còn lại: Task 18 và 43 trên máy Hai. Rủi ro: chưa đo index/độ trễ trên máy Hai với tài khoản thật.
 - 2026-11-20: Task 18 đo mốc đang chạy trên hub hiện tại (mã agent-memory-hub, theo lựa chọn của Hai), 5 câu × 3 cấu hình × 3 lần × 2 agent; kết quả ở ~/.ctxhub/bench/2026-11-20/baseline. Trước đó sửa bộ đo: --strict-mcp-config làm Claude mất tool của plugin hub (4d771d6, fae91aa).
+
+#### Mốc đo Task 18 (2026-11-20, hub mã agent-memory-hub, bộ đo 4d771d6+fae91aa, 90/90 lượt ok, kết quả ~/.ctxhub/bench/2026-11-20/baseline)
+- Codex hub, câu "API kê đơn": điểm 0 (0–0) vì Codex trả lời tóm tắt "17 endpoint" bằng lời mà không liệt kê tên (bộ chấm cần tên endpoint); số lần gọi hub 7, 7, 8 (trung vị 7); chi phí 52k token so với 27k khi không hub (Codex không hub đạt 0,53).
+- Claude hub, câu API: điểm 1; gọi hub 4, 4, 6; $0,36 so với $0,14 không hub. Claude hub gọi hub ở câu api/anh-huong/dang-do, gần như không ở lich-su.
+- Claude cấu hình thật (hub + context-mode): câu API gọi hub 0 lần; dấu vết con trỏ context-mode trong lượt chạy 0–32 lần (chưa tách được bao nhiêu là câu trả lời của hub; R18 "phải là 0" coi như chưa đạt/chưa chứng minh).
+- Tổng chi phí 5 câu (trung vị, Claude): none ≈ $0,66, hub ≈ $1,13, real ≈ $0,77.
