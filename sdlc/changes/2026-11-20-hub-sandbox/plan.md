@@ -125,7 +125,7 @@ test("isRaw sees the prefix only at the start", () => { expect(isRaw("CTXHUB_RAW
 
 Lược đồ: bảng `outputs(id, session, label, bytes, created_at)`, bảng `chunks(output_id, seq, text)`, hai bảng FTS5 trên `chunks.text`: `tokenize='porter unicode61'` cho từ ngữ và `tokenize='trigram'` cho mảnh tên/đường dẫn. Cắt đoạn theo dòng, mỗi đoạn ≤ 4.096 byte (dòng dài hơn thì cắt cứng). `journal_mode=WAL`, `busy_timeout=2000`. `cleanup` xóa output có `created_at` cũ hơn 7 ngày, rồi xóa cũ nhất trước tới khi tổng `bytes` ≤ 500 MB; `put` gọi `cleanup` khi tổng vượt trần. File DB tạo với quyền 0600.
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("put masks secrets before storing", async () => { const r = await store.put({ session: "s", label: "env", text: "Password=hunter2secret;\nok" }); expect(store.chunk(r!.id, 0)).not.toContain("hunter2secret"); });
@@ -137,10 +137,10 @@ test("put returns null and stores nothing when the masker cannot load", async ()
 test("two stores on one file write concurrently without throwing", async () => { await Promise.all([a.put(big), b.put(big)]); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-sandbox-store.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `plugin/core/output-store.ts`**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-sandbox-store.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin/core/output-store.ts tests/plugin-sandbox-store.test.ts && git commit -m "feat(plugin): local output store"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-sandbox-store.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `plugin/core/output-store.ts`**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-sandbox-store.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin/core/output-store.ts tests/plugin-sandbox-store.test.ts && git commit -m "feat(plugin): local output store"` — Expected: một commit
 
 ### Task 4: Chạy lệnh và đọc file trong hộp cách ly
 
