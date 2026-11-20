@@ -49,3 +49,4 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 
 ### 2026-11-20 — Hai + Claude (build, chờ)
 - Task 5 code xong, implementer đang chạy toàn bộ test; chưa review. Không có commit mới của controller.
+- 2026-11-20: Task 5 suite đầy đủ có 2 fail, implementer đang chạy lại để xác định (có thể do tải máy). Chưa review.
