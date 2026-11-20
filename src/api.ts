@@ -15,6 +15,7 @@ import { findProject } from "./queries/common.ts";
 import { ERROR_LINE_MAX, HINT_NAME_MAX, hintForError, hintForFile, hintForName } from "./hint.ts";
 import { latestHandoff, ownHandoff, renderHandoff } from "./handoff.ts";
 import { getSession, ingestRecords, type RecordsBody } from "./sessions.ts";
+import { recordUsage } from "./usage.ts";
 import { enrollRepo, findRepoByOrigin, findRepoByPath, type RepoConfig } from "./repos.ts";
 
 export type ApiEnv = { Variables: { user: AuthUser } };
@@ -40,6 +41,8 @@ async function jsonBody(c: Context): Promise<Record<string, unknown>> {
 }
 
 /** A required string field of the body or the query. */
+const USAGE_TOOLS: readonly string[] = ["hub_run", "hub_find_output", "hook_deny", "hook_replace"];
+
 function text(source: Record<string, unknown>, name: string): string {
   const v = source[name];
   if (typeof v !== "string" || v === "") throw new HttpError(422, `missing_field:${name}`);
@@ -125,6 +128,17 @@ export function registerApiRoutes(app: Hono<ApiEnv>, db: Database, dataDir: stri
     const exclude = Array.isArray(body.exclude) ? body.exclude.filter((x): x is string => typeof x === "string") : [];
     const items = recall(db, { project: text(body, "project"), repo: text(body, "repo"), prompt: text(body, "prompt"), exclude });
     return c.json({ items });
+  });
+
+  /** Size-only measures of the local sandbox tools; reads tool, served, source and nothing else. */
+  app.post("/api/usage", limited, async (c) => {
+    const body = await jsonBody(c);
+    const { tool, served, source } = body;
+    if (typeof tool !== "string" || !USAGE_TOOLS.includes(tool)) throw new HttpError(400, "invalid_field:tool");
+    if (!Number.isInteger(served) || (served as number) < 0) throw new HttpError(400, "invalid_field:served");
+    if (!Number.isInteger(source) || (source as number) < 0) throw new HttpError(400, "invalid_field:source");
+    recordUsage(db, { user: c.get("user").id, tool, served: served as number, source: source as number });
+    return c.json({ ok: true });
   });
 
   app.post("/api/note", devOnly, limited, async (c) => {
