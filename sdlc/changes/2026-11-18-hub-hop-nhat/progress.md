@@ -2,11 +2,12 @@
 change: 2026-11-18-hub-hop-nhat
 title: Context Hub hợp nhất (trí nhớ, tiết kiệm token, index code trong một công cụ)
 owner: Hai
-stage: review
-next: ai-native-sdlc:finish (Hai chọn merge / PR / giữ nhánh). Follow-up: dọn bảng usage; tool_log kích thước mọi nơi; Codex vẫn đọc lại file ở câu làm tiếp; Codex real câu làm tiếp điểm 0.
+stage: done
+next: không còn (merge vào master 18ebc4f). Follow-up: dọn bảng usage; tool_log kích thước mọi nơi; Codex còn đọc lại file ở câu làm tiếp; Codex real câu làm tiếp điểm 0.
 blocked_by:
 test_lock: false
 approvals:
+  review: { by: Hai, at: 2026-11-20 }
   intent: { by: Hai, at: 2026-11-18 }
   spec: { by: Hai, at: 2026-11-18, amended: 2026-11-18 }
   plan: { by: Hai, at: 2026-11-18, method: subagent-driven, implementer_model: sonnet }
@@ -147,3 +148,148 @@ links: {}
 - Codex chỉ bật hub rẻ hơn không hub ở ít nhất 3/5 câu (token trung vị): anh-huong 26k < 40k, lich-su 19k < 21k, ngoai-le 10k < 15k; api 35,2k ≈ 35,1k (hơn 0,3%), dang-do 23,5k > 20,4k → 3/5, ĐẠT sát ngưỡng.
 - Câu "làm tiếp" (phiên giả dựng từ commit thật 3fff67109): Claude hub điểm 1 (1–1), 6 vòng, đọc 1–2 lần (không hub: 0,67, 13 vòng); Codex hub điểm 1 (0,67–1) nhưng 2/3 lượt vẫn chạy 8 lệnh shell → Claude ĐẠT, Codex đúng nhưng chưa hẳn "không đọc lại file".
 So với mốc (Task 18): Codex hub câu api điểm 0 → 0,88; Claude hub câu api $0,36 → $0,15; tổng 5 câu Claude hub $1,13 → $0,77 (không hub $0,59). Codex cấu hình thật câu "làm tiếp" điểm 0 (deja/gitnexus kéo Codex sang hướng khác) — ghi nhận, chưa phân tích sâu.
+
+### 2026-11-20 — Hai + Claude (finish)
+- Merge vào master tại 18ebc4f (local, Hai chọn). Suite trên master sau merge: 1166 pass / 0 fail, tsc sạch. Xung đột duy nhất: progress.md của agent-memory-hub (master ghi dropped trước khi có code) → lấy bản nhánh, thêm ghi chú.
+- Rulings I made và minor đã hoãn (nguyên văn từ ledger):
+  - | 6 ↔ 36, 17 | test tên tool | Ruling: test ở Task 6/17 viết dạng "13 tool cũ có mặt" — Task 36 thêm `hub` không làm đỏ — nếu sai: phải đổi thêm khẳng định, đã có phép R36 |
+  - | 16 ↔ 39 | `INSTRUCTIONS` 11 dòng ghim vs < 1.024 byte | Ruling: Task 39 giữ 11 dòng và các cụm ghim trong 1.024 byte; không vừa thì dừng báo — cost: Task 39 có thể bị chặn |
+  - | 29 ↔ 30 | `SessionRecord`, `seq` | Task 29 sinh `SessionRecord`; `seq` gán khi đưa vào hàng đợi (Task 30) — Ruling: `appendRecords` của Task 29 chưa gán `seq`; Task 30 gán — cost: nhỏ |
+  - Task 1: minor (deferred): summarize([]) returns NaN/undefined; renderTable with empty runs prints NaN
+  - Task 1: minor (deferred): costCell mixes usd/tokens units in one row silently
+  - Task 1: minor (deferred): table test doesn't assert "median (min-max)" cell format
+  - Task 1: minor (deferred): empty-string expected item always counts as found
+  - Task 1: minor (deferred): broken runs still counted in medians (spec silent)
+  - Task 2: Ruling: global constraint "hook không chặn" applies to the plugin hooks, not bench/guard-git.ts (R3 requires blocking) — spec R3 binds — cost if wrong: none, guard is bench-only
+  - Task 2: Ruling: malformed stdin → print deny decision (fail closed) — guard exists to block writes — cost: a broken payload blocks one bench command, run marked broken
+  - Task 2: Ruling: accept that a Bash segment mentioning the word git anywhere (e.g. grep git file, git -C "$(pwd)" log) is denied — fail-closed is R3's priority; agents search with the Grep tool — cost: a bench run could be refused a harmless grep (not marked broken, only read-only git denials are)
+  - Task 2: minor (deferred): JSON git-branch flag edge cases; redirects `git log > f` allowed (not git state)
+  - Task 3: Ruling: Codex isolation by a per-config CODEX_HOME (temp dir: symlink user's auth.json, config.toml holding only the chosen [mcp_servers.*] sections copied from the user's config, no hooks) set through env — R2 binds both agents — cost: if Codex needs other files from its home, a run fails visibly (not silently)
+  - Task 3: Ruling: guard deny reason carries a fixed marker "[bench-guard]" and the parser counts a git denial only by that marker — R3 broken-run detection must not depend on guessed wording — cost: denials by other mechanisms (Claude's own permission prompt) not counted; allow-list already avoids those
+  - Task 3: minor (deferred): TOML header regex ignores [[x]] array tables / multi-line strings in prepareCodexHome
+  - Task 3: minor (deferred): `rg --pre <cmd>` in Bash allow-list can run a program (same class as find)
+  - Task 3: minor (deferred): wallSeconds always 0 for Codex; runner must fill it
+  - Task 4: minor (deferred): question.key unvalidated in raw file name (path chars)
+  - Task 4: minor (deferred): a throwing spawn aborts the whole matrix; stderr discarded
+  - Task 4: minor (deferred): "outside the repository" test assertion is vacuous; no --model CLI flag
+  - Task 5: Ruling: cursor HMAC key is per process; after a hub restart old cursors get 422 invalid_field:cursor — agent re-asks from page 1 — cost: one extra call after restart
+  - Task 5: minor (deferred): shrink can't get under cap when size is non-string; pageObject never shrinks base fields (later tasks assert cap per tool)
+  - Task 5: minor (deferred): a lone item of ~3.8–4.0 KB is cut although it fits alone (room reserves envelope)
+  - Task 5: minor (deferred): missing tests — cursor past end, pageObject oversized branch, page across list boundary
+  - Task 5: minor (deferred): HMAC compare not timingSafeEqual; cursor not bound to args
+  - Task 6: minor (deferred): no test of hub_projects cursor paging / bad cursor
+  - Task 6: minor (deferred): hub_projects with repo merges same-named repos across projects, rows carry no project
+  - Task 6: minor (deferred): README.md:158 and plugin/skills/ask/SKILL.md:21 stale about hub_projects — Task 16 owns these docs (pass to Task 16)
+  - Task 7: minor (deferred): ftsTerms/searchFeatureCodes uncapped (50k-word query ~2.1 s); cap terms (e.g. 32) — pass to Task 9 caller
+  - Task 7: minor (deferred): tableLinks O(project) on every rebuild incl. one-doc upload — watch at Task 17
+  - Task 7: minor (deferred): tests missing — partial backfill, re-index drops vanished feature row; no TDD red captured
+  - Task 8: Ruling: stale feature_search rows after deleting a code-index submission are neutralised in Task 9 — listFeatures keeps only codes present in the current features — cost: stale rows linger in the table (harmless, rebuilt on next ingest)
+  - Task 8: minor (deferred): duplicate-case refs.features emit a title twice in featureNames; two knowledge queries could be one
+  - Task 9: minor (deferred): featureNames queried per feature before paging; raw SQL project id instead of findProject; 32-word cap counts whitespace words not FTS terms
+  - Task 10: minor (deferred): hub_get by ref tested only for knowledge kind; atOf prints repo@:file:0 without commit; 422 test asserts "ref" not invalid_field:ref; ref! assertion
+  - Task 11: Ruling: tests/server-http.test.ts:272 (hub_search length on mini-his) contradicts R13 paging directly → inside Hai's permission class (assertions contradicting R9/R12/R13, each listed); added to plan's list and permitted — cost if wrong: Hai may want to re-approve; the change is one line, reversible
+  - Task 11: Ruling: data-format.test.ts:424 setup (not an assertion) may follow more.args to collect all pages — keeps line 439's assertion meaning — cost: none
+  - Task 11: minor (deferred): server-knowledge:673 no longer checks the hit's repo; at-format test covers feature hits only
+  - Task 12: minor (deferred): hub_feature cursor not bound to section (summary vs section cursors interchangeable); featureSection reruns getFeature; loose casts; hub_get round-trip untested for non-doc sections
+  - Task 13: minor (deferred): paged notes/callees and feature-on-every-page untested; _skeleton unused + any cast; hub_impact description one long line (+~240 chars on two descriptions — Task 16 must absorb for R16)
+  - Task 14: minor (deferred): oversized single item truncation tested only for hub_state; small-state test lacks a knowledge entry
+  - Task 15: Ruling: range keys go in a top-level `range: {from_line,to_line,total_lines}` on the hub_get reply, not in `meta` — data-format.test.ts:456 pins meta keys and no permission covers R14 test edits; spec R14 only says 'by line range' — cost: plan's wording 'meta thêm from_line…' not followed literally; docs/data-format.md must describe range
+  - Task 15: Ruling: theoretical infinite loop at src/queries/source.ts:137 (room<0 with empty text) — one-line guard + test folded into Task 17's dispatch — reviewer rated Minor but a hang would be severe — cost: none
+  - Task 15: minor (deferred): truncated also set when knowledge parts shrunk, doc says line cut only; cut-line remainder dropped silently; import order
+  - Task 16: Ruling: restore hub_get source to sourceSchema.optional() once the description cleanup freed bytes — schema-driven clients keep the object shape — cost: none (10,785 ≤ 11,005)
+  - Task 16: minor (deferred): handler safeParse duplicates SDK schema check; project/cursor/branch param hints dropped (INSTRUCTIONS covers cursor/branch only); empty-answer test was never red
+  - Task 17: Ruling: tool log keeps lookup keys (cursor, ref, source, query) as sent and turns payload args into {bytes} — matches existing loggedArgs design; "không ghi nội dung" means no payload/reply text — cost: a ref string in the log reveals a file path (already true for source objects before this change)
+  - Task 17: minor (deferred): tool-log test title misleading (rename); hub_get meta/more.args never cut → path ≥ ~2 KB exceeds 4096 (known limit); shared large() hub + DELETE tool_log relies on sequential tests
+  - Task 18: Ruling: fix I1 + M1 in one fix dispatch before slice 3 (slice 3 reuses pageObject/featureSummary) — cost: one extra dispatch
+  - Task 18: Ruling: M4 handled at measurement time — bench runs with a ba-role hub token if ba cannot write knowledge, else noted in results — cost: none to code
+  - Task 18: Ruling: hub_features keeps accepting long queries (existing test server-features-tool:168 needs a 45 KB query) and cuts only the echoed query in more.args to 500 chars; hub_search rejects >500 with 422 — cost: hub_features/hub_search behave differently on long queries
+  - Task 19: Ruling: existing-test edits in tests/engine-generic.test.ts and tests/server-memory-ingest.test.ts are not permitted (no R-permission covers them) — revert them and move the new TS graph fixture to a new folder tests/fixtures/mini-ts/ so the old mini-web stays as it was; later tasks' 'mini-web' means mini-ts — cost: plan text says mini-web; settled.md records the rename
+  - Task 19: Ruling: Task 20 extends the TS parser to (a) emit a synthetic symbol `<file>#<module>` (kind function) holding module-level calls, and one synthetic symbol per inline route handler arrow (`<file>#<module>.<verb> <path>:<line>`), so Express handler calls enter the graph; (b) record re-exports (`export … from`, `export * from`) as TsImport entries — reviewer: Express flow route→service→entity otherwise never forms — cost: Task 20 grows a little
+  - Task 19: minor (deferred): class fields not symbols (TypeORM @Entity fields read from source in Task 21); interface members / abstract signatures not symbols
+  - Task 20: Ruling: parseCSharp receivers opt-in `{ receivers: true }` accepted (keeps engine-csharp.test.ts:44-49,62 objects unchanged) — cost: every graph path must pass it
+  - Task 20: Ruling: Task 24 (graph build) owns: passing {receivers:true} through engine/cache.ts with the option in the cache key + cache-format version bump; producing `usings` (Map<file, namespace[]>) and `supertypes` (Map<type symbol id, base names[]>) from C#/TS base lists; GSymbol.module = C# namespace / TS folder — reviewer listed these as unsupplied — cost: Task 24 grows; Task 21 may need supertypes earlier for DI — it may build them locally from parse results
+  - Task 20: Ruling: C# a?.Foo() calls now recorded in the default (non-receivers) output too — they were silently missing before; old calls table gains edges, existing tests green — cost: index content of existing repos changes on next re-index (more calls)
+  - Task 20: Ruling: typeFor qualified match lacks a dot boundary (`Ns.IRepo` matches `OtherNs.IRepo`) — one-line fix + test folded into Task 21's dispatch — cost: none
+  - Task 20: minor (deferred): typeFor not cached per call; route-handler symbol ids include line numbers (churn); C# primary-ctor/lambda params untyped
+  - Task 21: Ruling: uses_entity from identifier match → confidence "low", reason "name-unique-guess", and matches inside strings/comments excluded; Task 22 may still use low uses_entity edges to classify a flow's terminal as `data` (flows only WALK high `calls` edges) — honest provenance per R20 — cost: data-flow kind relies on a name match
+  - Task 21: Ruling: extra files engine/graph/route-path.ts and engine/graph/entry.ts accepted (avoid import cycle); EntryCtx optional files/cfg accepted — Task 24 passes them
+  - Task 21: minor (deferred): primary-ctor no ctor-param edge; minimal-API lambdas map to the registering method (one handler fans out to many routes); Next verb export not checked; `use("/api", auth(), r)` drops router; template-literal ${Entity} missed
+  - Task 22: Ruling: add MediatR dispatch as a convention resolver in a new file engine/graph/mediatr.ts: for a raw call `Send`/`Publish` whose single argument is `new <Req>(…)` (or `new <Outer>.<Req>(…)`), emit a `calls` edge sender → `<Handler>.Handle` where Handler is the class whose Handle's first parameter type is <Req> (fallback `<Req>Handler`), confidence high, reason "convention" — R21 allows conventions as extractors; mirrors engine/extract/handlers.ts logic — cost: handlers resolved by name within the feature; ambiguous matches give no edge. Done as Task 22 fix round 1; test.todo becomes the real test.
+  - Task 22: Ruling: optional rawCalls input to computeFlows accepted (needed to detect http/queue terminals)
+  - Task 22: Ruling: mediatrEdges wired only in test helper; Task 24 (graph assembler) must call mediatrEdges and merge its edges before computeFlows — carried into Task 24 dispatch — cost if missed: prescription flow breaks in real index.
+  - Task 22: minor (deferred): mediatr fit() qualifier check loose; signatureOf cuts at first => ; round-robin per entry not across entries
+  - Task 22: minor (deferred): computeFlows doc comment stale (kind from last step); isHttp /httpclient/ matches httpClientFactory.CreateClientAsync
+  - Task 23: Ruling: brief says "his-client in mini-web"; use tests/fixtures/mini-ts (mini-web stays 5 files per Task 19 ruling) — cost: none, test name differs from plan text.
+  - Task 23: Ruling: minors 2–4 (comments, non-constant method, member fetch) folded into fix round 1 with the Important — same root cause (guessed contracts violate brief "no guesses"), small — cost: a slightly larger fix diff.
+  - Task 23: minor (deferred): consts keyed by last property name; root "/" dropped; test/spec files count as consumers (Task 25 may filter); regex not AST; C# {{ escapes partial
+  - Task 23: minor (deferred): JS regex literals with quotes can desync comment blanker; fetchVerb matches nested `method` key
+  - Task 24: Ruling: TS test uses mini-ts (not mini-web); mediatrEdges merged before computeFlows is mandatory and asserted on mini-his — cost: none.
+  - Task 24: minor (deferred): 50% threshold counts non-source files; no test for C# semantic change equality, deleted imported TS file, or disk GraphCache across two buildIndex runs; .csproj grouping untested; grammar upgrade without ENGINE_VERSION bump reuses cache; index size growth vs 50MB cap unmeasured (check at Task 28).
+  - Task 24: minor (deferred): graph redaction warnings attributed to "index" line 1; redacted route paths can collide on the marker; concurrent runs can prune each other's parse cache
+  - Task 25: Ruling: consumer test uses mini-ts (not mini-web); relinkContracts runs in the same transaction after ingest and after delete — cost: none.
+  - Task 25: minor (deferred): consumer links to provider on every branch (dupe links; Task 27 should collapse per repo / prefer default branch); relink O(consumers×providers); no test for mid-ingest rollback, segment-count mismatch, consumer-side delete; ingestGraph standalone not transactional; hasGraph false for edges-only graphs
+  - Task 26: Ruling: out-of-brief change to src/ingest-graph.ts (FTS indexes identifier words) accepted — required for the brief's own "prescription" scenario; no prod graph data predates it — cost: none.
+  - Task 26: Ruling: F2/F3 minors folded into fix round 1 (silent partial answers conflict with R20 honesty) — cost: small extra diff.
+  - Task 26: minor (deferred): entity appended at end even when the using step is mid-flow; localeCompare tie-break; bm25 IDF across submissions; paging test doesn't cover symbols
+  - Task 26: minor (deferred): entity step copies edge confidence instead of forcing low; weak hits assertion; `truncated` means both cap-hit and text-cut; no long without_graph test
+  - Task 27: Ruling: cross-repo test uses mini-ts consumer; cross_repo collapsed per (repo, route, consumer); uses_entity not traversed — cost: none.
+  - Task 27: Ruling: staleness — unknown head (not a hub submission) is `unknown`, not `diverged`; diverged only when head is known and indexed commit not in its ancestors — R20 honesty beats a confident wrong label — cost: fewer `behind` answers until the client sends ancestry.
+  - Task 27: Ruling: keep resolution "by-name" on graph answers — server-http.test.ts:275 is not on the permitted-change list; under-claims rather than over-claims — cost: agents treat graph answers as "maybe"; revisit in final review.
+  - Task 27: Ruling: M2 (depth≥1) and M3 (cross_repo consumers from latest submissions only) folded into fix round 1 — cheap correctness.
+  - Task 27: minor (deferred): partial C# classes across files missed as seeds; cross-repo consumers not in risk; old hub_impact answer has no staleness (R25 every code answer — check Task 36+ / final review)
+  - Task 27: minor (deferred): same-named symbol in non-graph repo ignored when target resolves in graphed repo (only reason line signals)
+  - Slice 3: Ruling: fix S3-I1 + S3-M3 (unresolved reason scoped to target) now; S3-M1 (staleness on every code tool) and S3-M5 (findFlows more.tool) carried into Task 36 brief; S3-M2 (head ancestor of indexed → diverged) deferred to final review, spec lists 4 values; S3-M6 decompressed-size cap deferred (pre-existing) — gzip size recorded.
+  - Slice 3: Ruling: Task 28 Step 3 phrase "chưa có đồ thị" applies to hub_impact only (hub_features/hub_feature are not graph answers) — cost: none.
+  - Slice 3: Ruling: edited assertion tests/server-graph-impact.test.ts:251 (created in Task 27 of this change) pinned exactly the behaviour S3-I1 removes — cost: none.
+  - Slice 3: minor (deferred): fallback says graph "absent" also when graph exists but target missing; fallback paging with head untested; multi-repo staleness collapses to unknown
+  - Task 29: Ruling: ship record code without matcher wiring; ask Hai to allow those 4 assertions (like R36 permission); slices 2 tests use the harness so Tasks 30–35 are not blocked — cost: until allowed, real agents never send Bash/compaction events, command/compaction records only in tests (R28 partially unmet at Task 35 checkpoint).
+  - Task 29: minor (deferred): Codex transcript format not parsed for conclusion fallback; conclusion recorded twice on stop_hook_active; Stop awaits resolveRepoAnswer (possible network); no test for 256KB tail / prompt-after-answer / codex exit_code edge cases
+  - Task 29: minor (deferred): residual double-reaper race window and non-atomic release check (worst case one lost journal update)
+  - Task 30: Ruling: session records get their own masker in src/ (engine rules minus IGNORE + token/JWT/URL-credential/prose/private-key-block rules); engine indexing masker unchanged — free text is not code, "example" skip is wrong there — cost: some false-positive masking in session text.
+  - Task 30: minor (deferred): IDOR — any dev reads any session (spec R29 accepts, no per-repo ACL yet); session key has no owner/project so devs can append to others' sessions; agent/repo/branch/head unmasked; 404 unknown project held until cap; branch/head regress; 500-row read limit without more
+  - Task 30: Ruling: no migration for DBs created at e7606ba — never run against real CTXHUB_DATA (real hub runs agent-memory-hub branch) — cost: a dev who ran the branch locally must delete session tables.
+  - Task 30: minor (deferred): prose masker over-masks the word after "token:"/"password is"/"secret to" (fails safe)
+  - Task 30: minor (deferred): exactly-40-char camelCase identifiers masked as aws_secret (over-mask)
+  - Task 30: minor (deferred): connection strings with >512-char host lists fall back to password rules (password <8 chars may stay visible); 512-char edge margin assumes rules need ≤512 chars of context
+  - Task 31: Ruling: `more` line uses hub({"mode":"recall","q":"<session id>"}); Task 36 must treat all-digits q in recall as a session id (with test) — cost: none if Task 36 honours it.
+  - Task 31: minor (deferred): oversized newest tail record drops whole tail; multi-line tail text can imitate section lines (R33 framing in later task); fresh reflects HEAD only (no working-tree check)
+  - Task 31: minor (deferred): `bun run test:unit`, `env CI=1 bun test`, flags before tool word not seen as checks; NFD Vietnamese not matched; "always-on" counts as standing
+  - Task 32: Ruling: rendering stays server-side; GET /api/handoff gains max_bytes and self=1 (own session after compaction); exclusion is (agent, agent_session) so cross-agent handoff works — plugin may not import src — cost: small API extension.
+  - Task 32: minor (deferred): nextCompaction before NO_SESSION guard; plugin trusts server 2048 cap (no client cutBytes); latestHandoff "\0" sentinel changes empty agent_session eligibility; ownHandoff not user-scoped; compaction packet not retried when hub down
+  - Task 33: Ruling: acceptCandidate signature gains dataDir (putKnowledge needs it) — accepted; admin CLI accept/reject requires --as <user> (named actor) — audit honesty — cost: one extra flag.
+  - Task 33: minor (deferred): false positives "should rollback?", "đừng rollback", "rollback_v2"; status interpolated into SQL (constant); MAX_AVOID_LINES declared after use; check rejected items excluded/labelled in hub_search (final review)
+  - Task 33: minor (deferred): busy_timeout set after journal_mode=WAL; migrateKnowledge takes write lock on every open; no test for revoked --as user or savepoint path via key_exists
+  - Task 34: Ruling: blocked on Hai for the older assertions; meanwhile proceed with slice 4 Task 36 (independent of framing), return to 34/35 after Hai answers — cost: slice 2 checkpoint delayed; order 0→1→3→2→4 bent.
+  - Task 36: Ruling: "13 tools" assertions changed in server-http, server-memory-http, server-knowledge (not named in the R36 list, same kind as listed: exact tool count/name list) accepted as within R36 permission — flagged to Hai — cost: if Hai disagrees, revert those 3 and gate hub behind a flag.
+  - Task 36: Ruling: dataDir + optional inferred project (422 when ambiguous, never guesses) and interleaved tagged find items accepted — brief test satisfied — cost: multi-project hubs must pass project.
+  - Task 36: minor (deferred): numeric FTS q in recall read as session id; cursors bound to mode not args; find ignores repo for features/hits and runs findFlows unbounded before paging; recall-by-id ignores project when not given; desktop-bridge 13→14 unverified locally
+  - Task 36: minor (deferred): hints test doesn't cover hub_symbol/hub_feature/hub_file; "convention" assertion matches enum
+  - Ruling: Tasks 37, 38 need frameBlock (Task 34, blocked on Hai) and Task 37 needs Bash/Grep matchers (Task 29, blocked) — run independent Tasks 40 then 39 next; return to 34/35/37/38 after Hai answers — cost: order bent; Task 39 render edits may need rebase onto Task 34 framing.
+  - Task 40: Ruling: continue question lives in bench/sample-continue-questions.json (bench-run test pins 3 sample questions; not on permitted list) — cost: two sample files.
+  - Task 40: minor (deferred): seed edit line ranges past file end; --hub-token visible in process list (README should prefer CTXHUB_TOKEN); --seed overrides every seeded question; seeding happens in first config iteration
+  - Task 39: Ruling: INSTRUCTIONS kept at 11 lines (server-http.test.ts:231 pins length) — cost: tight wording.
+  - Task 39: minor (deferred): saved_ratio is a lower bound for hub_get/re-wrapped replies; INSTRUCTIONS still names old tools (mixed guidance); antigravity assertion weak (`hub` substring); HEAD line adds ~70 bytes to header; hub find with a file path vs hub_file parity unverified; plugin-latency flaky under load (1 of 4 runs over 300 ms)
+  - Task 39: Ruling: reuse = repeat calls same user same UTC day (MCP transport stateless, no session id); agent_session reserved NULL — cost: no per-session reuse metric.
+  - Task 39: minor (deferred): window boundary between page 1 and later pages counts negative savings; usage pagination test bypasses sourceFor in mcp.ts
+  - Task 29: minor (deferred): Grep/Glob spawn hook for nothing; Codex trusted_hash upgrade-in-place unverified; new events' timeout not asserted
+  - Task 29: Ruling: replace shared append file with one complete file per batch (tmp + rename), merger reads and unlinks exactly those files — removes the race by construction — cost: many small files between merges.
+  - Task 29: minor (deferred): cross-process same-ms ordering by pid string; .tmp >60 s deletion theoretical; abandoned .tmp cleaned only on that session's merge
+  - Task 29: minor (deferred): drop counter can undercount via rename window; orphan .dropped for vanished journals; cap soft under parallel appends
+  - Task 34: Ruling: plugin-multi-repo.test.ts:314 and plugin-repo.test.ts:538 (same line-start regex broken by the [ghi chú repo] label) changed to tolerate the optional label — same kind Hai approved (accept frame and label prefix), flagged to Hai — cost: if Hai disagrees, revert and drop labels on note lines.
+  - Task 34: minor (deferred): `>` kept in source attr (code-only sources); plainLines helper strips labels so old assertions no longer check labels (plugin-frame covers); handoff 1536 budget inside 2048 frame unverified on server; TDD order deviation
+  - Task 34: minor (deferred): "v2.1" never recalls alone (splits below 4 chars)
+  - Task 34: minor (deferred): newline in edit-record file name can forge a head line (pre-existing; oneLine file/agent/repo/branch); lone \r survives into frame
+  - Slice 2 review: 1 Important (S2-I1 idle hub never purges — purge only on open and on ingest), 4 Minor. Ruling: fix I1 + M1 (candidates expire) + M3 (trim logged) + M4 (rebuild guard); M2 (candidate UNIQUE(record_id) after id reuse) deferred to final review.
+  - Slice 2: minor (deferred): openDb purge doesn't set throttle (one redundant purge); purgeIfDue sets timestamp before purge (a throw waits an hour); M4 guard could pass on 'rejected' elsewhere in DDL
+  - Task 37: minor (deferred): newline not a command separator in segments (multi-line search missed); $(…) yields false term; no negative cache for misses; search() computed twice; hint uses default-branch index; Antigravity gets no hint (no tool context)
+  - Task 38: Ruling: tests/plugin-session-log.test.ts was created in Task 29 of this change (914c684), so its command-text assertions (lines ~52-56, ~372-376) may change to let command records carry "command
+  - Task 38: minor (deferred): fix = next passing command even if an edit was the real fix; short knowledge title can suppress the file line; Codex errorText fallback untested
+  - Task 38: minor (deferred): git restore --staged over-blocked (fails safe); "in foo: bad" lines dropped by stack-frame rule; all npm ERR! lines dropped
+  - Task 38: minor (deferred): `sudo bash -c "<sql|truncate>"` not resolved (PROGRAM_RUNNERS checks seg[0]; fix base(seg[commandIndex(seg)])); `mysql db < seed.sql` over-blocked (fails safe)
+  - Task 41: minor (deferred): tool_log still stores non-recall queries verbatim (pre-existing, an existing read-caps test pins it) — raise in final review vs AGENTS.md "log tool ghi kích thước"; test 4 shape-only; recall ground truth hard-codes session_id 1
+  - Slice 4: Ruling: fix C2, I2, I3, I4, M2 now; C1 and I1 need Hai (C1 design choice: drop note mode + readOnly, or allowlist hub in bench/Codex; I1 requires changing an old read-caps assertion).
+  - Slice 4: Ruling: tests/server-log-scrub.test.ts:63 and :75 are the assertions that pin a verbatim hub_search query (the one Hai meant; read-caps pins none) — change to {bytes:11} and "4 dòng" under Hai's S4-I1 permission — cost: none.
+  - Slice 4: minor (deferred): hub_note refs object logged verbatim (identifiers); looksLikePath matches any slash word (falls through)
+  - Slice 4: Ruling: server-hint.test.ts:220,:233 and the 1193b18 allowlist test were written in Task 38 / slice-4 fix of this change — script names swapped to allowed ones (build, test:db, lint, build:clean), meaning kept — cost: none.
+  - Final review: minor (deferred): pushRecords dead code without switch check; guard misses bash -c "rg --pre"/redirect and tee (not reachable — allowedTools excludes bash/tee); README line placement
+  - Task 43: Ruling: no real his-server session exists in the hub (0 his-server work notes); the "làm tiếp" seed is derived from Hai's real commit 3fff67109 (M02F30000 huỷ ký tablet: files, tried-and-dropped approach, test command). The question runs with --cwd ~/.ctxhub/bench/his-server-bench, a clone on branch bench/continue with the real origin URL, so seeded sessions never touch Hai's working branches — cost: the answer is also findable via git log in the clone.
