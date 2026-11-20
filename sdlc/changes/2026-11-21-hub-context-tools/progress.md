@@ -2,13 +2,14 @@
 change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
-stage: plan
-next: ai-native-sdlc:plan → plan.md
+stage: build
+next: ai-native-sdlc:worktree → build
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-21 }
   spec: { by: Hai, at: 2026-11-21 }
+  plan: { by: Hai, at: 2026-11-21 }
 ---
 
 ## Log
@@ -18,3 +19,6 @@ Viết intent: viết lại tool/hook/skill kiểu context-mode trong hub (trừ
 
 ### 2026-11-21 — Hai + Claude (spec)
 Viết spec.md R1–R16: hub_exec thay hub_run, hub_batch, hub_index + hub_fetch (tách, fetch_allow), hub_find_output gộp kho + index code, hub_resume, hub_stats, hub_doctor, hub_purge, skill doctor/stats, bộ đo xen kẽ + làm nóng. Builder check 10 câu: 7 Claude tự quyết, 3 hỏi Hai. Hai duyệt.
+
+### 2026-11-21 — Hai + Claude (plan)
+Viết plan.md 11 task (Task 11 đo thật cần Hai). Hai duyệt, subagent-driven (implementer Sonnet).
