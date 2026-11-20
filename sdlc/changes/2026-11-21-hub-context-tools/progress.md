@@ -5,6 +5,7 @@ owner: Hai
 stage: intent
 next: Hai duyệt intent.md
 blocked_by:
+test_lock: false
 approvals: {}
 ---
 
