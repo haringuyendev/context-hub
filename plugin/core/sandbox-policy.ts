@@ -1,7 +1,8 @@
 // Pre-tool decision for the output sandbox: pure, fast (statSync + 512 bytes), and on any doubt returns null (let it run).
 import { closeSync, openSync, readSync, statSync } from "node:fs";
-import { extname, isAbsolute, resolve } from "node:path";
+import { extname, isAbsolute, resolve, sep } from "node:path";
 import { bashRuleFor } from "./bash-rules";
+import { realPath } from "./repo";
 import { isRaw } from "./sandbox-config";
 
 export const READ_BLOCK_BYTES = 16_384;
@@ -153,31 +154,94 @@ function decideFetch(input: any, cwd: string): Decision {
   return decision("fetch", "Trang web có thể rất dài.", { command }, cwd);
 }
 
-const WRAPPERS = new Set(["bash", "sh", "zsh", "env", "command", "eval", "exec", "xargs", "sudo", "nohup", "time"]);
 const DUMP_VERBS = new Set(["cat", "less", "more", "head", "tail"]);
+const LIMITERS = new Set(["head", "tail", "grep", "wc", "rg", "sort", "uniq"]);
+const SAFE_WORD = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/;
+const CURL_BAD_LONG = /^--(output|remote-name|data|form|upload-file|post|json|config|next|remote-header-name)/;
+const WGET_BAD_LONG = /^--(post|method|body|input-file|directory-prefix|execute|config)/;
+
+/** True when `child` (real path) is `root` or below it. */
+export function isInside(child: string, root: string): boolean {
+  const c = realPath(child), r = realPath(root);
+  return c === r || c.startsWith(r.endsWith(sep) ? r : r + sep);
+}
+
+
+function curlGetOnly(w: string[]): boolean {
+  for (let i = 1; i < w.length; i++) {
+    const a = w[i];
+    if (a.startsWith("--")) {
+      if (CURL_BAD_LONG.test(a)) return false;
+      if (a === "--request" || a.startsWith("--request=")) { const m = a === "--request" ? w[i + 1] : a.slice(10); if (m !== "GET") return false; }
+    } else if (a.startsWith("-") && a.length > 1) {
+      if (/[oOdFTK]/.test(a.slice(1))) return false;
+      if (a === "-X") { if (w[i + 1] !== "GET") return false; }
+      else if (a.includes("X") && a !== "-XGET") return false;
+    }
+  }
+  return true;
+}
+
+function wgetToStdout(w: string[]): boolean {
+  let stdout = false;
+  for (let i = 1; i < w.length; i++) {
+    const a = w[i];
+    if (a.startsWith("--")) {
+      if (WGET_BAD_LONG.test(a)) return false;
+      if (a === "--output-document" || a.startsWith("--output-document=")) { if ((a === "--output-document" ? w[i + 1] : a.slice(18)) !== "-") return false; stdout = true; }
+    } else if (a.startsWith("-") && a.length > 1) {
+      if (/[iPe]/.test(a.slice(1).replace(/O.*$/, ""))) return false;
+      const k = a.indexOf("O");
+      if (k > 0) { const rest = a.slice(k + 1); if ((rest === "" ? w[i + 1] : rest) !== "-") return false; stdout = true; }
+    }
+  }
+  return stdout;
+}
 
 /**
- * True only for a command hub_run may run itself: it parses cleanly, has no background `&`, `|&`, grouping, variable-assignment
- * prefix or wrapper (bash, env, eval...), and at least one segment is a build/test, a web fetch or a file print.
+ * True only for a command hub_run may run itself, a strict whitelist: every segment is a build/test, a curl/wget GET, a print
+ * (cat/less/more/head/tail) or a limiter (head/tail/grep/wc/rg/sort/uniq) that follows one of those; only the first segment may be a `cd`
+ * into the project. No quoted/odd command word, no variable expansion, no file redirect or tee, no background `&`, grouping or wrapper.
+ * File arguments of prints and limiters must stay inside `projectDir` (relative ones resolve from `cwd`).
  */
-export function runnable(command: string): boolean {
+export function runnable(command: string, projectDir: string = process.cwd(), cwd: string = projectDir): boolean {
   try {
     const masked = maskOf(command);
     const parts = splitCommand(command);
     if (masked === null || !parts || parts.length === 0) return false;
-    if (masked.includes("|&") || /[(){}]/.test(masked)) return false;
-    if (/&/.test(masked.replace(/&&|\d*>&\d*-?|&>>?|<&\d*-?/g, ""))) return false;
+    if (masked.includes("|&") || /[(){}<]/.test(masked) || command.includes("$")) return false;
+    if (/&/.test(masked.replace(/&&|\d*>&\d*-?|&>>?/g, ""))) return false;
+    for (const m of masked.matchAll(/\d*>>?(?!&)\s*(\S*)/g)) if (m[1] !== "/dev/null") return false;
+    let base = cwd;
     let useful = false;
-    for (const p of parts) {
-      const first = (p.match(/"[^"]*"|'[^']*'|\S+/) ?? [""])[0].replace(/^(["'])(.*)\1$/, "$2");
-      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(first)) return false;
-      if (WRAPPERS.has(first.split("/").pop() ?? "")) return false;
-      const kind = classify(p, process.cwd(), command)?.kind;
-      if (kind === "build" || kind === "http" || DUMP_VERBS.has(first)) useful = true;
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      const raw = p.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+      if (raw.length === 0 || !SAFE_WORD.test(raw[0]!)) return false;
+      const w = raw.map((a) => a.replace(/^(["'])(.*)\1$/, "$2"));
+      if (w.includes("tee")) return false;
+      const verb = w[0];
+      const args = w.slice(1).filter((a) => !a.startsWith("-"));
+      const contained = (a: string) => !a.startsWith("~") && isInside(resolve(base, a), projectDir);
+      if (verb === "cd") {
+        if (i !== 0 || args.length !== 1 || w.length !== 2 || !contained(args[0])) return false;
+        base = resolve(base, args[0]);
+        continue;
+      }
+      const kind = classify(p, base, command)?.kind;
+      if (kind === "http" ? (verb === "curl" ? curlGetOnly(w) : verb === "wget" && wgetToStdout(w)) : (kind === "build" || ["cat", "less", "more"].includes(verb))) {
+        if (verb === "cat" || verb === "less" || verb === "more") { if (!args.every(contained)) return false; }
+        useful = true;
+      } else if (LIMITERS.has(verb)) {
+        if (!args.every(contained)) return false;
+        if (!useful && !DUMP_VERBS.has(verb)) return false; // a limiter only trims what a useful segment printed; head/tail alone print a file
+        useful = true;
+      } else return false;
     }
     return useful;
   } catch { return false; }
 }
+
 
 export function decidePre(tool: string, input: any, cwd: string): Decision {
   try {
