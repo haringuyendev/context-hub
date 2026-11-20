@@ -157,7 +157,7 @@ test("two stores on one file write concurrently without throwing", async () => {
 
 Hành vi: đúng một trong `command`/`path`, không thì lỗi `"cần đúng một trong command hoặc path"`. Lệnh/đường dẫn nhạy cảm → lỗi `"từ chối: file chứa secret"`, không chạy. Lệnh chạy bằng `Bun.spawn(["/bin/sh", "-c", command], { cwd })`, gộp stdout+stderr, hết `RUN_TIMEOUT_MS` thì dừng cả nhóm tiến trình và ghi `exit_code: 124`. `path` đọc file văn bản; file nhị phân (NUL trong 512 byte đầu) → lỗi `"file nhị phân: dùng Read"`. Output ≤ 4.096 byte → trả nguyên, không cất. Lớn hơn → cất vào kho, `excerpt` gồm (theo thứ tự, tới khi đủ `RUN_REPLY_BYTES` trên toàn `RunReply` dạng JSON): các đoạn khớp `intent` (qua `store.find(intent, { id })`), nếu không có `intent` hoặc không khớp thì 20 dòng đầu, các dòng có `error|fail|exception|panic` (không phân biệt hoa thường, tối đa 20), 20 dòng cuối; `more` = `"hub_find_output({\"q\":\"…\",\"id\":\"<id>\"})"`. Kho trả null (không che được) → `stored: false`, excerpt vẫn chọn như trên từ text đã cắt, không cất.
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("small output comes back whole and is not stored", async () => { const r = await runInSandbox({ store, session: "s", cwd, command: "echo hi" }); expect(r).toMatchObject({ exit_code: 0, stored: false, excerpt: "hi\n" }); });
@@ -170,10 +170,10 @@ test("binary path is refused", async () => { writeFileSync(join(cwd, "a.bin"), B
 test("both or neither of command/path is an error", async () => { await expect(runInSandbox({ store, session: "s", cwd })).rejects.toThrow("cần đúng một"); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-sandbox-run.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `runInSandbox` trong `plugin/core/sandbox-run.ts`; export `isSensitivePath`, `isSensitiveCommand` trong `session-log.ts`**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-sandbox-run.test.ts tests/plugin-session-log*.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin/core/sandbox-run.ts plugin/core/session-log.ts tests/plugin-sandbox-run.test.ts && git commit -m "feat(plugin): run commands in the sandbox"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-sandbox-run.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `runInSandbox` trong `plugin/core/sandbox-run.ts`; export `isSensitivePath`, `isSensitiveCommand` trong `session-log.ts`**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-sandbox-run.test.ts tests/plugin-session-log*.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin/core/sandbox-run.ts plugin/core/session-log.ts tests/plugin-sandbox-run.test.ts && git commit -m "feat(plugin): run commands in the sandbox"` — Expected: một commit
 
 ### Task 5: Route số đo trên server
 

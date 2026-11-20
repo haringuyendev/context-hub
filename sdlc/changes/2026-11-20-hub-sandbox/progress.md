@@ -3,7 +3,7 @@ change: 2026-11-20-hub-sandbox
 title: Hộp cách ly output trong Context Hub (thay context-mode)
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 4 vòng sửa 1 đang chạy (7 mục); rồi Task 5–10
+next: ai-native-sdlc:build — Task 5 đang chạy; rồi Task 6–10
 blocked_by:
 test_lock: false
 approvals:
@@ -42,3 +42,7 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 ### 2026-11-20 — Hai + Claude (build, tiếp 3)
 - Task 3 complete sau vòng sửa 1 (08f8aab: cắt dòng tuyến tính, find chỉ nuốt lỗi cú pháp FTS, nhãn được che).
 - Task 4 vòng sửa 1 đang chạy: test intent, nhánh kho null, nhánh không khớp, tiến trình nền báo nhầm 124, trần 50 MB, find không bọc, nhãn cắt trước khi che.
+
+### 2026-11-20 — Hai + Claude (build, tiếp 4)
+- Task 4 complete sau vòng sửa 1 (d3e1bde). Task 1–4 xong, đã tick plan.
+- Task 5 (route /api/usage) đang chạy. Minor hoãn: tiến trình nền mồ côi sau khi lệnh xong; lệnh vượt trần báo 137.
