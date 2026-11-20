@@ -397,11 +397,11 @@ Do controller chạy, không giao subagent. Trước khi đo: chạy `bun test &
 **Interfaces:**
 - Consumes: `bun bench/run.ts` (Task 4); hub thật chạy mã của nhánh này.
 
-- [ ] **Step 1: Lập file câu hỏi ngoài repo**: 5 câu đã dùng ngày 2026-11-18; đáp án cho câu "API kê đơn" là 17 endpoint của `M02F00720` lấy từ hub; đáp án câu "ảnh hưởng" là bản nháp, ghi rõ chưa được anh Hai xác nhận.
-- [ ] **Step 2: Khởi động lại hub thật với mã của nhánh này và kiểm `/health`.**
-- [ ] **Step 3: Chạy.** Run: `bun bench/run.ts --questions <file ngoài repo> --out <thư mục ngoài repo> --cwd ~/MedViet --runs 3 --agents claude,codex --configs none,hub,real`. Expected: bảng đủ 30 hàng, không lượt nào bị đánh dấu hỏng.
-- [ ] **Step 4: Đối chiếu R18** và ghi vào progress.md: với Codex có hub ở câu "API kê đơn": điểm đúng, số lần gọi hub (trung vị), chi phí so với không hub; với Claude Code ở cấu hình thật: số câu trả lời của hub bị thay bằng con trỏ của context-mode (phải là 0). Không đạt thì ghi nguyên số đo, không sửa đích.
-- [ ] **Step 5: Review lát 0–1 và commit.** Run: `git add sdlc && git commit -m "sdlc(hub-hop-nhat): slice 0-1 checkpoint"`. Expected: review của lát ghi vào `review.md` (mục "Lát 0–1"), mọi finding Important đã sửa hoặc được anh Hai cho hoãn.
+- [x] **Step 1: Lập file câu hỏi ngoài repo**: 5 câu đã dùng ngày 2026-11-18; đáp án cho câu "API kê đơn" là 17 endpoint của `M02F00720` lấy từ hub; đáp án câu "ảnh hưởng" là bản nháp, ghi rõ chưa được anh Hai xác nhận.
+- [x] **Step 2: Khởi động lại hub thật với mã của nhánh này và kiểm `/health`.**
+- [x] **Step 3: Chạy.** Run: `bun bench/run.ts --questions <file ngoài repo> --out <thư mục ngoài repo> --cwd ~/MedViet --runs 3 --agents claude,codex --configs none,hub,real`. Expected: bảng đủ 30 hàng, không lượt nào bị đánh dấu hỏng.
+- [x] **Step 4: Đối chiếu R18** và ghi vào progress.md: với Codex có hub ở câu "API kê đơn": điểm đúng, số lần gọi hub (trung vị), chi phí so với không hub; với Claude Code ở cấu hình thật: số câu trả lời của hub bị thay bằng con trỏ của context-mode (phải là 0). Không đạt thì ghi nguyên số đo, không sửa đích.
+- [x] **Step 5: Review lát 0–1 và commit.** Run: `git add sdlc && git commit -m "sdlc(hub-hop-nhat): slice 0-1 checkpoint"`. Expected: review của lát ghi vào `review.md` (mục "Lát 0–1"), mọi finding Important đã sửa hoặc được anh Hai cho hoãn.
 
 ---
 Lát 3: index code dạng đồ thị

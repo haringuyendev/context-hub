@@ -139,3 +139,4 @@ links: {}
 - Claude hub, câu API: điểm 1; gọi hub 4, 4, 6; $0,36 so với $0,14 không hub. Claude hub gọi hub ở câu api/anh-huong/dang-do, gần như không ở lich-su.
 - Claude cấu hình thật (hub + context-mode): câu API gọi hub 0 lần; dấu vết con trỏ context-mode trong lượt chạy 0–32 lần (chưa tách được bao nhiêu là câu trả lời của hub; R18 "phải là 0" coi như chưa đạt/chưa chứng minh).
 - Tổng chi phí 5 câu (trung vị, Claude): none ≈ $0,66, hub ≈ $1,13, real ≈ $0,77.
+- Task 18 xong (mốc). Hub thật đã chuyển sang mã nhánh này (sao lưu ở ~/.ctxhub/backup-2026-11-20-pre-hub-hop-nhat, khôi phục bằng cách chép lại data, config.json, codex-config.toml). Index lại his-server, auth-server, dhs-studio; cài gói Codex mới. Đo cuối Task 43 đang chạy.
