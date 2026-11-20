@@ -15,14 +15,15 @@ describe("allowRunTool", () => {
     expect(FIND_TOOL).toBe(policy.FIND_TOOL);
   });
 
-  test("adds both tools once and keeps other keys", () => {
+  test("adds hub_find_output only, once, and keeps other keys", () => {
     const p = join(dir, "settings.json");
     writeFileSync(p, JSON.stringify({ model: "x", permissions: { allow: ["Bash(git:*)"] } }));
     expect(allowRunTool(p)).toBe("added");
     expect(allowRunTool(p)).toBe("present");
     const s = readJson(p);
     expect(s.model).toBe("x");
-    expect(s.permissions.allow).toEqual(["Bash(git:*)", RUN_TOOL, FIND_TOOL]);
+    expect(s.permissions.allow).toEqual(["Bash(git:*)", FIND_TOOL]);
+    expect(s.permissions.allow).not.toContain(RUN_TOOL);
     expect(existsSync(p + ".bak-ctxhub")).toBe(true);
     expect(readJson(p + ".bak-ctxhub").permissions.allow).toEqual(["Bash(git:*)"]);
   });
@@ -38,7 +39,15 @@ describe("allowRunTool", () => {
   test("creates a missing settings file", () => {
     const p = join(dir, "missing", "settings.json");
     expect(allowRunTool(p)).toBe("added");
+    expect(readJson(p).permissions.allow).toEqual([FIND_TOOL]);
+  });
+
+  test("a hub_run already allowed by an earlier init is left alone, not removed or duplicated", () => {
+    const p = join(dir, "old.json");
+    writeFileSync(p, JSON.stringify({ permissions: { allow: [RUN_TOOL] } }));
+    expect(allowRunTool(p)).toBe("added");
     expect(readJson(p).permissions.allow).toEqual([RUN_TOOL, FIND_TOOL]);
+    expect(allowRunTool(p)).toBe("present");
   });
 
   test("invalid JSON is left untouched", () => {
