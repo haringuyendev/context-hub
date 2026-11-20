@@ -11,6 +11,7 @@ let cfg: string;
 let work: string;
 let hub: ReturnType<typeof Bun.serve>;
 let hubCalls: any[];
+let hubRaw: ((body: any) => Response) | null;
 let hubReply: (body: any) => Promise<unknown> | unknown;
 let bridges: { stop(): void }[];
 type B = { rpc(method: string, params?: unknown): Promise<any>; stop(): void };
@@ -58,6 +59,7 @@ beforeEach(() => {
   work = realpathSync(mkdtempSync(join(tmpdir(), "ctxhub-work-")));
   bridges = [];
   hubCalls = [];
+  hubRaw = null;
   hubReply = (body) => ({ content: [{ type: "text", text: "from hub" }], _: body.id });
   hub = Bun.serve({
     port: 0,
@@ -67,6 +69,7 @@ beforeEach(() => {
       if (new URL(req.url).pathname === "/api/usage") return Response.json({ ok: true });
       hubCalls.push({ method: body.method, auth: req.headers.get("authorization"), body });
       if (body.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: body.id, result: { tools: [{ name: "hub", inputSchema: {} }] } });
+      if (hubRaw) return hubRaw(body);
       return Response.json({ jsonrpc: "2.0", id: body.id, result: await hubReply(body) });
     },
   });
@@ -183,6 +186,62 @@ describe("hub_find_output", () => {
     expect(seenIds.size).toBe(60);
     expect(pages).toBeGreaterThan(1);
   }, 60_000);
+
+  test("an ambiguous symbol keeps its candidates next to the reason", async () => {
+    hubReply = () => hubText({ staleness: "unknown", reason: "ambiguous", candidates: [{ name: "Save", file: "src/a/save.ts", line: 3 }, { name: "Save", file: "src/b/save.ts", line: 9 }] });
+    const b = withHub();
+    await store(b, "n", "Save blew up");
+    const r = JSON.parse(text(await call(b, "hub_find_output", { q: "Save" })));
+    expect(r.code.reason).toBe("ambiguous");
+    expect(JSON.stringify(r.code.items)).toContain("src/b/save.ts");
+  });
+
+  test("a large resolved symbol keeps symbol, callers and callees, and ranks by its file", async () => {
+    const many = (n: string) => Array.from({ length: 30 }, (_, i) => ({ name: `${n}${i}`, file: `src/${n}/f${i}.ts`, line: i + 1, kind: "method" }));
+    hubReply = () => hubText({ staleness: "fresh", symbol: { name: "AddPrescription", file: "src/rx/prescribe.ts", line: 40, kind: "method" }, callers: many("up"), callees: many("down"), notes: [] });
+    const b = withHub();
+    await store(b, "noise", "AddPrescription noise only");
+    await store(b, "hit", "AddPrescription threw at src/rx/prescribe.ts:41");
+    await store(b, "newer", "AddPrescription newer noise");
+    const raw = text(await call(b, "hub_find_output", { q: "AddPrescription" }));
+    const r = JSON.parse(raw);
+    expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(4096);
+    expect(r.code.items[0].type).toBe("symbol");
+    expect(JSON.stringify(r.code.items)).toContain("src/rx/prescribe.ts");
+    expect(r.code.items.some((i: any) => i.type === "caller")).toBe(true);
+    expect(r.code.items.some((i: any) => i.type === "callee")).toBe(true);
+    expect(r.output.hits[0].label).toBe("hit");
+  });
+
+  test("a JSON-RPC error and an HTTP 401 are refusals, not silence", async () => {
+    const b = withHub();
+    await store(b, "n", "needle-err");
+    hubRaw = (body) => Response.json({ jsonrpc: "2.0", id: body.id, error: { code: -32000, message: "boom-from-hub" } });
+    const e = JSON.parse(text(await call(b, "hub_find_output", { q: "needle-err" })));
+    expect(e.code.reason).toContain("hub từ chối");
+    expect(e.code.reason).toContain("boom-from-hub");
+    hubRaw = () => new Response("nope", { status: 401 });
+    const u = JSON.parse(text(await call(b, "hub_find_output", { q: "needle-err" })));
+    expect(u.code.reason).toContain("hub từ chối");
+    expect(u.code.reason).toContain("401");
+    expect(u.code.reason).not.toContain("tok-test");
+    expect(e.code.reason).not.toContain("tok-test");
+  });
+
+  test("a lone lowercase word uses find; a name with a capital, underscore or dot uses symbol", async () => {
+    hubReply = () => hubText({ items: [] });
+    const b = withHub();
+    const modeOf = async (q: string) => {
+      hubCalls.length = 0;
+      await call(b, "hub_find_output", { q });
+      return hubCalls.find((c) => c.method === "tools/call").body.params.arguments.mode;
+    };
+    expect(await modeOf("timeout")).toBe("find");
+    expect(await modeOf("AddPrescription")).toBe("symbol");
+    expect(await modeOf("add_rx")).toBe("symbol");
+    expect(await modeOf("Rx.Add")).toBe("symbol");
+    expect(await modeOf("src/rx.ts:42")).toBe("symbol");
+  });
 
   test("missing q is an error", async () => {
     const r = await call(withHub(), "hub_find_output", {});

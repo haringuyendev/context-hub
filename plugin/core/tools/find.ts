@@ -56,28 +56,41 @@ function slim(item: unknown, budget: number): unknown {
   return {};
 }
 
-function codePart(items: unknown[]): { items: unknown[] } {
+function codePart(items: unknown[], reason?: string): { items: unknown[]; reason?: string } {
   const out: unknown[] = [];
+  const head = reason === undefined ? {} : { reason };
   for (const item of items) {
-    if (size({ items: [...out, item] }) <= CODE_BUDGET) { out.push(item); continue; }
-    if (out.length === 0) out.push(slim(item, CODE_BUDGET));
+    if (size({ ...head, items: [...out, item] }) <= CODE_BUDGET) { out.push(item); continue; }
+    if (out.length === 0) out.push(slim(item, CODE_BUDGET - size(head)));
     break;
   }
-  return { items: out };
+  return { ...head, items: out };
 }
 
+const objs = (v: unknown, type: string): unknown[] => (Array.isArray(v) ? v : []).map((x) => (x !== null && typeof x === "object" ? { type, ...(x as object) } : { type, value: x }));
+
 /** What the hub's `tools/call` result says, as the `code` key. Anything unreadable is a reason, never an exception. */
-function codeFrom(result: unknown): { items: unknown[] } | { reason: string } {
+function codeFrom(result: unknown): { items: unknown[]; reason?: string } | { reason: string } {
   if (result === null || result === undefined) return { reason: "hub không phản hồi trong 1,2 giây hoặc chưa cấu hình" };
-  const r = result as { content?: { text?: unknown }[]; isError?: boolean };
+  const r = result as { content?: { text?: unknown }[]; isError?: boolean; error?: unknown };
+  if (!r.content && typeof r.error === "string") return { reason: `hub từ chối: ${r.error.slice(0, 120)}` };
   const raw = typeof r.content?.[0]?.text === "string" ? r.content[0].text : "";
   if (r.isError) return { reason: `hub từ chối: ${raw.slice(0, 120)}` };
   let body: unknown;
   try { body = JSON.parse(raw); } catch { return { reason: "hub trả lời không đọc được" }; }
   if (body === null || typeof body !== "object" || Array.isArray(body)) return { reason: "hub trả lời không đọc được" };
   const o = body as Record<string, unknown>;
-  if (Array.isArray(o.items)) return o.items.length ? codePart(o.items) : { reason: typeof o.reason === "string" ? o.reason : "no_match" };
-  if (typeof o.reason === "string" && !o.symbol) return { reason: o.reason };
+  const reason = typeof o.reason === "string" ? o.reason : undefined;
+  if (Array.isArray(o.items)) return o.items.length ? codePart(o.items) : { reason: reason ?? "no_match" };
+  if (Array.isArray(o.candidates)) return o.candidates.length ? codePart(objs(o.candidates, "candidate"), reason ?? "ambiguous") : { reason: reason ?? "no_match" };
+  if (o.symbol !== null && typeof o.symbol === "object") {
+    // symbol first, then callers and callees in turn, so both show before either gets a second entry
+    const callers = objs(o.callers, "caller"), callees = objs(o.callees, "callee");
+    const mixed: unknown[] = [];
+    for (let i = 0; i < Math.max(callers.length, callees.length); i++) { if (i < callers.length) mixed.push(callers[i]); if (i < callees.length) mixed.push(callees[i]); }
+    return codePart([...objs([o.symbol], "symbol"), ...objs(o.feature ? [o.feature] : [], "feature"), ...mixed, ...objs(o.notes, "note")]);
+  }
+  if (reason !== undefined) return { reason };
   const { more: _more, ...rest } = o;
   return codePart([rest]);
 }
@@ -113,7 +126,7 @@ export async function findTool(args: FindArgs, ctx: ToolCtx): Promise<ToolResult
     // the hub call starts first and runs while the store answers
     const asking = id !== undefined || !ctx.callHub
       ? null
-      : ctx.callHub({ mode: IDENT.test(q.trim()) || FILE_LINE.test(q.trim()) ? "symbol" : "find", q: q.trim() }).catch(() => null);
+      : ctx.callHub({ mode: (IDENT.test(q.trim()) && /[A-Z_.]/.test(q)) || FILE_LINE.test(q.trim()) ? "symbol" : "find", q: q.trim() }).catch(() => null);
     const { hits } = s.find(q, { id, limit: RANKED, maxBytes: Number.MAX_SAFE_INTEGER });
     const code = id !== undefined ? undefined : codeFrom(asking ? await asking : null);
     const terms = [...termsOfQuery(q), ...("items" in (code ?? {}) ? termsOfCode((code as { items: unknown[] }).items) : [])];

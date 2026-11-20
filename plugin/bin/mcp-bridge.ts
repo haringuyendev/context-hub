@@ -32,8 +32,8 @@ async function post(url: string, token: string, line: string): Promise<Response 
 }
 
 /**
- * The `hub` tool called from a local tool: the parsed JSON-RPC `result`, or null on any failure, timeout or missing
- * config. It never starts the server; the repo comes from the cache the hooks keep, with no hub request and no process.
+ * The `hub` tool called from a local tool: the parsed JSON-RPC `result`, or null on timeout, network failure or missing
+ * config, or `{ error }` when the hub answered with a refusal. It never starts the server; the repo comes from the cache the hooks keep, with no hub request and no process.
  */
 async function callHub(args: object): Promise<unknown> {
   try {
@@ -50,8 +50,12 @@ async function callHub(args: object): Promise<unknown> {
       body,
       signal: AbortSignal.timeout(HUB_CALL_TIMEOUT_MS),
     });
-    const answer = JSON.parse(await res.text()) as { result?: unknown } | null;
-    return answer?.result ?? null;
+    // a refusal is a value, not null, so the caller can say why; it never carries the token
+    if (!res.ok) return { error: `HTTP ${res.status}` };
+    const answer = JSON.parse(await res.text()) as { jsonrpc?: unknown; result?: unknown; error?: { message?: unknown } } | null;
+    if (answer?.jsonrpc !== "2.0") return { error: "hub trả lời không phải JSON-RPC" };
+    if (answer.error) return { error: typeof answer.error.message === "string" ? answer.error.message : "lỗi JSON-RPC" };
+    return answer.result ?? null;
   } catch {
     return null;
   }
