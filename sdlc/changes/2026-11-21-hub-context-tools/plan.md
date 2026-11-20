@@ -338,7 +338,7 @@ test("doctor and stats skills have name and description", () => { for (const s o
   - `bench/configs.ts`: cấu hình có hub cho phép `hub_exec`, `hub_batch`, `hub_index`, `hub_fetch`, `hub_find_output`, `hub_resume`, `hub_stats`, `hub_doctor`; bỏ `hub_run`
   - `bench/sample-questions.json`: thêm 3 câu mẫu trên fixture `tests/fixtures/mini-his` bắt buộc output lớn (chạy test có lỗi bằng fixture script, tìm một dòng trong log lớn sinh sẵn, tải trang từ server fixture cục bộ qua `hub_exec`)
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("runs are interleaved across configs", async () => { const order: string[] = []; await runBench({ ...opts, configs: ["hub", "real"], runs: 2, warmup: 1, spawn: fakeSpawn(order) }); expect(order.filter((x) => !x.endsWith("warmup"))).toEqual(["hub-q1-1", "real-q1-1", "hub-q1-2", "real-q1-2"]); });
@@ -347,10 +347,10 @@ test("report has a per-config total line", async () => { expect(report).toMatch(
 test("hub configs allow the new tools and not hub_run", () => { const cmd = buildCommand(hubConfig).join(" "); expect(cmd).toContain("hub_exec"); expect(cmd).not.toContain("hub_run"); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/bench-run.test.ts tests/bench-configs.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết thay đổi**
-- [ ] **Step 4: Chạy, thấy xanh** — cùng lệnh — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add bench tests && git commit -m "feat(bench): interleaved runs with warm-up"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/bench-run.test.ts tests/bench-configs.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết thay đổi**
+- [x] **Step 4: Chạy, thấy xanh** — cùng lệnh — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add bench tests && git commit -m "feat(bench): interleaved runs with warm-up"` — Expected: một commit
 
 ### Task 11: Đo thật trên máy anh Hai (controller chạy, cần Hai)
 
