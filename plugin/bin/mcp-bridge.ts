@@ -12,6 +12,7 @@ const failure = (id: Id, code: number, message: string) => ({ jsonrpc: "2.0", id
 
 let serverChecked: Promise<boolean> | null = null;
 const session = newSession();
+const projectDir = process.cwd(); // fixed at start: the root hub_exec must stay inside
 const isLocalTool = (name: unknown) => LOCAL_TOOLS.some((t) => t.name === name);
 
 /** Posts one message; null when the hub could not be reached. The token only ever travels in the bearer header. */
@@ -52,7 +53,7 @@ async function forward(line: string): Promise<void> {
   };
 
   if (isRequest && message.method === "tools/call" && isLocalTool(message.params?.name)) {
-    write({ jsonrpc: "2.0", id, result: await callLocalTool(message.params.name, message.params.arguments, { cwd: process.cwd(), session }) });
+    write({ jsonrpc: "2.0", id, result: await callLocalTool(message.params.name, message.params.arguments, { cwd: projectDir, projectDir, session }) });
     return;
   }
 

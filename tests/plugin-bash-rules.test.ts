@@ -100,12 +100,3 @@ test("projectDir decides which project settings apply, not cwd", () => {
   expect(bashRuleFor("make all", outside, home)).toBeNull();
   expect(bashRuleFor("make all", outside, home, repo)).toBe("deny");
 });
-
-test("runnable: a strict whitelist of build/http/print segments and trailing limiters", async () => {
-  const { runnable } = await import("../plugin/core/sandbox-policy");
-  mkdirSync(join(repo, "sub"), { recursive: true });
-  const ok = (c: string) => runnable(c, repo);
-  for (const c of ["bun test", "cd sub && npm run build", "bun test 2>&1 | tail -20", "curl -s https://x | head", "cat big.log | grep ERR", "bun test > /dev/null 2>&1", "wget -qO- https://x | wc -l", "head big.log"]) expect([c, ok(c)]).toEqual([c, true]);
-  for (const c of ["echo hi", "FOO=1 bun test", "env bun test", "bash -c 'bun test'", "(bun test)", "bun test &", "bun test |& tee x", "echo $(bun test)", "bun test; sudo ls", "bun test 'unclosed",
-    "grep x f", "bun test; cd sub", "cd .. && bun test", "cd /etc && bun test", "bun test | tee f", "cat < /etc/hosts", "cat $HOME/x", "bun -e 'fetch(1);Bun.spawn([])'"]) expect([c, ok(c)]).toEqual([c, false]);
-});

@@ -73,8 +73,9 @@ export async function runScript(o: ScriptOptions): Promise<ScriptResult> {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${randomUUID()}.${EXT[o.language]}`);
   writeFileSync(file, o.code, { mode: 0o600 });
-  const timeout = Math.min(SCRIPT_TIMEOUT_MAX_MS, Math.max(1, o.timeoutMs ?? SCRIPT_TIMEOUT_MS));
-  const argv = o.language === "shell" ? ["/bin/sh", file] : ["bun", file];
+  const asked = typeof o.timeoutMs === "number" && Number.isFinite(o.timeoutMs) ? o.timeoutMs : SCRIPT_TIMEOUT_MS;
+  const timeout = Math.min(SCRIPT_TIMEOUT_MAX_MS, Math.max(1, asked));
+  const argv = o.language === "shell" ? ["/bin/sh", file] : [process.execPath, file];
   try {
     const r = await runProcess(argv, o.cwd, timeout, o.maxOutputBytes ?? SCRIPT_MAX_OUTPUT);
     return { output: r.text, exit_code: r.code, timed_out: r.timedOut, capped: r.capped };

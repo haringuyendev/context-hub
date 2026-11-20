@@ -2,7 +2,7 @@ import { beforeAll, afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decidePre, FIND_TOOL, RUN_TOOL, READ_BLOCK_BYTES } from "../plugin/core/sandbox-policy";
+import { decidePre, FIND_TOOL, EXEC_TOOL, READ_BLOCK_BYTES } from "../plugin/core/sandbox-policy";
 
 let cwd = "";
 let bigLog = "", smallFile = "", bigTs = "", bigPng = "", bigBinary = "";
@@ -22,7 +22,7 @@ afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 
 test("constants", () => {
   expect(READ_BLOCK_BYTES).toBe(16_384);
-  expect(RUN_TOOL).toBe("mcp__plugin_medviet-context-hub_context-hub__hub_run");
+  expect(EXEC_TOOL).toBe("mcp__plugin_medviet-context-hub_context-hub__hub_exec");
   expect(FIND_TOOL).toBe("mcp__plugin_medviet-context-hub_context-hub__hub_find_output");
 });
 
@@ -54,30 +54,29 @@ test("allowed runs", () => {
   for (const [t, i] of allowed) expect([t, i, decidePre(t, i, cwd)]).toEqual([t, i, null]);
 });
 
-test("reason names the full hub_run call and the raw prefix", () => {
+test("reason names the full hub_exec call and the raw prefix", () => {
   const r = decidePre("Bash", { command: "bun test" }, cwd)!;
-  expect(r.reason).toContain(`${RUN_TOOL}({"command":"bun test"`);
+  expect(r.reason).toContain(`${EXEC_TOOL}({"language":"shell","code":"bun test"`);
   expect(r.reason).toContain("CTXHUB_RAW=1");
   expect(Buffer.byteLength(r.reason)).toBeLessThanOrEqual(600);
 });
 
-test("fetch replacement is a valid shell string that cannot be broken by quotes", () => {
+test("fetch replacement is javascript code that carries the url as a JSON string", () => {
   const url = `https://a.b/x"');rm -rf /;('`;
   const r = decidePre("WebFetch", { url }, cwd)!;
-  const args = JSON.parse(r.reason.slice(r.reason.indexOf(RUN_TOOL) + RUN_TOOL.length + 1).split("\n")[0].replace(/\)$/, ""));
-  // run the command with bun replaced by a printer to prove the snippet arrives as one argv element
-  const probe = Bun.spawnSync(["sh", "-c", args.command.replace(/^bun -e/, "printf %s")]);
-  expect(probe.stdout.toString()).toBe(`console.log(await (await fetch(${JSON.stringify(url)})).text())`);
+  const args = JSON.parse(r.reason.slice(r.reason.indexOf(EXEC_TOOL) + EXEC_TOOL.length + 1).split("\n")[0].replace(/\)$/, ""));
+  expect(args.language).toBe("javascript");
+  expect(args.code).toBe(`console.log(await (await fetch(${JSON.stringify(url)})).text())`);
 });
 
-test("read reason carries path", () => {
+test("read reason carries a shell cat of the path", () => {
   const r = decidePre("Read", { file_path: bigLog }, cwd)!;
-  expect(r.reason).toContain(`${RUN_TOOL}({"path":${JSON.stringify(bigLog)}`);
+  expect(r.reason).toContain(`${EXEC_TOOL}({"language":"shell","code":"cat ${bigLog}"`);
 });
 
 test("fix round 1: replacement carries the whole original command", () => {
   const r = decidePre("Bash", { command: "cd x && npm run build" }, cwd)!;
-  expect(r.reason).toContain(`"command":"cd x && npm run build"`);
+  expect(r.reason).toContain(`"code":"cd x && npm run build"`);
 });
 
 test("fix round 1: informational flags let build tools run", () => {

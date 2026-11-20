@@ -1,9 +1,9 @@
-// Pre-approves hub_find_output (never hub_run) in Claude Code settings. Redeclared here because src/ cannot import plugin/;
+// Pre-approves hub_find_output (never hub_exec) in Claude Code settings. Redeclared here because src/ cannot import plugin/;
 // tests/server-admin-init.test.ts asserts the two names equal plugin/core/sandbox-policy.ts.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const RUN_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_run";
+export const EXEC_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_exec";
 export const FIND_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_find_output";
 
 /** Returns "skipped" (with a warning) when the file exists but is not JSON or has a `permissions`/`allow` of the wrong type: it is left as is. Adds FIND_TOOL only to `permissions.allow`. Backs the old file up once; never rewrites a file it cannot parse. */
@@ -26,7 +26,7 @@ export function allowRunTool(settingsPath: string): "added" | "present" | "skipp
     console.warn(`cảnh báo: "permissions" trong ${settingsPath} có kiểu không đúng, giữ nguyên và không thêm quyền cho hub_find_output`);
     return "skipped";
   }
-  const missing = [FIND_TOOL].filter((t) => !allow.includes(t)); // hub_run is never pre-allowed (it asks like any tool); one an earlier init added stays
+  const missing = [FIND_TOOL].filter((t) => !allow.includes(t)); // hub_exec is never pre-allowed (it asks like any tool); one an earlier init added stays
   if (missing.length === 0) return "present";
   settings.permissions = { ...permissions, allow: [...allow, ...missing] };
   if (exists && !existsSync(`${settingsPath}.bak-ctxhub`)) copyFileSync(settingsPath, `${settingsPath}.bak-ctxhub`);

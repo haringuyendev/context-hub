@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { allowRunTool, FIND_TOOL, RUN_TOOL } from "../src/allow-run-tool";
+import { allowRunTool, FIND_TOOL, EXEC_TOOL } from "../src/allow-run-tool";
 import * as policy from "../plugin/core/sandbox-policy";
 
 const dir = mkdtempSync(join(tmpdir(), "admin-init-"));
@@ -11,7 +11,7 @@ const readJson = (p: string) => JSON.parse(readFileSync(p, "utf8"));
 
 describe("allowRunTool", () => {
   test("tool names equal the plugin's constants", () => {
-    expect(RUN_TOOL).toBe(policy.RUN_TOOL);
+    expect(EXEC_TOOL).toBe(policy.EXEC_TOOL);
     expect(FIND_TOOL).toBe(policy.FIND_TOOL);
   });
 
@@ -23,7 +23,7 @@ describe("allowRunTool", () => {
     const s = readJson(p);
     expect(s.model).toBe("x");
     expect(s.permissions.allow).toEqual(["Bash(git:*)", FIND_TOOL]);
-    expect(s.permissions.allow).not.toContain(RUN_TOOL);
+    expect(s.permissions.allow).not.toContain(EXEC_TOOL);
     expect(existsSync(p + ".bak-ctxhub")).toBe(true);
     expect(readJson(p + ".bak-ctxhub").permissions.allow).toEqual(["Bash(git:*)"]);
   });
@@ -42,11 +42,11 @@ describe("allowRunTool", () => {
     expect(readJson(p).permissions.allow).toEqual([FIND_TOOL]);
   });
 
-  test("a hub_run already allowed by an earlier init is left alone, not removed or duplicated", () => {
+  test("a hub_exec already allowed by an earlier init is left alone, not removed or duplicated", () => {
     const p = join(dir, "old.json");
-    writeFileSync(p, JSON.stringify({ permissions: { allow: [RUN_TOOL] } }));
+    writeFileSync(p, JSON.stringify({ permissions: { allow: [EXEC_TOOL] } }));
     expect(allowRunTool(p)).toBe("added");
-    expect(readJson(p).permissions.allow).toEqual([RUN_TOOL, FIND_TOOL]);
+    expect(readJson(p).permissions.allow).toEqual([EXEC_TOOL, FIND_TOOL]);
     expect(allowRunTool(p)).toBe("present");
   });
 

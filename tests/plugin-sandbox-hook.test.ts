@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { updateJournal } from "../plugin/core/journal";
-import { RUN_TOOL } from "../plugin/core/sandbox-policy";
+import { EXEC_TOOL } from "../plugin/core/sandbox-policy";
 import { contextOf, startHarness, type Harness } from "./plugin-hook-harness";
 
 let h: Harness;
@@ -38,11 +38,11 @@ describe("sandbox hooks", () => {
     } finally { rmSync(join(home, ".claude"), { recursive: true, force: true }); }
   });
 
-  test("PreToolUse on bun test returns a deny naming hub_run", async () => {
+  test("PreToolUse on bun test returns a deny naming hub_exec", async () => {
     const out = JSON.parse(await run(pre("bun test")));
     expect(out.hookSpecificOutput.hookEventName).toBe("PreToolUse");
     expect(out.hookSpecificOutput.permissionDecision).toBe("deny");
-    expect(out.hookSpecificOutput.permissionDecisionReason).toContain("hub_run");
+    expect(out.hookSpecificOutput.permissionDecisionReason).toContain("hub_exec");
   });
 
   test("a denied command is not logged as run", async () => {
@@ -95,18 +95,16 @@ describe("sandbox hooks", () => {
 
   test("Bash output is never replaced", async () => expect(await run(post("Bash", { stdout: "y".repeat(20000) }, { command: "ls" }))).not.toContain("updatedMCPToolOutput"));
 
-  test("hub_run with a path records a file touch, never the output", async () => {
-    await h.postNote(h.noteInput(1, { refs: { files: ["a.txt"], symbols: [], features: [], tickets: [] } }));
-    const stdout = await run(post(RUN_TOOL, "SECRETOUT", { path: "a.txt" }));
-    expect(contextOf(stdout)).toContain("Quyết định số 1"); // the file hint, as for a Read
-    const log = records();
-    expect(log).toContain("a.txt");
-    expect(log).not.toContain("SECRETOUT");
+
+  test("hub_exec with javascript records no command and never the output", async () => {
+    const stdout = await run(post(EXEC_TOOL, JSON.stringify({ exit_code: 0, bytes: 9, stored: true, excerpt: "SECRETOUT" }), { language: "javascript", code: "console.log('js-marker')" }));
+    expect(records()).not.toContain("js-marker");
+    expect(records()).not.toContain("SECRETOUT");
     expect(stdout).not.toContain("SECRETOUT");
   });
 
-  test("hub_run with a command records the command like Bash, never the output", async () => {
-    await run(post(RUN_TOOL, JSON.stringify({ exit_code: 0, bytes: 9, stored: true, excerpt: "SECRETOUT2" }), { command: "bun run recorded-marker" }));
+  test("hub_exec with a shell snippet records the command like Bash, never the output", async () => {
+    await run(post(EXEC_TOOL, JSON.stringify({ exit_code: 0, bytes: 9, stored: true, excerpt: "SECRETOUT2" }), { language: "shell", code: "bun run recorded-marker" }));
     const log = records();
     expect(log).toContain("recorded-marker");
     expect(log).not.toContain("SECRETOUT2");

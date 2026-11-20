@@ -1,6 +1,6 @@
 import { isAbsolute } from "node:path";
 import { globTerm, regexTerm, searchTerm } from "./events/search.ts";
-import { RUN_TOOL } from "./sandbox-policy.ts";
+import { EXEC_TOOL } from "./sandbox-policy.ts";
 import { lastAssistantText } from "./session-log.ts";
 import { responseText } from "./tool-text.ts";
 
@@ -114,10 +114,6 @@ const claudeCode: AgentAdapter = {
   prompt: (input) => text(input?.prompt),
   tool(input) {
     if (text(input?.hook_event_name) === "PostToolUseFailure") return null; // a failed tool changed nothing
-    if (text(input?.tool_name) === RUN_TOOL) { // the sandbox read: a file touch like Read, never its output
-      const path = text(input?.tool_input?.path);
-      return text(input?.hook_event_name) === "PostToolUse" && path ? { kind: "read", path } : null;
-    }
     const kind = own(TOOLS, text(input?.tool_name));
     const path = text(input?.tool_input?.file_path);
     if (!kind || !path) return null;
@@ -126,8 +122,8 @@ const claudeCode: AgentAdapter = {
   },
   command(input) {
     const name = text(input?.hook_event_name);
-    if (text(input?.tool_name) === RUN_TOOL && name === "PostToolUse") { // the sandbox run: the command (the reply says its exit code)
-      const command = text(input?.tool_input?.command);
+    if (text(input?.tool_name) === EXEC_TOOL && name === "PostToolUse") { // the sandbox run: a shell snippet counts as a command (the reply says its exit code)
+      const command = text(input?.tool_input?.language) === "shell" ? text(input?.tool_input?.code) : "";
       if (!command) return null;
       let code: unknown;
       try { code = JSON.parse(responseText(input?.tool_response))?.exit_code; } catch { /* not JSON: no code */ }
