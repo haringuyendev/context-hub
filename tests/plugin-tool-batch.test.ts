@@ -111,10 +111,13 @@ describe("hub_batch", () => {
 
   test("wide CJK labels still give every exit code within 4096 bytes", async () => {
     const commands = Array.from({ length: 20 }, (_, i) => ({ label: String.fromCodePoint(0x4e00 + i).repeat(40), command: `seq 1 20000; exit ${i % 5}` }));
-    const t = text(await batch(startBridge(), { commands, queries: ["19999"] }));
+    // five 60-char CJK queries push commands + queries past 4096 even with no hits, so labels must shrink
+    const queries = Array.from({ length: 5 }, (_, i) => String.fromCodePoint(0x6a00 + i).repeat(60));
+    const t = text(await batch(startBridge(), { commands, queries }));
     expect(Buffer.byteLength(t)).toBeLessThanOrEqual(4096);
     const r = JSON.parse(t);
     expect(r.commands.map((c: any) => c.exit_code)).toEqual(commands.map((_, i) => i % 5));
+    expect(r.commands.some((c: any) => Array.from(c.label as string).length < 40)).toBe(true);
   });
 
   test("a denied command stops the batch before anything runs", async () => {
