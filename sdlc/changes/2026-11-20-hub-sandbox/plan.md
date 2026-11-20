@@ -340,10 +340,10 @@ test("bench hub config allows hub_run and hub_find_output", () => { expect(build
 - Consumes: plugin 0.3.0 cài vào Claude Code; context-mode tắt trong cấu hình đo "chỉ hub"
 - Produces: bảng 6 câu × cấu hình {chỉ hub mới, hub + context-mode} × 3 lần, trung vị và min–max chi phí
 
-- [ ] **Step 1: Hỏi Hai cho cài plugin 0.3.0 vào Claude Code và chạy `bun src/admin.ts init` trên máy thật** (thay đổi cấu hình người dùng)
-- [ ] **Step 2: Chạy bộ đo** — Run: `bun bench/run.ts --questions <dir>/questions.json --out <dir>/sandbox --runs 3 --agents claude --configs hub,real --hub-plugin $PWD/plugin --hub-server ctxhub` — Expected: bảng kết quả, status ok mọi hàng
-- [ ] **Step 3: Kiểm R14**: trung vị tổng 5 câu gốc của "chỉ hub" ≤ $0,85; câu `test-dai` có ít nhất một lời gọi `hub_run` trong raw.
-- [ ] **Step 4: Ghi bảng đo vào progress.md, commit** — Run: `git commit -m "sdlc(hub-sandbox): measurements" -- sdlc/changes/2026-11-20-hub-sandbox/progress.md` — Expected: một commit
+- [x] **Step 1: Hỏi Hai cho cài plugin 0.3.0 vào Claude Code và chạy `bun src/admin.ts init` trên máy thật** (thay đổi cấu hình người dùng)
+- [x] **Step 2: Chạy bộ đo** — Run: `bun bench/run.ts --questions <dir>/questions.json --out <dir>/sandbox --runs 3 --agents claude --configs hub,real --hub-plugin $PWD/plugin --hub-server ctxhub` — Expected: bảng kết quả, status ok mọi hàng
+- [x] **Step 3: Kiểm R14**: trung vị tổng 5 câu gốc của "chỉ hub" ≤ $0,85; câu `test-dai` có ít nhất một lời gọi `hub_run` trong raw.
+- [x] **Step 4: Ghi bảng đo vào progress.md, commit** — Run: `git commit -m "sdlc(hub-sandbox): measurements" -- sdlc/changes/2026-11-20-hub-sandbox/progress.md` — Expected: một commit
 
 ## Risks
 

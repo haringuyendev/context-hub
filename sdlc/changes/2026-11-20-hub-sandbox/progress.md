@@ -3,7 +3,7 @@ change: 2026-11-20-hub-sandbox
 title: Hộp cách ly output trong Context Hub (thay context-mode)
 owner: Hai
 stage: review
-next: Task 10 đo thật trên máy Hai (cần Hai cho cài 0.3.0) → finish
+next: Hai xem kết quả đo Task 10 → ai-native-sdlc:finish (merge, cài 0.3.0)
 blocked_by:
 test_lock: false
 approvals:
@@ -73,3 +73,20 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 - 2026-11-20: Hai chọn "Chỉ chạy loại lệnh hook chuyển" cho F2 (spec 393348a). Implementer đang làm; rủi ro: chặn quá chặt làm agent phải chạy Bash nhiều hơn.
 - 2026-11-20: dc7ffa6 (hub_run chỉ chạy loại lệnh hook chuyển, suite 1272/0); re-review còn hở (đoạn không hợp lệ phía sau, lệnh viết trong nháy, ghi file, path ngoài dự án) → vòng danh sách trắng chặt đang chạy. Rủi ro chấp nhận cần Hai xem: npm run/bun --preload chạy code trong dự án.
 - 2026-11-20: F2 đóng: dc7ffa6, 8abe0ee (danh sách trắng), fb8e17c (bỏ cho phép sẵn hub_run, Hai chốt sau khi so với context-mode). Suite 1274 pass/0 fail, tsc sạch. Còn Task 10.
+
+### 2026-11-21 — Hai + Claude (Task 10: đo thật)
+Bộ đo `~/.ctxhub/bench/2026-11-21-sandbox` (plugin nhánh fb8e17c qua --plugin-dir, Claude, 3 lượt/ô, cwd ~/MedViet). Trung vị chi phí:
+
+| câu | chỉ hub (mới) | hub + context-mode |
+|---|---|---|
+| api | $0,18 (0,12–0,19) | $0,12 (0,09–0,13) |
+| anh-huong | $0,34 (0,32–0,36) | $0,28 (0,25–0,35) |
+| dang-do | $0,11 (0,09–0,19) | $0,12 (0,12–0,13) |
+| lich-su | $0,14 (0,05–0,23) | $0,14 (0,14–0,15) |
+| ngoai-le | $0,01 | $0,01 |
+| **tổng 5 câu** | **$0,78** | **$0,67** |
+| file-lon (mới) | $0,05, điểm 1 | $0,04, điểm 1 |
+
+- R14 (chỉ hub ≤ $0,85): đạt ($0,78). Nhưng cùng ngày, hub + context-mode rẻ hơn ($0,67); chênh lệch nằm ở api và anh-huong, trong khoảng dao động của 3 lượt.
+- Câu file-lon không kích hoạt lớp chặn: agent tự viết script nhỏ (python3) in đúng hai con số, output nhỏ, không có lệnh bị chặn, không gọi hub_run. Vậy lần đo này chưa đo được tiết kiệm của hộp cách ly; nó chỉ cho thấy hộp cách ly không làm tốn hơn mốc.
+- Không chạy `init` trên máy thật (sẽ khởi tạo lại hub); hub_find_output đã có sẵn trong settings. Plugin 0.3.0 chưa cài vào Claude Code: sẽ cài khi merge/phát hành.
