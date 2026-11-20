@@ -26,6 +26,11 @@ const READ_ONLY_TOOLS = [
   "Read", "Grep", "Glob", "Bash(git:*)",
   "Bash(ls:*)", "Bash(rg:*)", "Bash(grep:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)",
 ];
+// Read tools of the hub MCP server. Write tools (hub_note, hub_submit, hub_submit_document) are never allowed.
+const HUB_READ_TOOLS = [
+  "hub_projects", "hub_features", "hub_feature", "hub_search", "hub_symbol", "hub_impact",
+  "hub_timeline", "hub_state", "hub_file", "hub_get", "hub",
+];
 const DISALLOWED_TOOLS = ["Edit", "Write", "NotebookEdit", "Agent"];
 
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
@@ -43,6 +48,25 @@ export function prepareClaudeSettings(settingsFile: string): void {
 function pluginDirs(config: ConfigName, opts: CommandOptions): string[] {
   const dirs = config === "none" ? [] : config === "hub" ? [opts.hubPlugin] : [opts.hubPlugin, ...opts.extraPlugins];
   return dirs.flatMap((dir) => ["--plugin-dir", dir]);
+}
+
+/**
+ * MCP tool-name prefixes a Claude plugin directory brings: `mcp__plugin_<pluginName>_<serverKey>` for each server in
+ * its .mcp.json (name from .claude-plugin/plugin.json). Throws when either file is missing or unreadable.
+ */
+export function pluginMcpPrefixes(dir: string): string[] {
+  const name = JSON.parse(readFileSync(join(dir, ".claude-plugin", "plugin.json"), "utf8")).name;
+  const servers = JSON.parse(readFileSync(join(dir, ".mcp.json"), "utf8")).mcpServers ?? {};
+  if (typeof name !== "string" || !name) throw new Error(`${dir}: plugin.json has no name`);
+  return Object.keys(servers).map((key) => `mcp__plugin_${name}_${key}`);
+}
+
+/** MCP tools a headless run may call: the hub read tools (never writes) and, for real, every tool of the extra plugins. */
+function mcpAllowances(config: ConfigName, opts: CommandOptions): string[] {
+  if (config === "none") return [];
+  const hub = pluginMcpPrefixes(opts.hubPlugin).flatMap((p) => HUB_READ_TOOLS.map((t) => `${p}__${t}`));
+  if (config === "hub") return hub;
+  return [...hub, ...opts.extraPlugins.flatMap((dir) => pluginMcpPrefixes(dir).map((p) => `${p}__*`))];
 }
 
 /** Splits TOML into header-led blocks (block 0 is the text before the first header). */
@@ -95,11 +119,11 @@ export function buildCommand(agent: Agent, config: ConfigName, question: string,
   }
   return {
     cmd: [
-      "claude", "-p", question, "--setting-sources", "", "--strict-mcp-config",
+      "claude", "-p", question, "--setting-sources", "",
       "--output-format", "stream-json", "--verbose", "--no-session-persistence",
       ...(opts.model ? ["--model", opts.model] : []),
       "--disallowedTools", ...DISALLOWED_TOOLS,
-      "--allowedTools", ...READ_ONLY_TOOLS,
+      "--allowedTools", ...READ_ONLY_TOOLS, ...mcpAllowances(config, opts),
       "--settings", opts.settingsFile,
       ...pluginDirs(config, opts),
     ],

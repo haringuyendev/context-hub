@@ -2,12 +2,22 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildCommand, prepareClaudeSettings, prepareCodexHome, type ConfigName } from "../bench/configs";
+import { buildCommand, pluginMcpPrefixes, prepareClaudeSettings, prepareCodexHome, type ConfigName } from "../bench/configs";
 
 const dir = mkdtempSync(join(tmpdir(), "bench-configs-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-const opts = { cwd: "/work/repo", hubPlugin: "/plugins/hub", extraPlugins: ["/plugins/a", "/plugins/b"], settingsFile: join(dir, "settings.json") };
+const fakePlugin = (name: string, servers: string[]) => {
+  const p = join(dir, "plugins", name);
+  mkdirSync(join(p, ".claude-plugin"), { recursive: true });
+  writeFileSync(join(p, ".claude-plugin", "plugin.json"), JSON.stringify({ name }));
+  writeFileSync(join(p, ".mcp.json"), JSON.stringify({ mcpServers: Object.fromEntries(servers.map((k) => [k, { command: "x" }])) }));
+  return p;
+};
+const hubDir = fakePlugin("hub-plug", ["context-hub"]);
+const extraA = fakePlugin("plug-a", ["srv-a"]);
+const extraB = fakePlugin("plug-b", ["srv-b"]);
+const opts = { cwd: "/work/repo", hubPlugin: hubDir, extraPlugins: [extraA, extraB], settingsFile: join(dir, "settings.json") };
 const claude = (config: ConfigName, extra: Partial<typeof opts> & { model?: string; seeded?: boolean } = {}) => buildCommand("claude", config, "câu hỏi?", { ...opts, ...extra });
 const valuesAfter = (cmd: string[], flag: string) => {
   const rest = cmd.slice(cmd.indexOf(flag) + 1);
@@ -22,7 +32,7 @@ describe("bench command lines", () => {
       const { cmd, env } = claude(config);
       expect(cmd.slice(0, 3)).toEqual(["claude", "-p", "câu hỏi?"]);
       expect(valuesAfter(cmd, "--setting-sources")).toEqual([""]);
-      expect(cmd).toContain("--strict-mcp-config");
+      expect(cmd).not.toContain("--strict-mcp-config");
       expect(cmd).toContain("--no-session-persistence");
       expect(valuesAfter(cmd, "--output-format")).toEqual(["stream-json"]);
       expect(env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe("false");
@@ -31,8 +41,8 @@ describe("bench command lines", () => {
 
   test("none loads no plugin, hub loads only the hub plugin, real loads hub plus the extra plugins", () => {
     expect(pluginDirs(claude("none").cmd)).toEqual([]);
-    expect(pluginDirs(claude("hub").cmd)).toEqual(["/plugins/hub"]);
-    expect(pluginDirs(claude("real").cmd)).toEqual(["/plugins/hub", "/plugins/a", "/plugins/b"]);
+    expect(pluginDirs(claude("hub").cmd)).toEqual([hubDir]);
+    expect(pluginDirs(claude("real").cmd)).toEqual([hubDir, extraA, extraB]);
   });
 
   test("claude gets the git guard as a pre-tool hook and cannot edit", () => {
@@ -56,6 +66,30 @@ describe("bench command lines", () => {
     expect(allowed).not.toContain("Bash");
     for (const t of bash) expect(t).toMatch(/^Bash\((git|ls|rg|grep|cat|head|tail|wc):\*\)$/);
     for (const forbidden of ["find", "rm", "mv", "cp", "curl", "sed", "bun", "sh"]) expect(bash).not.toContain(`Bash(${forbidden}:*)`);
+  });
+
+  test("plugin MCP prefix comes from plugin.json name and the .mcp.json server keys", () => {
+    expect(pluginMcpPrefixes(hubDir)).toEqual(["mcp__plugin_hub-plug_context-hub"]);
+    expect(pluginMcpPrefixes(fakePlugin("multi", ["s1", "s2"]))).toEqual(["mcp__plugin_multi_s1", "mcp__plugin_multi_s2"]);
+  });
+
+  test("none allows no MCP tool; hub allows the hub read tools and never a write tool", () => {
+    const mcp = (config: ConfigName) => valuesAfter(claude(config).cmd, "--allowedTools").filter((t) => t.startsWith("mcp__"));
+    expect(mcp("none")).toEqual([]);
+    const hub = mcp("hub");
+    const p = "mcp__plugin_hub-plug_context-hub__";
+    for (const t of ["hub_projects", "hub_features", "hub_feature", "hub_search", "hub_symbol", "hub_impact", "hub_timeline", "hub_state", "hub_file", "hub_get", "hub"]) expect(hub).toContain(p + t);
+    expect(hub).toHaveLength(11);
+    for (const w of ["hub_note", "hub_submit", "hub_submit_document"]) expect(hub).not.toContain(p + w);
+    expect(hub.some((t) => t.endsWith("*"))).toBe(false);
+  });
+
+  test("real allows the hub read tools plus every tool of each extra plugin", () => {
+    const mcp = valuesAfter(claude("real").cmd, "--allowedTools").filter((t) => t.startsWith("mcp__"));
+    expect(mcp).toContain("mcp__plugin_hub-plug_context-hub__hub_get");
+    expect(mcp).toContain("mcp__plugin_plug-a_srv-a__*");
+    expect(mcp).toContain("mcp__plugin_plug-b_srv-b__*");
+    expect(mcp).not.toContain("mcp__plugin_hub-plug_context-hub__hub_note");
   });
 
   test("codex runs in its read-only sandbox", () => {

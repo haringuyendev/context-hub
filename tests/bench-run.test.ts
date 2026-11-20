@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadQuestions, runBench, type Spawn } from "../bench/run";
 
 let dir: string;
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "bench-run-")); });
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "bench-run-"));
+  mkdirSync(join(dir, "plugin", ".claude-plugin"), { recursive: true });
+  writeFileSync(join(dir, "plugin", ".claude-plugin", "plugin.json"), JSON.stringify({ name: "hub-plug" }));
+  writeFileSync(join(dir, "plugin", ".mcp.json"), JSON.stringify({ mcpServers: { "context-hub": { command: "x" } } }));
+});
 afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
 const claudeStream = (answer: string) => [

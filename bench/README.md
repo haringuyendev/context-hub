@@ -32,6 +32,12 @@ bun bench/run.ts --questions <file> --out <dir> --cwd <dir> [--runs 3] [--agents
 | `--hub-server` | Name of the hub MCP server in the Codex config (default `context-hub`). |
 | `--extra-servers` | Comma-separated Codex MCP servers added in `real`. |
 
+## Claude MCP isolation and permissions
+
+Claude runs use `--setting-sources ""` (no user or project settings) but not `--strict-mcp-config`, which would also drop the MCP servers that plugins bring in their `.mcp.json`. Caveat: MCP servers defined at user scope in `~/.claude.json` may still load. To check what a run really had, read the `init` event at the top of its raw output: its `tools` and `mcp_servers` lists show every tool Claude saw. Compare the `none` run with the others.
+
+Headless runs cannot ask for permission, so `--allowedTools` names the MCP tools they may call, as `mcp__plugin_<pluginName>_<serverKey>__<tool>`. The plugin name comes from the plugin directory's `.claude-plugin/plugin.json` and the server keys from its `.mcp.json`. `none` allows none. `hub` allows only the hub read tools (`hub_projects`, `hub_features`, `hub_feature`, `hub_search`, `hub_symbol`, `hub_impact`, `hub_timeline`, `hub_state`, `hub_file`, `hub_get`, `hub`); the write tools (`hub_note`, `hub_submit`, `hub_submit_document`) are never allowed. `real` adds `mcp__plugin_<name>_<serverKey>__*` for every server of each extra plugin: all their tools, including any that execute code in their own sandbox (for example context-mode). That is acceptable for the measurement, but it is not read-only.
+
 ## Output
 
 - `<out>/raw/<agent>-<config>-<question>-run<N>.txt`: raw agent output of every run.
