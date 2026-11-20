@@ -1,5 +1,6 @@
 import { readConfig, readToken } from "../core/config.ts";
 import { ensureServer } from "../core/server.ts";
+import { LOCAL_TOOLS, callLocalTool, newSession } from "../core/local-tools.ts";
 
 /** stdio MCP bridge: one JSON-RPC message per stdin line goes to `<server_url>/mcp`, the answer goes to stdout. */
 const REQUEST_TIMEOUT_MS = 120_000;
@@ -10,6 +11,8 @@ const write = (message: unknown) => process.stdout.write(JSON.stringify(message)
 const failure = (id: Id, code: number, message: string) => ({ jsonrpc: "2.0", id, error: { code, message } });
 
 let serverChecked: Promise<boolean> | null = null;
+const session = newSession();
+const isLocalTool = (name: unknown) => LOCAL_TOOLS.some((t) => t.name === name);
 
 /** Posts one message; null when the hub could not be reached. The token only ever travels in the bearer header. */
 async function post(url: string, token: string, line: string): Promise<Response | null> {
@@ -28,8 +31,9 @@ async function post(url: string, token: string, line: string): Promise<Response 
 async function forward(line: string): Promise<void> {
   let id: Id = null;
   let isRequest = true;
+  let message: { id?: Id; method?: unknown; params?: any } = {};
   try {
-    const message = JSON.parse(line);
+    message = JSON.parse(line);
     if (message === null || typeof message !== "object" || Array.isArray(message)) throw new Error("not an object");
     isRequest = message.id !== undefined;
     id = message.id ?? null;
@@ -37,7 +41,20 @@ async function forward(line: string): Promise<void> {
     write(failure(null, -32700, "dòng không phải JSON-RPC hợp lệ"));
     return;
   }
-  const unreachable = (why: string) => { if (isRequest) write(failure(id, -32000, why)); };
+  // What the bridge can still answer when the hub cannot be reached: its own tools.
+  const unreachable = (why: string) => {
+    if (!isRequest) return;
+    if (message.method === "initialize") {
+      write({ jsonrpc: "2.0", id, result: { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "context-hub", version: "0.3.0" } } });
+    } else if (message.method === "tools/list") {
+      write({ jsonrpc: "2.0", id, result: { tools: LOCAL_TOOLS } });
+    } else write(failure(id, -32000, why));
+  };
+
+  if (isRequest && message.method === "tools/call" && isLocalTool(message.params?.name)) {
+    write({ jsonrpc: "2.0", id, result: await callLocalTool(message.params.name, message.params.arguments, { cwd: process.cwd(), session }) });
+    return;
+  }
 
   const cfg = readConfig();
   const token = readToken();
@@ -59,6 +76,10 @@ async function forward(line: string): Promise<void> {
     return unreachable(`hub trả lời không đọc được (HTTP ${res.status})`);
   }
   if ((answer as { jsonrpc?: unknown } | null)?.jsonrpc !== "2.0") return unreachable(`hub từ chối yêu cầu (HTTP ${res.status})`);
+  if (message.method === "tools/list") {
+    const result = (answer as { result?: { tools?: unknown } }).result;
+    if (result && Array.isArray(result.tools)) result.tools = [...result.tools, ...LOCAL_TOOLS];
+  }
   write(answer);
 }
 

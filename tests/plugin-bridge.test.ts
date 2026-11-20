@@ -46,7 +46,7 @@ function startBridge() {
 const initialize = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "0" } } };
 
 describe("mcp bridge", () => {
-  test("bridge lists 14 tools over stdio", async () => {
+  test("bridge lists 16 tools over stdio", async () => {
     const b = startBridge();
     try {
       const init = await b.ask(initialize);
@@ -55,7 +55,7 @@ describe("mcp bridge", () => {
       b.send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })); // a notification: no answer line
       const list = await b.ask({ jsonrpc: "2.0", id: 2, method: "tools/list" });
       expect(list.id).toBe(2);
-      expect(list.result.tools.length).toBe(14);
+      expect(list.result.tools.length).toBe(16);
     } finally {
       b.stop();
     }
@@ -68,7 +68,7 @@ describe("mcp bridge", () => {
       const bad = JSON.parse(await b.nextLine()) as Rpc;
       expect(bad.error?.code).toBe(-32700);
       expect(bad.id).toBeNull();
-      expect((await b.ask({ jsonrpc: "2.0", id: 7, method: "tools/list" })).result.tools.length).toBe(14);
+      expect((await b.ask({ jsonrpc: "2.0", id: 7, method: "tools/list" })).result.tools.length).toBe(16);
     } finally {
       b.stop();
     }
@@ -82,12 +82,12 @@ describe("mcp bridge", () => {
     writeFileSync(join(h.configDir, "config.json"), JSON.stringify({ server_url: `http://127.0.0.1:${deadPort}`, mode: "remote", install_dir: "/nonexistent" }));
     const b = startBridge();
     try {
-      const first = await b.ask({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      const first = await b.ask({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hub", arguments: {} } });
       expect(first.id).toBe(1);
       expect(first.error?.code).toBeLessThan(0);
       expect(first.error?.message).toContain("hub");
       expect(JSON.stringify(first)).not.toContain(h.token);
-      const second = await b.ask({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+      const second = await b.ask({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "hub", arguments: {} } });
       expect(second.id).toBe(2);
       expect(second.error).toBeDefined();
       expect(b.proc.exitCode).toBeNull(); // still running
