@@ -22,3 +22,4 @@ Viết spec.md (R1–R14): hai lớp chặn cho Claude Code, hub_run/hub_find_ou
 
 ### 2026-11-20 — Hai + Claude (plan)
 Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai duyệt plan, cách làm subagent-driven (implementer Sonnet, Claude điều phối).
+- 2026-11-20: worktree .claude/worktrees/hub-sandbox, nhánh change/hub-sandbox từ 3e6022d. Baseline: tsc sạch, 1161 pass / 2 fail: (1) package.json còn 0.1.0 trong khi plugin 0.2.0 (lỗi của lần phát hành 0.2.0) → sửa 272952e; (2) plugin-latency parent folder chập chờn khi máy tải, chạy riêng 3/3 pass.
