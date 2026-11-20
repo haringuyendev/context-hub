@@ -1,6 +1,6 @@
 # Intent: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 
-Author: Hai (chủ repo). Status: draft. Source: idea.
+Author: Hai (chủ repo). Status: accepted (Hai, 2026-11-21). Source: idea.
 
 ## Problem
 - Lời anh Hai (2026-11-21): "Hiện tại triết lý của context_hub đã giống giống kiểu context-mode rồi, chỉ là bên context_hub đã có thêm phần index code nữa đúng k nè? Nhưng anh vẫn muốn viết lại các tools, hooks, skill của context-mode theo context_hub".
