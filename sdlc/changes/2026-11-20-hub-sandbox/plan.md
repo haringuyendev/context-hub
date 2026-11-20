@@ -251,7 +251,7 @@ Quy tắc (R2 + Design):
 - `Read`: có `offset` hoặc `limit` → null; đuôi `png|jpg|jpeg|gif|webp|pdf|ipynb` → null; file mã nguồn (đuôi `cs|ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|swift|sql|css|scss|html|vue|svelte`) → null; NUL trong 512 byte đầu → null; không tồn tại → null; > 16.384 byte → `read`, lời gọi thay `hub_run` với `path`.
 - `reason` (tiếng Việt, ≤ 600 byte) có: một câu vì sao, lời gọi thay đầy đủ dạng `RUN_TOOL({"command":"…","intent":"<điều cần tìm>"})` (hoặc `path`), và một dòng `Cần xem đầy đủ: thêm tiền tố CTXHUB_RAW=1`.
 
-- [ ] **Step 1: Viết test** (bảng ca, mỗi hàng một assertion)
+- [x] **Step 1: Viết test** (bảng ca, mỗi hàng một assertion)
 
 ```ts
 const blocked = [["Bash", { command: "bun test" }, "build"], ["Bash", { command: "cd x && npm run build" }, "build"], ["Bash", { command: "curl -s https://a.b" }, "http"], ["Bash", { command: "bun -e 'await fetch(\"http://x\")'" }, "http"], ["WebFetch", { url: "https://a.b" }, "fetch"], ["Read", { file_path: bigLog }, "read"], ["Bash", { command: `cat ${bigLog}` }, "dump"], ["Bash", { command: `tail ${bigLog}` }, "dump"]];
@@ -261,10 +261,10 @@ test.each(allowed)("%s %j runs", (t, i) => expect(decidePre(t, i, cwd)).toBeNull
 test("reason names the full hub_run call and the raw prefix", () => { const r = decidePre("Bash", { command: "bun test" }, cwd)!; expect(r.reason).toContain(`${RUN_TOOL}({"command":"bun test"`); expect(r.reason).toContain("CTXHUB_RAW=1"); expect(Buffer.byteLength(r.reason)).toBeLessThanOrEqual(600); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-sandbox-policy.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `decidePre` trong `plugin/core/sandbox-policy.ts`** (không mở SQLite, chỉ `statSync` và đọc 512 byte đầu)
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-sandbox-policy.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin/core/sandbox-policy.ts tests/plugin-sandbox-policy.test.ts && git commit -m "feat(plugin): pre-tool sandbox policy"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-sandbox-policy.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `decidePre` trong `plugin/core/sandbox-policy.ts`** (không mở SQLite, chỉ `statSync` và đọc 512 byte đầu)
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-sandbox-policy.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin/core/sandbox-policy.ts tests/plugin-sandbox-policy.test.ts && git commit -m "feat(plugin): pre-tool sandbox policy"` — Expected: một commit
 
 ### Task 8: Nối hook của hộp cách ly
 
@@ -282,7 +282,7 @@ test("reason names the full hub_run call and the raw prefix", () => { const r = 
 
 `record.ts`: `hub_run` có `command` ghi bản ghi `command` như Bash; có `path` ghi như Read (gợi ý file), không ghi output. Adapter Codex và Antigravity không đổi (test sẵn có của chúng phải xanh nguyên).
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("PreToolUse on bun test returns a deny naming hub_run", async () => { const out = JSON.parse(await runHook({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "bun test" }, cwd: repo })); expect(out.hookSpecificOutput.permissionDecision).toBe("deny"); expect(out.hookSpecificOutput.permissionDecisionReason).toContain("hub_run"); });
@@ -297,10 +297,10 @@ test("codex PreToolUse is unchanged", async () => { /* existing codex heredoc ca
 test("p95 of PreToolUse and PostToolUse with the sandbox on is under 300 ms", async () => { expect(p95(await timeHook(pre("bun test"), 40))).toBeLessThan(300); expect(p95(await timeHook(post("mcp__other__big", "y".repeat(20000)), 40))).toBeLessThan(300); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-sandbox-hook.test.ts tests/plugin-latency.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `plugin/core/events/sandbox.ts`, sửa adapter, `hook.ts`, `hooks.json`, `record.ts`**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-*.test.ts tests/codex-adapter.test.ts tests/antigravity-adapter.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): sandbox hooks"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-sandbox-hook.test.ts tests/plugin-latency.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `plugin/core/events/sandbox.ts`, sửa adapter, `hook.ts`, `hooks.json`, `record.ts`**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-*.test.ts tests/codex-adapter.test.ts tests/antigravity-adapter.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): sandbox hooks"` — Expected: một commit
 
 ### Task 9: Cho phép sẵn, bộ đo, tài liệu, phiên bản
 

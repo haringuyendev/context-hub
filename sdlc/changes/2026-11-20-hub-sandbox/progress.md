@@ -3,7 +3,7 @@ change: 2026-11-20-hub-sandbox
 title: Hộp cách ly output trong Context Hub (thay context-mode)
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 8 chờ suite; vòng sửa 1 Task 7 (lời gọi thay giữ cả lệnh; --version/--help) xếp hàng; rồi Task 9–10
+next: ai-native-sdlc:build — Task 9 vòng sửa 1 (settings sai kiểu bị ghi đè, thông báo, ghi nguyên tử, docs); rồi review toàn nhánh; Task 10 cần Hai
 blocked_by:
 test_lock: false
 approvals:
@@ -60,3 +60,7 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 - Task 8 (nối hook) đang chạy suite.
 - 2026-11-20: Task 8 suite đầy đủ có 3 fail, implementer đang chạy lại để xác định. Chưa commit/review Task 8.
 - 2026-11-20: vẫn chờ Task 8 chạy lại suite; không có thay đổi mới.
+
+### 2026-11-20 — Hai + Claude (build, tiếp 7)
+- Task 7 complete (b66ae38: lời gọi thay giữ cả lệnh; --version/--help không chặn). Task 8 complete (fb4a6f3; controller chạy suite 1239 pass/0 fail, tsc sạch). Ruling: ghi hub_run vào sổ phiên ở adapters.ts thay record.ts.
+- Task 9 code eaabfe6 (allowRunTool, bench, AGENTS.md, 0.3.0); review cần sửa: permissions sai kiểu bị ghi đè. Vòng sửa 1 đang chạy.
