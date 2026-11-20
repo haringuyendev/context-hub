@@ -1,6 +1,7 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { resolve } from "node:path";
 import type { OutputStore } from "./output-store.ts";
+import { CAP_MARKER, SCRIPT_MAX_OUTPUT, runProcess } from "./script-run.ts";
 import { isSensitiveCommand, isSensitivePath } from "./session-log.ts";
 
 export const RUN_REPLY_BYTES = 4096;
@@ -21,8 +22,7 @@ type RunOptions = {
   maxOutputBytes?: number;
 };
 
-const STREAM_GRACE_MS = 200;
-const MAX_OUTPUT_BYTES = 50 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = SCRIPT_MAX_OUTPUT;
 const FIND_BYTES = 256 * 1024;
 const EDGE_LINES = 20;
 const ERROR_LINES = 20;
@@ -32,46 +32,9 @@ const ERROR_RE = /error|fail|exception|panic/i;
 const replyBytes = (r: RunReply) => Buffer.byteLength(JSON.stringify(r));
 
 async function runCommand(command: string, cwd: string, timeoutMs: number, maxBytes: number): Promise<{ text: string; code: number }> {
-  const proc = Bun.spawn(["/bin/sh", "-c", command], { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", ...({ detached: true } as object) });
-  const parts: string[] = [];
-  const decoder = new TextDecoder();
-  let total = 0, capped = false, closed = false, timedOut = false;
-  const killAll = () => {
-    try {
-      process.kill(-proc.pid, "SIGKILL");
-    } catch {
-      try { proc.kill("SIGKILL"); } catch {}
-    }
-  };
-  const drain = async (s: ReadableStream<Uint8Array>) => {
-    for await (const c of s as unknown as AsyncIterable<Uint8Array>) {
-      if (closed) return;
-      total += c.length;
-      parts.push(decoder.decode(c, { stream: true }));
-      if (total > maxBytes) {
-        capped = true;
-        killAll();
-        return;
-      }
-    }
-  };
-  const timer = setTimeout(() => {
-    timedOut = true;
-    killAll();
-  }, timeoutMs);
-  const streams = Promise.all([drain(proc.stdout as ReadableStream<Uint8Array>), drain(proc.stderr as ReadableStream<Uint8Array>)]).catch(() => {});
-  const exit = await proc.exited;
-  clearTimeout(timer);
-  // A background child may keep the pipes open after the shell exits: read for a short grace period only.
-  await Promise.race([streams, new Promise((r) => setTimeout(r, STREAM_GRACE_MS))]);
-  closed = true;
-  for (const st of [proc.stdout, proc.stderr]) { try { void (st as ReadableStream<Uint8Array>).cancel().catch(() => {}); } catch {} }
-  let text = parts.join("");
-  if (capped) text += CAP_MARKER;
-  return { text, code: timedOut ? 124 : exit };
+  const r = await runProcess(["/bin/sh", "-c", command], cwd, timeoutMs, maxBytes);
+  return { text: r.text, code: r.code };
 }
-
-const CAP_MARKER = "\n…[dừng: output vượt 50 MB]";
 
 function readTextFile(cwd: string, path: string, maxBytes: number): string {
   const fd = openSync(resolve(cwd, path), "r");
@@ -95,10 +58,9 @@ function matchLines(lines: string[], toks: string[]): string[] {
   return toks.length === 0 ? [] : lines.filter((l) => { const x = l.toLowerCase(); return toks.some((t) => x.includes(t)); });
 }
 
-/** Fills the excerpt section by section until the whole reply JSON reaches RUN_REPLY_BYTES. */
-function buildExcerpt(base: RunReply, sections: string[][]): string {
+/** Fills the excerpt section by section until fits() fails. */
+function fillExcerpt(fits: (excerpt: string) => boolean, sections: string[][]): string {
   let excerpt = "";
-  const fits = (e: string) => replyBytes({ ...base, excerpt: e }) <= RUN_REPLY_BYTES;
   for (const section of sections) {
     for (const raw of section) {
       const line = raw.length > MAX_LINE_CHARS ? raw.slice(0, MAX_LINE_CHARS) + "…" : raw;
@@ -115,6 +77,19 @@ function buildExcerpt(base: RunReply, sections: string[][]): string {
     }
   }
   return excerpt;
+}
+
+/** Excerpt of text within budget bytes: intent matches (from pool when given), head, error lines, tail. */
+export function buildExcerpt(text: string, intent: string, budget: number, pool?: string[]): string {
+  const lines = text.split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  const toks = tokens(intent);
+  const intentLines = toks.length > 0 ? matchLines(pool ?? lines, toks) : [];
+  const head = lines.slice(0, EDGE_LINES);
+  const errors = lines.slice(EDGE_LINES, Math.max(EDGE_LINES, lines.length - EDGE_LINES)).filter((l) => ERROR_RE.test(l)).slice(0, ERROR_LINES);
+  const tail = lines.slice(Math.max(EDGE_LINES, lines.length - EDGE_LINES));
+  const sections = intentLines.length > 0 ? [intentLines, head, errors, tail] : [head, errors, tail];
+  return fillExcerpt((e) => Buffer.byteLength(e) <= budget, sections);
 }
 
 export async function runInSandbox(o: RunOptions): Promise<RunReply> {
@@ -167,6 +142,6 @@ export async function runInSandbox(o: RunOptions): Promise<RunReply> {
   const errors = lines.slice(EDGE_LINES, Math.max(EDGE_LINES, lines.length - EDGE_LINES)).filter((l) => ERROR_RE.test(l)).slice(0, ERROR_LINES);
   const tail = lines.slice(Math.max(EDGE_LINES, lines.length - EDGE_LINES));
   const sections = intentLines.length > 0 ? [intentLines, head, errors, tail] : [head, errors, tail];
-  base.excerpt = buildExcerpt(base, sections);
+  base.excerpt = fillExcerpt((e) => replyBytes({ ...base, excerpt: e }) <= RUN_REPLY_BYTES, sections);
   return base;
 }
