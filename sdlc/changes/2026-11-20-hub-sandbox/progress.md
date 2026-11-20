@@ -3,7 +3,7 @@ change: 2026-11-20-hub-sandbox
 title: Hộp cách ly output trong Context Hub (thay context-mode)
 owner: Hai
 stage: review
-next: Hai quyết F2 (quyền hub_run) → ai-native-sdlc:fix-review (F1, F3, Nit) → Task 10 đo thật → finish
+next: chờ vòng siết F2 (hub_run chỉ chạy loại lệnh hook chuyển) → re-review → Task 10 (cần Hai) → finish
 blocked_by:
 test_lock: false
 approvals:
@@ -70,3 +70,4 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 - Review toàn nhánh (Opus): With fixes — F1 hub_run chạy sai cwd, F2 hub_run cho phép sẵn bỏ qua luật quyền Bash (cần Hai quyết), F3 spec R3 cần sửa theo phạm vi MCP; 5 Nit.
 - 2026-11-20: Hai chọn F2 "Cầu nối tự kiểm luật Bash"; spec R3 + quyền hub_run đã sửa (d1c4ded). Một implementer đang sửa F1, F2, F4, F5, F8 + bọc JSON.parse; F6, F7 won't fix. Sau đó re-review → Task 10 (cần Hai).
 - 2026-11-20: vòng sửa sau review (fc00bdc): F1, F4, F5 fixed, suite 1265/0. Re-review (Opus): F2 vẫn lách được (env prefix, wrapper, &, cwd do agent chọn). Cần Hai quyết hướng F2.
+- 2026-11-20: Hai chọn "Chỉ chạy loại lệnh hook chuyển" cho F2 (spec 393348a). Implementer đang làm; rủi ro: chặn quá chặt làm agent phải chạy Bash nhiều hơn.
