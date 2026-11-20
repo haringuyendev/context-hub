@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: review
-next: ai-native-sdlc:fix-review (F1–F3) → Task 11 đo thật (cần Hai) → finish
+next: Task 11 đo thật (cần Hai cho chạy) → finish
 blocked_by:
 test_lock: false
 approvals:
@@ -43,3 +43,4 @@ Viết plan.md 11 task (Task 11 đo thật cần Hai). Hai duyệt, subagent-dri
 ### 2026-11-21 — Hai + Claude (review)
 - Review toàn nhánh (Opus): With fixes — F1 hub_find_output cắt mất chỗ khớp, F2 nhãn hub_exec = cả script làm tràn trả lời, F3 purge theo phiên không dùng được; F4, F5 sửa bằng làm rõ spec.
 - 2026-11-21: một implementer đang sửa F1–F3 (+ server nhận hub_run thêm một bản); chờ suite.
+- 2026-11-21: vòng sửa sau review (69f13fb): F1 cắt cửa sổ quanh chỗ khớp, F2 nhãn hub_exec ngắn, F3 purge session "current"; re-review sạch. Controller: tsc sạch, 1411 pass/0 fail. Còn 1 điểm nhỏ về che secret ở nhãn (đưa Hai quyết).
