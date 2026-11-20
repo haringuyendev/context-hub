@@ -26,21 +26,29 @@ const cut = (s: string, n: number) => {
   return /[\ud800-\udbff]$/.test(t) ? t.slice(0, -1) : t;
 };
 
-/** Shrinks hits until the whole reply fits: trim the longest text first, then drop hits from the last query. */
-function fit(reply: Reply, limit: number): boolean {
+/**
+ * Makes the reply fit without ever failing after commands ran: trim the longest hit text, drop hits, then shrink
+ * labels and queries (longest first), then drop ids, and as a last resort drop the query results.
+ */
+function fit(reply: Reply, limit: number): void {
   const size = () => byteLen(JSON.stringify(reply));
+  const hitList = () => reply.results.flatMap((r) => r.hits);
+  const longestOf = <T>(items: T[], get: (t: T) => string): T | undefined => items.reduce<T | undefined>((m, t) => (!m || get(t).length > get(m).length ? t : m), undefined);
   while (size() > limit) {
-    let longest: Hit | undefined;
-    for (const r of reply.results) for (const h of r.hits) if (!longest || h.text.length > longest.text.length) longest = h;
-    if (longest && longest.text.length > 0) {
-      longest.text = cut(longest.text, Math.floor(longest.text.length * 0.8));
-      continue;
-    }
+    const hit = longestOf(hitList(), (h) => h.text);
+    if (hit && hit.text.length > 0) { hit.text = cut(hit.text, Math.floor(hit.text.length * 0.8)); continue; }
     const last = [...reply.results].reverse().find((r) => r.hits.length > 0);
-    if (!last) return false;
-    last.hits.pop();
+    if (last) { last.hits.pop(); continue; }
+    const rows = longestOf(reply.commands, (c) => c.label);
+    const qs = longestOf(reply.results, (r) => r.query);
+    const widest = rows && qs ? (qs.query.length > rows.label.length ? "q" : "c") : rows ? "c" : "q";
+    if (widest === "c" && rows && rows.label.length > 0) { rows.label = cut(rows.label, Math.floor(rows.label.length / 2)); continue; }
+    if (widest === "q" && qs && qs.query.length > 0) { qs.query = cut(qs.query, Math.floor(qs.query.length / 2)); continue; }
+    const withId = reply.commands.find((c) => c.id !== undefined);
+    if (withId) { delete withId.id; continue; }
+    if (reply.results.length > 0) { reply.results = []; continue; }
+    return;
   }
-  return true;
 }
 
 export async function batchTool(args: BatchArgs, ctx: ToolCtx): Promise<ToolResult> {
@@ -93,7 +101,7 @@ export async function batchTool(args: BatchArgs, ctx: ToolCtx): Promise<ToolResu
     } else {
       reply.results = queries.map((q) => ({ query: clip(q, QUERY_CHARS), hits: [] }));
     }
-    if (!fit(reply, limit)) return fail(`kết quả vượt giới hạn trả lời; output đã cất, tìm bằng hub_find_output({"q":"…","id":"${ids[0] ?? ""}"})`);
+    fit(reply, limit);
     const text = JSON.stringify(reply);
     reportUsage("hub_batch", byteLen(text), source);
     try { s.recordUsage({ session: ctx.session, tool: "hub_batch", served: byteLen(text), source }); } catch { /* best effort */ }

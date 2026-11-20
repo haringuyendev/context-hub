@@ -109,20 +109,28 @@ describe("hub_batch", () => {
     expect(r.results[2].hits).toEqual([]);
   });
 
+  test("wide CJK labels still give every exit code within 4096 bytes", async () => {
+    const commands = Array.from({ length: 20 }, (_, i) => ({ label: String.fromCodePoint(0x4e00 + i).repeat(40), command: `seq 1 20000; exit ${i % 5}` }));
+    const t = text(await batch(startBridge(), { commands, queries: ["19999"] }));
+    expect(Buffer.byteLength(t)).toBeLessThanOrEqual(4096);
+    const r = JSON.parse(t);
+    expect(r.commands.map((c: any) => c.exit_code)).toEqual(commands.map((_, i) => i % 5));
+  });
+
   test("a denied command stops the batch before anything runs", async () => {
     mkdirSync(join(work, ".claude"), { recursive: true });
     writeFileSync(join(work, ".claude", "settings.json"), JSON.stringify({ permissions: { deny: ["Bash(git push:*)"] } }));
     const b = startBridge();
     const r = await batch(b, { commands: [{ label: "x", command: "touch made" }, { label: "y", command: "git push" }] });
     expect(r.result.isError).toBe(true);
-    expect(text(r)).toContain("y");
+    expect(text(r)).toContain('"y"');
     expect(existsSync(join(work, "made"))).toBe(false);
   });
 
   test("a secret file read stops the batch before anything runs", async () => {
     const r = await batch(startBridge(), { commands: [{ label: "x", command: "touch made" }, { label: "env", command: "cat .env" }] });
     expect(r.result.isError).toBe(true);
-    expect(text(r)).toContain("env");
+    expect(text(r)).toContain('"env"');
     expect(existsSync(join(work, "made"))).toBe(false);
   });
 

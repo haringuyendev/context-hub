@@ -67,7 +67,7 @@ export const LOCAL_TOOLS: { name: LocalName; description: string; inputSchema: o
   },
   {
     name: "hub_find_output",
-    description: "Tìm trong output đã cất bởi hub_exec. Trả các đoạn khớp `q`; dùng `cursor` để lấy trang tiếp.",
+    description: "Tìm trong output đã cất bởi hub_exec và hub_batch. Trả các đoạn khớp `q`; dùng `cursor` để lấy trang tiếp.",
     inputSchema: {
       type: "object",
       properties: {
