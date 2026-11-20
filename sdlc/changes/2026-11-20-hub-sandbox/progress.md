@@ -2,14 +2,15 @@
 change: 2026-11-20-hub-sandbox
 title: Hộp cách ly output trong Context Hub (thay context-mode)
 owner: Hai
-stage: review
-next: Hai xem kết quả đo Task 10 → ai-native-sdlc:finish (merge, cài 0.3.0)
+stage: done
+next: không còn (merge vào master). Follow-up: đo lại với câu bắt buộc output lớn; quyết gỡ context-mode sau khi dùng thật.
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-20 }
   spec: { by: Hai, at: 2026-11-20 }
   plan: { by: Hai, at: 2026-11-20 }
+  review: { by: Hai, at: 2026-11-21 }
 ---
 
 ## Log
@@ -90,3 +91,31 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-sandbox` (plugin nhánh fb8e17c qua --plugi
 - R14 (chỉ hub ≤ $0,85): đạt ($0,78). Nhưng cùng ngày, hub + context-mode rẻ hơn ($0,67); chênh lệch nằm ở api và anh-huong, trong khoảng dao động của 3 lượt.
 - Câu file-lon không kích hoạt lớp chặn: agent tự viết script nhỏ (python3) in đúng hai con số, output nhỏ, không có lệnh bị chặn, không gọi hub_run. Vậy lần đo này chưa đo được tiết kiệm của hộp cách ly; nó chỉ cho thấy hộp cách ly không làm tốn hơn mốc.
 - Không chạy `init` trên máy thật (sẽ khởi tạo lại hub); hub_find_output đã có sẵn trong settings. Plugin 0.3.0 chưa cài vào Claude Code: sẽ cài khi merge/phát hành.
+
+### 2026-11-21 — Hai + Claude (finish)
+- Hai chọn merge vào master và cài 0.3.0. review.md: F1–F5 fixed/đóng, F6–F8 won't fix có lý do.
+- Rulings I made:
+  - Ruling: Task 6 bridge session id uses CLAUDE_SESSION_ID if present else random per bridge start — plan text; cost if wrong: hub_find_output not scoped by session, which plan does not require.
+  - Task 1: Ruling: (a) deny reason reaches model → R2 as planned; (b) updatedMCPToolOutput works for MCP only, Bash ignored → Task 8 replaces only third-party MCP output, no pointer for Bash/Read/Grep — probe evidence; cost if wrong: missed savings on Bash output; (c) partial Read satisfies Edit → keep source-file exemption anyway (Hai's decision).
+  - Task 4: Ruling: elevate two reviewer Minors into fix round 1 — (a) a command leaving a background child holding pipes is reported exit 124 after 120 s; (b) unbounded output accumulation in memory — both hit real hub_run use (`server &`, `yes`) — cost if wrong: one extra small fix.
+  - Task 6: Ruling: accept implementer's edits to existing tests/plugin-bridge.test.ts (tool count 14→16; unreachable probe moved from tools/list to tools/call hub) — spec Design makes tools/list answer locally when hub down, so the old assertion encodes superseded behavior, not a red test being silenced — cost if wrong: reviewer flags it and we restore.
+  - Task 7: Ruling: elevate Minor "BUILD regex blocks --version/-v/--help" into the fix round — spec Design says false positives are worse than false negatives — cost if wrong: tiny extra change.
+  - Task 8: Ruling: accept edit of tests/plugin-server.test.ts hooks.json wiring expectation (adds PreToolUse + mcp__.* matcher) — the brief mandates those entries, old expectation encodes superseded wiring — cost if wrong: restore + reviewer flag. Title "five" stale → Task 9 docs pass.
+  - Task 8: Ruling: accept hub_run recording in adapters.ts instead of record.ts — behavior and tests identical; keeps event names out of core/events (existing test bans them) — cost if wrong: one more file to look in.
+  - Task 9: Ruling: accept src/allow-run-tool.ts (admin.ts runs CLI on import, untestable) and bench-configs count 11→13 edit (plan adds two allowed tools) — cost if wrong: trivial move.
+  - Task 9: Ruling: elevate Minors into fix round — misleading "đã được cho phép" after invalid file; non-atomic settings write; AGENTS.md omits CTXHUB_SANDBOX=force and auto-off with context-mode — all touch user settings safety or user-facing docs — cost if wrong: small extra diff.
+  - Ruling: run the whole-branch review before Task 10 — Task 10 needs Hai's real machine/config (stop reason c) and measures the reviewed code; reviewing first avoids measuring code that review will change — cost if wrong: re-measure after fixes anyway.
+  - Final review F2 round 2: re-review found (a) non-useful segments allowed, (b) quoted/backslashed command word dodges deny, (c) redirects/tee write files, (d) hub_run path not contained. Ruling: one more targeted round implementing the same owner ruling as a strict whitelist (every segment useful or limiter) + curl GET-only + path containment; accepted risk listed for Hai: npm run <script>/mvn/go test -exec/bun --preload run project code — cost if wrong: another round.
+  - Task 10: Ruling: R14 counted as met (0.78 ≤ 0.85) but reported with same-day real 0.67 and file-lon not exercising the sandbox; Step 3's 'at least one hub_run' not met — reported to Hai, not hidden — cost if wrong: Hai asks for a re-measure with a forced large-output question.
+- Minor đã hoãn:
+  - Task 2: minor (deferred): no tests for ctxhub.json sandbox:true/"false"/malformed, non-object enabledPlugins, cwd outside repo; readJson silent catch uncommented.
+  - Task 3: minor (deferred): existsSync+writeFileSync 'w' first-open race truncates; put returns id evicted by its own cleanup; no size-cap eviction test; truncated hit has no marker; weak concurrency test; cursor rowid reuse after cleanup.
+  - Task 4: minor (deferred): decoder not flushed; intent lines may repeat head/tail; timeout test doesn't prove group kill; excerpt raw vs stored masked (comment); raw ENOENT message; no cwd confinement; `as never` cast on timeoutMs.
+  - Task 4: minor (deferred): background child orphaned after normal exit (kill group after grace); capped run exit 137 with marker only.
+  - Task 5: minor (deferred): USAGE_TOOLS orphans text() doc comment; use Number.isSafeInteger; 400 vs 422 mix, no invalid-JSON test; extra-fields test lacks row-count assert.
+  - Task 6: minor (deferred): existing bridge tests edited (plan-implied; Hai to see at finish); no red run first; oversized-reply error lacks id/cursor hint; local-tool notifications forwarded to hub.
+  - Task 7: minor (deferred): 2>/dev/null counts as bounded; head/tail any flag bounded (disclosed); dump ignores preceding cd; loop instead of test.each.
+  - Task 7: minor (deferred): -v as verbose (go test -v, cargo test -v) now bypasses block — fail-open direction.
+  - Task 8: minor (deferred): pointer size trim cuts hub_find_output line last-first (unreachable today); Bun.sleep(20) after fire-and-forget report; withOutput JSON.parse outside try; no RED-first evidence.
+  - Task 9: minor (deferred): init call site untested; capitalization AGENTS.md:76.
+  - Task 9: minor (deferred): permissions:null / allow:null treated as absent and rewritten; JSDoc backup wording.
