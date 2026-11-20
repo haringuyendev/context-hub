@@ -3,7 +3,7 @@ change: 2026-11-20-hub-sandbox
 title: Hộp cách ly output trong Context Hub (thay context-mode)
 owner: Hai
 stage: build
-next: ai-native-sdlc:worktree → build
+next: ai-native-sdlc:build — review Task 2 (09f8d63), rồi Task 3–10
 blocked_by:
 test_lock: false
 approvals:
@@ -23,3 +23,8 @@ Viết spec.md (R1–R14): hai lớp chặn cho Claude Code, hub_run/hub_find_ou
 ### 2026-11-20 — Hai + Claude (plan)
 Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai duyệt plan, cách làm subagent-driven (implementer Sonnet, Claude điều phối).
 - 2026-11-20: worktree .claude/worktrees/hub-sandbox, nhánh change/hub-sandbox từ 3e6022d. Baseline: tsc sạch, 1161 pass / 2 fail: (1) package.json còn 0.1.0 trong khi plugin 0.2.0 (lỗi của lần phát hành 0.2.0) → sửa 272952e; (2) plugin-latency parent folder chập chờn khi máy tải, chạy riêng 3/3 pass.
+
+### 2026-11-20 — Hai + Claude (build)
+- Task 1 xong (fffe50c): deny tới model; updatedMCPToolOutput chỉ cho MCP, Bash không; Read offset/limit đủ để Edit. Ruling: Task 8 chỉ thay output MCP bên thứ ba.
+- Sửa package.json 0.2.0 (272952e).
+- Task 2 code xong (09f8d63, 8 test, suite 1171 pass/0 fail), chưa review. Dừng vì hết hạn mức sử dụng.

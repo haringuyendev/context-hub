@@ -64,15 +64,15 @@
 - Consumes: probe sẵn có `scripts/hook-probe/probe.ts`, `echo-mcp.ts`
 - Produces: ba kết luận ghi trong `docs/hook-contract.md`, mỗi kết luận "đạt"/"không": (a) `PreToolUse` `permissionDecision:"deny"` + `permissionDecisionReason` tới model; (b) `PostToolUse` `updatedMCPToolOutput` thay output tool MCP, và có cách nào thay output Bash/Read không; (c) `Read` có `offset`/`limit` thỏa điều kiện đọc trước khi `Edit`.
 
-- [ ] **Step 1: Viết hook probe**: `PROBE_MODE=deny` trả `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"PROBE-DENY-7391"}}` cho Bash; `PROBE_MODE=replace` trả `{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedMCPToolOutput":"PROBE-REPLACE-7391"}}` cho tool `probe_echo` và thử cùng trường cho Bash.
-- [ ] **Step 2: Chạy ba lần trong repo git tạm**
+- [x] **Step 1: Viết hook probe**: `PROBE_MODE=deny` trả `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"PROBE-DENY-7391"}}` cho Bash; `PROBE_MODE=replace` trả `{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedMCPToolOutput":"PROBE-REPLACE-7391"}}` cho tool `probe_echo` và thử cùng trường cho Bash.
+- [x] **Step 2: Chạy ba lần trong repo git tạm**
 
 Run: `PROBE_MODE=deny claude -p "Chạy lệnh echo hi bằng Bash rồi nói nguyên văn lý do nếu bị từ chối" --plugin-dir scripts/hook-probe/sandbox --output-format json` (tương tự cho `replace`, và một lần "Read file 300 dòng với offset 1 limit 20 rồi Edit dòng 5")
 Expected: JSON kết quả; ghi model có nhắc `PROBE-DENY-7391` / `PROBE-REPLACE-7391` không, Edit có bị từ chối vì chưa đọc không.
 
-- [ ] **Step 3: Ghi ba hàng vào `docs/hook-contract.md`** theo định dạng bảng sẵn có (mục, kết quả, bằng chứng, hệ quả).
-- [ ] **Step 4: Ruling vào ledger**: nếu (b) chỉ đạt cho MCP thì Task 8 chỉ thay output tool MCP bên thứ ba; nếu (a) không đạt thì dừng (lý do d) và báo Hai; nếu (c) không đạt thì giữ miễn chặn file mã nguồn như spec.
-- [ ] **Step 5: Commit**
+- [x] **Step 3: Ghi ba hàng vào `docs/hook-contract.md`** theo định dạng bảng sẵn có (mục, kết quả, bằng chứng, hệ quả).
+- [x] **Step 4: Ruling vào ledger**: nếu (b) chỉ đạt cho MCP thì Task 8 chỉ thay output tool MCP bên thứ ba; nếu (a) không đạt thì dừng (lý do d) và báo Hai; nếu (c) không đạt thì giữ miễn chặn file mã nguồn như spec.
+- [x] **Step 5: Commit**
 
 Run: `git add scripts/hook-probe/sandbox docs/hook-contract.md && git commit -m "docs(hook-contract): sandbox probes"`
 Expected: một commit
