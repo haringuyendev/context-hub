@@ -8,7 +8,7 @@ Author: Hai (chủ repo). Status: draft. Source: idea.
 - Đo 2026-11-21 (`~/.ctxhub/bench/2026-11-21-sandbox`): câu "đếm trong file lớn" agent phải tự viết script bằng Bash vì hub không có tool chạy script; hộp cách ly không được dùng lần nào. Chênh $0,78 (chỉ hub) với $0,67 (hub + context-mode) do bộ nhớ đệm prompt theo thứ tự chạy, không do sản phẩm.
 
 ## Proposed outcome
-- Context Hub có bộ tool, hook và skill làm được những việc của context-mode, viết theo cách của hub (tiếng Việt, dẫn nguồn, gắn với repo/phiên của hub), để anh Hai tắt hẳn context-mode mà không mất khả năng nào đang dùng.
+- Context Hub có bộ tool, hook và skill làm được những việc của context-mode (trừ `ctx_upgrade`), viết theo cách của hub (tiếng Việt, dẫn nguồn, gắn với repo/phiên của hub), để anh Hai tắt hẳn context-mode mà không mất khả năng nào đang dùng.
 - Thành công khi: (giả định) bộ đo `bench/` đã sửa (xen kẽ thứ tự, làm nóng bộ đệm, có câu bắt buộc output lớn) cho thấy cấu hình chỉ hub không tốn hơn hub + context-mode, và mỗi tool của context-mode có tool/hook/skill tương ứng trong hub hoặc được ghi rõ vì sao không làm.
 
 ## Affected users and systems
@@ -28,8 +28,12 @@ Author: Hai (chủ repo). Status: draft. Source: idea.
 - Output thô ở máy dev, không lên server; mọi thứ vào kho qua bộ che secret; hook p95 dưới 300 ms; log chỉ ghi kích thước.
 - Không dùng python/timeout/curl/wget trong mã và test.
 
+## Decisions (anh Hai, 2026-11-21)
+- Bỏ `ctx_upgrade` (hub đã cài qua marketplace); gộp `ctx_search` vào `hub_find_output`.
+- Tool chạy script mới **thay** `hub_run` (không đứng cạnh).
+- Làm thêm kiểu tra lại từng dòng như `ctx_resume` (ngoài gói chuyển giao hiện có).
+- File/URL đưa vào kho (`ctx_index`) dùng chung kho output cục bộ.
+- Lời anh Hai: "nếu mình có index tools rồi thì mình có thể tối ưu hoá search được k nhỉ?" → tìm kiếm của hub dùng cả index code (tên file, symbol, tính năng) để tìm đúng hơn và ít lượt hơn so với chỉ tìm toàn văn như context-mode.
+
 ## Open questions
-- Phạm vi: làm đủ cả 9 tool hay bỏ `ctx_upgrade` (hub đã có cách cài qua marketplace) và gộp `ctx_search` vào `hub_find_output` đã có?
-- `hub_run` hiện chỉ chạy danh sách trắng; tool chạy script mới thay thế nó hay đứng cạnh?
-- Khối trạng thái sau nén: giữ gói chuyển giao hiện có hay làm thêm dạng tra từng dòng như `ctx_resume`?
-- Kho cho file/URL (`ctx_index`) dùng chung kho output cục bộ hay kho tài liệu trên server?
+- Tìm kiếm gộp: một tool trả cả kết quả từ kho output lẫn index code, hay giữ hai tool và chỉ dùng index code để xếp hạng kết quả kho? (để spec chốt)
