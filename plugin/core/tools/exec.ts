@@ -25,6 +25,15 @@ export function checkShell(code: string, ctx: ToolCtx): string | null {
   return null;
 }
 
+/** The directory a tool runs in: the asked cwd (inside the project, must exist) or the start directory; or an error text. */
+export function resolveCwd(askedCwd: unknown, ctx: ToolCtx): string | { error: string } {
+  if (askedCwd === undefined || askedCwd === "") return ctx.cwd;
+  const asked = typeof askedCwd === "string" ? resolve(ctx.cwd, askedCwd) : "";
+  try { if (!asked || !statSync(asked).isDirectory()) throw new Error("not a directory"); } catch { return { error: "cwd không tồn tại hoặc không phải thư mục" }; }
+  if (!isInside(asked, ctx.projectDir)) return { error: "cwd phải nằm trong thư mục dự án" };
+  return asked;
+}
+
 const size = (r: Reply) => byteLen(JSON.stringify(r));
 
 /** Excerpt that makes the whole JSON reply fit the limit (escaping can inflate it, so the budget shrinks until it does). */
@@ -45,14 +54,9 @@ export async function execTool(args: ExecArgs, ctx: ToolCtx): Promise<ToolResult
   if (!language || !LANGUAGES.includes(language)) return fail("language phải là shell, javascript hoặc typescript");
   if (!code || code.trim() === "") return fail("thiếu code");
 
-  let cwd = ctx.cwd;
-  const askedCwd = args.cwd;
-  if (askedCwd !== undefined && askedCwd !== "") {
-    const asked = typeof askedCwd === "string" ? resolve(ctx.cwd, askedCwd) : "";
-    try { if (!asked || !statSync(asked).isDirectory()) throw new Error("not a directory"); } catch { return fail("cwd không tồn tại hoặc không phải thư mục"); }
-    if (!isInside(asked, ctx.projectDir)) return fail("cwd phải nằm trong thư mục dự án");
-    cwd = asked;
-  }
+  const dir = resolveCwd(args.cwd, ctx);
+  if (typeof dir !== "string") return fail(dir.error);
+  const cwd = dir;
   if (language === "shell") {
     const refusal = checkShell(code, ctx);
     if (refusal) return fail(refusal);
