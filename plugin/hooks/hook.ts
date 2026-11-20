@@ -3,7 +3,7 @@ import { onPrompt } from "../core/events/prompt.ts";
 import { recordSignals } from "../core/events/record.ts";
 import { onSessionEnd, runSessionEndJob } from "../core/events/session-end.ts";
 import { onSessionStart, runIndexJob } from "../core/events/session-start.ts";
-import { onTool } from "../core/events/tool.ts";
+import { onPostTool, onToolPre } from "../core/events/sandbox.ts";
 
 /** Whole-run budget: the hub is down or slow, the hook still ends before the 2 seconds R17 allows. */
 const BUDGET_MS = 1700;
@@ -11,7 +11,8 @@ const BUDGET_MS = 1700;
 const HANDLERS: Partial<Record<CanonicalEvent, (a: AgentAdapter, input: any) => Promise<string | null>>> = {
   session_start: onSessionStart,
   prompt: onPrompt,
-  tool: onTool,
+  tool: onPostTool,
+  tool_pre: onToolPre,
   session_end: onSessionEnd,
 };
 

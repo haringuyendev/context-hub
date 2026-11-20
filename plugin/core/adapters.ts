@@ -1,8 +1,10 @@
 import { isAbsolute } from "node:path";
 import { globTerm, regexTerm, searchTerm } from "./events/search.ts";
+import { RUN_TOOL } from "./sandbox-policy.ts";
 import { lastAssistantText } from "./session-log.ts";
+import { responseText } from "./tool-text.ts";
 
-export type CanonicalEvent = "session_start" | "prompt" | "tool" | "stop" | "session_end";
+export type CanonicalEvent = "session_start" | "prompt" | "tool" | "tool_pre" | "stop" | "session_end";
 /** `line`/`end_line` only for an agent whose tool event says where the edit landed (1-based, the new file). */
 export type ToolTouch = { kind: "read" | "edit"; path: string; line?: number; end_line?: number };
 
@@ -21,6 +23,10 @@ export type AgentAdapter = {
    * `input`, when given, is the hook input, for agents whose tool context depends on which hook fired.
    */
   context(event: CanonicalEvent, text: string, input?: any): string;
+  /** What the agent expects on stdout to refuse a tool call for `reason` (the model sees the reason); absent when the agent has no such channel. */
+  deny?(reason: string): string;
+  /** The tool event's stdout (`context`, or null) with the tool's output replaced by `output`; absent when the agent cannot replace outputs. */
+  withOutput?(context: string | null, output: string): string;
   /** What the agent expects on stdout to keep going for `reason`. */
   block(reason: string): string;
   /**
@@ -52,6 +58,8 @@ const EVENTS: Record<string, CanonicalEvent> = {
   Stop: "stop",
   SessionEnd: "session_end",
 };
+// only Claude Code gets PreToolUse as its own event (the sandbox refusal); Codex keeps its own mapping below
+const CLAUDE_EVENTS: Record<string, CanonicalEvent> = { ...EVENTS, PreToolUse: "tool_pre" };
 const CONTEXT_EVENT: Partial<Record<CanonicalEvent, string>> = {
   session_start: "SessionStart",
   prompt: "UserPromptSubmit",
@@ -100,12 +108,16 @@ const own = <T>(table: Record<string, T>, key: string): T | undefined => (Object
 // Output shapes verified in docs/hook-contract.md.
 const claudeCode: AgentAdapter = {
   id: "claude-code",
-  eventOf: (input) => own(EVENTS, text(input?.hook_event_name)) ?? null,
+  eventOf: (input) => own(CLAUDE_EVENTS, text(input?.hook_event_name)) ?? null,
   sessionId: (input) => text(input?.session_id),
   cwd: (input) => text(input?.cwd),
   prompt: (input) => text(input?.prompt),
   tool(input) {
     if (text(input?.hook_event_name) === "PostToolUseFailure") return null; // a failed tool changed nothing
+    if (text(input?.tool_name) === RUN_TOOL) { // the sandbox read: a file touch like Read, never its output
+      const path = text(input?.tool_input?.path);
+      return text(input?.hook_event_name) === "PostToolUse" && path ? { kind: "read", path } : null;
+    }
     const kind = own(TOOLS, text(input?.tool_name));
     const path = text(input?.tool_input?.file_path);
     if (!kind || !path) return null;
@@ -114,6 +126,13 @@ const claudeCode: AgentAdapter = {
   },
   command(input) {
     const name = text(input?.hook_event_name);
+    if (text(input?.tool_name) === RUN_TOOL && name === "PostToolUse") { // the sandbox run: the command (the reply says its exit code)
+      const command = text(input?.tool_input?.command);
+      if (!command) return null;
+      let code: unknown;
+      try { code = JSON.parse(responseText(input?.tool_response))?.exit_code; } catch { /* not JSON: no code */ }
+      return Number.isInteger(code) ? { command, exit_code: code as number } : { command };
+    }
     if (text(input?.tool_name) !== "Bash" || (name !== "PostToolUse" && name !== "PostToolUseFailure")) return null;
     const command = text(input?.tool_input?.command);
     if (!command) return null;
@@ -145,6 +164,13 @@ const claudeCode: AgentAdapter = {
     return hookEventName ? JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: body } }) : "";
   },
   block: (reason) => JSON.stringify({ decision: "block", reason }),
+  deny: (reason) => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }),
+  // only an MCP tool's output can be replaced (docs/hook-contract.md row 11)
+  withOutput(context, output) {
+    const body = context ? JSON.parse(context) : { hookSpecificOutput: { hookEventName: "PostToolUse" } };
+    body.hookSpecificOutput.updatedMCPToolOutput = output;
+    return JSON.stringify(body);
+  },
 };
 
 // Codex CLI (docs/hook-contract.md, "Codex CLI"): same event names and output shapes as Claude Code, but no read

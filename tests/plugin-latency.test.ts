@@ -81,6 +81,32 @@ describe("hook latency", () => {
     for (const values of Object.values(timings)) expect(p95(values)).toBeLessThan(P95_LIMIT_MS);
   }, 180_000);
 
+  test("p95 of PreToolUse and PostToolUse with the sandbox on is under 300 ms", async () => {
+    const env = { CTXHUB_SANDBOX: "force" };
+    const pre = { session_id: "lat-sb", cwd: root, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "bun test" } };
+    const post = {
+      session_id: "lat-sb", cwd: root, hook_event_name: "PostToolUse", tool_name: "mcp__other__big",
+      tool_input: {}, tool_response: { content: [{ type: "text", text: "y".repeat(20000) }] },
+    };
+    const pres: number[] = [];
+    const posts: number[] = [];
+    for (let i = 0; i < RUNS; i++) {
+      const a = await h.runHook(pre, env);
+      const b = await h.runHook(post, env);
+      expect(a.code).toBe(0);
+      expect(b.code).toBe(0);
+      if (i === 0) { // the runs measure the real thing: a deny and a pointer
+        expect(JSON.parse(a.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
+        expect(JSON.parse(b.stdout).hookSpecificOutput.updatedMCPToolOutput).toContain("hub_find_output");
+      }
+      pres.push(a.ms);
+      posts.push(b.ms);
+    }
+    console.log("sandbox hook p95 (ms):", JSON.stringify({ pre: Math.round(p95(pres)), post: Math.round(p95(posts)) }));
+    expect(p95(pres)).toBeLessThan(P95_LIMIT_MS);
+    expect(p95(posts)).toBeLessThan(P95_LIMIT_MS);
+  }, 60_000);
+
   test("p95 of the file hook from a parent folder is under 300 ms", async () => {
     const parent = dirname(root);
     const session = "lat-parent";
