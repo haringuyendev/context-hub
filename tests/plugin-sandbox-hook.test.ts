@@ -106,7 +106,7 @@ describe("sandbox hooks", () => {
   test("hub_exec with a shell snippet records a label and the store id, never the code or the output", async () => {
     await run(post(EXEC_TOOL, JSON.stringify({ id: "rec01", exit_code: 0, bytes: 9, stored: true, excerpt: "SECRETOUT2" }), { language: "shell", code: "bun run recorded-marker" }));
     const log = records();
-    expect(log).toContain("hub_exec shell #rec01");
+    expect(log).toMatch(/hub_exec shell \[[0-9a-f]{8}\] #rec01/);
     expect(log).not.toContain("recorded-marker");
     expect(log).not.toContain("SECRETOUT2");
   });

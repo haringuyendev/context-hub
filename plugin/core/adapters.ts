@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { globTerm, regexTerm, searchTerm } from "./events/search.ts";
 import { BATCH_TOOL, EXEC_TOOL } from "./sandbox-policy.ts";
@@ -134,7 +135,9 @@ const claudeCode: AgentAdapter = {
       if (text(input?.tool_input?.language) !== "shell" || !text(input?.tool_input?.code)) return null;
       const reply = replyJson(input?.tool_response);
       const id = text(reply?.id);
-      const label = id ? `hub_exec shell #${id}` : "hub_exec shell";
+      // a short fingerprint of the code keeps different scripts apart as open-error keys; the code itself is never kept
+      const fp = createHash("sha256").update(text(input.tool_input.code)).digest("hex").slice(0, 8);
+      const label = `hub_exec shell [${fp}]${id ? ` #${id}` : ""}`;
       return Number.isInteger(reply?.exit_code) ? { command: label, exit_code: reply.exit_code } : { command: label };
     }
     if (text(input?.tool_name) === BATCH_TOOL && name === "PostToolUse") {

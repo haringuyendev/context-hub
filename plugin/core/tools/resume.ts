@@ -58,7 +58,7 @@ function stateBlock(items: Numbered[], j: Journal, shape: (typeof SHAPES)[number
   for (const n of [...items].reverse()) if (n.rec.kind === "edit" && n.rec.file && !files.includes(n.rec.file)) files.push(n.rec.file);
   for (const f of [...(j.edited ?? [])].reverse()) if (!files.includes(f)) files.push(f);
   const shown = files.slice(0, shape.files);
-  const fileLine = files.length === 0 ? "(chưa sửa file nào)" : withSeq(shown.join(", ") + (files.length > shown.length ? ` +${files.length - shown.length} file nữa` : ""), null, shape.line * 2);
+  const fileLine = files.length === 0 ? "(chưa sửa file nào)" : withSeq(shown.join(", ") + (files.length > shown.length ? ` +${files.length - shown.length} file nữa` : ""), null, shape.line);
 
   const cmds = items.filter((n) => n.rec.kind === "command");
   const exitOf = (r: SessionRecord) => (r.exit_code === undefined ? "?" : String(r.exit_code));
@@ -101,12 +101,14 @@ function pickJournal(ctx: RepoContext, root: string, tool: ToolCtx): Journal | n
 
 function recordView(n: Numbered, cursor: number): string {
   const r = n.rec;
-  const head = `seq ${n.seq} · ${r.kind} · ${r.at}${r.exit_code !== undefined ? ` · exit ${r.exit_code}` : ""}${r.file ? ` · ${r.file}${r.line ? `:${r.line}${r.end_line ? `-${r.end_line}` : ""}` : ""}` : ""}`;
+  const head0 = `seq ${n.seq} · ${r.kind} · ${r.at}${r.exit_code !== undefined ? ` · exit ${r.exit_code}` : ""}${r.file ? ` · ${r.file}${r.line ? `:${r.line}${r.end_line ? `-${r.end_line}` : ""}` : ""}` : ""}`;
+  const head = byteLen(head0) <= 300 ? head0 : `${cutBytes(head0, 299)}…`; // a very long file path must not eat the page
   const chars = [...(r.text ?? "")];
   const tail = (next: number) => `\n… còn tiếp: hub_resume ${JSON.stringify({ seq: n.seq, cursor: String(next) })}`;
   const budget = LIMIT - byteLen(head) - 1 - byteLen(tail(chars.length));
   let end = cursor;
   let used = 0;
+  while (end < chars.length && end < cursor + 1) { end++; used += byteLen(chars[end - 1]!); } // always move on by one character at least
   while (end < chars.length) {
     const b = byteLen(chars[end]!);
     if (used + b > budget) break;

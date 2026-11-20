@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -124,6 +125,36 @@ describe("hub_resume", () => {
     expect(open).not.toContain("sleep");
   });
 
+  test("hub_exec runs of different scripts stay apart; the same script passing closes its failure", async () => {
+    const fp = (c: string) => createHash("sha256").update(c).digest("hex").slice(0, 8);
+    writeJournal("s1", [cmd(`hub_exec shell [${fp("bun test")}] #i1`, 1), cmd(`hub_exec shell [${fp("ls")}]`, 0), cmd(`hub_exec shell [${fp("make")}] #i2`, 2), cmd(`hub_exec shell [${fp("make")}]`, 0)]);
+    setCurrent("s1");
+    const open = text(await call(startBridge(work), "hub_resume", {})).split("Lỗi đang mở:")[1]!;
+    expect(open).toContain(fp("bun test")); // a passing different script does not close it
+    expect(open).not.toContain(fp("make")); // the same script passing does
+  });
+
+  test("a 3 KB file path cannot trap the cursor", async () => {
+    writeJournal("s1", [{ kind: "edit", label: "tool", file: "p/" + "d".repeat(3000), text: "t".repeat(3000) } as Rec]);
+    setCurrent("s1");
+    const b = startBridge(work);
+    const first = text(await call(b, "hub_resume", { seq: 1 }));
+    expect(bytes(first)).toBeLessThanOrEqual(2048);
+    const next = JSON.parse(first.split("hub_resume ").pop()!).cursor;
+    expect(Number(next)).toBeGreaterThan(0);
+    const again = text(await call(b, "hub_resume", { seq: 1, cursor: next }));
+    expect(bytes(again)).toBeLessThanOrEqual(2048);
+    expect(again.includes("hub_resume ") ? Number(JSON.parse(again.split("hub_resume ").pop()!).cursor) : Infinity).toBeGreaterThan(Number(next));
+  });
+
+  test("the file line is cut at 160 characters", async () => {
+    writeJournal("s1", Array.from({ length: 6 }, (_, i) => edit(`src/${"f".repeat(40)}${i}.ts`)));
+    setCurrent("s1");
+    const t = text(await call(startBridge(work), "hub_resume", {}));
+    const line = t.split("File đã sửa:\n- ")[1]!.split("\n")[0]!;
+    expect([...line].length).toBeLessThanOrEqual(160);
+  });
+
   test("a block of long multi-byte lines still fits 2048 bytes", async () => {
     const long = (n: number) => `Kiểm tra đơn thuốc số ${n} ` + "ệ".repeat(300);
     const recs: Rec[] = [user(long(0))];
@@ -198,14 +229,15 @@ describe("hub_resume", () => {
 
 describe("claude-code command records for the sandbox tools", () => {
   const claude = ADAPTERS["claude-code"]!;
+  const fp = (code: string) => createHash("sha256").update(code).digest("hex").slice(0, 8);
   const post = (tool_name: string, tool_input: unknown, reply: unknown) =>
     ({ hook_event_name: "PostToolUse", tool_name, tool_input, tool_response: { content: [{ type: "text", text: typeof reply === "string" ? reply : JSON.stringify(reply) }] } });
 
   test("hub_exec shell is a label with the store id and exit code, never the code", () => {
     const c = claude.command!(post(EXEC_TOOL, { language: "shell", code: "bun test SECRETCODE" }, { id: "ab12", exit_code: 3, bytes: 9, stored: true, excerpt: "" }));
-    expect(c).toEqual({ command: "hub_exec shell #ab12", exit_code: 3 });
-    expect(claude.command!(post(EXEC_TOOL, { language: "shell", code: "x" }, { exit_code: 0, bytes: 1, stored: false, excerpt: "" }))).toEqual({ command: "hub_exec shell", exit_code: 0 });
-    expect(claude.command!(post(EXEC_TOOL, { language: "shell", code: "x" }, "refused"))).toEqual({ command: "hub_exec shell" });
+    expect(c).toEqual({ command: `hub_exec shell [${fp("bun test SECRETCODE")}] #ab12`, exit_code: 3 });
+    expect(claude.command!(post(EXEC_TOOL, { language: "shell", code: "x" }, { exit_code: 0, bytes: 1, stored: false, excerpt: "" }))).toEqual({ command: `hub_exec shell [${fp("x")}]`, exit_code: 0 });
+    expect(claude.command!(post(EXEC_TOOL, { language: "shell", code: "x" }, "refused"))).toEqual({ command: `hub_exec shell [${fp("x")}]` });
     expect(claude.command!(post(EXEC_TOOL, { language: "javascript", code: "1" }, { exit_code: 0 }))).toBeNull();
   });
 
@@ -241,7 +273,7 @@ describe("hooks keep the session book", () => {
     const log = journalText();
     expect(log).not.toContain("SECRETCODE");
     expect(log).not.toContain("SECRETBATCH");
-    expect(log).toContain("hub_exec shell #zz9");
+    expect(log).toMatch(/hub_exec shell \[[0-9a-f]{8}\] #zz9/);
     expect(log).toContain("hub_batch: lint-step");
   });
 
