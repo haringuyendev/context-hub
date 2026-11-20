@@ -42,3 +42,4 @@ Viết plan.md 11 task (Task 11 đo thật cần Hai). Hai duyệt, subagent-dri
 
 ### 2026-11-21 — Hai + Claude (review)
 - Review toàn nhánh (Opus): With fixes — F1 hub_find_output cắt mất chỗ khớp, F2 nhãn hub_exec = cả script làm tràn trả lời, F3 purge theo phiên không dùng được; F4, F5 sửa bằng làm rõ spec.
+- 2026-11-21: một implementer đang sửa F1–F3 (+ server nhận hub_run thêm một bản); chờ suite.
