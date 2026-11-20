@@ -25,40 +25,28 @@ export type OutputStore = {
 
 const byteLen = (s: string) => Buffer.byteLength(s);
 
-/** Longest prefix of `s` that fits in `max` bytes without splitting a character. */
-function fitBytes(s: string, max: number): string {
-  if (byteLen(s) <= max) return s;
-  let end = Math.min(s.length, max);
-  while (end > 0 && byteLen(s.slice(0, end)) > max) end--;
-  if (end > 0 && s.charCodeAt(end - 1) >= 0xd800 && s.charCodeAt(end - 1) <= 0xdbff) end--;
-  return s.slice(0, end);
-}
-
 /** Cuts on line boundaries into pieces of at most STORE_CHUNK_BYTES; a longer line is cut hard. */
 export function chunkText(text: string): string[] {
   const out: string[] = [];
-  let cur = "", curBytes = 0;
-  const flush = () => {
-    if (cur) out.push(cur);
-    cur = "";
-    curBytes = 0;
-  };
-  const lines = text.split("\n");
-  lines.forEach((line, i) => {
-    let piece = i < lines.length - 1 ? line + "\n" : line;
-    if (piece === "") return;
-    let n = byteLen(piece);
-    if (curBytes + n > STORE_CHUNK_BYTES) flush();
-    while (n > STORE_CHUNK_BYTES) {
-      const head = fitBytes(piece, STORE_CHUNK_BYTES);
-      out.push(head);
-      piece = piece.slice(head.length);
-      n = byteLen(piece);
+  const buf = Buffer.from(text, "utf8");
+  let start = 0; // start of the pending chunk
+  let lineStart = 0;
+  while (lineStart < buf.length) {
+    let lineEnd = buf.indexOf(10, lineStart);
+    lineEnd = lineEnd === -1 ? buf.length : lineEnd + 1;
+    if (lineEnd - start > STORE_CHUNK_BYTES) {
+      if (lineStart > start) { out.push(buf.toString("utf8", start, lineStart)); start = lineStart; }
+      // hard cut: walk byte offsets, backing off to a UTF-8 character boundary
+      while (lineEnd - start > STORE_CHUNK_BYTES) {
+        let cut = start + STORE_CHUNK_BYTES;
+        while (cut > start && (buf[cut]! & 0xc0) === 0x80) cut--;
+        out.push(buf.toString("utf8", start, cut));
+        start = cut;
+      }
     }
-    cur += piece;
-    curBytes += n;
-  });
-  flush();
+    lineStart = lineEnd;
+  }
+  if (start < buf.length) out.push(buf.toString("utf8", start));
   return out;
 }
 
@@ -107,12 +95,14 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
   async function put(o: { session: string; label: string; text: string }) {
     const masker = await engineModule<Masker>("secrets");
     if (!masker) return null;
-    const masked = masker.redactLines(o.text, (rule) => `[REDACTED:${rule}]`).text;
+    const mark = (rule: string) => `[REDACTED:${rule}]`;
+    const masked = masker.redactLines(o.text, mark).text;
+    const label = masker.redactLines(o.label, mark).text;
     const pieces = chunkText(masked);
     const id = randomUUID().replace(/-/g, "").slice(0, 12);
     const bytes = byteLen(masked);
     const write = db.transaction(() => {
-      db.run("INSERT INTO outputs(id, session, label, bytes, created_at) VALUES (?,?,?,?,?)", [id, o.session, o.label, bytes, Date.now()]);
+      db.run("INSERT INTO outputs(id, session, label, bytes, created_at) VALUES (?,?,?,?,?)", [id, o.session, label, bytes, Date.now()]);
       pieces.forEach((text, seq) => {
         const r = db.run("INSERT INTO chunks(output_id, seq, text) VALUES (?,?,?)", [id, seq, text]);
         db.run("INSERT INTO chunks_words(rowid, text) VALUES (?,?)", [r.lastInsertRowid, text]);
@@ -148,8 +138,10 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     let rows: { rid: number; id: string; label: string; seq: number; text: string }[];
     try {
       rows = db.query(sql).all(...params) as typeof rows;
-    } catch {
-      return { hits: [] };
+    } catch (e) {
+      // only a malformed FTS query counts as "no match"; busy, corrupt or closed databases must surface
+      if (e instanceof Error && /fts5: syntax error|malformed MATCH|unterminated string|no such column|unknown special query/i.test(e.message)) return { hits: [] };
+      throw e;
     }
     const hits: StoreHit[] = [];
     let last = 0, more = false;

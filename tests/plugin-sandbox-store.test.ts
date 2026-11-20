@@ -142,3 +142,29 @@ test("two stores on one file write concurrently without throwing", async () => {
   expect(ra!.id).not.toBe(rb!.id);
   expect(a.chunk(rb!.id, 0)).not.toBeNull();
 });
+
+test("a single 5 MB line without newline is cut quickly into chunks of at most 4096 bytes", async () => {
+  const store = open();
+  const text = "ab".repeat(2_500_000);
+  const t0 = performance.now();
+  const r = await store.put({ session: "s", label: "huge", text });
+  expect(performance.now() - t0).toBeLessThan(1000);
+  for (let i = 0; i < r!.chunks; i++) expect(Buffer.byteLength(store.chunk(r!.id, i)!)).toBeLessThanOrEqual(4096);
+});
+
+test("find throws on a non-syntax error but returns no hits for odd punctuation", async () => {
+  const store = open();
+  await store.put({ session: "s", label: "t", text: "hello world" });
+  for (const q of ['"', "((", "a AND", "***", "NEAR(", "-", "\\"]) expect(store.find(q).hits).toEqual([]);
+  store.close();
+  expect(() => store.find("hello")).toThrow();
+});
+
+test("label is masked like the text", async () => {
+  const store = open();
+  const token = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const r = await store.put({ session: "s", label: `curl -H 'Authorization: Bearer ${token}'`, text: "needle" });
+  expect(r).not.toBeNull();
+  const hit = store.find("needle").hits[0]!;
+  expect(hit.label).not.toContain(token);
+});
