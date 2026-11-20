@@ -6,6 +6,7 @@ import { fetchTool } from "./tools/fetch.ts";
 import { indexTool, type IndexArgs } from "./tools/index.ts";
 import { findTool, type FindArgs } from "./tools/find.ts";
 import { fail, type ToolResult } from "./tools/result.ts";
+import { resumeTool, type ResumeArgs } from "./tools/resume.ts";
 
 export type { ToolResult } from "./tools/result.ts";
 export { reportUsage } from "./usage.ts";
@@ -23,7 +24,7 @@ export type ToolCtx = {
   callHub?: (args: object) => Promise<unknown>;
 };
 
-type LocalName = "hub_exec" | "hub_batch" | "hub_index" | "hub_fetch" | "hub_find_output";
+type LocalName = "hub_exec" | "hub_batch" | "hub_index" | "hub_fetch" | "hub_find_output" | "hub_resume";
 
 export const LOCAL_TOOLS: { name: LocalName; description: string; inputSchema: object; annotations?: object }[] = [
   {
@@ -107,6 +108,19 @@ export const LOCAL_TOOLS: { name: LocalName; description: string; inputSchema: o
     },
     annotations: { readOnlyHint: true },
   },
+  {
+    name: "hub_resume",
+    description:
+      "Đọc lại trạng thái phiên đang chạy sau khi ngữ cảnh bị nén: việc đang làm, file đã sửa, lệnh gần nhất và lỗi chưa xử lý (khối tối đa 2.048 byte). Dòng dài ghi `(seq N)`; truyền `seq` để đọc nguyên bản ghi đó, `cursor` để đọc tiếp phần còn lại.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        seq: { type: "number", description: "Số thứ tự bản ghi trong sổ phiên, lấy từ khối trạng thái" },
+        cursor: { type: "string", description: "Con trỏ đọc tiếp một bản ghi dài (đi kèm seq)" },
+      },
+    },
+    annotations: { readOnlyHint: true },
+  },
 ];
 
 let store: OutputStore | null = null;
@@ -128,6 +142,7 @@ export async function callLocalTool(name: string, args: unknown, c: { cwd: strin
   if (name === "hub_index") return indexTool(a as unknown as IndexArgs, ctx);
   if (name === "hub_fetch") return fetchTool(a as unknown as { url: string; label?: string }, ctx);
   if (name === "hub_find_output") return findTool(a as unknown as FindArgs, ctx);
+  if (name === "hub_resume") return resumeTool(a as unknown as ResumeArgs, ctx);
   return fail(`không có tool ${name}`);
 }
 

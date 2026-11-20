@@ -7,6 +7,7 @@ import { isRaw } from "./sandbox-config";
 
 export const READ_BLOCK_BYTES = 16_384;
 export const EXEC_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_exec";
+export const BATCH_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_batch";
 export const FIND_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_find_output";
 
 export type Kind = "fetch" | "http" | "build" | "read" | "dump";

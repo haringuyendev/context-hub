@@ -1,6 +1,6 @@
 import { isAbsolute } from "node:path";
 import { globTerm, regexTerm, searchTerm } from "./events/search.ts";
-import { EXEC_TOOL } from "./sandbox-policy.ts";
+import { BATCH_TOOL, EXEC_TOOL } from "./sandbox-policy.ts";
 import { lastAssistantText } from "./session-log.ts";
 import { responseText } from "./tool-text.ts";
 
@@ -68,6 +68,13 @@ const CONTEXT_EVENT: Partial<Record<CanonicalEvent, string>> = {
 const TOOLS: Record<string, "read" | "edit"> = { Read: "read", Edit: "edit", Write: "edit" };
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
+/** The JSON object a local tool answered with (its `tool_response` text); null when the reply is not one. */
+function replyJson(response: unknown): any {
+  try {
+    const v = JSON.parse(responseText(response));
+    return v && typeof v === "object" ? v : null;
+  } catch { return null; }
+}
 /** The first and last new-file line that a Claude Code `structuredPatch` (unified hunks) added or removed; null without hunks. */
 function changedRange(patch: unknown): { line: number; end_line: number } | null {
   if (!Array.isArray(patch)) return null;
@@ -122,12 +129,21 @@ const claudeCode: AgentAdapter = {
   },
   command(input) {
     const name = text(input?.hook_event_name);
-    if (text(input?.tool_name) === EXEC_TOOL && name === "PostToolUse") { // the sandbox run: a shell snippet counts as a command (the reply says its exit code)
-      const command = text(input?.tool_input?.language) === "shell" ? text(input?.tool_input?.code) : "";
-      if (!command) return null;
-      let code: unknown;
-      try { code = JSON.parse(responseText(input?.tool_response))?.exit_code; } catch { /* not JSON: no code */ }
-      return Number.isInteger(code) ? { command, exit_code: code as number } : { command };
+    // the sandbox runs count as commands, but the journal never keeps their code: a label (`hub_exec shell #<id>`, `hub_batch: <labels>`) and the exit code from the reply
+    if (text(input?.tool_name) === EXEC_TOOL && name === "PostToolUse") {
+      if (text(input?.tool_input?.language) !== "shell" || !text(input?.tool_input?.code)) return null;
+      const reply = replyJson(input?.tool_response);
+      const id = text(reply?.id);
+      const label = id ? `hub_exec shell #${id}` : "hub_exec shell";
+      return Number.isInteger(reply?.exit_code) ? { command: label, exit_code: reply.exit_code } : { command: label };
+    }
+    if (text(input?.tool_name) === BATCH_TOOL && name === "PostToolUse") {
+      const labels = Array.isArray(input?.tool_input?.commands) ? input.tool_input.commands.map((c: any) => text(c?.label).trim()).filter(Boolean) : [];
+      if (labels.length === 0) return null;
+      const command = `hub_batch: ${labels.join(", ")}`;
+      const rows: any[] = Array.isArray(replyJson(input?.tool_response)?.commands) ? replyJson(input?.tool_response).commands : [];
+      if (rows.length === 0 || !rows.every((r) => Number.isInteger(r?.exit_code))) return { command };
+      return { command, exit_code: rows.find((r) => r.exit_code !== 0)?.exit_code ?? 0 };
     }
     if (text(input?.tool_name) !== "Bash" || (name !== "PostToolUse" && name !== "PostToolUseFailure")) return null;
     const command = text(input?.tool_input?.command);

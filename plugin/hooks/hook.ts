@@ -4,6 +4,7 @@ import { recordSignals } from "../core/events/record.ts";
 import { onSessionEnd, runSessionEndJob } from "../core/events/session-end.ts";
 import { onSessionStart, runIndexJob } from "../core/events/session-start.ts";
 import { onPostTool, onToolPre } from "../core/events/sandbox.ts";
+import { trackSession } from "../core/session-track.ts";
 
 /** Whole-run budget: the hub is down or slow, the hook still ends before the 2 seconds R17 allows. */
 const BUDGET_MS = 1700;
@@ -35,7 +36,8 @@ async function main(): Promise<string | null> {
   const event = adapter.eventOf(input);
   const handler = event ? HANDLERS[event] : undefined;
   // the session log is written beside the handler: commands and compactions are no event of its own, and a failure here costs nothing
-  const [out] = await Promise.all([handler ? handler(adapter, input) : null, recordSignals(adapter, input).catch(() => {})]);
+  // ...and so is the note of which session is live here, which hub_resume reads
+  const [out] = await Promise.all([handler ? handler(adapter, input) : null, recordSignals(adapter, input).catch(() => {}), trackSession(adapter, input, event)]);
   return out;
 }
 

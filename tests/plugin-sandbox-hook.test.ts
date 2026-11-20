@@ -103,10 +103,11 @@ describe("sandbox hooks", () => {
     expect(stdout).not.toContain("SECRETOUT");
   });
 
-  test("hub_exec with a shell snippet records the command like Bash, never the output", async () => {
-    await run(post(EXEC_TOOL, JSON.stringify({ exit_code: 0, bytes: 9, stored: true, excerpt: "SECRETOUT2" }), { language: "shell", code: "bun run recorded-marker" }));
+  test("hub_exec with a shell snippet records a label and the store id, never the code or the output", async () => {
+    await run(post(EXEC_TOOL, JSON.stringify({ id: "rec01", exit_code: 0, bytes: 9, stored: true, excerpt: "SECRETOUT2" }), { language: "shell", code: "bun run recorded-marker" }));
     const log = records();
-    expect(log).toContain("recorded-marker");
+    expect(log).toContain("hub_exec shell #rec01");
+    expect(log).not.toContain("recorded-marker");
     expect(log).not.toContain("SECRETOUT2");
   });
 

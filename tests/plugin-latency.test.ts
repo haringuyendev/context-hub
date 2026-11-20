@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildIndex } from "../engine/build";
+import { openStore } from "../plugin/core/output-store";
 import { contextOf, FEATURE, git, startHarness, type Harness } from "./plugin-hook-harness";
 
 const REPOS = 35;
@@ -80,6 +81,24 @@ describe("hook latency", () => {
     console.log(`hook p95 (ms) over ${RUNS} runs, ${REPOS} repos, ${NOTES} notes:`, JSON.stringify(figures));
     for (const values of Object.values(timings)) expect(p95(values)).toBeLessThan(P95_LIMIT_MS);
   }, 180_000);
+
+  test("p95 of a shell PostToolUse (command record and current-session note) is under 300 ms", async () => {
+    const session = "lat-cmd";
+    await h.runHook(h.sessionStart(root, session));
+    const times: number[] = [];
+    for (let i = 0; i < RUNS; i++) {
+      const run = await h.runHook({
+        session_id: session, cwd: root, hook_event_name: "PostToolUse", tool_name: "Bash",
+        tool_input: { command: `bun test ${i}` }, tool_response: { stdout: "ok", exit_code: 0 },
+      });
+      expect(run.code).toBe(0);
+      times.push(run.ms);
+    }
+    const store = openStore(join(h.configDir, "sandbox"));
+    try { expect(store.currentSession(realpathSync(root))).toBe(session); } finally { store.close(); } // the runs measure the real thing
+    console.log(`shell hook p95 (ms) over ${RUNS} runs:`, Math.round(p95(times)));
+    expect(p95(times)).toBeLessThan(P95_LIMIT_MS);
+  }, 60_000);
 
   test("p95 of PreToolUse and PostToolUse with the sandbox on is under 300 ms", async () => {
     const env = { CTXHUB_SANDBOX: "force" };

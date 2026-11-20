@@ -46,7 +46,7 @@ function startBridge() {
 const initialize = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "0" } } };
 
 describe("mcp bridge", () => {
-  test("bridge lists 19 tools over stdio", async () => {
+  test("bridge lists 20 tools over stdio", async () => {
     const b = startBridge();
     try {
       const init = await b.ask(initialize);
@@ -55,7 +55,7 @@ describe("mcp bridge", () => {
       b.send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })); // a notification: no answer line
       const list = await b.ask({ jsonrpc: "2.0", id: 2, method: "tools/list" });
       expect(list.id).toBe(2);
-      expect(list.result.tools.length).toBe(19);
+      expect(list.result.tools.length).toBe(20);
     } finally {
       b.stop();
     }
@@ -68,7 +68,7 @@ describe("mcp bridge", () => {
       const bad = JSON.parse(await b.nextLine()) as Rpc;
       expect(bad.error?.code).toBe(-32700);
       expect(bad.id).toBeNull();
-      expect((await b.ask({ jsonrpc: "2.0", id: 7, method: "tools/list" })).result.tools.length).toBe(19);
+      expect((await b.ask({ jsonrpc: "2.0", id: 7, method: "tools/list" })).result.tools.length).toBe(20);
     } finally {
       b.stop();
     }
