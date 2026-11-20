@@ -139,7 +139,7 @@ test("temp script file is removed", async () => { await runScript({ language: "s
 
 Quy tắc: `cwd` phải trong `projectDir` ("cwd phải nằm trong thư mục dự án"); shell khớp luật deny → "từ chối: lệnh bị cấm bởi luật Bash trong settings"; ask → "lệnh cần anh xác nhận: chạy bằng Bash để Claude Code hỏi anh"; shell nhắc file secret (`isSensitiveCommand`) → "từ chối: file chứa secret"; JS/TS không kiểm luật (chỉ che output khi cất). Không còn danh sách trắng.
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("tools/list has hub_exec, not hub_run, and hub_exec has no readOnlyHint", async () => { const names = (await listTools(b)).map((t) => t.name); expect(names).toContain("hub_exec"); expect(names).not.toContain("hub_run"); expect(LOCAL_TOOLS.find((t) => t.name === "hub_exec")!.annotations?.readOnlyHint).toBeUndefined(); });
@@ -151,10 +151,10 @@ test("cwd outside the project is refused", async () => expect((await call(b, "hu
 test("hook deny names hub_exec with the hook cwd", () => { const d = decidePre("Bash", { command: "bun test" }, repo)!; expect(d.reason).toContain(`${EXEC_TOOL}({"language":"shell","code":"bun test","cwd":"${repo}"`); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-tool-exec.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `exec.ts`, đổi danh mục và lời gọi thay thế, gỡ `hub_run`/`runnable`/`runInSandbox`, cập nhật test cũ theo hành vi mới (ghi trong report)**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-*.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub_exec replaces hub_run"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-tool-exec.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `exec.ts`, đổi danh mục và lời gọi thay thế, gỡ `hub_run`/`runnable`/`runInSandbox`, cập nhật test cũ theo hành vi mới (ghi trong report)**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-*.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub_exec replaces hub_run"` — Expected: một commit
 
 ### Task 4: `hub_batch`
 
