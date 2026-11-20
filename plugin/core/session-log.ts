@@ -23,9 +23,9 @@ const LABEL: Record<RecordKind, SourceLabel> = { user: "human", conclusion: "age
 
 /** `.env*`, `*.pem`, `*.key`, `*.pfx`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*` (by file name, whatever the folder). */
 const sensitiveName = (name: string): boolean => /^\.env/i.test(name) || /\.(pem|key|pfx)$/i.test(name) || /^id_(rsa|ed25519|ecdsa)/i.test(name);
-const sensitivePath = (path: string): boolean => sensitiveName(path.split(/[\\/]/).pop() ?? "");
+export const isSensitivePath = (path: string): boolean => sensitiveName(path.split(/[\\/]/).pop() ?? "");
 /** A shell command that names such a file anywhere (reads it, copies it, prints it). */
-const sensitiveCommand = (command: string): boolean => command.split(/[\s'"<>|;&()=,`{}\\]+/).some((t) => t !== "" && sensitivePath(t));
+export const isSensitiveCommand = (command: string): boolean => command.split(/[\s'"<>|;&()=,`{}\\]+/).some((t) => t !== "" && isSensitivePath(t));
 
 const positive = (n: unknown): number | undefined => (typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined);
 
@@ -45,7 +45,7 @@ export function cut(text: string): string {
 export function toRecord(kind: RecordKind, raw: Partial<SessionRecord>): SessionRecord | null {
   const rec: SessionRecord = { kind, label: raw.label ?? LABEL[kind], at: raw.at ?? new Date().toISOString() };
   if (kind === "edit") {
-    if (typeof raw.file !== "string" || raw.file === "" || sensitivePath(raw.file)) return null;
+    if (typeof raw.file !== "string" || raw.file === "" || isSensitivePath(raw.file)) return null;
     rec.file = raw.file;
     const line = positive(raw.line);
     const end = positive(raw.end_line);
@@ -55,7 +55,7 @@ export function toRecord(kind: RecordKind, raw: Partial<SessionRecord>): Session
   const text = typeof raw.text === "string" ? raw.text.trim() : "";
   if (text === "") return null;
   if (kind === "command") {
-    if (sensitiveCommand(text)) return null;
+    if (isSensitiveCommand(text)) return null;
     if (typeof raw.exit_code === "number" && Number.isInteger(raw.exit_code)) rec.exit_code = raw.exit_code;
   }
   rec.text = cut(text);
