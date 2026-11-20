@@ -317,7 +317,7 @@ test("p95 of PreToolUse and PostToolUse with the sandbox on is under 300 ms", as
 
 AGENTS.md: thay ý "hook không chặn hay sửa lệnh" (nếu có ở đâu trong repo, gồm `docs/`) bằng: "Plugin chặn trước lệnh build/test, tải web, Read/cat file dữ liệu > 16 KB và chuyển sang `hub_run`; output tool MCP bên thứ ba > 4 KB thay bằng con trỏ. Tắt: `CTXHUB_SANDBOX=0`, `"sandbox": false` trong `ctxhub.json`, tiền tố `CTXHUB_RAW=1`. Kho output ở `<CTXHUB_CONFIG_DIR>/sandbox/`, không lên server." Mục Architecture thêm `local-tools.ts`, `output-store.ts`; dòng `hooks.json` cập nhật số sự kiện. Version 0.3.0.
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("allowRunTool adds both tools once and keeps other keys", () => { writeJson(p, { model: "x", permissions: { allow: ["Bash(git:*)"] } }); expect(allowRunTool(p)).toBe("added"); expect(allowRunTool(p)).toBe("present"); const s = readJson(p); expect(s.model).toBe("x"); expect(s.permissions.allow).toEqual(["Bash(git:*)", RUN_TOOL, FIND_TOOL]); expect(existsSync(p + ".bak-ctxhub")).toBe(true); });
@@ -325,10 +325,10 @@ test("allowRunTool creates a missing settings file", () => { expect(allowRunTool
 test("bench hub config allows hub_run and hub_find_output", () => { expect(buildCommand(hubConfig).join(" ")).toContain(RUN_TOOL); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/server-admin-init.test.ts tests/bench-configs.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `allowRunTool`, sửa `init`, bộ đo, tài liệu, version**
-- [ ] **Step 4: Chạy toàn bộ** — Run: `bunx tsc --noEmit && bun test` — Expected: tsc sạch, 0 fail
-- [ ] **Step 5: Commit** — Run: `git add -A src bench AGENTS.md docs plugin .claude-plugin tests && git commit -m "feat: allow hub_run, docs, 0.3.0"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/server-admin-init.test.ts tests/bench-configs.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `allowRunTool`, sửa `init`, bộ đo, tài liệu, version**
+- [x] **Step 4: Chạy toàn bộ** — Run: `bunx tsc --noEmit && bun test` — Expected: tsc sạch, 0 fail
+- [x] **Step 5: Commit** — Run: `git add -A src bench AGENTS.md docs plugin .claude-plugin tests && git commit -m "feat: allow hub_run, docs, 0.3.0"` — Expected: một commit
 
 ### Task 10: Đo thật trên máy anh Hai (controller chạy, cần Hai)
 
