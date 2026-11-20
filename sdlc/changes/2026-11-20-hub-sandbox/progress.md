@@ -3,7 +3,7 @@ change: 2026-11-20-hub-sandbox
 title: Hộp cách ly output trong Context Hub (thay context-mode)
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 7 đang chạy; rồi Task 8–10
+next: ai-native-sdlc:build — Task 8 chờ suite; vòng sửa 1 Task 7 (lời gọi thay giữ cả lệnh; --version/--help) xếp hàng; rồi Task 9–10
 blocked_by:
 test_lock: false
 approvals:
@@ -54,3 +54,7 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 ### 2026-11-20 — Hai + Claude (build, tiếp 5)
 - Task 5 complete (ef7a5f1, /api/usage). Task 6 complete (7a49617, hub_run + hub_find_output trong cầu nối; suite 1213 pass/0 fail). Ruling: giữ hai test cầu nối cũ đã sửa (14→16 tool; hub tắt vẫn trả tools/list) vì spec đổi hành vi — Hai xem ở finish.
 - Task 7 (quy tắc chặn trước) đang chạy.
+
+### 2026-11-20 — Hai + Claude (build, tiếp 6)
+- Task 7 code 8fd50e1 (suite 1220/0); review cần sửa: lời gọi thay chỉ giữ đoạn khớp (cd x && build chạy sai thư mục) + chặn nhầm --version/--help. Chờ Task 8 xong mới sửa.
+- Task 8 (nối hook) đang chạy suite.
