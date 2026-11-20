@@ -10,14 +10,24 @@ export const STORE_KEEP_DAYS = 7;
 
 const DAY_MS = 86_400_000;
 const PAGE_ROWS = 100;
+const USAGE_KEEP_DAYS = 30;
+const REPLACING_KINDS: OutputKind[] = ["file", "url", "text"];
 
 type Masker = { redactLines(text: string, marker: (rule: string) => string): { text: string } };
 
 export type StoreHit = { id: string; label: string; seq: number; text: string };
 export type FindResult = { hits: StoreHit[]; next?: string };
+export type OutputKind = "exec" | "batch" | "file" | "url" | "text" | "mcp";
+export type UsageRow = { tool: string; calls: number; served: number; source: number };
 export type OutputStore = {
-  put(o: { session: string; label: string; text: string }): Promise<{ id: string; bytes: number; chunks: number } | null>;
-  find(q: string, opts?: { id?: string; cursor?: string; maxBytes?: number }): FindResult;
+  put(o: { session: string; label: string; text: string; kind?: OutputKind }): Promise<{ id: string; bytes: number; chunks: number } | null>;
+  find(q: string, opts?: { id?: string; ids?: string[]; cursor?: string; maxBytes?: number; limit?: number }): FindResult;
+  recordUsage(u: { session: string; tool: string; served: number; source: number }): void;
+  usageSince(sinceMs: number, session?: string): UsageRow[];
+  setCurrentSession(repoRoot: string, session: string): void;
+  currentSession(repoRoot: string): string | null;
+  purge(scope: { session: string } | { label: string } | { all: true }): { removed: number };
+  stats(): { outputs: number; bytes: number; byKind: Record<string, number> };
   chunk(id: string, seq: number): string | null;
   cleanup(now?: number): { removed: number };
   close(): void;
@@ -62,7 +72,13 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
   db.run("PRAGMA journal_mode=WAL");
   db.run("CREATE TABLE IF NOT EXISTS outputs(id TEXT PRIMARY KEY, session TEXT NOT NULL, label TEXT NOT NULL, bytes INTEGER NOT NULL, created_at INTEGER NOT NULL)");
   db.run("CREATE TABLE IF NOT EXISTS chunks(output_id TEXT NOT NULL, seq INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(output_id, seq))");
+  // 0.3.0 stores have no kind column
+  const cols = db.query("PRAGMA table_info(outputs)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "kind")) db.run("ALTER TABLE outputs ADD COLUMN kind TEXT DEFAULT 'exec'");
   db.run("CREATE INDEX IF NOT EXISTS outputs_created ON outputs(created_at)");
+  db.run("CREATE TABLE IF NOT EXISTS usage_local(session TEXT NOT NULL, tool TEXT NOT NULL, served INTEGER NOT NULL, source INTEGER NOT NULL, created_at INTEGER NOT NULL)");
+  db.run("CREATE INDEX IF NOT EXISTS usage_local_created ON usage_local(created_at)");
+  db.run("CREATE TABLE IF NOT EXISTS current_session(repo TEXT PRIMARY KEY, session TEXT NOT NULL, updated_at INTEGER NOT NULL)");
   // FTS rows share the rowid of the chunk they index
   db.run("CREATE VIRTUAL TABLE IF NOT EXISTS chunks_words USING fts5(text, tokenize='porter unicode61')");
   db.run("CREATE VIRTUAL TABLE IF NOT EXISTS chunks_frag USING fts5(text, tokenize='trigram')");
@@ -89,10 +105,12 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
       }
     });
     run.immediate();
+    db.run("DELETE FROM usage_local WHERE created_at < ?", [now - USAGE_KEEP_DAYS * DAY_MS]);
     return { removed };
   }
 
-  async function put(o: { session: string; label: string; text: string }) {
+  async function put(o: { session: string; label: string; text: string; kind?: OutputKind }) {
+    const kind: OutputKind = o.kind ?? "exec";
     const masker = await engineModule<Masker>("secrets");
     if (!masker) return null;
     const mark = (rule: string) => `[REDACTED:${rule}]`;
@@ -102,7 +120,11 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     const id = randomUUID().replace(/-/g, "").slice(0, 12);
     const bytes = byteLen(masked);
     const write = db.transaction(() => {
-      db.run("INSERT INTO outputs(id, session, label, bytes, created_at) VALUES (?,?,?,?,?)", [id, o.session, label, bytes, Date.now()]);
+      if (REPLACING_KINDS.includes(kind)) {
+        const old = db.query("SELECT id FROM outputs WHERE label=? AND kind=?").all(label, kind) as { id: string }[];
+        for (const x of old) dropOutput(x.id);
+      }
+      db.run("INSERT INTO outputs(id, session, label, bytes, created_at, kind) VALUES (?,?,?,?,?,?)", [id, o.session, label, bytes, Date.now(), kind]);
       pieces.forEach((text, seq) => {
         const r = db.run("INSERT INTO chunks(output_id, seq, text) VALUES (?,?,?)", [id, seq, text]);
         db.run("INSERT INTO chunks_words(rowid, text) VALUES (?,?)", [r.lastInsertRowid, text]);
@@ -114,7 +136,8 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     return { id, bytes, chunks: pieces.length };
   }
 
-  function find(q: string, opts: { id?: string; cursor?: string; maxBytes?: number } = {}): FindResult {
+  function find(q: string, opts: { id?: string; ids?: string[]; cursor?: string; maxBytes?: number; limit?: number } = {}): FindResult {
+    const pageRows = Math.max(1, Math.min(opts.limit ?? PAGE_ROWS, 100));
     const maxBytes = opts.maxBytes ?? STORE_CHUNK_BYTES;
     const terms = q.match(/[\p{L}\p{N}_]+/gu) ?? [];
     const match: string[] = [];
@@ -132,9 +155,14 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     let sql = `SELECT c.rowid AS rid, c.output_id AS id, o.label AS label, c.seq AS seq, c.text AS text
       FROM chunks c JOIN outputs o ON o.id = c.output_id WHERE (${match.join(" OR ")})`;
     if (opts.id) { sql += " AND c.output_id = ?"; params.push(opts.id); }
+    if (opts.ids) {
+      if (!opts.ids.length) return { hits: [] };
+      sql += ` AND c.output_id IN (${opts.ids.map(() => "?").join(",")})`;
+      params.push(...opts.ids);
+    }
     const cursor = opts.cursor !== undefined ? Number(opts.cursor) : NaN;
     if (Number.isFinite(cursor)) { sql += " AND c.rowid < ?"; params.push(cursor); }
-    sql += ` ORDER BY c.rowid DESC LIMIT ${PAGE_ROWS + 1}`;
+    sql += ` ORDER BY c.rowid DESC LIMIT ${pageRows + 1}`;
     let rows: { rid: number; id: string; label: string; seq: number; text: string }[];
     try {
       rows = db.query(sql).all(...params) as typeof rows;
@@ -148,7 +176,7 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     const size = (h: StoreHit[], next?: string) => byteLen(JSON.stringify(next === undefined ? { hits: h } : { hits: h, next }));
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i]!;
-      if (i === PAGE_ROWS) { more = true; break; }
+      if (i === pageRows) { more = true; break; }
       const hit: StoreHit = { id: r.id, label: r.label, seq: r.seq, text: r.text };
       // leave room for a cursor in case more rows follow
       const probe = String(r.rid);
@@ -174,5 +202,43 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     return r ? r.text : null;
   }
 
-  return { put, find, chunk, cleanup, close: () => db.close() };
+  function recordUsage(u: { session: string; tool: string; served: number; source: number }) {
+    db.run("INSERT INTO usage_local(session, tool, served, source, created_at) VALUES (?,?,?,?,?)", [u.session, u.tool, u.served, u.source, Date.now()]);
+  }
+
+  function usageSince(sinceMs: number, session?: string): UsageRow[] {
+    const sql = `SELECT tool, COUNT(*) AS calls, SUM(served) AS served, SUM(source) AS source FROM usage_local WHERE created_at >= ?${session !== undefined ? " AND session = ?" : ""} GROUP BY tool ORDER BY tool`;
+    return db.query(sql).all(...(session !== undefined ? [sinceMs, session] : [sinceMs])) as UsageRow[];
+  }
+
+  function setCurrentSession(repoRoot: string, session: string) {
+    db.run("INSERT INTO current_session(repo, session, updated_at) VALUES (?,?,?) ON CONFLICT(repo) DO UPDATE SET session=excluded.session, updated_at=excluded.updated_at", [repoRoot, session, Date.now()]);
+  }
+
+  function currentSession(repoRoot: string): string | null {
+    const r = db.query("SELECT session FROM current_session WHERE repo=?").get(repoRoot) as { session: string } | null;
+    return r ? r.session : null;
+  }
+
+  function purge(scope: { session: string } | { label: string } | { all: true }): { removed: number } {
+    let removed = 0;
+    db.transaction(() => {
+      const rows = (
+        "all" in scope ? db.query("SELECT id FROM outputs").all()
+        : "session" in scope ? db.query("SELECT id FROM outputs WHERE session=?").all(scope.session)
+        : db.query("SELECT id FROM outputs WHERE label=?").all(scope.label)
+      ) as { id: string }[];
+      for (const r of rows) { dropOutput(r.id); removed++; }
+    }).immediate();
+    return { removed };
+  }
+
+  function stats() {
+    const byKind: Record<string, number> = {};
+    for (const r of db.query("SELECT COALESCE(kind,'exec') AS kind, COUNT(*) AS n FROM outputs GROUP BY 1").all() as { kind: string; n: number }[]) byKind[r.kind] = r.n;
+    const o = db.query("SELECT COUNT(*) AS n, COALESCE(SUM(bytes),0) AS b FROM outputs").get() as { n: number; b: number };
+    return { outputs: o.n, bytes: o.b, byKind };
+  }
+
+  return { put, find, chunk, cleanup, recordUsage, usageSince, setCurrentSession, currentSession, purge, stats, close: () => db.close() };
 }
