@@ -1,0 +1,51 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { allowRunTool, FIND_TOOL, RUN_TOOL } from "../src/allow-run-tool";
+import * as policy from "../plugin/core/sandbox-policy";
+
+const dir = mkdtempSync(join(tmpdir(), "admin-init-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const readJson = (p: string) => JSON.parse(readFileSync(p, "utf8"));
+
+describe("allowRunTool", () => {
+  test("tool names equal the plugin's constants", () => {
+    expect(RUN_TOOL).toBe(policy.RUN_TOOL);
+    expect(FIND_TOOL).toBe(policy.FIND_TOOL);
+  });
+
+  test("adds both tools once and keeps other keys", () => {
+    const p = join(dir, "settings.json");
+    writeFileSync(p, JSON.stringify({ model: "x", permissions: { allow: ["Bash(git:*)"] } }));
+    expect(allowRunTool(p)).toBe("added");
+    expect(allowRunTool(p)).toBe("present");
+    const s = readJson(p);
+    expect(s.model).toBe("x");
+    expect(s.permissions.allow).toEqual(["Bash(git:*)", RUN_TOOL, FIND_TOOL]);
+    expect(existsSync(p + ".bak-ctxhub")).toBe(true);
+    expect(readJson(p + ".bak-ctxhub").permissions.allow).toEqual(["Bash(git:*)"]);
+  });
+
+  test("an existing backup is not overwritten", () => {
+    const p = join(dir, "s2.json");
+    writeFileSync(p, JSON.stringify({ a: 1 }));
+    writeFileSync(p + ".bak-ctxhub", '{"old":true}');
+    expect(allowRunTool(p)).toBe("added");
+    expect(readJson(p + ".bak-ctxhub")).toEqual({ old: true });
+  });
+
+  test("creates a missing settings file", () => {
+    const p = join(dir, "missing", "settings.json");
+    expect(allowRunTool(p)).toBe("added");
+    expect(readJson(p).permissions.allow).toEqual([RUN_TOOL, FIND_TOOL]);
+  });
+
+  test("invalid JSON is left untouched", () => {
+    const p = join(dir, "bad.json");
+    writeFileSync(p, "{ not json");
+    expect(allowRunTool(p)).toBe("present");
+    expect(readFileSync(p, "utf8")).toBe("{ not json");
+    expect(existsSync(p + ".bak-ctxhub")).toBe(false);
+  });
+});

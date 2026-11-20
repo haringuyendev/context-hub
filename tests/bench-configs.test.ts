@@ -90,8 +90,8 @@ describe("bench command lines", () => {
     expect(mcp("none")).toEqual([]);
     const hub = mcp("hub");
     const p = "mcp__plugin_hub-plug_context-hub__";
-    for (const t of ["hub_projects", "hub_features", "hub_feature", "hub_search", "hub_symbol", "hub_impact", "hub_timeline", "hub_state", "hub_file", "hub_get", "hub"]) expect(hub).toContain(p + t);
-    expect(hub).toHaveLength(11);
+    for (const t of ["hub_projects", "hub_features", "hub_feature", "hub_search", "hub_symbol", "hub_impact", "hub_timeline", "hub_state", "hub_file", "hub_get", "hub", "hub_run", "hub_find_output"]) expect(hub).toContain(p + t);
+    expect(hub).toHaveLength(13);
     for (const w of ["hub_note", "hub_submit", "hub_submit_document"]) expect(hub).not.toContain(p + w);
     expect(hub.some((t) => t.endsWith("*"))).toBe(false);
   });
@@ -178,5 +178,18 @@ describe("codex home per configuration", () => {
       expect(claude(config, {}).env.CTXHUB_SESSION_LOG).toBe("0");
       expect(claude(config, { seeded: true }).env.CTXHUB_SESSION_LOG).toBeUndefined();
     }
+  });
+});
+
+describe("hub sandbox tools", () => {
+  test("bench hub config allows hub_run and hub_find_output; none allows neither", () => {
+    const hub = fakePlugin("medviet-context-hub", ["context-hub"]);
+    const prefix = "mcp__plugin_medviet-context-hub_context-hub__";
+    for (const config of ["hub", "real"] as const) {
+      const cmd = buildCommand("claude", config, "q", { ...opts, hubPlugin: hub }).cmd;
+      expect(cmd).toContain(prefix + "hub_run");
+      expect(cmd).toContain(prefix + "hub_find_output");
+    }
+    expect(buildCommand("claude", "none", "q", { ...opts, hubPlugin: hub }).cmd.join(" ")).not.toContain("hub_run");
   });
 });

@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
-import { userInfo } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { configDir, tokenFile } from "../engine/submit.ts";
 import { openDb } from "./db";
+import { allowRunTool } from "./allow-run-tool";
 import { backup, initLocal, restore } from "./local";
 import { listRepos } from "./repos";
 import { deleteSubmission } from "./submissions";
@@ -60,6 +61,9 @@ async function runLocal(): Promise<void> {
     initLocal({ dataDir, owner, port, installDir });
     console.log(`đã khởi tạo hub trong ${resolve(dataDir)}, admin ${owner}`);
     console.log(`token của ${owner} ghi vào ${tokenFile()} (quyền 0600); cấu hình ở ${join(configDir(), "config.json")}`);
+    const settingsPath = process.env.CLAUDE_SETTINGS_PATH ?? join(homedir(), ".claude", "settings.json");
+    const allowed = allowRunTool(settingsPath);
+    console.log(allowed === "added" ? `đã cho phép hub_run và hub_find_output trong ${settingsPath} (bản cũ: ${settingsPath}.bak-ctxhub)` : `hub_run và hub_find_output đã được cho phép trong ${settingsPath}`);
     console.log(`chạy server: HOST=127.0.0.1 PORT=${port ?? 7777} CTXHUB_DATA=${resolve(dataDir)} bun ${join(installDir, "src", "server.ts")}`);
   } else if (group === "backup" && positionals.length === 2) {
     await backup(dataDir, action!);

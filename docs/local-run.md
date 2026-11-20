@@ -309,6 +309,7 @@ Thay cho `setup` từng repo (mục d) khi hub chạy ngay trên máy. Quy ướ
 # 1. Cài lần đầu
 cd <ctxhub> && bun install
 bun src/admin.ts init --owner hai --port 7777     # db + admin + config.json + token (0600, không in ra màn hình)
+#   cũng cho phép hub_run, hub_find_output trong ~/.claude/settings.json (CLAUDE_SETTINGS_PATH ghi đè; bản cũ: settings.json.bak-ctxhub)
 HOST=127.0.0.1 PORT=7777 bun src/server.ts        # terminal khác, để chạy
 bun engine/cli.ts enroll --project his --all <repos> --git-hooks
 #   -> một dòng mỗi repo; mã thoát 1 nếu có repo lỗi (chưa có commit, không phải repo git)

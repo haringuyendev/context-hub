@@ -119,7 +119,7 @@ describe("ensureServer", () => {
 });
 
 describe("plugin wiring", () => {
-  test("hooks.json wires five events to the right scripts", () => {
+  test("hooks.json wires eight events to the right scripts", () => {
     const { hooks } = JSON.parse(readFileSync(join(INSTALL_DIR, "plugin", "hooks", "hooks.json"), "utf8"));
     expect(Object.keys(hooks).sort()).toEqual(["PostToolUse", "PostToolUseFailure", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
     const entry = (event: string) => {
