@@ -167,7 +167,7 @@ test("hook deny names hub_exec with the hook cwd", () => { const d = decidePre("
 - Consumes: `runScript`, kiểm luật/secret/cwd như `execTool` (tách hàm `checkShell(code, ctx): string | null` trong `exec.ts` để dùng chung), `put` (kind `"batch"`), `find({ ids })`
 - Produces: `batchTool(args: { commands: { label: string; command: string }[]; queries?: string[]; cwd?: string; timeout_ms?: number }, ctx: ToolCtx): Promise<ToolResult>` — tối đa 20 lệnh, chạy lần lượt; trả JSON `{ commands: { label, exit_code, bytes, id? }[], results: { query, hits: { label, text }[] }[] }` ≤ 4.096 byte; một lệnh bị từ chối thì dừng trước khi chạy bất kỳ lệnh nào và trả lỗi nêu lệnh đó
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("runs commands in order, stores each, answers queries over them", async () => { const r = JSON.parse(text(await call(b, "hub_batch", { commands: [{ label: "a", command: "seq 1 30000" }, { label: "b", command: "echo needle-9; exit 2" }], queries: ["needle-9"] }))); expect(r.commands.map((c: any) => [c.label, c.exit_code])).toEqual([["a", 0], ["b", 2]]); expect(r.results[0].hits[0].label).toBe("b"); });
@@ -176,10 +176,10 @@ test("a denied command stops the batch before anything runs", async () => { /* d
 test("more than 20 commands is an error", async () => expect((await call(b, "hub_batch", { commands: Array.from({ length: 21 }, (_, i) => ({ label: String(i), command: "true" })) })).result.isError).toBe(true));
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-tool-batch.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `batch.ts`**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-tool-batch.test.ts tests/plugin-tool-exec.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub_batch"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-tool-batch.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `batch.ts`**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-tool-batch.test.ts tests/plugin-tool-exec.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub_batch"` — Expected: một commit
 
 ### Task 5: `hub_index` và `hub_fetch`
 
@@ -194,7 +194,7 @@ test("more than 20 commands is an error", async () => expect((await call(b, "hub
   - `fetchTool(args: { url: string; label?: string }, ctx: ToolCtx, deps?: { fetch?: typeof fetch; resolve?: (host: string) => Promise<string[]> }): Promise<ToolResult>` — chỉ `http:`/`https:`; mỗi bước (tối đa 5 chuyển hướng, `redirect: "manual"`) phân giải tên miền và từ chối địa chỉ loopback, link-local, RFC1918, IPv6 ULA/link-local, IPv4-mapped, `0.0.0.0` — trừ khi host nằm trong `fetch_allow`; chỉ nhận `text/*`, `application/json`, `application/xml`, `*+json`, `*+xml`; tối đa 5 MB, 15 s; HTML bỏ `script`/`style` và thẻ; kind `url`, `label` mặc định là URL; trả `{ id, label, chunks, bytes, status }`
   - `isBlockedAddress(ip: string): boolean` (export để test)
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("index a project file and find it", async () => { const r = JSON.parse(text(await call(b, "hub_index", { path: "docs/a.md", label: "a" }))); expect(r.chunks).toBeGreaterThan(0); expect(text(await call(b, "hub_find_output", { q: "unique-word-a" }))).toContain("unique-word-a"); });
@@ -206,10 +206,10 @@ test("fetch_allow lets an internal host through", async () => { /* config fetch_
 test("non-text content and over 5 MB are refused; HTML is stripped", async () => { /* fake fetch responses */ });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-tool-index.test.ts tests/plugin-tool-fetch.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `index.ts`, `fetch.ts`, `fetch_allow` trong config**
-- [ ] **Step 4: Chạy, thấy xanh** — cùng lệnh — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub_index and hub_fetch"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-tool-index.test.ts tests/plugin-tool-fetch.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `index.ts`, `fetch.ts`, `fetch_allow` trong config**
+- [x] **Step 4: Chạy, thấy xanh** — cùng lệnh — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub_index and hub_fetch"` — Expected: một commit
 
 ### Task 6: Tìm kiếm gộp `hub_find_output`
 
