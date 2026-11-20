@@ -106,7 +106,7 @@ test("purge by session, by label, all", async () => { /* put session a (2), b (1
   - `runScript(o: { language: Language; code: string; cwd: string; timeoutMs?: number; maxOutputBytes?: number; tmpDir?: string }): Promise<{ output: string; exit_code: number; timed_out: boolean; capped: boolean }>` — ghi code ra file tạm trong `tmpDir` (mặc định `<configDir()>/sandbox/tmp`), chạy `/bin/sh <file>` hoặc `bun <file>` (đuôi `.js`/`.ts`), gộp stdout+stderr, `timeoutMs` kẹp vào [1, 600000], hết giờ giết cả nhóm và `exit_code` 124, vượt trần thì dừng và nối `"\n…[dừng: output vượt 50 MB]"`, xóa file tạm sau khi chạy
   - `buildExcerpt(text: string, intent: string, budget: number, pool?: string[]): string` (export từ `sandbox-run.ts`, hành vi như hiện có: khớp intent, đầu, dòng lỗi, cuối)
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("shell script output and exit code", async () => { const r = await runScript({ language: "shell", code: "echo hi; exit 3", cwd }); expect(r).toMatchObject({ output: "hi\n", exit_code: 3, timed_out: false }); });
@@ -117,10 +117,10 @@ test("output cap stops a runaway script", async () => { const r = await runScrip
 test("temp script file is removed", async () => { await runScript({ language: "shell", code: "true", cwd, tmpDir }); expect(readdirSync(tmpDir)).toEqual([]); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-script-run.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `runScript` trong `script-run.ts`**, export `buildExcerpt` từ `sandbox-run.ts`
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-script-run.test.ts tests/plugin-sandbox-run.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin/core/script-run.ts plugin/core/sandbox-run.ts tests/plugin-script-run.test.ts && git commit -m "feat(plugin): script runner"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-script-run.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `runScript` trong `script-run.ts`**, export `buildExcerpt` từ `sandbox-run.ts`
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-script-run.test.ts tests/plugin-sandbox-run.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin/core/script-run.ts plugin/core/sandbox-run.ts tests/plugin-script-run.test.ts && git commit -m "feat(plugin): script runner"` — Expected: một commit
 
 ### Task 3: `hub_exec` thay `hub_run`
 
