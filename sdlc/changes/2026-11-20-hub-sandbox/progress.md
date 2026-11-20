@@ -3,7 +3,7 @@ change: 2026-11-20-hub-sandbox
 title: Hộp cách ly output trong Context Hub (thay context-mode)
 owner: Hai
 stage: review
-next: chờ vòng siết F2 (hub_run chỉ chạy loại lệnh hook chuyển) → re-review → Task 10 (cần Hai) → finish
+next: Task 10 đo thật trên máy Hai (cần Hai cho cài 0.3.0) → finish
 blocked_by:
 test_lock: false
 approvals:
@@ -72,3 +72,4 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 - 2026-11-20: vòng sửa sau review (fc00bdc): F1, F4, F5 fixed, suite 1265/0. Re-review (Opus): F2 vẫn lách được (env prefix, wrapper, &, cwd do agent chọn). Cần Hai quyết hướng F2.
 - 2026-11-20: Hai chọn "Chỉ chạy loại lệnh hook chuyển" cho F2 (spec 393348a). Implementer đang làm; rủi ro: chặn quá chặt làm agent phải chạy Bash nhiều hơn.
 - 2026-11-20: dc7ffa6 (hub_run chỉ chạy loại lệnh hook chuyển, suite 1272/0); re-review còn hở (đoạn không hợp lệ phía sau, lệnh viết trong nháy, ghi file, path ngoài dự án) → vòng danh sách trắng chặt đang chạy. Rủi ro chấp nhận cần Hai xem: npm run/bun --preload chạy code trong dự án.
+- 2026-11-20: F2 đóng: dc7ffa6, 8abe0ee (danh sách trắng), fb8e17c (bỏ cho phép sẵn hub_run, Hai chốt sau khi so với context-mode). Suite 1274 pass/0 fail, tsc sạch. Còn Task 10.
