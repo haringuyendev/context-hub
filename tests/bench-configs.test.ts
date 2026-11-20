@@ -73,6 +73,18 @@ describe("bench command lines", () => {
     expect(pluginMcpPrefixes(fakePlugin("multi", ["s1", "s2"]))).toEqual(["mcp__plugin_multi_s1", "mcp__plugin_multi_s2"]);
   });
 
+  test("servers declared only in plugin.json count, and a plugin without servers or files yields none", () => {
+    const p = join(dir, "plugins", "inline");
+    mkdirSync(join(p, ".claude-plugin"), { recursive: true });
+    writeFileSync(join(p, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "inline", mcpServers: { ctx: { command: "x" } } }));
+    expect(pluginMcpPrefixes(p)).toEqual(["mcp__plugin_inline_ctx"]);
+    const bare = join(dir, "plugins", "bare");
+    mkdirSync(join(bare, ".claude-plugin"), { recursive: true });
+    writeFileSync(join(bare, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "bare" }));
+    expect(pluginMcpPrefixes(bare)).toEqual([]);
+    expect(pluginMcpPrefixes(join(dir, "plugins", "missing"))).toEqual([]);
+  });
+
   test("none allows no MCP tool; hub allows the hub read tools and never a write tool", () => {
     const mcp = (config: ConfigName) => valuesAfter(claude(config).cmd, "--allowedTools").filter((t) => t.startsWith("mcp__"));
     expect(mcp("none")).toEqual([]);

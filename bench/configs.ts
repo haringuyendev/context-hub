@@ -50,15 +50,24 @@ function pluginDirs(config: ConfigName, opts: CommandOptions): string[] {
   return dirs.flatMap((dir) => ["--plugin-dir", dir]);
 }
 
+const readJson = (file: string): Record<string, any> => {
+  try { return JSON.parse(readFileSync(file, "utf8")); } catch { return {}; }
+};
+
 /**
- * MCP tool-name prefixes a Claude plugin directory brings: `mcp__plugin_<pluginName>_<serverKey>` for each server in
- * its .mcp.json (name from .claude-plugin/plugin.json). Throws when either file is missing or unreadable.
+ * MCP tool-name prefixes a Claude plugin directory brings: `mcp__plugin_<pluginName>_<serverKey>` for each server
+ * declared in its .mcp.json and/or under `mcpServers` in .claude-plugin/plugin.json. Never throws: a missing or
+ * unreadable file contributes nothing, so a plugin with no servers yields no prefixes.
  */
 export function pluginMcpPrefixes(dir: string): string[] {
-  const name = JSON.parse(readFileSync(join(dir, ".claude-plugin", "plugin.json"), "utf8")).name;
-  const servers = JSON.parse(readFileSync(join(dir, ".mcp.json"), "utf8")).mcpServers ?? {};
-  if (typeof name !== "string" || !name) throw new Error(`${dir}: plugin.json has no name`);
-  return Object.keys(servers).map((key) => `mcp__plugin_${name}_${key}`);
+  const manifest = readJson(join(dir, ".claude-plugin", "plugin.json"));
+  const name = manifest.name;
+  if (typeof name !== "string" || !name) return [];
+  const keys = new Set<string>();
+  for (const source of [readJson(join(dir, ".mcp.json")).mcpServers, manifest.mcpServers]) {
+    if (source && typeof source === "object" && !Array.isArray(source)) for (const key of Object.keys(source)) keys.add(key);
+  }
+  return [...keys].map((key) => `mcp__plugin_${name}_${key}`);
 }
 
 /** MCP tools a headless run may call: the hub read tools (never writes) and, for real, every tool of the extra plugins. */
