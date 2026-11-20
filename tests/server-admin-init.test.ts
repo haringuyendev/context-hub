@@ -44,8 +44,27 @@ describe("allowRunTool", () => {
   test("invalid JSON is left untouched", () => {
     const p = join(dir, "bad.json");
     writeFileSync(p, "{ not json");
-    expect(allowRunTool(p)).toBe("present");
+    expect(allowRunTool(p)).toBe("skipped");
     expect(readFileSync(p, "utf8")).toBe("{ not json");
     expect(existsSync(p + ".bak-ctxhub")).toBe(false);
+  });
+
+  test.each([
+    ["permissions is a string", { permissions: "x" }],
+    ["permissions.allow is a string", { permissions: { allow: "Bash" } }],
+  ])("%s: file stays byte-identical, no backup", (name, content) => {
+    const p = join(dir, "wrong-" + name.replaceAll(/\W/g, "_") + ".json");
+    const raw = JSON.stringify(content);
+    writeFileSync(p, raw);
+    expect(allowRunTool(p)).toBe("skipped");
+    expect(readFileSync(p, "utf8")).toBe(raw);
+    expect(existsSync(p + ".bak-ctxhub")).toBe(false);
+  });
+
+  test("leaves no temp file behind", () => {
+    const p = join(dir, "atomic.json");
+    writeFileSync(p, "{}");
+    allowRunTool(p);
+    expect(existsSync(p + ".tmp-ctxhub")).toBe(false);
   });
 });
