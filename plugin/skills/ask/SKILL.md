@@ -20,6 +20,12 @@ Chỉ cần một tool đọc: `hub`, chọn `mode`. Gọi `hub` trước khi t�
 
 Mỗi câu trả lời tối đa vài KB. Kết quả có `more` nghĩa là còn nữa: gọi lại đúng `more` (`cursor`) để lấy phần sau, hoặc thu hẹp câu hỏi. Khi dùng dữ liệu code, nêu index lấy từ commit nào, ngày nào.
 
+## Output lớn và phiên dài
+
+- Lệnh hay đọc file ra output lớn (build, test, log, file dữ liệu): chạy bằng `hub_exec` (một lệnh) hoặc `hub_batch` (nhiều lệnh), chỉ đoạn liên quan trả về ngữ cảnh.
+- Tra lại output đã lưu và code của repo: `hub_find_output` (kho + code), không chạy lại lệnh.
+- Sau khi ngữ cảnh bị nén: `hub_resume` để lấy lại việc đang làm.
+
 ## Định dạng trả lời
 
 Trả lời bằng tiếng Việt, đúng ba mục:

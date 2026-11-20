@@ -1,13 +1,16 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { allowRunTool, FIND_TOOL, EXEC_TOOL } from "../src/allow-run-tool";
+import { allowRunTool, FIND_TOOL, EXEC_TOOL, PREALLOWED_TOOLS } from "../src/allow-run-tool";
+import { initLocal } from "../src/local";
+import { LOCAL_TOOLS } from "../plugin/core/local-tools";
 import * as policy from "../plugin/core/sandbox-policy";
 
 const dir = mkdtempSync(join(tmpdir(), "admin-init-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const STALE_RUN_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_run"; // what a 0.3.0-era init may have left in settings
+const FULL_PREFIX = "mcp__plugin_medviet-context-hub_context-hub__";
 const readJson = (p: string) => JSON.parse(readFileSync(p, "utf8"));
 
 describe("allowRunTool", () => {
@@ -16,14 +19,32 @@ describe("allowRunTool", () => {
     expect(FIND_TOOL).toBe(policy.FIND_TOOL);
   });
 
-  test("adds hub_find_output only, once, and keeps other keys", () => {
+  test("PREALLOWED_TOOLS match plugin tool names", () => {
+    const names = LOCAL_TOOLS.map((t) => FULL_PREFIX + t.name);
+    for (const n of PREALLOWED_TOOLS) expect(names).toContain(n);
+    expect([...PREALLOWED_TOOLS].sort()).toEqual(
+      ["hub_find_output", "hub_resume", "hub_stats", "hub_doctor", "hub_index"].map((n) => FULL_PREFIX + n).sort(),
+    );
+    expect(PREALLOWED_TOOLS).not.toContain(EXEC_TOOL);
+    expect(PREALLOWED_TOOLS).not.toContain(FULL_PREFIX + "hub_fetch");
+    expect(PREALLOWED_TOOLS).not.toContain(FULL_PREFIX + "hub_purge");
+    expect(PREALLOWED_TOOLS).not.toContain(FULL_PREFIX + "hub_batch");
+  });
+
+  test("init pre-allows exactly the five tools", () => {
+    const p = join(dir, "five.json");
+    allowRunTool(p);
+    expect(readJson(p).permissions.allow.sort()).toEqual([...PREALLOWED_TOOLS].sort());
+  });
+
+  test("adds the five tools only, once, and keeps other keys", () => {
     const p = join(dir, "settings.json");
     writeFileSync(p, JSON.stringify({ model: "x", permissions: { allow: ["Bash(git:*)"] } }));
     expect(allowRunTool(p)).toBe("added");
     expect(allowRunTool(p)).toBe("present");
     const s = readJson(p);
     expect(s.model).toBe("x");
-    expect(s.permissions.allow).toEqual(["Bash(git:*)", FIND_TOOL]);
+    expect(s.permissions.allow).toEqual(["Bash(git:*)", ...PREALLOWED_TOOLS]);
     expect(s.permissions.allow).not.toContain(EXEC_TOOL);
     expect(existsSync(p + ".bak-ctxhub")).toBe(true);
     expect(readJson(p + ".bak-ctxhub").permissions.allow).toEqual(["Bash(git:*)"]);
@@ -40,14 +61,14 @@ describe("allowRunTool", () => {
   test("creates a missing settings file", () => {
     const p = join(dir, "missing", "settings.json");
     expect(allowRunTool(p)).toBe("added");
-    expect(readJson(p).permissions.allow).toEqual([FIND_TOOL]);
+    expect(readJson(p).permissions.allow).toEqual([...PREALLOWED_TOOLS]);
   });
 
   test("a stale hub_run entry from 0.3.0-era settings is left alone, not removed or duplicated", () => {
     const p = join(dir, "old.json");
     writeFileSync(p, JSON.stringify({ permissions: { allow: [STALE_RUN_TOOL] } }));
     expect(allowRunTool(p)).toBe("added");
-    expect(readJson(p).permissions.allow).toEqual([STALE_RUN_TOOL, FIND_TOOL]);
+    expect(readJson(p).permissions.allow).toEqual([STALE_RUN_TOOL, ...PREALLOWED_TOOLS]);
     expect(allowRunTool(p)).toBe("present");
   });
 
@@ -71,10 +92,51 @@ describe("allowRunTool", () => {
     expect(existsSync(p + ".bak-ctxhub")).toBe(false);
   });
 
+  test("a partly allowed file only gets the missing tools, no duplicates", () => {
+    const p = join(dir, "partial.json");
+    writeFileSync(p, JSON.stringify({ permissions: { allow: [FIND_TOOL] } }));
+    expect(allowRunTool(p)).toBe("added");
+    const allow: string[] = readJson(p).permissions.allow;
+    expect(allow[0]).toBe(FIND_TOOL);
+    expect(allow.sort()).toEqual([...PREALLOWED_TOOLS].sort());
+  });
+
   test("leaves no temp file behind", () => {
     const p = join(dir, "atomic.json");
     writeFileSync(p, "{}");
     allowRunTool(p);
     expect(existsSync(p + ".tmp-ctxhub")).toBe(false);
+  });
+});
+
+describe("initLocal config.json", () => {
+  const prev = process.env.CTXHUB_CONFIG_DIR;
+  afterAll(() => { if (prev === undefined) delete process.env.CTXHUB_CONFIG_DIR; else process.env.CTXHUB_CONFIG_DIR = prev; });
+
+  test("keeps an existing fetch_allow array and drops other stale keys", () => {
+    const cfgDir = join(dir, "cfg1");
+    process.env.CTXHUB_CONFIG_DIR = cfgDir;
+    mkdirSync(cfgDir, { recursive: true });
+    writeFileSync(join(cfgDir, "config.json"), JSON.stringify({ server_url: "http://old", fetch_allow: ["gitlab.medviet.local"], junk: 1 }));
+    initLocal({ dataDir: join(dir, "data1"), owner: "hai", port: 7911, installDir: "/x" });
+    const cfg = readJson(join(cfgDir, "config.json"));
+    expect(cfg.fetch_allow).toEqual(["gitlab.medviet.local"]);
+    expect(cfg.server_url).toBe("http://127.0.0.1:7911");
+    expect(cfg.junk).toBeUndefined();
+  });
+
+  test("a wrong-typed or unreadable fetch_allow is not carried over", () => {
+    const cfgDir = join(dir, "cfg2");
+    process.env.CTXHUB_CONFIG_DIR = cfgDir;
+    mkdirSync(cfgDir, { recursive: true });
+    writeFileSync(join(cfgDir, "config.json"), JSON.stringify({ fetch_allow: "gitlab" }));
+    initLocal({ dataDir: join(dir, "data2"), owner: "hai", installDir: "/x" });
+    expect("fetch_allow" in readJson(join(cfgDir, "config.json"))).toBe(false);
+    const cfgDir3 = join(dir, "cfg3");
+    process.env.CTXHUB_CONFIG_DIR = cfgDir3;
+    mkdirSync(cfgDir3, { recursive: true });
+    writeFileSync(join(cfgDir3, "config.json"), "{ not json");
+    initLocal({ dataDir: join(dir, "data3"), owner: "hai", installDir: "/x" });
+    expect("fetch_allow" in readJson(join(cfgDir3, "config.json"))).toBe(false);
   });
 });

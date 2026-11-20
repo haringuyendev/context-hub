@@ -1,12 +1,15 @@
-// Pre-approves hub_find_output (never hub_exec) in Claude Code settings. Redeclared here because src/ cannot import plugin/;
+// Pre-approves five read-style plugin tools (never hub_exec, hub_batch, hub_fetch, hub_purge) in Claude Code settings. Redeclared here because src/ cannot import plugin/;
 // tests/server-admin-init.test.ts asserts the two names equal plugin/core/sandbox-policy.ts.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export const EXEC_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_exec";
-export const FIND_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_find_output";
+const PREFIX = "mcp__plugin_medviet-context-hub_context-hub__";
+export const FIND_TOOL = PREFIX + "hub_find_output";
+/** tests/server-admin-init.test.ts asserts every name exists in plugin/core/local-tools.ts. */
+export const PREALLOWED_TOOLS: readonly string[] = ["hub_find_output", "hub_resume", "hub_stats", "hub_doctor", "hub_index"].map((n) => PREFIX + n);
 
-/** Returns "skipped" (with a warning) when the file exists but is not JSON or has a `permissions`/`allow` of the wrong type: it is left as is. Adds FIND_TOOL only to `permissions.allow`. Backs the old file up once; never rewrites a file it cannot parse. */
+/** Returns "skipped" (with a warning) when the file exists but is not JSON or has a `permissions`/`allow` of the wrong type: it is left as is. Adds PREALLOWED_TOOLS only to `permissions.allow`. Backs the old file up once; never rewrites a file it cannot parse. */
 export function allowRunTool(settingsPath: string): "added" | "present" | "skipped" {
   let settings: Record<string, any> = {};
   const exists = existsSync(settingsPath);
@@ -16,17 +19,17 @@ export function allowRunTool(settingsPath: string): "added" | "present" | "skipp
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
       settings = parsed;
     } catch {
-      console.warn(`cảnh báo: ${settingsPath} không phải JSON hợp lệ, giữ nguyên và không thêm quyền cho hub_find_output`);
+      console.warn(`cảnh báo: ${settingsPath} không phải JSON hợp lệ, giữ nguyên và không thêm quyền cho các tool hub`);
       return "skipped";
     }
   }
   const permissions = settings.permissions ?? {};
   const allow: unknown = permissions.allow ?? [];
   if (typeof permissions !== "object" || Array.isArray(permissions) || !Array.isArray(allow)) {
-    console.warn(`cảnh báo: "permissions" trong ${settingsPath} có kiểu không đúng, giữ nguyên và không thêm quyền cho hub_find_output`);
+    console.warn(`cảnh báo: "permissions" trong ${settingsPath} có kiểu không đúng, giữ nguyên và không thêm quyền cho các tool hub`);
     return "skipped";
   }
-  const missing = [FIND_TOOL].filter((t) => !allow.includes(t)); // hub_exec is never pre-allowed (it asks like any tool); one an earlier init added stays
+  const missing = PREALLOWED_TOOLS.filter((t) => !allow.includes(t)); // hub_exec, hub_batch, hub_fetch, hub_purge are never pre-allowed (they ask); a stale entry an earlier init added stays
   if (missing.length === 0) return "present";
   settings.permissions = { ...permissions, allow: [...allow, ...missing] };
   if (exists && !existsSync(`${settingsPath}.bak-ctxhub`)) copyFileSync(settingsPath, `${settingsPath}.bak-ctxhub`);

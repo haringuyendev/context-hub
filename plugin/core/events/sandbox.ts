@@ -21,7 +21,7 @@ const cutLine = (s: string) => (byteLen(s) <= LINE_BYTES ? s : `${Buffer.from(s)
 /** After a usage report the process may exit at once: give the request a moment to leave. */
 const FLUSH_MS = 20;
 
-/** Before a tool runs: with the sandbox on, a call that would flood the context is refused with the reason (which names hub_run). */
+/** Before a tool runs: with the sandbox on, a call that would flood the context is refused with the reason (which names hub_exec). */
 export async function onToolPre(a: AgentAdapter, input: any): Promise<string | null> {
   try {
     if (sandboxMode(a.cwd(input)) !== "on") return null;

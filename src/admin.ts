@@ -64,11 +64,11 @@ async function runLocal(): Promise<void> {
     const settingsPath = process.env.CLAUDE_SETTINGS_PATH ?? join(homedir(), ".claude", "settings.json");
     const allowed = allowRunTool(settingsPath);
     console.log(
-      allowed === "added" ? `đã cho phép hub_find_output trong ${settingsPath} (bản cũ: ${settingsPath}.bak-ctxhub)`
-        : allowed === "present" ? `hub_find_output đã được cho phép từ trước trong ${settingsPath}`
-        : `chưa cho phép hub_find_output: ${settingsPath} không đọc được hoặc sai kiểu, đã giữ nguyên; tự thêm tool này vào permissions.allow`,
+      allowed === "added" ? `đã cho phép 5 tool (hub_find_output, hub_resume, hub_stats, hub_doctor, hub_index) trong ${settingsPath} (bản cũ: ${settingsPath}.bak-ctxhub)`
+        : allowed === "present" ? `5 tool đã được cho phép từ trước trong ${settingsPath}`
+        : `chưa cho phép 5 tool: ${settingsPath} không đọc được hoặc sai kiểu, đã giữ nguyên; tự thêm 5 tool này vào permissions.allow`,
     );
-    console.log("hub_exec không được cho phép sẵn: Claude Code sẽ hỏi xác nhận mỗi lần chạy, như các tool chạy lệnh khác");
+    console.log("hub_exec, hub_batch, hub_fetch, hub_purge không được cho phép sẵn: Claude Code sẽ hỏi xác nhận mỗi lần chạy, như các tool chạy lệnh khác");
     console.log(`chạy server: HOST=127.0.0.1 PORT=${port ?? 7777} CTXHUB_DATA=${resolve(dataDir)} bun ${join(installDir, "src", "server.ts")}`);
   } else if (group === "backup" && positionals.length === 2) {
     await backup(dataDir, action!);

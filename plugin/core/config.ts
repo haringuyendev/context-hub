@@ -8,6 +8,17 @@ export function configDir(): string {
   return process.env.CTXHUB_CONFIG_DIR || join(homedir(), ".config", "ctxhub");
 }
 
+/** Bare host names only: lower-case, trailing dot removed; entries with a scheme, port, path or non-string are dropped. An allowed host is allowed on every port. */
+export function normalizeFetchAllow(list: unknown[]): string[] {
+  const out: string[] = [];
+  for (const h of list) {
+    if (typeof h !== "string") continue;
+    const host = h.trim().toLowerCase().replace(/\.+$/, "");
+    if (/^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$/.test(host)) out.push(host);
+  }
+  return out;
+}
+
 export function readConfig(): HubConfig | null {
   try {
     const raw = JSON.parse(readFileSync(join(configDir(), "config.json"), "utf8"));
@@ -19,7 +30,7 @@ export function readConfig(): HubConfig | null {
       install_dir: typeof raw.install_dir === "string" ? raw.install_dir : "",
     };
     if (typeof raw.data_dir === "string") cfg.data_dir = raw.data_dir;
-    if (Array.isArray(raw.fetch_allow)) cfg.fetch_allow = raw.fetch_allow.filter((h: unknown): h is string => typeof h === "string" && h.trim() !== "").map((h: string) => h.trim().toLowerCase());
+    if (Array.isArray(raw.fetch_allow)) cfg.fetch_allow = normalizeFetchAllow(raw.fetch_allow);
     return cfg;
   } catch {
     return null;

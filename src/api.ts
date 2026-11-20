@@ -41,7 +41,7 @@ async function jsonBody(c: Context): Promise<Record<string, unknown>> {
 }
 
 /** A required string field of the body or the query. */
-const USAGE_TOOLS: readonly string[] = ["hub_run", "hub_exec", "hub_find_output", "hook_deny", "hook_replace"];
+const USAGE_TOOLS: readonly string[] = ["hub_exec", "hub_batch", "hub_index", "hub_fetch", "hub_find_output", "hub_resume", "hub_stats", "hub_doctor", "hub_purge", "hook_deny", "hook_replace"];
 
 function text(source: Record<string, unknown>, name: string): string {
   const v = source[name];

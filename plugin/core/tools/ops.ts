@@ -88,10 +88,10 @@ export async function doctorTool(_args: object, ctx: ToolCtx, home: string = hom
   if (!cfg) lines.push(`LỖI hub tới được: chưa có server_url: ${init}`);
   else if (await reachable(cfg.server_url)) lines.push("ĐẠT hub tới được");
   else if (cfg.mode === "local") lines.push(`LỖI hub tới được: ${cfg.server_url} không trả lời: mở phiên Claude Code mới (plugin tự bật server local) hoặc chạy bun ${install}/src/server.ts`);
-  else lines.push(`LỖI hub tới được: ${cfg.server_url} không trả lời: kiểm tra mạng/VPN và server_url trong ${join(configDir(), "config.json")}`);
+  else lines.push(`LỖI hub tới được: ${cfg.server_url} không trả lời: kiểm tra: bun -e 'fetch("${cfg.server_url}/health").then(r=>console.log(r.status))'; nếu sai thì sửa server_url trong ${join(configDir(), "config.json")}`);
 
   const store = ctx.store();
-  if (!store) lines.push(`LỖI kho mở được + FTS5: không mở được ${join(configDir(), "sandbox", "outputs.db")}: xóa thư mục ${join(configDir(), "sandbox")} rồi gọi lại hub_doctor`);
+  if (!store) lines.push(`LỖI kho mở được + FTS5: không mở được ${join(configDir(), "sandbox", "outputs.db")}: chạy \`rm -rf ${join(configDir(), "sandbox")}\` rồi gọi lại hub_doctor`);
   else if (!fts5Works()) lines.push("LỖI kho mở được + FTS5: bản SQLite của Bun không có FTS5: cập nhật Bun bằng `bun upgrade`");
   else lines.push("ĐẠT kho mở được + FTS5");
 

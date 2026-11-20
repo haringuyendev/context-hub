@@ -115,7 +115,9 @@ describe("hub_doctor", () => {
   test("an unreachable hub is an error with a fix", async () => {
     const t = text(await call(startBridge("http://127.0.0.1:1", { mode: "local" }), "hub_doctor", {}));
     expect(t).toMatch(/LỖI hub tới được.*bun .*server\.ts/);
-    expect(text(await call(startBridge("http://127.0.0.1:1"), "hub_doctor", {}))).toMatch(/LỖI hub tới được.*server_url/);
+    const remote = text(await call(startBridge("http://127.0.0.1:1"), "hub_doctor", {}));
+    expect(remote).toContain(`bun -e 'fetch("http://127.0.0.1:1/health").then(r=>console.log(r.status))'`);
+    expect(remote).toContain(`sửa server_url trong ${join(cfg, "config.json")}`);
   });
 
   test("a healthy setup passes the config, hub and store lines", async () => {
@@ -157,6 +159,7 @@ describe("hub_doctor", () => {
         const r = await doctorTool({}, { cwd: work, projectDir: work, session: "d", store: () => null }, other);
         expect(r.content[0]!.text).toContain("CHÚ Ý");
         expect(r.content[0]!.text).toMatch(/LỖI kho/);
+        expect(r.content[0]!.text).toContain(`rm -rf ${join(cfg, "sandbox")}`);
       } finally { if (prev === undefined) delete process.env.CTXHUB_CONFIG_DIR; else process.env.CTXHUB_CONFIG_DIR = prev; }
     } finally { rmSync(other, { recursive: true, force: true }); }
   });
@@ -202,4 +205,14 @@ test("find and resume record local usage", async () => {
   const t = text(await call(b, "hub_stats", {}));
   expect(t).toMatch(/hub_find_output.*1/);
   expect(t).toMatch(/hub_resume.*1/);
+});
+
+test("hub_purge all does not delete the usage lines hub_stats shows", async () => {
+  const b = startBridge(url(), { session: "u2" });
+  await call(b, "hub_index", { text: "alpha", label: "x" });
+  await call(b, "hub_find_output", { q: "alpha" });
+  expect(JSON.parse(text(await call(b, "hub_purge", { confirm: true, all: true }))).removed).toBeGreaterThan(0);
+  const t = text(await call(b, "hub_stats", {}));
+  expect(t).toMatch(/hub_find_output.*1/);
+  expect(t).toMatch(/hub_index.*1/);
 });

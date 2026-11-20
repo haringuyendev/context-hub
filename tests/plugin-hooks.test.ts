@@ -471,3 +471,17 @@ describe("plugin files", () => {
     expect(headings).toEqual(["## Mã chức năng", "## Làm gì", "## Làm tới đâu", "## Còn gì", "## Theo đặc tả", "## Ticket"]);
   });
 });
+
+describe("plugin skills", () => {
+  test.each(["ask", "doctor", "stats", "index", "note", "remember"])("%s skill has name and description frontmatter", (s) => {
+    const body = readFileSync(join(ROOT, "plugin", "skills", s, "SKILL.md"), "utf8");
+    expect(body).toMatch(/^---\nname: .+\ndescription: .+/m);
+    expect(body).toContain(`name: ${s}\n`);
+  });
+
+  test("doctor and stats skills call their tools", () => {
+    expect(readFileSync(join(ROOT, "plugin", "skills", "doctor", "SKILL.md"), "utf8")).toContain("hub_doctor");
+    expect(readFileSync(join(ROOT, "plugin", "skills", "stats", "SKILL.md"), "utf8")).toContain("hub_stats");
+    expect(readFileSync(join(ROOT, "plugin", "skills", "ask", "SKILL.md"), "utf8")).toMatch(/hub_exec[\s\S]*hub_find_output[\s\S]*hub_resume/);
+  });
+});

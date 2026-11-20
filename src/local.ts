@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { configDir, tokenFile } from "../engine/submit.ts";
@@ -21,6 +21,10 @@ function saveLocalAccess(opts: { dataDir: string; port?: number; installDir: str
   const config: HubConfig = {
     server_url: `http://127.0.0.1:${opts.port ?? DEFAULT_PORT}`, mode: "local", data_dir: opts.dataDir, install_dir: opts.installDir,
   };
+  try { // keep the user's fetch_allow across init/restore
+    const old = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
+    if (Array.isArray(old?.fetch_allow)) config.fetch_allow = old.fetch_allow;
+  } catch { /* no or unreadable config: nothing to keep */ }
   writeFileSync(join(dir, "config.json"), JSON.stringify(config, null, 2) + "\n");
   writeFileSync(tokenFile(), token + "\n", { mode: 0o600 });
   chmodSync(tokenFile(), 0o600);
