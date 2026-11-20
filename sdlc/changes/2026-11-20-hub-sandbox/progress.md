@@ -69,3 +69,4 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 - Task 9 complete (c2f0069). Suite trước review: 1247 pass/1 fail (latency khi tải 19), chạy riêng pass.
 - Review toàn nhánh (Opus): With fixes — F1 hub_run chạy sai cwd, F2 hub_run cho phép sẵn bỏ qua luật quyền Bash (cần Hai quyết), F3 spec R3 cần sửa theo phạm vi MCP; 5 Nit.
 - 2026-11-20: Hai chọn F2 "Cầu nối tự kiểm luật Bash"; spec R3 + quyền hub_run đã sửa (d1c4ded). Một implementer đang sửa F1, F2, F4, F5, F8 + bọc JSON.parse; F6, F7 won't fix. Sau đó re-review → Task 10 (cần Hai).
+- 2026-11-20: vòng sửa sau review (fc00bdc): F1, F4, F5 fixed, suite 1265/0. Re-review (Opus): F2 vẫn lách được (env prefix, wrapper, &, cwd do agent chọn). Cần Hai quyết hướng F2.
