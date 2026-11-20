@@ -17,8 +17,13 @@ type RunOptions = {
   intent?: string;
   /** Test hook; defaults to RUN_TIMEOUT_MS. */
   timeoutMs?: number;
+  /** Test hook; defaults to 50 MB. */
+  maxOutputBytes?: number;
 };
 
+const STREAM_GRACE_MS = 200;
+const MAX_OUTPUT_BYTES = 50 * 1024 * 1024;
+const FIND_BYTES = 256 * 1024;
 const EDGE_LINES = 20;
 const ERROR_LINES = 20;
 const MAX_LINE_CHARS = 300;
@@ -26,14 +31,11 @@ const ERROR_RE = /error|fail|exception|panic/i;
 
 const replyBytes = (r: RunReply) => Buffer.byteLength(JSON.stringify(r));
 
-async function runCommand(command: string, cwd: string, timeoutMs: number): Promise<{ text: string; code: number }> {
+async function runCommand(command: string, cwd: string, timeoutMs: number, maxBytes: number): Promise<{ text: string; code: number }> {
   const proc = Bun.spawn(["/bin/sh", "-c", command], { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", ...({ detached: true } as object) });
   const parts: string[] = [];
   const decoder = new TextDecoder();
-  const drain = async (s: ReadableStream<Uint8Array>) => {
-    for await (const c of s as unknown as AsyncIterable<Uint8Array>) parts.push(decoder.decode(c, { stream: true }));
-  };
-  let timedOut = false;
+  let total = 0, capped = false, closed = false, timedOut = false;
   const killAll = () => {
     try {
       process.kill(-proc.pid, "SIGKILL");
@@ -41,16 +43,32 @@ async function runCommand(command: string, cwd: string, timeoutMs: number): Prom
       try { proc.kill("SIGKILL"); } catch {}
     }
   };
+  const drain = async (s: ReadableStream<Uint8Array>) => {
+    for await (const c of s as unknown as AsyncIterable<Uint8Array>) {
+      if (closed) return;
+      total += c.length;
+      parts.push(decoder.decode(c, { stream: true }));
+      if (total > maxBytes) {
+        capped = true;
+        killAll();
+        return;
+      }
+    }
+  };
   const timer = setTimeout(() => {
     timedOut = true;
     killAll();
   }, timeoutMs);
-  const streams = Promise.all([drain(proc.stdout), drain(proc.stderr)]).catch(() => {});
+  const streams = Promise.all([drain(proc.stdout as ReadableStream<Uint8Array>), drain(proc.stderr as ReadableStream<Uint8Array>)]).catch(() => {});
   const exit = await proc.exited;
-  if (timedOut) await Promise.race([streams, new Promise((r) => setTimeout(r, 200))]);
-  else await streams;
   clearTimeout(timer);
-  return { text: parts.join(""), code: timedOut ? 124 : exit };
+  // A background child may keep the pipes open after the shell exits: read for a short grace period only.
+  await Promise.race([streams, new Promise((r) => setTimeout(r, STREAM_GRACE_MS))]);
+  closed = true;
+  for (const st of [proc.stdout, proc.stderr]) { try { void (st as ReadableStream<Uint8Array>).cancel().catch(() => {}); } catch {} }
+  let text = parts.join("");
+  if (capped) text += "\n…[dừng: output vượt 50 MB]";
+  return { text, code: timedOut ? 124 : exit };
 }
 
 function readTextFile(cwd: string, path: string): string {
@@ -96,7 +114,7 @@ export async function runInSandbox(o: RunOptions): Promise<RunReply> {
   let text: string;
   let exit_code: number;
   if (hasCommand) {
-    const r = await runCommand(o.command!, o.cwd, o.timeoutMs ?? RUN_TIMEOUT_MS);
+    const r = await runCommand(o.command!, o.cwd, o.timeoutMs ?? RUN_TIMEOUT_MS, o.maxOutputBytes ?? MAX_OUTPUT_BYTES);
     text = r.text;
     exit_code = r.code;
   } else {
@@ -108,7 +126,7 @@ export async function runInSandbox(o: RunOptions): Promise<RunReply> {
   const small: RunReply = { exit_code, bytes, stored: false, excerpt: text };
   if (bytes <= RUN_REPLY_BYTES && replyBytes(small) <= RUN_REPLY_BYTES) return small;
 
-  const label = (hasCommand ? o.command! : o.path!).slice(0, 200);
+  const label = hasCommand ? o.command! : o.path!;
   const put = await o.store.put({ session: o.session, label, text });
   const intent = o.intent?.trim() ?? "";
   const lines = text.split("\n");
@@ -123,9 +141,15 @@ export async function runInSandbox(o: RunOptions): Promise<RunReply> {
   const toks = tokens(intent);
   let intentLines: string[] = [];
   if (toks.length > 0) {
-    intentLines = put
-      ? matchLines(o.store.find(intent, { id: put.id }).hits.flatMap((h) => h.text.split("\n")), toks)
-      : matchLines(lines, toks);
+    let pool: string[] | null = null;
+    if (put) {
+      try {
+        pool = o.store.find(intent, { id: put.id, maxBytes: FIND_BYTES }).hits.flatMap((h) => h.text.split("\n"));
+      } catch {
+        pool = null; // find failed: keep the captured output and fall back to head, errors, tail
+      }
+    } else pool = lines;
+    intentLines = pool ? matchLines(pool, toks) : [];
   }
   const head = lines.slice(0, EDGE_LINES);
   const errors = lines.slice(EDGE_LINES, Math.max(EDGE_LINES, lines.length - EDGE_LINES)).filter((l) => ERROR_RE.test(l)).slice(0, ERROR_LINES);
