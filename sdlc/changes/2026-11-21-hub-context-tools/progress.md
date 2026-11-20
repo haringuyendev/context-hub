@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 6 (tìm kiếm gộp) đang chạy; rồi Task 7–11
+next: ai-native-sdlc:build — vòng sửa 1 Task 6 đang chạy; sau đó vòng sửa 1 Task 7; rồi Task 8–11
 blocked_by:
 test_lock: false
 approvals:
@@ -32,3 +32,4 @@ Viết plan.md 11 task (Task 11 đo thật cần Hai). Hai duyệt, subagent-dri
 - 2026-11-21: Task 3 complete sau vòng sửa 1 (127ecf6: AGENTS.md đúng mức an toàn hub_exec). Task 4 code 299f049, review cần sửa test lỏng + không fail sau khi lệnh đã chạy; đang sửa.
 - 2026-11-21: Task 4 vòng sửa 1 (214ff93): code đúng, test CJK chưa ép rút nhãn → vòng 2 chỉ sửa test. Task 5 đang chạy.
 - 2026-11-21: Task 4 complete sau vòng 2 (150a5e6). Task 5 complete (1524bd9: hub_index, hub_fetch; review thử nhiều cách lách SSRF/đường dẫn, đều bị chặn). Rủi ro còn lại đã ghi: DNS rebinding.
+- 2026-11-21: Task 6 code 246ae50 (tìm gộp), review cần sửa: mất ứng viên/thông tin hàm khi trả lời lớn. Task 7 code 87eb0ea (hub_resume), review cần sửa: mọi hub_exec chung một khóa lỗi. Đang sửa lần lượt.
