@@ -88,7 +88,7 @@ describe("hub_index", () => {
     await call(b, "hub_index", { text: "first-version-zzz", label: "note" });
     await call(b, "hub_index", { text: "second-version-qqq", label: "note" });
     expect(text(await call(b, "hub_find_output", { q: "second-version-qqq" }))).toContain("second-version-qqq");
-    expect(JSON.parse(text(await call(b, "hub_find_output", { q: "first-version-zzz" }))).hits).toEqual([]);
+    expect(JSON.parse(text(await call(b, "hub_find_output", { q: "first-version-zzz" }))).output.hits).toEqual([]);
   });
 
   test("refuses outside paths, secrets, binaries, directories, missing files", async () => {

@@ -4,15 +4,14 @@ import { batchTool, type BatchArgs } from "./tools/batch.ts";
 import { execTool, type ExecArgs } from "./tools/exec.ts";
 import { fetchTool } from "./tools/fetch.ts";
 import { indexTool, type IndexArgs } from "./tools/index.ts";
-import { byteLen, fail, ok, str, type ToolResult } from "./tools/result.ts";
-import { reportUsage } from "./usage.ts";
+import { findTool, type FindArgs } from "./tools/find.ts";
+import { fail, type ToolResult } from "./tools/result.ts";
 
 export type { ToolResult } from "./tools/result.ts";
 export { reportUsage } from "./usage.ts";
 
 /** Tools the bridge serves itself, next to the hub's own. Rewritten from scratch; nothing here leaves the machine except sizes. */
 export const REPLY_LIMIT = 4096;
-const FIND_BUDGET = 3900; // room for the wrapper around the store's JSON
 
 /** What every local tool gets: where it starts, the project root it must stay inside, the session, and the output store. */
 export type ToolCtx = {
@@ -96,7 +95,7 @@ export const LOCAL_TOOLS: { name: LocalName; description: string; inputSchema: o
   },
   {
     name: "hub_find_output",
-    description: "Tìm trong output đã cất bởi hub_exec và hub_batch. Trả các đoạn khớp `q`; dùng `cursor` để lấy trang tiếp.",
+    description: "Tìm một lần trong output đã cất trên máy (hub_exec, hub_batch, hub_index, hub_fetch) và trong index code của hub (file, symbol, tính năng). Trả `output.hits` (đoạn khớp, xếp đoạn nhắc file/symbol của phần code lên trước) và `code` (mục từ hub, hoặc `reason` khi hub không trả lời kịp); `next` là con trỏ trang tiếp. Có `id` thì chỉ tìm trong output đó, không hỏi hub.",
     inputSchema: {
       type: "object",
       properties: {
@@ -121,30 +120,14 @@ const getStore = (): OutputStore | null => {
   return store;
 };
 
-function findOutput(a: Record<string, unknown>, ctx: ToolCtx): ToolResult {
-  const s = ctx.store();
-  if (!s) return fail("không mở được kho output cục bộ");
-  const q = str(a.q);
-  if (q === undefined || q.trim() === "") return fail("thiếu q");
-  try {
-    const found = s.find(q, { id: str(a.id), cursor: str(a.cursor), maxBytes: FIND_BUDGET });
-    const text = JSON.stringify(found);
-    if (byteLen(text) > REPLY_LIMIT) return fail("kết quả vượt giới hạn trả lời");
-    reportUsage("hub_find_output", byteLen(text), found.hits.reduce((n, h) => n + byteLen(h.text), 0));
-    return ok(text);
-  } catch {
-    return fail("tìm trong kho output lỗi");
-  }
-}
-
-export async function callLocalTool(name: string, args: unknown, c: { cwd: string; projectDir?: string; session: string; replyLimit?: number }): Promise<ToolResult> {
+export async function callLocalTool(name: string, args: unknown, c: { cwd: string; projectDir?: string; session: string; replyLimit?: number; callHub?: ToolCtx["callHub"] }): Promise<ToolResult> {
   const a = (args !== null && typeof args === "object" ? args : {}) as Record<string, unknown>;
-  const ctx: ToolCtx = { cwd: c.cwd, projectDir: c.projectDir ?? c.cwd, session: c.session, store: getStore, replyLimit: c.replyLimit };
+  const ctx: ToolCtx = { cwd: c.cwd, projectDir: c.projectDir ?? c.cwd, session: c.session, store: getStore, replyLimit: c.replyLimit, callHub: c.callHub };
   if (name === "hub_exec") return execTool(a as unknown as ExecArgs, ctx);
   if (name === "hub_batch") return batchTool(a as unknown as BatchArgs, ctx);
   if (name === "hub_index") return indexTool(a as unknown as IndexArgs, ctx);
   if (name === "hub_fetch") return fetchTool(a as unknown as { url: string; label?: string }, ctx);
-  if (name === "hub_find_output") return findOutput(a, ctx);
+  if (name === "hub_find_output") return findTool(a as unknown as FindArgs, ctx);
   return fail(`không có tool ${name}`);
 }
 

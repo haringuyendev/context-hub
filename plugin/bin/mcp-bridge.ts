@@ -1,9 +1,11 @@
 import { readConfig, readToken } from "../core/config.ts";
+import { cachedContext, rootOfDir } from "../core/repo.ts";
 import { ensureServer } from "../core/server.ts";
 import { LOCAL_TOOLS, callLocalTool, newSession } from "../core/local-tools.ts";
 
 /** stdio MCP bridge: one JSON-RPC message per stdin line goes to `<server_url>/mcp`, the answer goes to stdout. */
 const REQUEST_TIMEOUT_MS = 120_000;
+const HUB_CALL_TIMEOUT_MS = 1_200; // a local tool never waits longer than this for the hub
 
 type Id = string | number | null;
 
@@ -24,6 +26,32 @@ async function post(url: string, token: string, line: string): Promise<Response 
       body: line,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The `hub` tool called from a local tool: the parsed JSON-RPC `result`, or null on any failure, timeout or missing
+ * config. It never starts the server; the repo comes from the cache the hooks keep, with no hub request and no process.
+ */
+async function callHub(args: object): Promise<unknown> {
+  try {
+    const cfg = readConfig();
+    const token = readToken();
+    if (!cfg || !token) return null;
+    const root = rootOfDir(projectDir);
+    const repo = root ? cachedContext(root)?.cfg : null;
+    const scope = repo ? { project: repo.project, repo: repo.repo } : {};
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hub", arguments: { ...scope, ...args } } });
+    const res = await fetch(cfg.server_url.replace(/\/+$/, "") + "/mcp", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body,
+      signal: AbortSignal.timeout(HUB_CALL_TIMEOUT_MS),
+    });
+    const answer = JSON.parse(await res.text()) as { result?: unknown } | null;
+    return answer?.result ?? null;
   } catch {
     return null;
   }
@@ -53,7 +81,7 @@ async function forward(line: string): Promise<void> {
   };
 
   if (isRequest && message.method === "tools/call" && isLocalTool(message.params?.name)) {
-    write({ jsonrpc: "2.0", id, result: await callLocalTool(message.params.name, message.params.arguments, { cwd: projectDir, projectDir, session }) });
+    write({ jsonrpc: "2.0", id, result: await callLocalTool(message.params.name, message.params.arguments, { cwd: projectDir, projectDir, session, callHub }) });
     return;
   }
 
