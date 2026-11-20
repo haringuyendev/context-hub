@@ -22,3 +22,4 @@ Viết spec.md R1–R16: hub_exec thay hub_run, hub_batch, hub_index + hub_fetch
 
 ### 2026-11-21 — Hai + Claude (plan)
 Viết plan.md 11 task (Task 11 đo thật cần Hai). Hai duyệt, subagent-driven (implementer Sonnet).
+- 2026-11-21: worktree .claude/worktrees/hub-context-tools, nhánh change/hub-context-tools; baseline 1274 pass/0 fail.
