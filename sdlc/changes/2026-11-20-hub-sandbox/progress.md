@@ -46,3 +46,6 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 ### 2026-11-20 — Hai + Claude (build, tiếp 4)
 - Task 4 complete sau vòng sửa 1 (d3e1bde). Task 1–4 xong, đã tick plan.
 - Task 5 (route /api/usage) đang chạy. Minor hoãn: tiến trình nền mồ côi sau khi lệnh xong; lệnh vượt trần báo 137.
+
+### 2026-11-20 — Hai + Claude (build, chờ)
+- Task 5 code xong, implementer đang chạy toàn bộ test; chưa review. Không có commit mới của controller.
