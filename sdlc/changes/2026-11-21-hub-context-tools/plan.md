@@ -252,7 +252,7 @@ test("reply ≤ 4096 bytes and cursor pages", async () => { /* 60 matching chunk
 - Consumes: `loadJournal`, `RepoContext`/`resolveRepo`, `currentSession` (Task 1)
 - Produces: `resumeTool(args: { seq?: number; cursor?: string }, ctx: ToolCtx): Promise<ToolResult>` — không `seq`: khối ≤ 2.048 byte gồm các mục "Đang làm", "File đã sửa", "Lệnh gần nhất" (nhãn + mã thoát), "Lỗi đang mở" (lệnh mới nhất mã thoát ≠ 0 chưa có lần thành công sau, cùng nhãn/lệnh); dòng > 160 ký tự thay bằng `… (seq N)`; có `seq`: nguyên bản ghi, ≤ 2.048 byte, dài hơn thì `cursor`; `seq` không còn → "đã trôi khỏi sổ"; phiên lấy từ `currentSession(repoRoot)`, không có thì sổ sửa gần nhất của repo; repo chưa ghi danh → lý do rõ
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("state block ≤ 2048 bytes with the four sections", async () => { /* journal with edits, commands, a failing then passing command, a still-failing one */ const t = text(await call(b, "hub_resume", {})); expect(Buffer.byteLength(t)).toBeLessThanOrEqual(2048); for (const h of ["Đang làm", "File đã sửa", "Lệnh gần nhất", "Lỗi đang mở"]) expect(t).toContain(h); });
@@ -263,10 +263,10 @@ test("hub_exec is journaled without its code", async () => { await runHook(post(
 test("hook records the current session for the bridge", async () => { await runHook({ ...post("Read", "x", { file_path: "a.ts" }), session_id: "sess-7" }); expect(openStore(dir).currentSession(repo)).toBe("sess-7"); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-tool-resume.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `resume.ts`, sửa adapter và hook**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-*.test.ts tests/codex-adapter.test.ts tests/antigravity-adapter.test.ts` — Expected: PASS (latency p95 < 300 ms)
-- [ ] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub_resume and session tracking"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-tool-resume.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `resume.ts`, sửa adapter và hook**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-*.test.ts tests/codex-adapter.test.ts tests/antigravity-adapter.test.ts` — Expected: PASS (latency p95 < 300 ms)
+- [x] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub_resume and session tracking"` — Expected: một commit
 
 ### Task 8: `hub_stats`, `hub_doctor`, `hub_purge`
 
