@@ -72,3 +72,13 @@ test("read reason carries path", () => {
   const r = decidePre("Read", { file_path: bigLog }, cwd)!;
   expect(r.reason).toContain(`${RUN_TOOL}({"path":${JSON.stringify(bigLog)}`);
 });
+
+test("fix round 1: replacement carries the whole original command", () => {
+  const r = decidePre("Bash", { command: "cd x && npm run build" }, cwd)!;
+  expect(r.reason).toContain(`"command":"cd x && npm run build"`);
+});
+
+test("fix round 1: informational flags let build tools run", () => {
+  for (const command of ["tsc --version", "bun test --help", "mvn -v", "gradle --version"]) expect([command, decidePre("Bash", { command }, cwd)]).toEqual([command, null]);
+  expect(decidePre("Bash", { command: "bun test" }, cwd)?.kind).toBe("build");
+});

@@ -14,6 +14,7 @@ const MAX_REASON_BYTES = 600;
 const SKIP_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "pdf", "ipynb"]);
 const SOURCE_EXT = new Set(["cs", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "go", "rs", "java", "kt", "swift", "sql", "css", "scss", "html", "vue", "svelte"]);
 const BUILD = /^(bun (test|run (test|build))|npm (test|run (test|build))|pnpm (test|build)|yarn (test|build)|npx tsc|bunx tsc|tsc|dotnet (build|test)|cargo (build|test)|go (test|build)|mvn|gradle)(\s|$)/;
+const INFO_FLAGS = new Set(["--version", "-v", "--help", "-h"]);
 const LIMITER_VERBS = new Set(["head", "tail", "grep", "wc", "rg"]);
 
 function reasonFor(why: string, args: Record<string, string>): string | null {
@@ -87,15 +88,15 @@ function hasNul(path: string): boolean {
   } catch { return true; } finally { if (fd >= 0) try { closeSync(fd); } catch {} }
 }
 
-function classify(segment: string, cwd: string): { kind: Kind; why: string; args: Record<string, string> } | null {
+function classify(segment: string, cwd: string, whole: string): { kind: Kind; why: string; args: Record<string, string> } | null {
   const w = words(segment);
   const verb = w[0] ?? "";
   const plain = w.join(" ");
-  if (verb === "curl" || verb === "wget") return { kind: "http", why: "Lệnh gọi mạng này có thể trả về nhiều dữ liệu.", args: { command: segment } };
+  if (verb === "curl" || verb === "wget") return { kind: "http", why: "Lệnh gọi mạng này có thể trả về nhiều dữ liệu.", args: { command: whole } };
   if ((plain.startsWith("bun -e") || plain.startsWith("node -e") || plain.startsWith("deno eval")) && segment.includes("fetch(")) {
-    return { kind: "http", why: "Lệnh gọi mạng này có thể trả về nhiều dữ liệu.", args: { command: segment } };
+    return { kind: "http", why: "Lệnh gọi mạng này có thể trả về nhiều dữ liệu.", args: { command: whole } };
   }
-  if (BUILD.test(plain)) return { kind: "build", why: "Lệnh build/test thường in rất nhiều dòng.", args: { command: segment } };
+  if (BUILD.test(plain) && !w.some((a) => INFO_FLAGS.has(a))) return { kind: "build", why: "Lệnh build/test thường in rất nhiều dòng.", args: { command: whole } };
   const rest = w.slice(1);
   let file: string | undefined;
   if (verb === "cat" || verb === "less" || verb === "more") {
@@ -106,7 +107,7 @@ function classify(segment: string, cwd: string): { kind: Kind; why: string; args
   }
   if (file) {
     const abs = bigFile(file, cwd);
-    if (abs) return { kind: "dump", why: "File này lớn hơn 16 KB, đổ cả file sẽ tràn ngữ cảnh.", args: { command: segment } };
+    if (abs) return { kind: "dump", why: "File này lớn hơn 16 KB, đổ cả file sẽ tràn ngữ cảnh.", args: { command: whole } };
   }
   return null;
 }
@@ -116,7 +117,7 @@ function decideBash(command: string, cwd: string): Decision {
   const parts = splitCommand(command);
   if (!parts) return null;
   for (let i = 0; i < parts.length; i++) {
-    const hit = classify(parts[i], cwd);
+    const hit = classify(parts[i], cwd, command);
     if (!hit) continue;
     if (redirectsToFile(parts[i]) || parts.slice(i + 1).some(limits)) return null;
     return decision(hit.kind, hit.why, hit.args);
