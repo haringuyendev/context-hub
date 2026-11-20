@@ -225,7 +225,7 @@ test("non-text content and over 5 MB are refused; HTML is stripped", async () =>
   - `rankHits(hits: StoreHit[], terms: string[]): StoreHit[]` — điểm = thứ tự gốc (mới trước) + ưu tiên đoạn chứa tên file/symbol lấy từ phần code hoặc nhắc trong `q`, và đoạn chứa `đường_dẫn:dòng` khớp file trong phần code
   - cursor là vị trí trong danh sách đã xếp (chuỗi số)
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("one query returns store hits and code items", async () => { /* fake hub returns symbol AddPrescription in src/rx.ts; store has two outputs mentioning it */ const r = JSON.parse(text(await call(b, "hub_find_output", { q: "AddPrescription" }))); expect(r.output.hits.length).toBeGreaterThan(0); expect(JSON.stringify(r.code.items)).toContain("src/rx.ts"); });
@@ -236,10 +236,10 @@ test("with id, no server call", async () => { await call(b, "hub_find_output", {
 test("reply ≤ 4096 bytes and cursor pages", async () => { /* 60 matching chunks */ });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-tool-find.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `find.ts`, `callHub` trong cầu nối**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-tool-find.test.ts tests/plugin-sandbox-tools.test.ts tests/plugin-bridge.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): unified hub_find_output"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-tool-find.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `find.ts`, `callHub` trong cầu nối**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-tool-find.test.ts tests/plugin-sandbox-tools.test.ts tests/plugin-bridge.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): unified hub_find_output"` — Expected: một commit
 
 ### Task 7: Sổ phiên và `hub_resume`
 
