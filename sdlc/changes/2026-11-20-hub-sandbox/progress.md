@@ -71,3 +71,4 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 - 2026-11-20: Hai chọn F2 "Cầu nối tự kiểm luật Bash"; spec R3 + quyền hub_run đã sửa (d1c4ded). Một implementer đang sửa F1, F2, F4, F5, F8 + bọc JSON.parse; F6, F7 won't fix. Sau đó re-review → Task 10 (cần Hai).
 - 2026-11-20: vòng sửa sau review (fc00bdc): F1, F4, F5 fixed, suite 1265/0. Re-review (Opus): F2 vẫn lách được (env prefix, wrapper, &, cwd do agent chọn). Cần Hai quyết hướng F2.
 - 2026-11-20: Hai chọn "Chỉ chạy loại lệnh hook chuyển" cho F2 (spec 393348a). Implementer đang làm; rủi ro: chặn quá chặt làm agent phải chạy Bash nhiều hơn.
+- 2026-11-20: dc7ffa6 (hub_run chỉ chạy loại lệnh hook chuyển, suite 1272/0); re-review còn hở (đoạn không hợp lệ phía sau, lệnh viết trong nháy, ghi file, path ngoài dự án) → vòng danh sách trắng chặt đang chạy. Rủi ro chấp nhận cần Hai xem: npm run/bun --preload chạy code trong dự án.
