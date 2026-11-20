@@ -185,7 +185,7 @@ test("both or neither of command/path is an error", async () => { await expect(r
 - Consumes: `recordUsage(db, u: UsageRecord)` từ `src/usage.ts`
 - Produces: `POST /api/usage` (bearer token như các route hook), thân `{ tool: "hub_run" | "hub_find_output" | "hook_deny" | "hook_replace"; served: number; source: number }`, trả `{ ok: true }`; trường khác bị bỏ qua, không ghi.
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("records sizes for the caller", async () => { const r = await post("/api/usage", { tool: "hub_run", served: 900, source: 120000 }, token); expect(r.status).toBe(200); expect(db.query("SELECT tool, served_bytes, source_bytes FROM usage").all()).toEqual([{ tool: "hub_run", served_bytes: 900, source_bytes: 120000 }]); });
@@ -194,10 +194,10 @@ test("extra fields such as text are never stored", async () => { await post("/ap
 test("needs a token", async () => expect((await post("/api/usage", { tool: "hub_run", served: 1, source: 1 })).status).toBe(401));
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/server-usage-route.test.ts` — Expected: FAIL (404)
-- [ ] **Step 3: Thêm route trong `src/api.ts`**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/server-usage-route.test.ts tests/server-*.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add src/api.ts tests/server-usage-route.test.ts && git commit -m "feat(server): usage sizes route"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/server-usage-route.test.ts` — Expected: FAIL (404)
+- [x] **Step 3: Thêm route trong `src/api.ts`**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/server-usage-route.test.ts tests/server-*.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add src/api.ts tests/server-usage-route.test.ts && git commit -m "feat(server): usage sizes route"` — Expected: một commit
 
 ### Task 6: Tool cục bộ trong cầu nối MCP
 
@@ -215,7 +215,7 @@ test("needs a token", async () => expect((await post("/api/usage", { tool: "hub_
 
 Cầu nối: `tools/call` có `params.name` thuộc `LOCAL_TOOLS` → xử lý tại chỗ (không gọi `ensureServer`); `tools/list` → chuyển tiếp rồi nối `LOCAL_TOOLS` vào `result.tools`; hub không tới được hoặc chưa cấu hình → `tools/list` trả riêng `LOCAL_TOOLS`, `initialize` trả `{ protocolVersion: <của request>, capabilities: { tools: {} }, serverInfo: { name: "context-hub", version: "0.3.0" } }`. Các method khác giữ như cũ. `cwd` = `process.cwd()` của cầu nối; `session` = `CLAUDE_SESSION_ID` nếu có, không thì một id ngẫu nhiên mỗi lần cầu nối khởi động. Mô tả `hub_run` (tiếng Việt, ngắn): dùng cho lệnh build/test, tải web, file log/dữ liệu lớn; output đầy đủ được cất, chỉ trả phần cần; ghi `intent` là điều cần tìm.
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("tools/list merges local tools with the hub's", async () => { const tools = await listTools(bridgeWithHub); expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["hub", "hub_run", "hub_find_output"])); });
@@ -227,10 +227,10 @@ test("usage sizes are posted, never text", async () => { await call(bridgeWithHu
 test("a refused secret path comes back as isError, not a crash", async () => { expect((await call(b, "hub_run", { path: ".env" })).result.isError).toBe(true); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-sandbox-tools.test.ts tests/plugin-bridge.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `plugin/core/local-tools.ts` và sửa `mcp-bridge.ts`**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-sandbox-tools.test.ts tests/plugin-bridge.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin/core/local-tools.ts plugin/bin/mcp-bridge.ts tests/plugin-sandbox-tools.test.ts tests/plugin-bridge.test.ts && git commit -m "feat(plugin): hub_run and hub_find_output in the bridge"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-sandbox-tools.test.ts tests/plugin-bridge.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `plugin/core/local-tools.ts` và sửa `mcp-bridge.ts`**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-sandbox-tools.test.ts tests/plugin-bridge.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin/core/local-tools.ts plugin/bin/mcp-bridge.ts tests/plugin-sandbox-tools.test.ts tests/plugin-bridge.test.ts && git commit -m "feat(plugin): hub_run and hub_find_output in the bridge"` — Expected: một commit
 
 ### Task 7: Quyết định chặn trước
 
