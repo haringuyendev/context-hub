@@ -132,3 +132,4 @@ links: {}
 ### 2026-11-20 — Hai + Claude
 - Review cuối toàn nhánh (Opus): merge sau khi sửa. F1 (bộ đo nhiễm phiên, ghi vào hub thật) sửa ở 2c77f2e bằng CTXHUB_SESSION_LOG=0 cho câu không seed; F2 bộ chặn từ chối rg --pre và redirect; F4 README. F3 (dọn bảng usage) để change sau. Re-review sạch. Full suite 1159 pass / 0 fail.
 - Còn lại: Task 18 và 43 trên máy Hai. Rủi ro: chưa đo index/độ trễ trên máy Hai với tài khoản thật.
+- 2026-11-20: Task 18 đo mốc đang chạy trên hub hiện tại (mã agent-memory-hub, theo lựa chọn của Hai), 5 câu × 3 cấu hình × 3 lần × 2 agent; kết quả ở ~/.ctxhub/bench/2026-11-20/baseline. Trước đó sửa bộ đo: --strict-mcp-config làm Claude mất tool của plugin hub (4d771d6, fae91aa).
