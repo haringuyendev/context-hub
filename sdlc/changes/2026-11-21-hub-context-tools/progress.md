@@ -36,3 +36,4 @@ Viết plan.md 11 task (Task 11 đo thật cần Hai). Hai duyệt, subagent-dri
 - 2026-11-21: Task 6 complete sau vòng sửa 1 (1f1646c). Task 7 đang sửa.
 - 2026-11-21: Task 7 complete sau vòng sửa 1 (8bd8710: dấu vân tay script, lật trang không lặp). Task 8 (stats/doctor/purge) chờ suite.
 - 2026-11-21: Task 8 complete (37290c8: hub_stats, hub_doctor, hub_purge; review sạch, 2 sửa nhỏ chuyển sang Task 9). Task 9 đang chạy.
+- 2026-11-21: Task 9 chờ suite; chưa commit/review.
