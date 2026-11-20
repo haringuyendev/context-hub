@@ -86,3 +86,23 @@ test("PreToolUse leaves a command under a Bash rule to Claude Code", async () =>
     if (prevMode === undefined) delete process.env.CTXHUB_SANDBOX; else process.env.CTXHUB_SANDBOX = prevMode;
   }
 });
+
+test("normalisation: extra spaces, a quoted first word and a single & do not hide a rule", () => {
+  userRules({ deny: ["Bash(git push:*)"] });
+  for (const c of ["git   push", '"git" push', "echo a & git push", "echo a &git push"]) expect([c, bashRuleFor(c, repo, home)]).toEqual([c, "deny"]);
+});
+
+test("projectDir decides which project settings apply, not cwd", () => {
+  writeFileSync(join(repo, ".claude", "settings.json"), JSON.stringify({ permissions: { deny: ["Bash(make:*)"] } }));
+  userRules({});
+  const outside = join(base, "elsewhere");
+  mkdirSync(join(outside, ".git"), { recursive: true });
+  expect(bashRuleFor("make all", outside, home)).toBeNull();
+  expect(bashRuleFor("make all", outside, home, repo)).toBe("deny");
+});
+
+test("runnable: only parseable build, http or dump commands without wrappers", async () => {
+  const { runnable } = await import("../plugin/core/sandbox-policy");
+  for (const c of ["bun test", "cd sub && npm run build", "bun test 2>&1 | tail -5", "curl -s https://a.b", "cat a.log"]) expect([c, runnable(c)]).toEqual([c, true]);
+  for (const c of ["echo hi", "FOO=1 bun test", "env bun test", "bash -c 'bun test'", "(bun test)", "bun test &", "bun test |& tee x", "echo $(bun test)", "bun test; sudo ls", "bun test 'unclosed"]) expect([c, runnable(c)]).toEqual([c, false]);
+});

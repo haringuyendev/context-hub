@@ -105,21 +105,24 @@ describe("bridge local tools", () => {
   });
 
   test("hub_run call is served locally and never reaches the hub", async () => {
-    const r = await call(withHub(), "hub_run", { command: "echo hi" });
-    expect(r.result.content[0].text).toContain("hi");
+    writeFileSync(join(work, "hi.txt"), "hello-local\n");
+    const r = await call(withHub(), "hub_run", { command: "cat hi.txt" });
+    expect(r.result.content[0].text).toContain("hello-local");
     expect(hubSaw("tools/call")).toBe(0);
   });
 
   test("hub_find_output finds what hub_run stored", async () => {
     const b = withHub();
-    await call(b, "hub_run", { command: "seq 1 40000; echo needle-77" });
+    writeFileSync(join(work, "big.txt"), "needle-77\n" + Array.from({ length: 40000 }, (_, i) => i + 1).join("\n"));
+    await call(b, "hub_run", { command: "cat big.txt" });
     const r = await call(b, "hub_find_output", { q: "needle-77" });
     expect(r.result.content[0].text).toContain("needle-77");
     expect(Buffer.byteLength(r.result.content[0].text)).toBeLessThanOrEqual(4096);
   });
 
   test("usage sizes are posted, never text", async () => {
-    await call(withHub(), "hub_run", { command: "seq 1 40000" });
+    writeFileSync(join(work, "big.txt"), Array.from({ length: 40000 }, (_, i) => i + 1).join("\n"));
+    await call(withHub(), "hub_run", { command: "cat big.txt" });
     for (let i = 0; i < 50 && usage.length === 0; i++) await Bun.sleep(50);
     expect(usage[0]).toEqual({ tool: "hub_run", served: expect.any(Number), source: expect.any(Number) });
     expect(Object.keys(usage[0]).sort()).toEqual(["served", "source", "tool"]);
@@ -131,13 +134,15 @@ describe("bridge local tools", () => {
     const r = await call(b, "hub_run", { path: ".env" });
     expect(r.result.isError).toBe(true);
     expect(r.result.content[0].text).toContain("secret");
-    expect((await call(b, "hub_run", { command: "echo ok" })).result.isError).toBeUndefined();
+    writeFileSync(join(work, "ok.txt"), "ok");
+    expect((await call(b, "hub_run", { command: "cat ok.txt" })).result.isError).toBeUndefined();
   });
 
   test("a store that cannot open gives isError, not a crash", async () => {
     writeFileSync(join(cfg, "sandbox"), "a file where the store directory should be");
     const b = withHub();
-    const r = await call(b, "hub_run", { command: "echo hi" });
+    writeFileSync(join(work, "hi.txt"), "hi");
+    const r = await call(b, "hub_run", { command: "cat hi.txt" });
     expect(r.result.isError).toBe(true);
     expect((await listTools(b)).length).toBeGreaterThan(0); // still alive
   });
@@ -149,7 +154,8 @@ describe("hub_run cwd and Bash rules", () => {
     mkdirSync(sub);
     writeFileSync(join(sub, "note.txt"), "marker-in-sub\n");
     const b = withHub();
-    const pwd = await call(b, "hub_run", { command: "pwd", cwd: sub });
+    writeFileSync(join(sub, "where.txt"), "w");
+    const pwd = await call(b, "hub_run", { command: "cat where.txt && pwd", cwd: sub });
     expect(pwd.result.content[0].text).toContain(realpathSync(sub));
     const file = await call(b, "hub_run", { path: "note.txt", cwd: sub });
     expect(file.result.content[0].text).toContain("marker-in-sub");
@@ -159,7 +165,7 @@ describe("hub_run cwd and Bash rules", () => {
     writeFileSync(join(work, "f.txt"), "x");
     const b = withHub();
     for (const cwd of [join(work, "nope"), join(work, "f.txt")]) {
-      const r = await call(b, "hub_run", { command: "pwd", cwd });
+      const r = await call(b, "hub_run", { command: "cat f.txt", cwd });
       expect(r.result.isError).toBe(true);
       expect(r.result.content[0].text).toContain("cwd");
     }
@@ -167,16 +173,63 @@ describe("hub_run cwd and Bash rules", () => {
 
   test("hub_run refuses a command under a deny or ask Bash rule and runs an unmatched one", async () => {
     mkdirSync(join(cfg, "home", ".claude"), { recursive: true });
-    writeFileSync(join(cfg, "home", ".claude", "settings.json"), JSON.stringify({ permissions: { deny: ["Bash(rm:*)"], ask: ["Bash(echo ask-me:*)"] } }));
+    writeFileSync(join(cfg, "home", ".claude", "settings.json"), JSON.stringify({ permissions: { deny: ["Bash(rm:*)"], ask: ["Bash(cat ask-me.txt)"] } }));
+    writeFileSync(join(work, "fine.txt"), "fine-to-run");
     const b = withHub();
-    const d = await call(b, "hub_run", { command: "echo x && rm -rf nothing" });
+    const d = await call(b, "hub_run", { command: "cat fine.txt && rm -rf nothing" });
     expect(d.result.isError).toBe(true);
     expect(d.result.content[0].text).toContain("từ chối");
-    const a = await call(b, "hub_run", { command: "echo ask-me now" });
+    const a = await call(b, "hub_run", { command: "cat ask-me.txt" });
     expect(a.result.isError).toBe(true);
-    expect(a.result.content[0].text).toContain("CTXHUB_RAW=1");
-    const ok = await call(b, "hub_run", { command: "echo fine-to-run" });
+    expect(a.result.content[0].text).toContain("Bash");
+    expect(a.result.content[0].text).not.toContain("CTXHUB_RAW");
+    const ok = await call(b, "hub_run", { command: "cat fine.txt" });
     expect(ok.result.isError).toBeUndefined();
     expect(ok.result.content[0].text).toContain("fine-to-run");
+  });
+
+  const BYPASSES = [
+    "FOO=1 git push", "CTXHUB_RAW=1 git push", "env git push", "command git push", "bash -c 'git push'", "sh -c \"git push\"",
+    "(git push)", "{ git push; }", "echo $(git push)", "echo `git push`", "echo & git push", "echo |& git push",
+    "bun test & git push", "eval git push", "exec git push", "xargs git push", "sudo git push", "nohup git push", "time git push",
+    "echo hi", "git status", "ls",
+  ];
+
+  test("every bypass of the Bash deny rule through hub_run is refused", async () => {
+    mkdirSync(join(work, ".claude"), { recursive: true });
+    writeFileSync(join(work, ".claude", "settings.json"), JSON.stringify({ permissions: { deny: ["Bash(git push:*)"] } }));
+    const b = withHub();
+    for (const command of BYPASSES) {
+      const r = await call(b, "hub_run", { command });
+      expect([command, r.result.isError]).toEqual([command, true]);
+    }
+  });
+
+  test("bun test and cd sub && npm run build still run (inside the project)", async () => {
+    mkdirSync(join(work, "sub"));
+    writeFileSync(join(work, "sub", "package.json"), JSON.stringify({ scripts: { build: "echo built-ok" } }));
+    const b = withHub();
+    const t = await call(b, "hub_run", { command: "bun test" });
+    expect(t.result.isError).toBeUndefined();
+    const r = await call(b, "hub_run", { command: "cd sub && npm run build" });
+    expect(r.result.isError).toBeUndefined();
+  });
+
+  test("a cwd outside the project dir is refused", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "ctxhub-outside-"));
+    try {
+      const r = await call(withHub(), "hub_run", { command: "bun test", cwd: outside });
+      expect(r.result.isError).toBe(true);
+      expect(r.result.content[0].text).toContain("cwd phải nằm trong thư mục dự án");
+    } finally { rmSync(outside, { recursive: true, force: true }); }
+  });
+
+  test("a project deny rule applies even when cwd is a nested folder with its own .git", async () => {
+    mkdirSync(join(work, ".claude"), { recursive: true });
+    writeFileSync(join(work, ".claude", "settings.json"), JSON.stringify({ permissions: { deny: ["Bash(bun test:*)"] } }));
+    mkdirSync(join(work, "nested", ".git"), { recursive: true });
+    const r = await call(withHub(), "hub_run", { command: "bun test", cwd: join(work, "nested") });
+    expect(r.result.isError).toBe(true);
+    expect(r.result.content[0].text).toContain("từ chối");
   });
 });

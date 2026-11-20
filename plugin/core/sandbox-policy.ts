@@ -28,8 +28,8 @@ function decision(kind: Kind, why: string, args: Record<string, string>, cwd: st
   return reason ? { kind, reason } : null;
 }
 
-/** Splits on && || ; | and newlines outside quotes. Returns null on unclosed quotes, heredocs or substitutions. */
-function splitCommand(command: string): string[] | null {
+/** The command with quoted text blanked out. Null on unclosed quotes, heredocs or substitutions. */
+function maskOf(command: string): string | null {
   let masked = "";
   let quote = "";
   for (let i = 0; i < command.length; i++) {
@@ -44,6 +44,13 @@ function splitCommand(command: string): string[] | null {
   }
   if (quote) return null;
   if (masked.includes("<<") || masked.includes("`") || masked.includes("$(")) return null;
+  return masked;
+}
+
+/** Splits on && || ; | and newlines outside quotes. Returns null on unclosed quotes, heredocs or substitutions. */
+function splitCommand(command: string): string[] | null {
+  const masked = maskOf(command);
+  if (masked === null) return null;
   const parts: string[] = [];
   let start = 0;
   const sep = /&&|\|\||;|\||\n/g;
@@ -144,6 +151,32 @@ function decideFetch(input: any, cwd: string): Decision {
   const snippet = `console.log(await (await fetch(${JSON.stringify(url)})).text())`;
   const command = `bun -e '${snippet.replace(/'/g, `'\\''`)}'`;
   return decision("fetch", "Trang web có thể rất dài.", { command }, cwd);
+}
+
+const WRAPPERS = new Set(["bash", "sh", "zsh", "env", "command", "eval", "exec", "xargs", "sudo", "nohup", "time"]);
+const DUMP_VERBS = new Set(["cat", "less", "more", "head", "tail"]);
+
+/**
+ * True only for a command hub_run may run itself: it parses cleanly, has no background `&`, `|&`, grouping, variable-assignment
+ * prefix or wrapper (bash, env, eval...), and at least one segment is a build/test, a web fetch or a file print.
+ */
+export function runnable(command: string): boolean {
+  try {
+    const masked = maskOf(command);
+    const parts = splitCommand(command);
+    if (masked === null || !parts || parts.length === 0) return false;
+    if (masked.includes("|&") || /[(){}]/.test(masked)) return false;
+    if (/&/.test(masked.replace(/&&|\d*>&\d*-?|&>>?|<&\d*-?/g, ""))) return false;
+    let useful = false;
+    for (const p of parts) {
+      const first = (p.match(/"[^"]*"|'[^']*'|\S+/) ?? [""])[0].replace(/^(["'])(.*)\1$/, "$2");
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(first)) return false;
+      if (WRAPPERS.has(first.split("/").pop() ?? "")) return false;
+      const kind = classify(p, process.cwd(), command)?.kind;
+      if (kind === "build" || kind === "http" || DUMP_VERBS.has(first)) useful = true;
+    }
+    return useful;
+  } catch { return false; }
 }
 
 export function decidePre(tool: string, input: any, cwd: string): Decision {

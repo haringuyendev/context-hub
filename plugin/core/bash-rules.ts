@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { rootOfDir } from "./repo.ts";
+import { realPath, rootOfDir } from "./repo.ts";
 
 export type BashRule = "deny" | "ask";
 
@@ -32,12 +32,17 @@ function matches(pattern: string, text: string): boolean {
   return new RegExp(`^${re}$`, "s").test(text);
 }
 
-/** "deny" or "ask" when a Bash rule in the user's or the repo's settings covers the command or one of its && || ; | segments (deny wins); else null. */
-export function bashRuleFor(command: string, cwd: string, home: string = homedir()): BashRule | null {
+const normalise = (s: string): string => s.trim().replace(/\s+/g, " ").replace(/^(["'])([^"']*)\1/, "$2");
+
+/**
+ * "deny" or "ask" when a Bash rule in the user's or the repo's settings covers the command or one of its && || ; | & segments (deny wins); else null.
+ * Project rules come from `projectDir` (the bridge's start directory) when given, otherwise from the repo around `cwd`.
+ */
+export function bashRuleFor(command: string, cwd: string, home: string = homedir(), projectDir?: string): BashRule | null {
   const files = [join(home, ".claude", "settings.json")];
-  const root = rootOfDir(cwd);
-  if (root) files.push(join(root, ".claude", "settings.json"), join(root, ".claude", "settings.local.json"));
-  const candidates = [command.trim(), ...command.split(/&&|\|\||;|\||\n/).map((s) => s.trim())].filter(Boolean);
+  const roots = projectDir ? [...new Set([realPath(projectDir), rootOfDir(projectDir)].filter((r): r is string => !!r))] : [rootOfDir(cwd)].filter((r): r is string => !!r);
+  for (const root of roots) files.push(join(root, ".claude", "settings.json"), join(root, ".claude", "settings.local.json"));
+  const candidates = [command, ...command.split(/&&|\|\||\|&|;|\||&|\n/)].map(normalise).filter(Boolean);
   for (const kind of ["deny", "ask"] as const) {
     for (const file of files) {
       for (const rule of rulesIn(file, kind)) {

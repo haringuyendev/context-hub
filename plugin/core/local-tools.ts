@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
+import { realPath } from "./repo.ts";
+import { runnable } from "./sandbox-policy.ts";
 import { bashRuleFor } from "./bash-rules.ts";
 import { readConfig, readToken } from "./config.ts";
 import { openStore, type OutputStore } from "./output-store.ts";
@@ -85,13 +87,16 @@ export async function callLocalTool(name: string, args: unknown, ctx: { cwd: str
     if (a.cwd !== undefined && a.cwd !== "") {
       const asked = str(a.cwd) !== undefined ? resolve(ctx.cwd, str(a.cwd)!) : "";
       try { if (!asked || !statSync(asked).isDirectory()) throw new Error("not a directory"); } catch { return fail("cwd không tồn tại hoặc không phải thư mục"); }
+      const project = realPath(ctx.cwd), real = realPath(asked);
+      if (real !== project && !real.startsWith(project.endsWith(sep) ? project : project + sep)) return fail("cwd phải nằm trong thư mục dự án");
       cwd = asked;
     }
     const command = str(a.command);
-    if (command) { // the user's Bash deny/ask rules still hold: hub_run is pre-approved, so it checks them itself and never runs such a command
-      const rule = bashRuleFor(command, cwd);
+    if (command) { // hub_run is pre-approved: it runs only the kinds the hook redirects, and the user's Bash deny/ask rules (read from the project dir) still hold
+      if (!runnable(command)) return fail("hub_run chỉ chạy lệnh build/test, tải web hoặc in file; lệnh này hãy chạy bằng Bash");
+      const rule = bashRuleFor(command, cwd, undefined, ctx.cwd);
       if (rule === "deny") return fail("từ chối: lệnh bị cấm bởi luật Bash trong settings");
-      if (rule === "ask") return fail("lệnh cần anh xác nhận: chạy bằng Bash (thêm tiền tố CTXHUB_RAW=1) để Claude Code hỏi");
+      if (rule === "ask") return fail("lệnh cần anh xác nhận: chạy bằng Bash để Claude Code hỏi anh");
     }
     try {
       const reply = await runInSandbox({ store: s, session: ctx.session, cwd, command, path: str(a.path), intent: str(a.intent) });

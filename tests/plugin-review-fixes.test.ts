@@ -21,7 +21,8 @@ afterEach(() => {
 });
 
 test("a reply over the limit after a stored run is an error that names the stored id and hub_find_output", async () => {
-  const r = await callLocalTool("hub_run", { command: "seq 1 5000" }, { cwd: base, session: "s", replyLimit: 10 } as any);
+  writeFileSync(join(base, "big.txt"), Array.from({ length: 5000 }, (_, i) => i + 1).join("\n"));
+  const r = await callLocalTool("hub_run", { command: "cat big.txt" }, { cwd: base, session: "s", replyLimit: 10 } as any);
   expect(r.isError).toBe(true);
   expect(r.content[0].text).toMatch(/hub_find_output\(\{"q":"…","id":"[0-9a-zA-Z-]+"\}\)/);
 });
