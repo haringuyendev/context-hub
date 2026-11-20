@@ -1,0 +1,153 @@
+// Pre-tool decision for the output sandbox: pure, fast (statSync + 512 bytes), and on any doubt returns null (let it run).
+import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { extname, isAbsolute, resolve } from "node:path";
+import { isRaw } from "./sandbox-config";
+
+export const READ_BLOCK_BYTES = 16_384;
+export const RUN_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_run";
+export const FIND_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_find_output";
+
+export type Kind = "fetch" | "http" | "build" | "read" | "dump";
+export type Decision = { reason: string; kind: Kind } | null;
+
+const MAX_REASON_BYTES = 600;
+const SKIP_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "pdf", "ipynb"]);
+const SOURCE_EXT = new Set(["cs", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "go", "rs", "java", "kt", "swift", "sql", "css", "scss", "html", "vue", "svelte"]);
+const BUILD = /^(bun (test|run (test|build))|npm (test|run (test|build))|pnpm (test|build)|yarn (test|build)|npx tsc|bunx tsc|tsc|dotnet (build|test)|cargo (build|test)|go (test|build)|mvn|gradle)(\s|$)/;
+const LIMITER_VERBS = new Set(["head", "tail", "grep", "wc", "rg"]);
+
+function reasonFor(why: string, args: Record<string, string>): string | null {
+  const reason = `${why}\nGọi thay: ${RUN_TOOL}(${JSON.stringify({ ...args, intent: "<điều cần tìm>" })})\nCần xem đầy đủ: thêm tiền tố CTXHUB_RAW=1`;
+  return Buffer.byteLength(reason) <= MAX_REASON_BYTES ? reason : null;
+}
+
+function decision(kind: Kind, why: string, args: Record<string, string>): Decision {
+  const reason = reasonFor(why, args);
+  return reason ? { kind, reason } : null;
+}
+
+/** Splits on && || ; | and newlines outside quotes. Returns null on unclosed quotes, heredocs or substitutions. */
+function splitCommand(command: string): string[] | null {
+  let masked = "";
+  let quote = "";
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote) {
+      if (c === quote) quote = "";
+      else if (c === "\\" && quote === '"') { masked += "  "; i++; continue; }
+      masked += " ";
+    } else if (c === "'" || c === '"') { quote = c; masked += c; }
+    else if (c === "\\") { masked += "  "; i++; }
+    else masked += c;
+  }
+  if (quote) return null;
+  if (masked.includes("<<") || masked.includes("`") || masked.includes("$(")) return null;
+  const parts: string[] = [];
+  let start = 0;
+  const sep = /&&|\|\||;|\||\n/g;
+  for (let m = sep.exec(masked); m; m = sep.exec(masked)) {
+    parts.push(command.slice(start, m.index));
+    start = m.index + m[0].length;
+  }
+  parts.push(command.slice(start));
+  return parts.map((p) => p.trim()).filter(Boolean);
+}
+
+function words(segment: string): string[] {
+  const out = segment.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+  const stripped = out.map((w) => w.replace(/^(["'])(.*)\1$/, "$2"));
+  while (stripped.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(stripped[0])) stripped.shift();
+  return stripped;
+}
+
+function redirectsToFile(segment: string): boolean {
+  const bare = segment.replace(/"[^"]*"|'[^']*'/g, " ");
+  return /(^|[^0-9&>])>>?\s*[^&\s]/.test(bare) || /[0-9]>>?\s*[^&\s]/.test(bare);
+}
+
+function limits(segment: string): boolean {
+  return LIMITER_VERBS.has(words(segment)[0] ?? "") || redirectsToFile(segment);
+}
+
+function bigFile(path: string, cwd: string): string | null {
+  try {
+    const abs = isAbsolute(path) ? path : resolve(cwd, path);
+    const st = statSync(abs);
+    return st.isFile() && st.size > READ_BLOCK_BYTES ? abs : null;
+  } catch { return null; }
+}
+
+function hasNul(path: string): boolean {
+  let fd = -1;
+  try {
+    fd = openSync(path, "r");
+    const buf = Buffer.alloc(512);
+    const n = readSync(fd, buf, 0, 512, 0);
+    return buf.subarray(0, n).includes(0);
+  } catch { return true; } finally { if (fd >= 0) try { closeSync(fd); } catch {} }
+}
+
+function classify(segment: string, cwd: string): { kind: Kind; why: string; args: Record<string, string> } | null {
+  const w = words(segment);
+  const verb = w[0] ?? "";
+  const plain = w.join(" ");
+  if (verb === "curl" || verb === "wget") return { kind: "http", why: "Lệnh gọi mạng này có thể trả về nhiều dữ liệu.", args: { command: segment } };
+  if ((plain.startsWith("bun -e") || plain.startsWith("node -e") || plain.startsWith("deno eval")) && segment.includes("fetch(")) {
+    return { kind: "http", why: "Lệnh gọi mạng này có thể trả về nhiều dữ liệu.", args: { command: segment } };
+  }
+  if (BUILD.test(plain)) return { kind: "build", why: "Lệnh build/test thường in rất nhiều dòng.", args: { command: segment } };
+  const rest = w.slice(1);
+  let file: string | undefined;
+  if (verb === "cat" || verb === "less" || verb === "more") {
+    const files = rest.filter((a) => !a.startsWith("-"));
+    if (files.length === 1) file = files[0];
+  } else if (verb === "head" || verb === "tail") {
+    if (rest.length === 1 && !rest[0].startsWith("-")) file = rest[0];
+  }
+  if (file) {
+    const abs = bigFile(file, cwd);
+    if (abs) return { kind: "dump", why: "File này lớn hơn 16 KB, đổ cả file sẽ tràn ngữ cảnh.", args: { command: segment } };
+  }
+  return null;
+}
+
+function decideBash(command: string, cwd: string): Decision {
+  if (isRaw(command)) return null;
+  const parts = splitCommand(command);
+  if (!parts) return null;
+  for (let i = 0; i < parts.length; i++) {
+    const hit = classify(parts[i], cwd);
+    if (!hit) continue;
+    if (redirectsToFile(parts[i]) || parts.slice(i + 1).some(limits)) return null;
+    return decision(hit.kind, hit.why, hit.args);
+  }
+  return null;
+}
+
+function decideRead(input: any, cwd: string): Decision {
+  const file = input?.file_path;
+  if (typeof file !== "string" || !file) return null;
+  if (input.offset != null || input.limit != null) return null;
+  const ext = extname(file).slice(1).toLowerCase();
+  if (SKIP_EXT.has(ext) || SOURCE_EXT.has(ext)) return null;
+  const abs = bigFile(file, cwd);
+  if (!abs || hasNul(abs)) return null;
+  return decision("read", "File này lớn hơn 16 KB, đọc cả file sẽ tràn ngữ cảnh.", { path: abs });
+}
+
+function decideFetch(input: any): Decision {
+  const url = input?.url;
+  if (typeof url !== "string" || !url) return null;
+  const snippet = `console.log(await (await fetch(${JSON.stringify(url)})).text())`;
+  const command = `bun -e '${snippet.replace(/'/g, `'\\''`)}'`;
+  return decision("fetch", "Trang web có thể rất dài.", { command });
+}
+
+export function decidePre(tool: string, input: any, cwd: string): Decision {
+  try {
+    if (tool === "WebFetch") return decideFetch(input);
+    if (tool === "Bash") return typeof input?.command === "string" ? decideBash(input.command, cwd) : null;
+    if (tool === "Read") return decideRead(input, cwd);
+    return null;
+  } catch { return null; }
+}
