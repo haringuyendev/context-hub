@@ -1,5 +1,5 @@
 # Intent: Hộp cách ly output trong Context Hub (thay context-mode)
-Author: Hai (chủ repo). Status: draft. Source: idea.
+Author: Hai (chủ repo). Status: accepted (Hai, 2026-11-20). Source: idea.
 
 ## Problem
 - Lời anh Hai (2026-11-20): "Sao cái này không tích hợp luôn vào context-hub đi em nhỉ?" (về việc giữ output lớn ngoài ngữ cảnh: log dài, output test, file JSON lớn).
@@ -10,6 +10,7 @@ Author: Hai (chủ repo). Status: draft. Source: idea.
 - Context Hub tự làm được việc của context-mode: lệnh hay đọc file ra output lớn được chạy trong hộp cách ly, toàn bộ output cất vào kho cục bộ, agent chỉ nhận phần cần, và tìm lại được phần còn lại sau mà không chạy lại.
 - Anh Hai tắt được context-mode mà không tốn ngữ cảnh hơn.
 - Lần này chỉ làm cho Claude Code (anh Hai, 2026-11-20: "Làm cho Claude code trước thôi!"). Codex và Antigravity để change sau.
+- Nơi cất (anh Hai, 2026-11-20: "Kho output nếu cần thiết thì đặt trên máy dev, cái nào không cần thiết thì mới đặt ở server"): output gốc và chỉ mục tìm lại nằm trên máy dev, tự dọn theo phiên hoặc sau vài ngày; output thô không bao giờ lên server. Server chỉ nhận số đo (kích thước gốc và kích thước agent nhận, vào bảng usage) và kết luận ngắn đã che secret qua sổ phiên. Hệ quả chấp nhận: máy hay agent khác không tra lại output thô; dùng lại lâu dài vẫn qua sổ phiên, ghi chú, tri thức.
 - Hook chặn lệnh như context-mode (anh Hai chọn 2026-11-20: "Chặn như context-mode"): lệnh shell hay đọc file có thể ra output lớn bị chặn và chỉ sang tool cách ly.
 
 Giả định của Claude (chưa phải lời anh Hai):
@@ -34,6 +35,5 @@ Giả định của Claude (chưa phải lời anh Hai):
 - Tool chạy lệnh tách khỏi `hub` (để `hub` vẫn chỉ đọc).
 
 ## Open questions
-- Kho output nằm ở máy dev (cục bộ) hay gửi lên server hub?
 - Chặn những lệnh nào: mọi Bash/Read/Grep có thể ra output lớn, hay theo ngưỡng kích thước?
 - Có cần công tắc tắt chặn theo repo hoặc theo phiên không?
