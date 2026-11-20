@@ -4,13 +4,26 @@
  * ask the agent to write a note for BAs (templates/summary.md) and submit it with hub_submit.
  * `<workdir>/last-note` holds the commit of the last note; the first run only records HEAD.
  * Silent (exit 0, no output) outside a git repo, without ctxhub.json, and on any error.
- * Self-contained: the installed plugin may not ship engine/ or src/.
+ * For every repo the session touched (at most five per stop) it also submits the pending work note and, at most every
+ * 30 minutes per repo, asks for a new one (core/events/stop.ts); all asks go into one block.
+ * With `stop_hook_active` (or what the adapter's `stopContinued` says) it only submits the pending notes.
+ * Imports only from plugin/; the engine's secret scan is loaded through install_dir.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { ADAPTERS, type AgentAdapter } from "../core/adapters.ts";
+import { recordSignals } from "../core/events/record.ts";
+import { stopWork, workNoteAskFor, type DueNote } from "../core/events/stop.ts";
+import { NO_SESSION } from "../core/events/session-start.ts";
+import { folderRoot } from "../core/repo.ts";
 
+/** `--agent <id>` picks the adapter; without it this is the Claude Code registration (hooks.json, `Stop`). */
+const agentArg = process.argv.indexOf("--agent");
+const ADAPTER: AgentAdapter | undefined = agentArg < 0 ? ADAPTERS["claude-code"] : ADAPTERS[process.argv[agentArg + 1] ?? ""];
 const TEMPLATE = resolve(import.meta.dir, "..", "templates", "summary.md");
-const COMMIT = /^[0-9a-f]{40}$/;
+/** Whole-run budget: the hub is down or slow, the hook still ends before the 2 seconds R17 allows. */
+const BUDGET_MS = 1700;
+const COMMIT =/^[0-9a-f]{40}$/;
 const NOTE_RULE =
   "Chỉ dựa trên commit/diff và việc đã làm; không trích nguyên văn hội thoại; không chép token, mật khẩu hay dữ liệu bệnh nhân.";
 
@@ -30,10 +43,10 @@ async function repoName(root: string, cfgRepo: unknown): Promise<string> {
   return typeof cfgRepo === "string" && cfgRepo ? cfgRepo : basename(root);
 }
 
-async function main(): Promise<string | undefined> {
-  const input = JSON.parse((await Bun.stdin.text()) || "{}");
-  if (input.stop_hook_active === true) return;
-  const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
+
+/** The ask for a session-note for BAs when the repo has commits newer than the last one. */
+async function baNoteReason(cwd: string): Promise<string | undefined> {
+  if (folderRoot(cwd)) return; // a folder has no commits and no git to ask
   const root = await git(cwd, ["rev-parse", "--show-toplevel"]);
   if (!root || !existsSync(join(root, "ctxhub.json"))) return;
   const cfg = JSON.parse(readFileSync(join(root, "ctxhub.json"), "utf8"));
@@ -70,12 +83,42 @@ async function main(): Promise<string | undefined> {
     `3. Chỉ sau khi đã gọi hub_submit (kể cả khi lỗi), ghi last-note: echo ${head} > ${shq(lastNote)}`,
     "4. Nếu nộp thất bại, báo cho người dùng lý do thất bại.",
   ].join("\n");
-  return JSON.stringify({ decision: "block", reason });
+  return reason;
 }
 
+type Outcome = { out?: string; flush: () => Promise<void> };
+const NOTHING_TO_SEND = async () => {};
+
+/**
+ * One block for both asks; with `stop_hook_active` the hook only queues the pending notes and lets the agent stop.
+ * The queued notes are sent after the block is decided (`flush`), so a slow hub never costs the ask.
+ */
+async function main(): Promise<Outcome> {
+  if (!ADAPTER) return { flush: NOTHING_TO_SEND }; // an agent this plugin does not know: stay silent
+  const input = JSON.parse((await Bun.stdin.text()) || "{}");
+  const cwd = typeof input.cwd === "string" ? input.cwd : ADAPTER.cwd(input) || process.cwd();
+  const active = ADAPTER.stopContinued ? ADAPTER.stopContinued(input) : input.stop_hook_active === true;
+  await recordSignals(ADAPTER, input, true).catch(() => {}); // the answer's last paragraph, before the ask below
+  let work: { due: DueNote[]; flush: () => Promise<void> } = { due: [], flush: NOTHING_TO_SEND };
+  try {
+    const sessionId = ADAPTER.sessionId(input) || NO_SESSION;
+    work = await stopWork(cwd, sessionId, active, new Date(), ADAPTER.id);
+  } catch { /* the BA note below does not depend on the work note */ }
+  if (active) return { flush: work.flush };
+  const ba = await baNoteReason(cwd);
+  // no await from here on: the repos named in the ask are marked only when the block is printed
+  const reasons = [workNoteAskFor(work.due, new Date()), ba].filter((r): r is string => !!r);
+  return { out: reasons.length ? ADAPTER.block(reasons.join("\n\n")) : undefined, flush: work.flush };
+}
+
+const started = Date.now();
+const budgetLeft = <T>(p: Promise<T>, fallback: T): Promise<T> =>
+  Promise.race([p, new Promise<T>((r) => setTimeout(() => r(fallback), Math.max(0, BUDGET_MS - (Date.now() - started))))]);
+
 try {
-  const out = await main();
+  const { out, flush } = await budgetLeft(main(), { flush: NOTHING_TO_SEND });
   if (out) console.log(out);
+  await budgetLeft(flush().catch(() => {}), undefined); // what is not sent stays queued in the outbox
 } catch {
   // a hook must never break the session
 }

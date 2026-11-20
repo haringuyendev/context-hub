@@ -111,3 +111,54 @@ test("source over 512KB yields too_large", () => {
   expect(r.symbols).toEqual([]);
   expect(r.warning).toEqual({ file: "Big.cs", reason: "too_large" });
 });
+
+test("with receivers on, raw calls carry the receiver and its type from fields, parameters and locals", () => {
+  const { rawCalls } = parseCSharp(CONTROLLER, read(CONTROLLER), { receivers: true });
+  const send = rawCalls.find((c) => c.callee === "Send" && c.loc.line === 21)!;
+  expect(send.receiver).toBe("_mediator");
+  expect(send.receiverType).toBe("IMediator");
+  const created = rawCalls.find((c) => c.callee === "M02F00720Commands.CUPrescription")!;
+  expect(created.receiver).toBeUndefined();
+
+  const save = parseCSharp(COMMANDS, read(COMMANDS), { receivers: true }).rawCalls.find((c) => c.callee === "Save")!;
+  expect(save).toMatchObject({ receiver: "_service", receiverType: "IM02F00720Service" });
+
+  const src = [
+    "class A {",
+    "  void Run(Repo repo, List<Item> items) {",
+    "    repo.Save();",
+    "    var h = new Helper();",
+    "    h.Go();",
+    "    Store s = Make();",
+    "    s.Put();",
+    "    this.Local();",
+    "    Util.Format();",
+    "    items.Add(null);",
+    "  }",
+    "}",
+  ].join("\n");
+  const calls = parseCSharp("a.cs", src, { receivers: true }).rawCalls.map((c) => [c.callee, c.receiver, c.receiverType]);
+  expect(calls).toEqual([
+    ["Save", "repo", "Repo"],
+    ["Helper", undefined, undefined],
+    ["Go", "h", "Helper"],
+    ["Make", undefined, undefined],
+    ["Put", "s", "Store"],
+    ["Local", "this", undefined],
+    ["Format", "Util", undefined],
+    ["Add", "items", "List"],
+  ]);
+});
+
+test("without the receivers option raw calls keep their old shape", () => {
+  for (const c of parseCSharp(CONTROLLER, read(CONTROLLER)).rawCalls) expect(Object.keys(c).sort()).toEqual(["callee", "from", "loc"]);
+});
+
+test("with receivers on, a null-conditional call keeps its callee and receiver", () => {
+  const src = "class A { void R(Repo a) { a?.Foo(); a?.B.Go(); } }";
+  const calls = parseCSharp("a.cs", src, { receivers: true }).rawCalls.map((c) => [c.callee, c.receiver, c.receiverType]);
+  expect(calls).toEqual([
+    ["Foo", "a", "Repo"],
+    ["Go", "a.B", undefined],
+  ]);
+});

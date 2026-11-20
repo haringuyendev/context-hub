@@ -1,0 +1,30 @@
+# Temporary CODEX_HOME/config.toml for runs against the local fake provider.
+# Replace __PORT__ with the port written by fake-provider.ts and __PROBE_DIR__ with the probe directory.
+# Append [hooks.state."<key>"] trusted_hash entries from `hooks/list` (see app-rpc.ts + config/batchWrite).
+model = "gpt-6.1-sol"
+model_provider = "fake"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+web_search = "disabled"
+check_for_update_on_startup = false
+
+[analytics]
+enabled = false
+
+[features]
+plugins = false
+apps = false
+browser_use = false
+computer_use = false
+
+[model_providers.fake]
+name = "fake"
+base_url = "http://127.0.0.1:__PORT__/v1"
+requires_openai_auth = false
+supports_websockets = false
+request_max_retries = 0
+stream_max_retries = 0
+
+[mcp_servers.hubprobe]
+command = "bun"
+args = ["__PROBE_DIR__/echo-mcp.ts"]

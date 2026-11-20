@@ -1,9 +1,17 @@
 #!/usr/bin/env bun
-import { join } from "node:path";
+import { userInfo } from "node:os";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { configDir, tokenFile } from "../engine/submit.ts";
 import { openDb } from "./db";
+import { backup, initLocal, restore } from "./local";
+import { listRepos } from "./repos";
 import { deleteSubmission } from "./submissions";
-import { createUser, revokeUser, type Role } from "./auth";
+import { createUser, revokeUser, type AuthUser, type Role } from "./auth";
+import { scrubToolLog } from "./toollog";
+import { acceptCandidate, listCandidates, rejectCandidate, type CandidateState } from "./candidates";
+import { usageStats } from "./usage";
+import { KNOWLEDGE_KINDS, type KnowledgeKind } from "./knowledge";
 
 const USAGE = `hub-admin
   user add <name> --role ba|dev|admin
@@ -11,7 +19,16 @@ const USAGE = `hub-admin
   user list
   submission list <project-slug>
   submission delete <id>
-  project add <slug> <name> --default-branch <b>`;
+  project add <slug> <name> --default-branch <b>
+  repo list
+  candidate list <project-slug> [--state pending|accepted|rejected]
+  candidate accept <id> --project <slug> --as <user> --kind decision|convention|fact|guide --title <t>
+  candidate reject <id> --project <slug> --as <user>
+  log scrub [--dry-run]
+  stats [--days N]
+  init [--owner <name>] [--port <n>]
+  backup <file>
+  restore <file> [--owner <name>] [--port <n>]`;
 
 function fail(msg: string): never {
   console.error(msg);
@@ -21,11 +38,51 @@ function fail(msg: string): never {
 const { positionals, values } = parseArgs({
   args: Bun.argv.slice(2),
   allowPositionals: true,
-  options: { role: { type: "string" }, "default-branch": { type: "string" } },
+  options: { days: { type: "string" }, role: { type: "string" }, "default-branch": { type: "string" }, owner: { type: "string" }, port: { type: "string" }, kind: { type: "string" }, project: { type: "string" }, as: { type: "string" }, title: { type: "string" }, state: { type: "string" }, "dry-run": { type: "boolean" } },
 });
 
 const [group, action, ...rest] = positionals;
-const db = openDb(join(process.env.CTXHUB_DATA ?? "./data", "hub.sqlite"));
+const dataDir = process.env.CTXHUB_DATA ?? "./data";
+const installDir = join(import.meta.dir, "..");
+
+function portOption(): number | undefined {
+  if (values.port === undefined) return undefined;
+  const port = Number(values.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) fail("--port phải là số nguyên từ 1 đến 65535");
+  return port;
+}
+
+/** `init`, `backup` and `restore` manage the data directory itself, so they run before any db is opened. */
+async function runLocal(): Promise<void> {
+  if (group === "init" && positionals.length === 1) {
+    const owner = values.owner ?? userInfo().username;
+    const port = portOption();
+    initLocal({ dataDir, owner, port, installDir });
+    console.log(`đã khởi tạo hub trong ${resolve(dataDir)}, admin ${owner}`);
+    console.log(`token của ${owner} ghi vào ${tokenFile()} (quyền 0600); cấu hình ở ${join(configDir(), "config.json")}`);
+    console.log(`chạy server: HOST=127.0.0.1 PORT=${port ?? 7777} CTXHUB_DATA=${resolve(dataDir)} bun ${join(installDir, "src", "server.ts")}`);
+  } else if (group === "backup" && positionals.length === 2) {
+    await backup(dataDir, action!);
+    console.log(`đã sao lưu ${resolve(dataDir)} vào ${resolve(action!)} (quyền 0600)`);
+  } else if (group === "restore" && positionals.length === 2) {
+    const { owner } = await restore(action!, { dataDir, owner: values.owner, port: portOption(), installDir });
+    console.log(`đã khôi phục vào ${resolve(dataDir)}; token mới của ${owner} ghi vào ${tokenFile()} (quyền 0600)`);
+    console.log("token cũ không còn dùng được; token, .ctxhub/ của từng repo và hook git không nằm trong file sao lưu");
+  } else {
+    fail(USAGE);
+  }
+}
+
+if (group === "init" || group === "backup" || group === "restore") {
+  try {
+    await runLocal();
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+  }
+  process.exit(0);
+}
+
+const db = openDb(join(dataDir, "hub.sqlite"));
 
 try {
   if (group === "user" && action === "add" && rest.length === 1) {
@@ -60,6 +117,51 @@ try {
     const r = deleteSubmission(db, process.env.CTXHUB_DATA ?? "./data", id);
     console.log(`deleted submission ${id} (${r.kind}, project ${r.project})`);
     if (r.clearedRepoState) console.log(`repo state cleared for ${row!.repo}@${row!.branch}; the next submission is treated as first`);
+  } else if (group === "candidate" && action === "list" && rest.length === 1) {
+    const project = db.query("SELECT id FROM projects WHERE slug = ?").get(rest[0]) as { id: number } | null;
+    if (!project) fail(`project ${rest[0]} không tồn tại`);
+    const state = values.state;
+    if (state !== undefined && state !== "pending" && state !== "accepted" && state !== "rejected") fail("--state phải là pending, accepted hoặc rejected");
+    for (const c of listCandidates(db, project.id, state as CandidateState | undefined)) {
+      console.log([c.id, c.state, c.repo, c.session_id, c.text.replace(/\s+/g, " ").slice(0, 120)].join("\t"));
+    }
+  } else if (group === "candidate" && (action === "accept" || action === "reject") && rest.length === 1) {
+    if (!/^\d+$/.test(rest[0])) fail("id phải là số nguyên");
+    const projectSlug = values.project;
+    if (!projectSlug) fail("thiếu --project <slug>");
+    if (!db.query("SELECT 1 FROM projects WHERE slug = ?").get(projectSlug)) fail(`project ${projectSlug} không tồn tại`);
+    const asName = values.as;
+    if (!asName) fail("thiếu --as <user> (admin hoặc dev đang duyệt)");
+    const actor = db.query("SELECT id, name, role FROM users WHERE name = ? AND role IN ('admin', 'dev') AND revoked_at IS NULL").get(asName) as AuthUser | null;
+    if (!actor) fail(`--as ${asName}: không phải admin hoặc dev còn hiệu lực`);
+    if (action === "reject") {
+      rejectCandidate(db, actor, projectSlug, Number(rest[0]));
+      console.log(`ứng viên ${rest[0]} đã bị từ chối bởi ${actor.name}`);
+    } else {
+      const kind = values.kind;
+      if (!kind || !(KNOWLEDGE_KINDS as readonly string[]).includes(kind)) fail("--kind phải là decision, convention, fact hoặc guide");
+      if (!values.title) fail("thiếu --title <t>");
+      const key = acceptCandidate(db, dataDir, actor, projectSlug, Number(rest[0]), kind as KnowledgeKind, values.title, { agent: "admin-cli" });
+      console.log(`ứng viên ${rest[0]} thành mục tri thức ${key} (duyệt bởi ${actor.name})`);
+    }
+  } else if (group === "repo" && action === "list" && rest.length === 0) {
+    for (const r of listRepos(db)) console.log([r.project, r.repo, r.origin, r.conventions, r.default_branch].join("\t"));
+  } else if (group === "log" && action === "scrub" && rest.length === 0) {
+    const dryRun = values["dry-run"] === true;
+    const r = scrubToolLog(db, { dryRun });
+    console.log(`đã xem ${r.examined} dòng tool_log`);
+    console.log(dryRun ? `sẽ viết lại ${r.rewritten} dòng (--dry-run: chưa ghi gì)` : `đã viết lại ${r.rewritten} dòng`);
+  } else if (group === "stats" && action === undefined) {
+    const days = values.days === undefined ? 30 : Number(values.days);
+    if (!Number.isInteger(days) || days < 1) fail("--days phải là số nguyên dương");
+    const s = usageStats(db, days);
+    console.log(`${days} ngày gần nhất`);
+    console.log(`calls\t${s.calls}`);
+    console.log(`served\t${s.served} byte`);
+    console.log(`source\t${s.source} byte`);
+    console.log(`saved_ratio\t${(s.saved_ratio * 100).toFixed(1)}%`);
+    console.log(`reuse\t${s.reuse}`);
+    for (const [tool, n] of Object.entries(s.by_tool)) console.log(`tool ${tool}\t${n}`);
   } else if (group === "project" && action === "add" && rest.length === 2) {
     const branch = values["default-branch"];
     if (!branch) fail("thiếu --default-branch <b>");

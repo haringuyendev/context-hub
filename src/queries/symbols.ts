@@ -4,6 +4,7 @@ import {
   at, CONFIG, codeScope, empty, IN_JSON, isEmpty, opt, rowsOf, toSymbol,
   type Empty, type Item, type RepoState, type Row, type Scope, type Source, type SymbolInfo,
 } from "./common.ts";
+import { notesForSymbol, type NoteView } from "./memory.ts";
 
 const inContainer = (row: Row, owner: string) => row.container === owner || (row.container ?? "").endsWith(`.${owner}`);
 
@@ -29,7 +30,9 @@ function linked(db: Database, state: RepoState, symId: string, dir: "callers" | 
 const featureOf = (row: Row): string | undefined => row.feature ?? featureOfPath(row.loc_file, CONFIG).feature;
 const symKey = (row: Row) => `${row.repo_state_key}|${row.sym_id}`;
 
-export type SymbolAnswer = { symbol: SymbolInfo; callers: SymbolInfo[]; callees: SymbolInfo[]; feature?: string; source: Source };
+export type SymbolAnswer = {
+  symbol: SymbolInfo; callers: SymbolInfo[]; callees: SymbolInfo[]; notes: NoteView[]; feature?: string; source: Source;
+};
 export type Ambiguous = { candidates: SymbolInfo[]; reason: "ambiguous" };
 
 /** One symbol with its callers and callees; several matches return candidates instead. */
@@ -45,6 +48,7 @@ export function getSymbol(db: Database, project: string, name: string, branch?: 
     symbol,
     callers: linked(db, state, row.sym_id, "callers").map((r) => toSymbol(r, state)),
     callees: linked(db, state, row.sym_id, "callees").map((r) => toSymbol(r, state)),
+    notes: notesForSymbol(db, scope.project, state.repo, state.branch, row.name, row.container ? `${row.container}.${row.name}` : row.name),
     feature: featureOf(row),
     source: symbol.source,
   };

@@ -301,6 +301,34 @@ Lệnh này thay đổi:
 
 Sau đó chạy `run --full` và `submit` một lần, như bước 3. Khi tạo project trên server thật, nên đặt `--default-branch stable/main` cho khớp với his-server.
 
+## d2. Hub trên máy mình: ghi danh, sao lưu, khôi phục
+
+Thay cho `setup` từng repo (mục d) khi hub chạy ngay trên máy. Quy ước: `<ctxhub>` là checkout context_hub, `<repos>` là thư mục chứa nhiều repo, `<file>` là file sao lưu `.tar.gz`. Thử thì đặt `CTXHUB_CONFIG_DIR`, `CTXHUB_DATA` vào thư mục tạm để không đụng `~/.config/ctxhub`.
+
+```bash
+# 1. Cài lần đầu
+cd <ctxhub> && bun install
+bun src/admin.ts init --owner hai --port 7777     # db + admin + config.json + token (0600, không in ra màn hình)
+HOST=127.0.0.1 PORT=7777 bun src/server.ts        # terminal khác, để chạy
+bun engine/cli.ts enroll --project his --all <repos> --git-hooks
+#   -> một dòng mỗi repo; mã thoát 1 nếu có repo lỗi (chưa có commit, không phải repo git)
+#   repo không có remote được ghi danh theo đường dẫn tuyệt đối (tên mặc định là tên thư mục, đổi bằng --name)
+bun engine/cli.ts enroll --project his --repo <đường dẫn mới> --name <tên cũ> --move   # sau khi dời thư mục, thêm/bỏ remote hay đổi remote: gắn trí nhớ cũ vào định danh hiện tại
+bun src/admin.ts repo list
+
+# 2. Sao lưu, server vẫn chạy
+bun src/admin.ts backup <file>                    # quyền 0600; không đặt trong CTXHUB_DATA
+
+# 3. Máy mới: cài plugin, khôi phục, clone repo
+git clone <context_hub> && cd context_hub && bun install
+bun src/admin.ts restore <file>                   # CTXHUB_DATA trống; in đường dẫn file token mới
+git clone <repo>                                  # plugin nhận ra repo qua origin đã ghi danh trong hub
+# Repo không có remote nhận diện bằng đường dẫn, chỉ đúng trên một máy và một vị trí: sau khi khôi phục
+# trên máy mới, chạy enroll --repo <đường dẫn mới> --name <tên cũ> --move cho từng repo loại này.
+```
+
+File sao lưu chứa `hub.sqlite` (bản `VACUUM INTO`, nhất quán dù server đang ghi) và `submissions/`. **Không nằm trong file**: token (hub chỉ lưu hash, `restore` cấp token mới và token cũ hết hiệu lực), `.ctxhub/` của từng repo (index, cache, `repo.json`; tạo lại khi dùng), hook git (cài lại bằng `enroll --git-hooks`), `config.json` (do `restore` ghi lại) và chính các checkout. `restore` từ chối thư mục dữ liệu không trống và không ghi gì; file sao lưu hỏng hoặc bị cắt cũng không để lại gì.
+
 ## e. Giới hạn và điểm bất thường đã thấy
 
 1. **Chỉ 6/79 mã chức năng có tên**, đều ở SAM (`SAMF00010`…`SAMF00070`), và tên là tên hàm (`GetListFunction`, `GetListRole`…), không phải tên nghiệp vụ. Tên nghiệp vụ chỉ có trong tài liệu danh mục (#3), nhưng `hub_features query:"chỉ định thuốc"` vẫn trả `no_match`, vì tài liệu nộp lên không bổ sung tên cho tính năng. BA phải đi vòng qua `hub_search`.
@@ -316,3 +344,119 @@ Sau đó chạy `run --full` và `submit` một lần, như bước 3. Khi tạo
 11. **Nguồn của endpoint** bắt đầu từ dòng attribute (ví dụ `M02F00720Controller.cs:97` là `[Produces(...)]`), không phải dòng khai báo hàm.
 
 Đối chiếu với bản clone, những kết quả sau là đúng: không có file `M02F00720Service.cs` (chỉ có `M02F00720Commands`); không có `DrugInteraction` trong file `.cs` nào; route `PreviewTreatmentProcess` đúng là của hàm `PreviewSignClinicalRequest` (`M02F00700Controller.cs:308-309`); `CUDrugUtilizationAnalysis` ở dòng 34.
+
+## f. Codex
+
+**Đo với provider model giả cục bộ** (`scripts/hook-probe/codex/fake-provider.ts`), Codex CLI 0.169.0, `codex exec` (không phải TUI), ngày 2026-11-17. Không đăng nhập, không dùng `~/.codex`, `~/.config/ctxhub`, `~/.ctxhub` thật. Mọi lệnh `codex` chạy trong `sandbox-exec -f scripts/hook-probe/codex/no-external-network.sb` (chặn mọi kết nối ra ngoài trừ loopback); nhật ký provider giả chỉ có `POST /v1/responses`. `<E>` là thư mục tạm, `<ctxhub>` là checkout này, `<SB>` là file sandbox trên.
+
+```bash
+# hub tạm trên cổng trống (không phải 7777), repo git tạm ghi danh theo đường dẫn
+export CTXHUB_CONFIG_DIR=<E>/cfg CTXHUB_DATA=<E>/data
+bun src/admin.ts init --owner <tên> --port 47391
+HOST=127.0.0.1 PORT=47391 bun src/server.ts &               # chạy nền tới cuối
+bun engine/cli.ts enroll --project demo --repo <E>/repo     # -> demo/repo (mới, generic)
+# một ghi chú như Claude Code nộp: POST /api/note với agent "claude-code", doing "CLAUDE-E2E-NOTE: ..." -> 200
+
+# provider giả + CODEX_HOME tạm (config.toml: model_provider = "fake", approval_policy = "never")
+CODEX_HOME=<E>/ch bun scripts/hook-probe/codex/fake-provider.ts <E>/fp scripts/hook-probe/codex/scenarios/e2e-note.json &
+CODEX_HOME=<E>/ch sandbox-exec -f <SB> bun codex/install.ts install    # hai lần
+#   -> Đã cài Context Hub cho Codex vào <E>/ch: 6 hook (6 đã tin cậy), MCP "ctxhub", skill "ctxhub".
+#   lần hai: config.toml và hooks.json giống từng byte lần một
+
+# phiên A (kịch bản e2e-note.json: apply_patch sửa notes.txt, dừng, viết file ghi chú qua shell, dừng)
+cd <E>/repo && CODEX_HOME=<E>/ch sandbox-exec -f <SB> codex exec --json "sửa notes.txt" < /dev/null
+# phiên B (e2e-auto.json: tool MCP hub_state, apply_patch <<EOF qua shell, apply_patch hai file, dừng, không viết ghi chú)
+cd <E>/repo && CODEX_HOME=<E>/ch sandbox-exec -f <SB> codex exec --json "tiếp tục" < /dev/null
+
+# phiên Claude Code sau đó, cùng hub tạm
+echo '{"session_id":"claude-after-codex","cwd":"<E>/repo","hook_event_name":"SessionStart","source":"startup"}' \
+  | bun plugin/hooks/hook.ts --agent claude-code
+CODEX_HOME=<E>/ch sandbox-exec -f <SB> bun codex/install.ts uninstall
+```
+
+Kết quả (đọc từ body request mà Codex gửi provider giả, nhật ký phiên trong `<E>/repo/.ctxhub/sessions/` và bảng `work_notes` của hub tạm):
+
+| kiểm | kết quả |
+|---|---|
+| khối trạng thái đầu phiên có ghi chú `agent: "claude-code"` | có: request 1 của phiên A, mục 6 của `input` (vai `developer`) là khối `# Context Hub: demo/repo nhánh main` chứa `CLAUDE-E2E-NOTE`; mục 8 (`developer`) là recall theo prompt, nêu lại ghi chú đó. Skill `ctxhub` có trong danh sách skill ở mục 2 (`<skills_instructions>`, vai `developer`) của request 1 cả hai phiên |
+| `apply_patch` vào nhật ký | phiên A: `edited: ["notes.txt"]`; phiên B: `["heredoc.txt","notes.txt","sub/new.txt"]` (`heredoc.txt` đến từ `PreToolUse` của `apply_patch <<'EOF'` qua shell, hai file kia từ một sự kiện `PostToolUse` có hai đường dẫn). Đo trước bản sửa sau review: từ commit `fix(codex): a shell patch heredoc is a touch...`, `apply_patch` qua shell chỉ được ghi là đã chạm file (không vào `edited`, vì hook thấy lệnh trước khi chạy và lệnh có thể bị từ chối); file mà lệnh thật sự tạo/sửa vào ghi chú qua so sánh file thay đổi của git (chỉ repo git). Lần chạy này không được đo lại |
+| gợi ý theo file khi sửa | phiên A request 2 có `# Context Hub: notes.txt` (file có ghi chú cũ). Một patch chạm nhiều file: quá 2.048 byte ngữ cảnh thì file còn lại không có gợi ý lần đó, chỉ có khi được chạm lại (theo test, không đo trong lần chạy này) |
+| hỏi ghi chú khi dừng | request 3 (phiên A) có `<hook_prompt hook_run_id="stop:5:<E>/ch/hooks.json">Phiên này có việc chưa ghi chú (1 file, 0 commit)...`; phiên B: `(3 file, 0 commit)` |
+| ghi chú nộp qua Codex mang `agent: "codex"` | `work_notes`: phiên A `auto=0, agent=codex, doing="CODEX-E2E-NOTE: ..."` (file ghi chú nộp ở lần dừng thứ hai); phiên B `auto=1, agent=codex, files=[heredoc.txt, notes.txt, sub/new.txt]` (ghi chú tự động cuối phiên: tiến trình tách rời vẫn chạy xong sau khi `codex exec` thoát) |
+| ghi chú của Codex hiện ở phiên Claude Code | `hookEventName: "SessionStart"`, khối có `Đang làm dở: CODEX-E2E-NOTE: sửa notes.txt qua apply_patch` và dòng của Claude Code; khối đầu phiên B (Codex) cũng có ghi chú của phiên A |
+| tool MCP qua cầu nối | phiên B gọi `mcp__ctxhub__hub_state({project:"demo",repo:"repo"})`, trả trạng thái `demo/repo` với commit index đúng HEAD của repo tạm: cầu nối đọc hub tạm nhờ `env_vars = ["CTXHUB_CONFIG_DIR"]` |
+| gỡ cài | `config.toml` trở về đúng nội dung trước khi cài; `hooks.json` và skill `ctxhub` bị xoá (thư mục tạm không có `hooks.json` trước đó) |
+| giữ cấu hình người dùng (thư mục tạm khác, `codex app-server` thật) | có sẵn `[mcp_servers.mine]`, một hook `Stop` của người dùng và grant tin cậy của nó: cài hai lần (giống từng byte), gỡ, `config.toml` và `hooks.json` giống từng byte bản gốc (`hooks.json` được ghi lại dạng JSON thụt 2 dấu cách; bản gốc thử đã ở dạng đó, file viết tay kiểu khác sẽ đổi định dạng nhưng không đổi nội dung) |
+| hook người dùng thêm sau hook của gói (thư mục tạm khác, `codex app-server` thật) | `Stop` của người dùng ở `stop:1:0`, đã tin cậy; cài lại: vẫn `stop:1:0 trusted` (nhóm của gói được thay tại chỗ); gỡ: hook dời lên `stop:0:0` và vẫn `trusted` (grant được chuyển theo khoá mới) |
+| lệnh cài có khởi động server MCP nào không | không: `config/read` và `hooks/list` với một mục MCP ghi file đánh dấu khi chạy, file không xuất hiện (chỉ `mcpServerStatus/list` khởi động server MCP) |
+
+Sandbox của Codex và hook:
+- `sandbox_mode` mặc định của `codex exec` (chỉ đọc): hook đầu phiên vẫn gọi được hub trên 127.0.0.1, ghi được nhật ký trong `<repo>/.ctxhub/sessions/` và danh sách phiên trong `<CTXHUB_CONFIG_DIR>/sessions/` (ngoài workspace). Hook không bị sandbox của tool giới hạn; chính `apply_patch` thì bị từ chối ("writing is blocked by read-only sandbox").
+- `workspace-write`: không đo được ở đây, vì sandbox của Codex lồng trong `sandbox-exec` ngoài làm mọi lệnh ghi file thất bại. Phiên A và B chạy với `sandbox_mode = "danger-full-access"` như các phép đo của Task 25, bên trong sandbox mạng ngoài.
+- Môi trường: hook nhận nguyên biến môi trường của `codex` (`CTXHUB_CONFIG_DIR` tới được hook). Server MCP thì không: Codex lọc biến môi trường, chỉ chuyển biến có tên trong `env_vars` của mục MCP (đã thử: không có `env_vars` thì biến không tới server).
+
+Không có gì rời khỏi máy: mọi request model đi tới provider giả trên 127.0.0.1, mọi lệnh `codex` nằm trong sandbox chặn mạng ngoài, hub là hub tạm.
+
+## g. Antigravity
+
+### Cài và gỡ (dành cho chủ máy)
+
+```bash
+bun antigravity/install.ts install      # dựng plugin vào thư mục tạm, agy plugin validate --strict, agy plugin install; thư mục tạm bị xoá
+bun antigravity/install.ts uninstall    # agy plugin uninstall ctxhub
+agy plugin list                         # ctxhub (enabled, <version>)
+```
+
+Chạy lại lệnh `install` thì cài đè (nâng cấp). Cần hub đã chạy hoặc cấu hình hub ở `~/.config/ctxhub` (`bun src/admin.ts init`); không đặt biến môi trường nào và không sửa tay cấu hình của `agy`. Gói chép sẵn `plugin/hooks`, `plugin/core`, `plugin/bin`, `plugin/templates` vào plugin (vì `agy plugin install` chép thư mục), nên sửa `plugin/` thì phải cài lại. Chế độ `bun antigravity/install.ts build <thư mục tuyệt đối>` chỉ dựng thư mục plugin, không chạy `agy`; test chỉ dùng chế độ này. Lệnh `install` và `uninstall` chưa được chạy trong task này (xem "chưa kiểm" bên dưới): các bước tương đương đã chạy bằng tay trong sandbox.
+
+### Tự động và dặn bằng hướng dẫn
+
+| phần | trong Antigravity |
+|---|---|
+| khối trạng thái đầu phiên | tự động (`SessionStart`), chỉ ở hội thoại mới |
+| tra cứu theo prompt | tự động (`PreInvocation` có `invocationNum` 0, tức lần gọi model đầu của mỗi tin nhắn) |
+| nhật ký sửa file | tự động cho `edit_file`, `write_file` (lệnh thành công, `Path` tuyệt đối); `read_file` chỉ đánh dấu repo đã chạm |
+| nhắc viết ghi chú khi dừng lượt | tự động (`Stop` trả `decision: "continue"`; lần dừng sau lần ép tiếp, `executionNum` > 0, nộp file ghi chú và không chặn nữa) |
+| tool MCP của hub | cầu nối `plugin/bin/mcp-bridge.ts`, gọi qua `call_mcp_tool` (`ServerName` `ctxhub_context-hub`) |
+| gợi ý theo file | **không có**: hook sau tool không đưa được văn bản vào model. Bù bằng `rules/AGENTS.md` và skill `ctxhub` dặn gọi `hub_file` trước khi sửa file |
+| ghi chú tự động cuối phiên | **không có**: `agy` không có hook cuối phiên. Bù bằng rules/skill dặn viết ghi chú (file mà hook dừng lượt nêu, hoặc `hub_note` với `agent: "antigravity"`) trước khi kết thúc |
+
+Giới hạn: không có gợi ý theo file và ghi chú tự động cuối phiên (trên); file đổi bằng lệnh shell (`run_command`) không vào nhật ký, chỉ vào ghi chú qua so sánh file thay đổi của git ở repo git; chỉ ba tên tool `read_file`, `edit_file`, `write_file` được nhận (tên khác, như `view_file`, `multi_replace_file_content`, chưa từng thấy nên không xử lý); `SessionStart` không chạy khi tiếp tục hội thoại (`--continue`), khi đó khối trạng thái chỉ có nếu agent tự gọi `hub_state`; mọi hành vi hướng model (agent có theo rules, có gọi `hub_file`, `hub_note` hay không) chỉ kiểm với model giả.
+
+Phiên bản: đo trên `agy` **1.5.10** (macOS). `agy` tự cập nhật, nên bản đang cài có thể đã khác; gói chỉ được kiểm trên 1.5.10. Mỗi lần gọi `agy` (kể cả `--help`, `--version`) tự gửi telemetry tới nhà cung cấp và khởi chạy tiến trình cập nhật nền; hub không thêm gì vào đó và không gửi gì ra ngoài. Chi tiết đo ở `docs/hook-contract.md` (mục "Hợp đồng hook Antigravity CLI").
+
+### Chạy thử end-to-end (2026-11-17)
+
+**Mọi dòng dưới đây là quan sát với model giả cục bộ** (`scripts/hook-probe/antigravity/fake-gemini.ts`, kịch bản `scenarios/hub-e2e.json`), không phải model thật. Mọi lệnh `agy` chạy trong `scripts/hook-probe/antigravity/sbx.sh` (HOME và thư mục cấu hình tạm, chặn mạng ngoài trừ loopback, chặn thư mục cấu hình thật). Hub là hub tạm (`CTXHUB_DATA`, cấu hình trong HOME tạm, cổng 47392), repo git tạm ghi danh bằng `engine/cli.ts enroll`, một ghi chú `claude-code` đã nộp từ trước.
+
+```bash
+E=/tmp/agy-e2e; bun scripts/hook-probe/antigravity/make-fixture.ts $E       # thư mục tạm có dấu .agy-probe-root, repo git giả
+REAL_HOME=$HOME scripts/hook-probe/antigravity/sbx.sh $E/home bun scripts/hook-probe/antigravity/check-sandbox.ts
+scripts/hook-probe/antigravity/sbx.sh $E/home bun scripts/hook-probe/antigravity/check-dns.ts
+CTXHUB_CONFIG_DIR=$E/home/.config/ctxhub CTXHUB_DATA=$E/data bun src/admin.ts init --owner e2e --port 47392
+HOST=127.0.0.1 PORT=47392 CTXHUB_DATA=$E/data bun src/server.ts &                   # hub tạm
+CTXHUB_CONFIG_DIR=$E/home/.config/ctxhub bun engine/cli.ts enroll --project demo --repo $E/repo
+bun antigravity/install.ts build $E/ctxhub                                           # chỉ dựng, không chạy agy
+scripts/hook-probe/antigravity/sbx.sh $E/home agy plugin validate $E/ctxhub --strict
+scripts/hook-probe/antigravity/sbx.sh $E/home agy plugin install $E/ctxhub
+scripts/hook-probe/antigravity/run-scenario.sh $E scripts/hook-probe/antigravity/scenarios/hub-e2e.json "Sửa tiếp ABF12345 trong a.txt" --dangerously-skip-permissions
+scripts/hook-probe/antigravity/sbx.sh $E/home agy plugin uninstall ctxhub
+```
+
+| mục | quan sát (agy 1.5.10, model giả) |
+|---|---|
+| sandbox | `check-sandbox.ts`: địa chỉ ngoài bị chặn sau 14 ms (`FailedToOpenSocket`), loopback 200, sáu thư mục thật `EPERM`. `check-dns.ts`: `localhost` phân giải được, `example.com` và `dns.google` thất bại (`ENOTFOUND`) sau vài ms |
+| `agy plugin validate --strict` | đạt; một cảnh báo: plugin chưa có logo. In `skills 1 · rules 1 · hooks 1 · mcpServers 1` |
+| `agy plugin install` | `skills: 1 installed (ctxhub)`, `rules: 1`, `mcpServers: 1 (context-hub)`, `hooks: 1`; `plugin list`: `ctxhub (enabled, 0.1.0)`; thư mục đã cài có `hooks/`, `core/`, `bin/`, `templates/` |
+| khối trạng thái đầu phiên | request model đầu: message vai `user` bọc `<SYSTEM_MESSAGE> … injected by a SessionStart hook` ở vị trí 1, 625 byte (trần 4.096), có dòng `Đang làm dở: CLAUDE-E2E-NOTE: …` của ghi chú `claude-code` |
+| tra cứu theo prompt | cùng request: message `PreInvocation` ở vị trí 2, 528 byte (trần 2.048), có ghi chú `CLAUDE-E2E-NOTE`; chỉ chèn một lần (các lần gọi model sau không chèn thêm; văn bản đã chèn nằm trong lịch sử các request sau) |
+| MCP qua cầu nối | `call_mcp_tool` với `ServerName: "ctxhub_context-hub"`, `ToolName: "hub_state"` trả dữ liệu thật của hub tạm (có ghi chú `claude-code`). `args: ["./bin/mcp-bridge.ts"]` (đường dẫn tương đối, `command: "bun"`) chạy đúng trong plugin đã cài |
+| nhật ký sửa file | sau `read_file`, `edit_file` (a.txt), `run_command` (`echo shell-edit > shell.txt`): nhật ký phiên có `edited: ["a.txt"]`; lệnh shell không được ghi |
+| gợi ý theo file | không có (không có gì được in ở `PostToolUse`; không request nào chứa gợi ý) |
+| nhắc ghi chú khi dừng | lần `Stop` đầu (`executionNum` 0) chặn bằng `decision: "continue"`; request kế tiếp có message `Stop hook blocked termination: Phiên này có việc chưa ghi chú (2 file, 0 commit)…`, nêu đường dẫn file ghi chú của phiên và mẫu `work-note.md` nằm trong plugin đã cài. 2 file là `a.txt` (nhật ký) và `shell.txt` (so sánh file thay đổi của git) |
+| ghi chú nộp | model giả ghi file ghi chú bằng `write_file`; lần `Stop` thứ hai (`executionNum` 1) không chặn nữa và nộp ghi chú: bảng ghi chú của hub tạm có dòng mới `agent: "antigravity"`, `auto: false`, `refs.files: ["a.txt", "shell.txt"]`, `doing: "AGY-E2E-NOTE: đã sửa a.txt"`; ghi chú `claude-code` có từ trước vẫn còn; file ghi chú chờ và hộp thư đi (outbox) trống |
+| quyền công cụ khi chạy `-p` | lần chạy đầu không có `--dangerously-skip-permissions` dừng ngay ở lần gọi MCP đầu tiên: `a tool required the "mcp" permission that headless mode cannot prompt for, so it was auto-denied`. Lần chạy đo dùng `--dangerously-skip-permissions` (HOME tạm). Giao diện TUI, nơi `agy` có thể hỏi quyền, chưa chạy |
+| `agy plugin uninstall ctxhub` | `Uninstalled plugin "ctxhub"`; `plugin list`: `No plugins installed.` |
+| mạng | log của `agy` trong HOME tạm ghi các lần POST telemetry thất bại (`no such host`); không có request nào ngoài loopback |
+
+**Chưa kiểm:** model thật (agent có đọc rules, gọi `hub_file` trước khi sửa, viết ghi chú trước khi kết thúc hay không); giao diện TUI (hộp thoại quyền và tin cậy hook, hỏi quyền cho tool MCP); `--continue` (hook đầu phiên không chạy lại); nhiều lần ép tiếp liên tiếp ở `Stop`; tool sửa file mang tên khác; hai hội thoại song song trong một repo; `bun antigravity/install.ts install` và `uninstall` (chế độ gọi `agy`, chỉ dành cho chủ máy), cài đè bản gói đã cài và `PATH` của `bun` khi `agy` mở từ ứng dụng GUI; hub chưa chạy lúc đầu phiên (server local tự bật) trong `agy`; độ trễ hook trong `agy` (hook `PreInvocation` chạy ở mỗi lần gọi model, thoát sớm khi `invocationNum` khác 0); Windows và Linux.

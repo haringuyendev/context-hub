@@ -7,18 +7,18 @@ description: Trả lời câu hỏi về dự án (tính năng, nghiệp vụ, A
 
 Mọi câu trả lời phải dựa trên kết quả tool của MCP server `context-hub`, không dựa vào trí nhớ hay đoán.
 
-## Thứ tự gọi tool
+## Cách gọi
 
-1. `hub_features` (kèm `project`; không biết project thì gọi `hub_projects` trước): tìm mã tính năng khớp câu hỏi. Không tự bịa mã tính năng.
-2. `hub_search`: tìm toàn văn trong tài liệu, tính năng, symbol, commit, ghi chú khi câu hỏi không có mã rõ ràng hoặc cần thêm ngữ cảnh.
-3. Đào sâu theo loại câu hỏi:
-   - `hub_feature`: mọi thứ về một mã tính năng (endpoint, handler, entity, tài liệu, commit).
-   - `hub_symbol`: một class/hàm. Nếu `reason: "ambiguous"` thì gọi lại với tên đầy đủ trong `candidates`.
-   - `hub_impact`: sửa một class/hàm thì ảnh hưởng đâu.
-   - `hub_timeline`: ai làm gì, khi nào (câu hỏi về tiến độ).
-4. `hub_get`: đọc nội dung gốc phía sau một `source` trước khi trích dẫn chi tiết.
+Chỉ cần một tool đọc: `hub`, chọn `mode`. Gọi `hub` trước khi tự tìm; truyền `head` (commit đang làm) để biết index còn tươi không (`staleness`).
 
-Khi dùng dữ liệu code, nêu index lấy từ commit nào, ngày nào (xem `hub_projects`).
+- `find` (`q`): tính năng, luồng, tài liệu, commit, ghi chú, symbol khớp câu hỏi. Không tự bịa mã tính năng.
+- `symbol` (`q`): một class/hàm. Nếu `reason: "ambiguous"` thì gọi lại với tên đầy đủ trong `candidates`.
+- `impact` (`q`, `head`): sửa một class/hàm thì ảnh hưởng đâu.
+- `changes` (`q`): ai làm gì, khi nào (câu hỏi về tiến độ); `q` là mã tính năng nếu muốn thu hẹp.
+- `recall`: việc cũ của các phiên làm việc (dev/admin).
+- `get` (`ref`): đọc nội dung gốc phía sau một `ref` lấy từ kết quả khác, trước khi trích dẫn chi tiết.
+
+Mỗi câu trả lời tối đa vài KB. Kết quả có `more` nghĩa là còn nữa: gọi lại đúng `more` (`cursor`) để lấy phần sau, hoặc thu hẹp câu hỏi. Khi dùng dữ liệu code, nêu index lấy từ commit nào, ngày nào.
 
 ## Định dạng trả lời
 
@@ -26,7 +26,7 @@ Trả lời bằng tiếng Việt, đúng ba mục:
 
 **Kết luận**: câu trả lời ngắn gọn cho câu hỏi.
 
-**Nguồn**: mỗi ý một nguồn (repo, file, dòng, commit hoặc tài liệu) lấy từ trường `source` của kết quả tool.
+**Nguồn**: mỗi ý một nguồn (repo, file, dòng, commit hoặc tài liệu) lấy từ trường `at` (hoặc `source`) của kết quả tool.
 
 **Gợi ý task cho dev**: việc dev nên làm tiếp nếu có (bắt buộc khi người hỏi là BA hoặc PO).
 

@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { assemble, type Collected } from "./assemble.ts";
-import { ParseCache, workdirOf } from "./cache.ts";
-import { loadConfig, type CtxhubConfig } from "./config.ts";
+import { GraphCache, ParseCache, workdirOf } from "./cache.ts";
+import { configuredRepoName, loadConfig, type CtxhubConfig } from "./config.ts";
 import { initParser } from "./csharp.ts";
+import { buildGraph } from "./graph/build.ts";
 import { chunkMarkdown, featureNamesFromCatalog, firstSummaryComment } from "./docs.ts";
 import { extractEndpoints } from "./extract/endpoints.ts";
 import { extractEntities } from "./extract/entities.ts";
@@ -12,6 +13,8 @@ import { extractReport, extractTest } from "./extract/misc.ts";
 import { extractServices } from "./extract/services.ts";
 import { extractMigration } from "./extract/sql.ts";
 import { featureOfPath } from "./features.ts";
+import { listFolderFiles } from "./folder.ts";
+import { collectGeneric, listTracked } from "./generic.ts";
 import { gitInfo, type GitInfo } from "./git.ts";
 import type { IndexJson } from "./types.ts";
 import { walk } from "./walk.ts";
@@ -43,24 +46,14 @@ async function repoGit(root: string, cfg: CtxhubConfig): Promise<RepoGit> {
   return { tracked, info: hasHead ? await gitInfo(root, cfg) : undefined };
 }
 
-/** Index one repository. Throws `SecretFoundError` when the output would carry a secret. */
-export async function buildIndex(
-  repoRoot: string,
-  opts: { full?: boolean },
-): Promise<{ index: IndexJson; stats: BuildStats }> {
-  const started = performance.now();
-  const root = resolve(repoRoot);
-  const cfg = loadConfig(root);
-  await initParser();
-  const { tracked, info } = await repoGit(root, cfg);
-  const files = (await walk(root, cfg)).filter((f) => !tracked || tracked.has(f));
-  const cache = new ParseCache(workdirOf(root), ENGINE_VERSION, !!opts.full);
-
-  const c: Collected = {
-    files: [], symbols: [], rawCalls: [], endpoints: [], handlers: [], services: [], entities: [],
-    migrations: [], sqlSources: new Map(), reports: [], tests: [], docs: [], warnings: [],
-    catalogNames: {}, summaryNames: {},
-  };
+/** C# / SQL / report / docs extraction following the his-server convention. */
+async function collectHisServer(
+  root: string,
+  cfg: CtxhubConfig,
+  files: string[],
+  cache: ParseCache,
+  c: Collected,
+): Promise<void> {
   for (const file of files) {
     const read = () => readFileSync(join(root, file), "utf8");
     if (file.endsWith(".cs")) {
@@ -95,15 +88,66 @@ export async function buildIndex(
     }
     c.files.push(file);
   }
+}
 
+/** Index one repository. Throws `SecretFoundError` when the output would carry a secret. */
+export async function buildIndex(
+  repoRoot: string,
+  opts: { full?: boolean },
+): Promise<{ index: IndexJson; stats: BuildStats }> {
+  const started = performance.now();
+  const root = resolve(repoRoot);
+  const cfg = loadConfig(root);
+  // a folder has no git: no process is started for it
+  const { tracked, info } = cfg.conventions === "folder" ? ({} as RepoGit) : await repoGit(root, cfg);
+  const cache = new ParseCache(workdirOf(root), ENGINE_VERSION, !!opts.full);
+
+  const c: Collected = {
+    files: [], symbols: [], rawCalls: [], endpoints: [], handlers: [], services: [], entities: [],
+    migrations: [], sqlSources: new Map(), reports: [], tests: [], docs: [], warnings: [],
+    catalogNames: {}, summaryNames: {},
+  };
+  let listed: string[];
+  if (cfg.conventions === "folder") {
+    // `.ctxhub/` is always left out, whatever the hub's list says: it holds notes not yet masked
+    const { files, docs } = await collectGeneric(root, cfg, new Set(listFolderFiles(root, [...cfg.exclude, ".ctxhub/**"])));
+    c.files = files;
+    c.docs = docs;
+    listed = files;
+  } else if (cfg.conventions === "generic") {
+    const set = tracked ?? new Set(await walk(root, cfg, { allExtensions: true }));
+    const { files, docs } = await collectGeneric(root, cfg, set);
+    c.files = files;
+    c.docs = docs;
+    listed = files;
+  } else {
+    await initParser();
+    const walked = (await walk(root, cfg)).filter((f) => !tracked || tracked.has(f));
+    await collectHisServer(root, cfg, walked, cache, c);
+    listed = tracked ? listTracked(root, cfg, tracked) : await walk(root, cfg, { allExtensions: true });
+  }
+
+  const graphCache = new GraphCache(workdirOf(root), ENGINE_VERSION);
+  const built = cfg.conventions === "folder"
+    ? undefined
+    : await buildGraph(root, listed, (f) => readFileSync(join(root, f), "utf8"), opts.full ? undefined : graphCache.load(), graphCache.store);
   const index = assemble(c, cfg, {
     engine_version: ENGINE_VERSION,
-    repo: info?.repo ?? cfg.repo,
+    repo: configuredRepoName(root) ?? info?.repo ?? cfg.repo, // the enrolled name wins over the git-derived one
     branch: info?.branch ?? "",
     commit: info?.commit ?? "",
     ancestors: info?.ancestors ?? [],
     commits: info?.commits ?? [],
+    files: listed,
+    graph: built?.graph,
   });
+  if (built) {
+    graphCache.save(index.graph!, built.hashes); // the redacted graph: no secret at rest in the work dir
+    // C# parse errors are already warnings from the symbol pass; TypeScript ones are new
+    const known = new Set(index.warnings.map((w) => `${w.file}\0${w.reason}`));
+    for (const w of built.warnings) if (!known.has(`${w.file}\0${w.reason}`)) index.warnings.push(w);
+    index.warnings.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.reason < b.reason ? -1 : a.reason > b.reason ? 1 : 0));
+  }
   const ms = Math.round(performance.now() - started);
   return { index, stats: { files: c.files.length, parsed: cache.parsed, cached: cache.cached, ms } };
 }

@@ -86,6 +86,52 @@ Nền: nhánh `change/shared-context-hub` tại `f178350` (server Bun + Hono + S
   - Đạt khi: trung vị tổng token lúc bật plugin thấp hơn lúc tắt, và không câu nào bị anh Hai chấm kém hơn.
   - Vì cần dữ liệu từ bước chuẩn bị, phép đo chạy sau khi phần ghi lại và phần đưa context đã build xong; đây là điều kiện để coi change là xong.
 
+### Bổ sung 2026-11-17: phiên ở thư mục cha, repo không có remote, thư mục không phải git
+Trạng thái: anh Hai duyệt ngày 2026-11-17 ("Duyệt em nhé, làm tiếp đi"). Nguồn: anh Hai, 2026-11-17: "mục tiêu là add vào bất cứ repo/folder nào cũng làm được", "nếu anh mở Medviet thôi thì sao?", "Làm cả hai hướng em nhé". Thực tế đo được trên máy: thư mục `~/MedViet` là một repo git không có remote và chưa có commit, chứa 30 checkout của 19 repo; 4 repo backend không có remote.
+
+- **R25** Repo của một thao tác là repo chứa file được chạm, không phải thư mục mở phiên. Khi agent đọc hoặc sửa một file, plugin tìm thư mục gốc gần nhất chứa file đó mà hub biết (repo git hoặc thư mục đã ghi danh), và ghi nhật ký, tra gợi ý theo file cho đúng repo đó. Thư mục gốc gần nhất thắng: file trong `~/MedViet/Backend/his-server/` thuộc `his-server`, không thuộc `~/MedViet`. (anh Hai nêu tình huống; Claude quyết quy tắc)
+  - Kiểm: mở phiên ở thư mục cha chứa 2 repo đã ghi danh, sửa một file trong mỗi repo → nhật ký của từng repo ghi đúng file của nó; đọc một file có ghi chú trong repo con → nhận gợi ý một lần.
+- **R26** Lần đầu trong phiên agent chạm một repo khác với repo của thư mục mở phiên, agent nhận khối trạng thái của repo đó (cùng nội dung và giới hạn 4.096 byte như R13), đúng một lần cho mỗi repo trong phiên; lúc đó plugin cũng kiểm tra và cập nhật index của repo đó như ở đầu phiên (R11). Phiên mở ở thư mục hub không biết vẫn im lặng ở đầu phiên (R4 giữ nguyên). (Claude quyết. Lý do: ở thư mục cha có hàng chục repo, đưa trạng thái của tất cả vào đầu phiên là tốn token cho thứ có thể không dùng tới.)
+  - Kiểm: phiên ở thư mục cha, đọc file đầu tiên trong repo con → context có khối trạng thái của repo con và tối đa 4.096 byte; đọc file thứ hai cùng repo → không có khối trạng thái nữa.
+- **R27** Ghi chú khi dừng lượt và khi kết thúc phiên tính cho mọi repo phiên đã chạm, không chỉ repo của thư mục mở phiên. Mỗi repo có ghi chú riêng với danh sách file của riêng nó. Trong một lượt agent vẫn chỉ bị yêu cầu dừng lại tối đa một lần (R9): một yêu cầu duy nhất liệt kê từng repo có việc chưa ghi chú kèm đường dẫn file ghi chú của repo đó. Mỗi lần dừng lượt plugin xử lý tối đa 5 repo, repo có việc mới nhất trước; phần còn lại để lần dừng sau hoặc ghi chú tự động cuối phiên. (Claude quyết; con số 5 là để giữ ngân sách 2 giây của R17)
+  - Kiểm: phiên ở thư mục cha sửa file trong 2 repo, dừng lượt → một yêu cầu duy nhất nêu 2 đường dẫn file ghi chú; viết cả hai, dừng lượt kế → hub có 2 ghi chú, mỗi ghi chú chỉ liệt kê file của repo mình.
+  - Kiểm: phiên ở thư mục cha sửa file trong 2 repo rồi kết thúc → hub có 2 ghi chú tự động.
+- **R28** Tra cứu theo prompt (R14) ở phiên mở tại thư mục hub không biết chỉ tra trong các repo phiên đã chạm; chưa chạm repo nào thì không tra, không in gì. (Claude quyết)
+- **R29** Repo git không có remote ghi danh được, định danh bằng đường dẫn tuyệt đối của thư mục gốc trên máy đó. Tên repo mặc định là tên thư mục, đổi được bằng `--name`. Mọi tính năng của repo git có remote áp dụng đủ. Lệnh `enroll --all <dir>` xét cả chính `<dir>` chứ không chỉ các thư mục con. (anh Hai: "bất cứ repo/folder nào"; Claude quyết cách định danh)
+  - Hệ quả phải nói rõ: định danh theo đường dẫn chỉ đúng trên một máy và một vị trí. Dời thư mục, hoặc sang máy mới sau khi khôi phục (R23), phải chạy lại `enroll --repo <đường dẫn mới> --name <tên cũ> --move` để gắn trí nhớ cũ vào vị trí mới. Không có `--move` mà tên đã có trong project thì lệnh từ chối, để hai thư mục trùng tên không lẫn vào nhau.
+  - Kiểm: ghi danh một repo git không có remote, mở phiên → có khối trạng thái; dời thư mục, `enroll --move` → ghi chú cũ hiện ở vị trí mới.
+- **R30** Thư mục không phải repo git ghi danh được bằng `enroll --repo <dir>`, định danh bằng đường dẫn như R29. Ở thư mục này có: ghi chú công việc (R5–R9), khối trạng thái (R13), tra cứu theo prompt (R14), gợi ý theo file (R15), danh sách file và tài liệu `.md` trong index (quét thư mục theo danh sách loại trừ, tối đa 20.000 file). Không có: lịch sử commit, nhánh, phát hiện file bị sửa bằng lệnh shell (chỉ file sửa qua tool của agent được ghi), dấu cũ/mới theo commit. Dấu cũ/mới (R16) ở thư mục này tính theo thời điểm sửa file so với thời điểm ghi chú: "<n> file đã đổi sau khi ghi chú" hoặc "chưa file nào đổi sau khi ghi chú". (Claude quyết phạm vi)
+  - Thư mục không phải git nằm trong một repo git thì không ghi danh riêng được: file của nó thuộc repo git đó. (Claude quyết, để R25 luôn có một câu trả lời)
+  - Kiểm: ghi danh một thư mục không có git, sửa 2 file qua tool, dừng lượt, viết ghi chú; phiên mới ở thư mục đó thấy ghi chú với 2 file; sửa một file rồi mở phiên mới → ghi chú báo "1 file đã đổi sau khi ghi chú".
+- **R31** Đường dẫn tuyệt đối dùng để định danh chỉ lưu trong hub và trong `.ctxhub/repo.json`; không đưa vào nội dung ghi chú, không in ra context cho agent ngoài dạng đường dẫn tương đối với gốc repo. (Claude quyết. Lý do: đường dẫn có tên người dùng của máy; khi hub lên VPS thì đây là dữ liệu về máy cá nhân.)
+
+### Bổ sung 2026-11-17 (2): lớp knowledge
+Trạng thái: anh Hai chưa viết chữ "duyệt"; sau khi đọc bản tóm tắt R32–R38, anh Hai nhắn thêm yêu cầu R39, R40 và "khi nào thực thi xong thì làm giúp anh bản cho codex cùng agy". Claude hiểu đó là đồng ý cho thực thi và đã báo lại anh Hai cách hiểu này. Nguồn: anh Hai, 2026-11-17: "Thế còn code thì sao? Rồi knowledge thì lưu thế nào?", "Anh muốn bỏ vụ approve và phân quyền", "Làm tiếp trên change cũ, thêm lớp knowledge vào bản Bun được không em?". Ghi chú công việc (R5–R9) gắn với một phiên và trôi đi theo thời gian; quyết định, quy ước và sự thật về hệ thống cần một chỗ ở lâu dài, không gắn với phiên, không qua duyệt.
+
+- **R32** Hub lưu thêm một loại mục, gọi là mục tri thức, gồm bốn loại: `decision` (quyết định và lý do), `convention` (quy ước phải theo), `fact` (sự thật về hệ thống: thứ gì nằm ở đâu, chạy thế nào), `guide` (cách làm một việc). Mỗi mục có: khoá ngắn duy nhất trong phạm vi của nó, tiêu đề, nội dung tối đa 2.000 ký tự, phạm vi (cả project, hoặc một repo), và tham chiếu tuỳ chọn tới file, mã chức năng, mã ticket. Mục tri thức không gắn với phiên, nhánh hay commit nào. (anh Hai nêu nhu cầu; Claude quyết bốn loại và các trường)
+  - Kiểm: ghi một mục `decision` cho một repo, đọc lại thấy đủ tiêu đề, nội dung, phạm vi, tham chiếu.
+- **R33** Ghi thẳng, không qua duyệt, không phân quyền theo nội dung: ai nộp được ghi chú công việc thì ghi được mục tri thức. Ghi lại cùng khoá tạo một phiên bản mới; phiên bản cũ còn nguyên và đọc lại được. Một mục có thể khai báo thay thế một mục khác (`supersedes`); mục bị thay thế và mục bị cho nghỉ (`retired`) không còn được đưa vào phiên nhưng vẫn tìm được và xem được lịch sử. (anh Hai: "bỏ vụ approve và phân quyền"; Claude quyết cách giữ phiên bản)
+  - Kiểm: ghi một mục hai lần cùng khoá → mục hiện hành là bản sau, lịch sử có hai bản. Ghi mục B thay thế mục A → khối trạng thái có B, không có A; tìm kiếm vẫn ra A kèm nhãn đã bị thay thế.
+- **R34** Agent ghi mục tri thức trong ba tình huống: người dùng bảo ghi lại (skill `remember`, ví dụ "ghi lại quyết định này"); agent chốt một quyết định hoặc quy ước trong phiên; lời nhắc ghi chú khi dừng lượt (R8) có thêm một dòng nhắc rằng quyết định và quy ước dùng lâu dài thì ghi thành mục tri thức, không chỉ ghi vào ghi chú công việc. Không thêm tool MCP mới: ghi qua tool `hub_submit` với một loại gói nộp mới. (Claude quyết. Lý do không thêm tool: số tool là 13 đã được ghim trong nhiều test và trong hướng dẫn theo vai.)
+  - Kiểm: gọi `hub_submit` với loại mới, hub có mục; danh sách tool vẫn là 13.
+- **R35** Đọc tự động, ba chỗ, đều trong các giới hạn byte sẵn có:
+  - Khối trạng thái của một repo (R13, R26) có thêm tối đa 5 dòng mục tri thức đang hiệu lực của repo đó và của project, mỗi mục một dòng gồm loại, tiêu đề và `source`; mục của repo xếp trước mục của project, mới cập nhật xếp trước. Nội dung đầy đủ không nằm trong khối này. Ghi chú công việc được xếp trước; khi vượt 4.096 byte thì dòng mục tri thức bị bỏ trước.
+  - Tra cứu theo prompt (R14, R28) xét cả mục tri thức; khi khớp rõ thì mục tri thức đứng trước ghi chú công việc và được đưa kèm nội dung, trong giới hạn 3 mục và 2.048 byte.
+  - Gợi ý theo file (R15): mục tri thức có tham chiếu tới file đó được đưa kèm (loại, tiêu đề, dòng đầu của nội dung, `source`), đứng trước ghi chú, trong giới hạn 1.024 byte. Gợi ý bật khi file có ghi chú công việc hoặc có mục tri thức tham chiếu nó.
+  (Claude quyết. Lý do chỉ đưa tiêu đề ở khối trạng thái: khối này hiện ở mọi lần chạm đầu một repo, đưa cả nội dung là tốn token cho thứ có thể không dùng.)
+  - Kiểm: repo có 7 mục → khối trạng thái có 5 dòng tiêu đề, không có nội dung, tổng tối đa 4.096 byte. Prompt nhắc đúng tiêu đề một mục → context có nội dung mục đó, một lần trong phiên. Đọc file được một mục tham chiếu → gợi ý có mục đó.
+- **R36** Mục tri thức có tham chiếu file mang dấu cũ/mới như ghi chú (R16): số commit đã đổi các file đó từ lúc mục được ghi lần gần nhất; ở thư mục không phải git thì theo thời điểm sửa file (R30). Mục không có tham chiếu file không có dấu này. (Claude quyết)
+- **R37** Quy định dữ liệu nhạy cảm (R10) áp dụng đủ: dòng chứa mật khẩu, khoá API, chuỗi kết nối bị che ở máy người nộp và ở server; mục tri thức không trích nguyên văn hội thoại. Mục tri thức nằm trong file sao lưu (R22) và đi theo `--move` (R29) như ghi chú.
+- **R38** Tool sẵn có trả mục tri thức: `hub_state` có danh sách mục đang hiệu lực; `hub_file` có mục tham chiếu file; `hub_search` tìm được mục tri thức (kể cả mục đã bị thay thế hoặc cho nghỉ, có nhãn); `hub_get` trả nội dung đầy đủ và lịch sử phiên bản của một mục. (Claude quyết)
+- **R39** Dữ liệu trong hub theo một chuẩn duy nhất, không phụ thuộc agent nào. (anh Hai, 2026-11-17: "Anh muốn context-hub nó sẽ lưu dữ liệu theo 1 chuẩn, không giới hạn theo agents nào")
+  - Mọi thứ hub nhận và trả (index, ghi chú công việc, mục tri thức, tài liệu) có định dạng được mô tả trong một tài liệu duy nhất, `docs/data-format.md`, kèm số phiên bản định dạng. Không trường nào mang tên sự kiện, tên tool hay khái niệm riêng của một agent. (Claude quyết cách thể hiện)
+  - Ghi chú công việc và mục tri thức ghi thêm agent nào đã viết (`agent`, ví dụ `claude-code`, `codex`, `antigravity`); dữ liệu cũ không có trường này vẫn đọc được và hiện là "không rõ". Trường này chỉ để biết nguồn, không dùng để lọc quyền hay lọc nội dung: ghi chú do agent này viết được đưa cho agent khác như nhau. (Claude quyết)
+  - Kiểm: một ghi chú nộp với `agent: "codex"` hiện trong khối trạng thái của phiên Claude Code ở cùng repo; tài liệu định dạng liệt kê đúng các trường mà server chấp nhận (test so tài liệu với bộ kiểm tra của server).
+- **R40** Codex và Antigravity (`agy`) dùng được cùng hub, cùng dữ liệu. (anh Hai, 2026-11-17: "làm giúp anh bản cho codex cùng agy luôn"; làm sau khi lớp knowledge xong)
+  - Mỗi agent có một bộ chuyển trong bảng adapter (R19 của thiết kế gốc: phần lõi chỉ thấy sự kiện chuẩn) và một gói cài riêng. Trước khi viết bộ chuyển phải kiểm chứng trên máy agent đó hỗ trợ những hook nào, như đã làm với Claude Code ở Task 1; kết quả ghi vào `docs/hook-contract.md`. (Claude quyết thứ tự)
+  - Agent nào không có hook cho một sự kiện thì phần tự động tương ứng không có ở agent đó; thay vào đó agent dùng 13 tool MCP, kèm hướng dẫn (file hướng dẫn của agent và skill) bảo nó gọi `hub_state` đầu phiên và nộp ghi chú trước khi kết thúc. README có bảng: mỗi agent có những phần tự động nào. (Claude quyết)
+  - Kiểm: với mỗi agent, một phiên thật trên repo tạm đã ghi danh: đọc được ghi chú do Claude Code viết, và ghi chú nó viết hiện ở phiên Claude Code.
+
 ## Design
 
 ### Tổng thể
@@ -113,6 +159,21 @@ Nền: nhánh `change/shared-context-hub` tại `f178350` (server Bun + Hono + S
 - **Một điểm vào cho hook**: một script nhận tên sự kiện và tên agent; bảng ánh xạ cho mỗi agent khai báo tên sự kiện, tên tool đọc/sửa file và định dạng trả lời. (Mẫu tham khảo: bảng adapter của repo context-mode; chỉ học cách tổ chức, không chép code vì giấy phép của repo đó không phải mã nguồn mở.)
 - **Giữ R4 và R5 của bản trước**: hub không tự đi lấy dữ liệu, và server không lưu file source nguyên bản. Hub nằm trên máy anh Hai không làm đổi hai điều này, vì đích đến vẫn là VPS.
 - **Giữ tài khoản và vai**: anh Hai dùng tài khoản `admin`. `work-note` chỉ vai `dev` và `admin` được nộp.
+
+### Quyết định cho phần bổ sung 2026-11-17 (R25–R31; tất cả là Claude quyết, chờ anh Hai duyệt)
+- **Tìm repo của một file** bằng cách đi ngược từ thư mục chứa file lên trên, dừng ở thư mục đầu tiên có `.git` hoặc có `.ctxhub/repo.json`; không chạy `git` cho bước này để giữ ngân sách 300 ms. Thư mục tìm được mà hub không biết thì coi như không có repo (im lặng).
+- **Chỉ mục của phiên**: một file theo `session_id` trong thư mục cấu hình (`<config dir>/sessions/`) ghi các thư mục gốc repo phiên đã chạm và thời điểm chạm gần nhất. Hook dừng lượt và hook cuối phiên đọc file này để biết phải xét những repo nào. Nhật ký theo từng repo vẫn nằm ở `.ctxhub/sessions/` của repo đó như cũ.
+- **Định danh trên server**: không đổi schema. Cột `origin` của bảng `repos` (đã `NOT NULL UNIQUE`) giữ khoá định danh: origin đã chuẩn hoá với repo có remote, hoặc `local:<đường dẫn tuyệt đối đã giải symlink>` với repo định danh theo đường dẫn. API trả `origin` rỗng và thêm trường `local_path` cho loại sau. `GET /api/repo` nhận `origin` hoặc `path`. Hub có sẵn dữ liệu dùng tiếp được, không cần chuyển đổi. (Sửa 2026-11-17 khi lập plan: bản nháp đầu ghi "thêm cột `local_path`"; SQLite không bỏ được ràng buộc `NOT NULL UNIQUE` của `origin` bằng `ALTER TABLE`, nên dùng tiền tố thay cho cột mới.)
+- **Repo git lồng nhau** (như `~/MedViet` chứa các repo con): mỗi repo là một repo riêng; file thuộc repo gốc gần nhất. Repo cha chỉ sở hữu file không nằm trong repo con nào.
+- **Thư mục không phải git**: engine có thêm quy ước `folder` (không commit, không nhánh; quét thư mục thay cho `git ls-files`). "Commit" của ghi chú ở thư mục này để trống.
+- **Không đổi**: quy tắc R4 (thư mục hub không biết thì im lặng ở đầu phiên), giới hạn byte, ngân sách thời gian của hook, quy định dữ liệu nhạy cảm.
+
+### Quyết định cho lớp knowledge (R32–R38; tất cả là Claude quyết, chờ anh Hai duyệt)
+- **Lưu trữ**: bảng mới trong cùng `hub.sqlite` (thêm bằng `CREATE TABLE IF NOT EXISTS`, hub đang chạy dùng tiếp được): mỗi phiên bản một dòng, gắn với một gói nộp loại `knowledge` trong `submissions` như các loại khác; mục hiện hành là phiên bản mới nhất của khoá. Tham chiếu dùng lại bảng `note_refs`. Tìm kiếm toàn văn dùng cùng cơ chế FTS với tài liệu.
+- **Khoá**: do người ghi đặt (chữ thường, số, gạch ngang; ví dụ `dung-postgres-cho-bao-cao`); không đặt thì sinh từ tiêu đề. Khoá duy nhất trong (project, repo) với mục của repo, trong (project) với mục của project.
+- **Phạm vi project so với repo**: mục của project hiện ở khối trạng thái của mọi repo trong project; mục của repo chỉ hiện ở repo đó. Các checkout và worktree của một repo dùng chung mục (không theo nhánh).
+- **Không có**: duyệt, phân quyền theo nội dung, mức bảo mật, embedding, quan hệ giữa các mục ngoài `supersedes`, tự động rút tri thức từ ghi chú cũ, giao diện xem. Lớp này không thay bản Rust; bản Rust vẫn là nơi dành cho tri thức cần duyệt và nhiều người dùng.
+- **Rủi ro chấp nhận**: mục sai do agent ghi sẽ được đưa lại cho phiên sau. Giảm nhẹ bằng: chỉ đưa tiêu đề ở khối trạng thái, dấu cũ/mới (R36), và việc cho nghỉ một mục bằng một lệnh.
 
 ### Để người build tự quyết
 Tên lệnh CLI và tên endpoint REST; lược đồ bảng mới; cách đóng gói phụ thuộc của plugin; cách tách từ có nghĩa ở R14; định dạng file sao lưu; cách khởi động server nền.
@@ -147,7 +208,7 @@ Repo chưa có policy skill nào (không có `.agents/skills/policy-*` hay `.cla
 - Vector DB, embedding, Postgres, viết lại bằng Rust.
 - Đưa hub lên VPS.
 - Phân tích cú pháp TypeScript hay ngôn ngữ khác ngoài C#.
-- Hook cho agent ngoài Claude Code; thay đổi gói cài Claude Desktop.
+- Hook cho agent ngoài Claude Code, Codex và Antigravity (hai agent sau được thêm bằng R40 ngày 2026-11-17); thay đổi gói cài Claude Desktop.
 - Index thay đổi chưa commit (ghi chú chỉ ghi nhận là có file chưa commit).
 - Hub tự lấy dữ liệu từ GitLab, Jira, Lark, Drive.
 - Giao diện web để xem hub.

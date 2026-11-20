@@ -17,10 +17,20 @@ export function configDir(): string {
 
 export const tokenFile = (): string => join(configDir(), "token");
 
-function readToken(): string | undefined {
+export function readToken(): string | undefined {
   if (process.env.CTXHUB_TOKEN) return process.env.CTXHUB_TOKEN;
   try {
     return readFileSync(tokenFile(), "utf8").trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `server_url` from `config.json` in the config dir, or undefined. */
+function configServerUrl(): string | undefined {
+  try {
+    const url = JSON.parse(readFileSync(join(configDir(), "config.json"), "utf8")).server_url;
+    return typeof url === "string" && url !== "" ? url : undefined;
   } catch {
     return undefined;
   }
@@ -38,6 +48,7 @@ function isFresh(workdir: string, head: string): boolean {
 }
 
 async function defaultSummary(repo: string, cfg: CtxhubConfig): Promise<string> {
+  if (cfg.conventions === "folder") return `Thư mục ${cfg.repo}`; // no git, no commit subject
   const subject = (await git(repo, ["log", "-1", "--format=%s"])).trim();
   const branch = (await git(repo, ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
   const codes = extractFeatureCodes(`${subject}\n${branch}`, cfg);
@@ -53,7 +64,8 @@ export async function submit(opts: { repo: string; summary?: string }): Promise<
     console.error(`thiếu token: đặt CTXHUB_TOKEN hoặc chạy "ctxhub-index setup --token <token>" (lưu ở ${tokenFile()})`);
     return 1;
   }
-  const url = (process.env.CTXHUB_URL || cfg.server_url)?.replace(/\/+$/, "");
+  // The token goes where the user configured; a repository picks the hub only when the user named none.
+  const url = (process.env.CTXHUB_URL || configServerUrl() || cfg.server_url)?.replace(/\/+$/, "");
   if (!url) {
     console.error(`thiếu địa chỉ server: đặt CTXHUB_URL hoặc "server_url" trong ctxhub.json`);
     return 1;
@@ -67,9 +79,10 @@ export async function submit(opts: { repo: string; summary?: string }): Promise<
     return 2;
   }
 
-  const head = (await git(repo, ["rev-parse", "HEAD"])).trim();
   const workdir = workdirOf(repo);
-  if (!isFresh(workdir, head)) {
+  // A folder has no commit to compare: it is indexed again at every submit (the plugin decides how often that is).
+  const fresh = cfg.conventions !== "folder" && isFresh(workdir, (await git(repo, ["rev-parse", "HEAD"])).trim());
+  if (!fresh) {
     const code = await runIndex({ full: false, repo });
     if (code !== 0) return code;
   }

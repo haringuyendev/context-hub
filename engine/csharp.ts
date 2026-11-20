@@ -2,7 +2,8 @@ import { createRequire } from "node:module";
 import { Language, Parser, type Node, type TreeCursor } from "web-tree-sitter";
 import type { Loc, Symbol, Warning } from "./types.ts";
 
-export type RawCall = { from: string; callee: string; loc: Loc };
+/** `receiver`: text before the last `.` of the callee; `receiverType`: its declared type, when the file shows it. */
+export type RawCall = { from: string; callee: string; receiver?: string; receiverType?: string; /** type of a first argument written `new T(..)` (receivers mode) */ arg0Type?: string; loc: Loc };
 export type ParseResult = { symbols: Symbol[]; rawCalls: RawCall[]; warning?: Warning };
 
 const MAX_BYTES = 512 * 1024;
@@ -36,8 +37,10 @@ export async function initParser(): Promise<void> {
   parser = p;
 }
 
+export type ParseOptions = { /** fill `receiver`/`receiverType` on raw calls (off: the old call shape) */ receivers?: boolean };
+
 /** Symbols (types, methods, ctors) and unresolved calls of one C# file. */
-export function parseCSharp(file: string, source: string): ParseResult {
+export function parseCSharp(file: string, source: string, opts: ParseOptions = {}): ParseResult {
   if (!parser) throw new Error("parseCSharp called before initParser() resolved");
   if (Buffer.byteLength(source, "utf8") > MAX_BYTES) return { symbols: [], rawCalls: [], warning: { file, reason: "too_large" } };
   const tree = parser.parse(source);
@@ -47,13 +50,20 @@ export function parseCSharp(file: string, source: string): ParseResult {
   }
   const out: ParseResult = { symbols: [], rawCalls: [] };
   const cursor = tree.walk();
-  visitChildren(cursor, { file, source, containers: [], out });
+  visitChildren(cursor, { file, source, containers: [], out, ...(opts.receivers ? { types: new Map() } : {}) });
   cursor.delete();
   tree.delete();
   return out;
 }
 
-type Ctx = { file: string; source: string; containers: string[]; from?: string; out: ParseResult };
+type Ctx = {
+  file: string;
+  source: string;
+  containers: string[];
+  from?: string;
+  out: ParseResult;
+  types?: Map<string, string>; // receiver text (`_repo`, `this._repo`) -> declared type; set only with `receivers`
+};
 
 function visitChildren(cursor: TreeCursor, ctx: Ctx): void {
   if (!cursor.gotoFirstChild()) return;
@@ -68,14 +78,16 @@ function visit(cursor: TreeCursor, ctx: Ctx): void {
   const memberKind = MEMBER_KINDS[node.type];
   if (typeKind) {
     const sym = addSymbol(node, typeKind, ctx);
-    visitChildren(cursor, { ...ctx, containers: [...ctx.containers, sym.name], from: undefined });
+    const types = ctx.types && memberTypes(node);
+    visitChildren(cursor, { ...ctx, containers: [...ctx.containers, sym.name], from: undefined, ...(types ? { types } : {}) });
     return;
   }
   if (memberKind) {
     const sym = addSymbol(node, memberKind, ctx);
     const body = node.childForFieldName("body");
     if (body) sym.body = body.text;
-    visitChildren(cursor, { ...ctx, from: sym.id });
+    const types = ctx.types && withParams(node, ctx.types);
+    visitChildren(cursor, { ...ctx, from: sym.id, ...(types ? { types } : {}) });
     return;
   }
   if (node.type === "property_declaration") {
@@ -84,7 +96,8 @@ function visit(cursor: TreeCursor, ctx: Ctx): void {
   }
   if (ctx.from) {
     const callee = calleeOf(node);
-    if (callee) ctx.out.rawCalls.push({ from: ctx.from, callee, loc: { file: ctx.file, line: node.startPosition.row + 1 } });
+    if (callee) ctx.out.rawCalls.push(withReceiver({ from: ctx.from, callee, loc: { file: ctx.file, line: node.startPosition.row + 1 } }, node, ctx));
+    if (ctx.types && node.type === "variable_declaration") noteDeclared(node, ctx.types);
   }
   visitChildren(cursor, ctx);
 }
@@ -163,7 +176,9 @@ function calleeOf(node: Node): string | undefined {
   if (node.type !== "invocation_expression") return undefined;
   const fn = node.childForFieldName("function");
   if (!fn) return undefined;
-  const target = fn.type === "identifier" || fn.type === "generic_name" ? fn : fn.childForFieldName("name");
+  const target = fn.type === "identifier" || fn.type === "generic_name" ? fn
+    : fn.type === "conditional_access_expression" ? fn.namedChildren.find((c) => c?.type === "member_binding_expression")?.childForFieldName("name")
+    : fn.childForFieldName("name");
   return target ? stripTypeArgs(target.text) : undefined;
 }
 
@@ -177,3 +192,60 @@ function stripTypeArgs(text: string): string {
   }
   return out;
 }
+
+const MAX_RECEIVER = 120;
+
+function withReceiver(call: RawCall, node: Node, ctx: Ctx): RawCall {
+  if (!ctx.types || node.type !== "invocation_expression") return call;
+  const created = node.childForFieldName("arguments")?.namedChildren[0]?.namedChildren.find((c) => c?.type === "object_creation_expression")?.childForFieldName("type");
+  if (created) call = { ...call, arg0Type: stripTypeArgs(created.text) };
+  const fn = node.childForFieldName("function");
+  if (fn?.type !== "member_access_expression" && fn?.type !== "conditional_access_expression") return call;
+  const target = fn.type === "conditional_access_expression" ? fn.namedChildren.find((c) => c?.type === "member_binding_expression") : fn.childForFieldName("name");
+  const receiver = (target ? ctx.source.slice(fn.startIndex, target.startIndex) : fn.text).replace(/\s+/g, "").replaceAll("?.", ".").replace(/[.?]+$/, "");
+  if (!receiver) return call;
+  const type = ctx.types.get(receiver) ?? (receiver.startsWith("this.") ? undefined : ctx.types.get(`this.${receiver}`));
+  return { ...call, receiver: receiver.slice(0, MAX_RECEIVER), ...(type ? { receiverType: type } : {}) };
+}
+
+/** `Store s = ...` / `var h = new Helper()` / `IRepo _repo;`: remember each variable's type. */
+function noteDeclared(decl: Node, types: Map<string, string>, prefix = ""): void {
+  const declared = decl.childForFieldName("type");
+  for (const v of decl.namedChildren) {
+    if (v?.type !== "variable_declarator") continue;
+    const name = v.childForFieldName("name")?.text;
+    const created = v.namedChildren.find((c) => c?.type === "object_creation_expression")?.childForFieldName("type");
+    const type = declared?.type === "implicit_type" ? created && typeText(created) : declared && typeText(declared);
+    if (name && type) types.set(prefix + name, type);
+  }
+}
+
+/** Fields and properties of a type, as `this.x` receivers (bare `x` is looked up as `this.x` too). */
+function memberTypes(typeNode: Node): Map<string, string> {
+  const types = new Map<string, string>();
+  for (const member of typeNode.childForFieldName("body")?.namedChildren ?? []) {
+    if (member?.type === "field_declaration") {
+      const decl = member.namedChildren.find((c) => c?.type === "variable_declaration");
+      if (decl) noteDeclared(decl, types, "this.");
+    } else if (member?.type === "property_declaration") {
+      const name = member.childForFieldName("name")?.text;
+      const type = member.childForFieldName("type");
+      if (name && type) types.set(`this.${name}`, typeText(type));
+    }
+  }
+  return types;
+}
+
+function withParams(member: Node, outer: Map<string, string>): Map<string, string> {
+  const types = new Map(outer);
+  for (const p of member.childForFieldName("parameters")?.namedChildren ?? []) {
+    if (p?.type !== "parameter") continue;
+    const name = p.childForFieldName("name")?.text;
+    const type = p.childForFieldName("type");
+    if (name && type) types.set(name, typeText(type));
+  }
+  return types;
+}
+
+/** `List<Item>` -> `List`; `Repo?` -> `Repo`. */
+const typeText = (type: Node): string => stripTypeArgs(type.text).replace(/[?\[\]]+$/, "");

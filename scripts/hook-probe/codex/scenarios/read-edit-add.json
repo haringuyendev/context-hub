@@ -1,0 +1,6 @@
+[
+  [{"type":"custom_tool_call","call_id":"call_read","name":"exec","input":"text(JSON.stringify(await tools.exec_command({cmd:\"cat notes.txt\"})));"}],
+  [{"type":"custom_tool_call","call_id":"call_edit","name":"exec","input":"text(JSON.stringify(await tools.apply_patch(\"*** Begin Patch\\n*** Update File: notes.txt\\n@@\\n-dummy\\n+dummy edited\\n*** End Patch\\n\")));"}],
+  [{"type":"custom_tool_call","call_id":"call_add","name":"exec","input":"text(JSON.stringify(await tools.apply_patch(\"*** Begin Patch\\n*** Add File: sub/new.txt\\n+hello new\\n*** End Patch\\n\")));"}],
+  [{"type":"message","role":"assistant","content":[{"type":"output_text","text":"FAKE-DONE"}]}]
+]

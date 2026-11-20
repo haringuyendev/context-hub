@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "bun ${CLAUDE_PLUGIN_ROOT}/probe.ts SessionStart" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "bun ${CLAUDE_PLUGIN_ROOT}/probe.ts UserPromptSubmit" }] }],
+    "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "bun ${CLAUDE_PLUGIN_ROOT}/probe.ts PreToolUse" }] }],
+    "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "bun ${CLAUDE_PLUGIN_ROOT}/probe.ts PostToolUse" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "bun ${CLAUDE_PLUGIN_ROOT}/probe.ts Stop" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "bun ${CLAUDE_PLUGIN_ROOT}/probe.ts SessionEnd" }] }]
+  }
+}

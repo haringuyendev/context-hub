@@ -1,0 +1,8 @@
+[
+  [{"type":"custom_tool_call","call_id":"p1","name":"exec","input":"text(JSON.stringify(await tools.apply_patch(\"*** Begin Patch\\n*** Update File: notes.txt\\n@@\\n-dummy\\n+dummy two\\n*** Add File: sub/two.txt\\n+second\\n*** Update File: b.txt\\n@@\\n-bee\\n+bee two\\n*** End Patch\\n\")));"}],
+  [{"type":"custom_tool_call","call_id":"p2","name":"exec","input":"text(JSON.stringify(await tools.apply_patch(\"*** Begin Patch\\n*** Delete File: b.txt\\n*** End Patch\\n\")));"}],
+  [{"type":"custom_tool_call","call_id":"p3","name":"exec","input":"text(JSON.stringify(await tools.apply_patch(\"*** Begin Patch\\n*** Update File: notes.txt\\n*** Move to: moved.txt\\n@@\\n-dummy two\\n+dummy moved\\n*** End Patch\\n\")));"}],
+  [{"type":"custom_tool_call","call_id":"p4","name":"exec","input":"text(JSON.stringify(await tools.apply_patch(\"*** Begin Patch\\n*** Update File: __REPO__/moved.txt\\n@@\\n-dummy moved\\n+dummy absolute\\n*** End Patch\\n\")));"}],
+  [{"type":"custom_tool_call","call_id":"p5","name":"exec","input":"text(JSON.stringify(await tools.exec_command({cmd:\"apply_patch <<'EOF'\\n*** Begin Patch\\n*** Add File: heredoc.txt\\n+via shell\\n*** End Patch\\nEOF\"})));"}],
+  [{"type":"message","role":"assistant","content":[{"type":"output_text","text":"FAKE-DONE"}]}]
+]

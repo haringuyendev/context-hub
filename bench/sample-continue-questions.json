@@ -1,0 +1,8 @@
+[
+  {
+    "key": "continue-prescription",
+    "text": "Phiên làm việc trước ở tính năng M02F00720 đã làm đến đâu? Nêu file đã sửa, cách làm đã thử rồi bỏ, và lệnh test cuối cùng đã chạy đạt.",
+    "expected": ["M02F00720Service.cs", "static Dictionary", "dotnet test HIS.Tests --filter M02F00720"],
+    "seed": "seeds/continue-mini-his.json"
+  }
+]

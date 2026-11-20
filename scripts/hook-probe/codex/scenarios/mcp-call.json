@@ -1,0 +1,4 @@
+[
+  [{"type":"custom_tool_call","call_id":"c_mcp","name":"exec","input":"text(JSON.stringify(await tools.mcp__hubprobe__probe_echo({text:\"hi\"})));"}],
+  [{"type":"message","role":"assistant","content":[{"type":"output_text","text":"FAKE-DONE"}]}]
+]

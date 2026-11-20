@@ -1,0 +1,5 @@
+{
+  "name": "hook-probe",
+  "version": "0.0.1",
+  "description": "Throwaway probe that records what Claude Code hooks receive and can do"
+}

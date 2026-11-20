@@ -7,7 +7,9 @@ import { extractFeatureCodes } from "../engine/features.ts";
 import type { IndexJson } from "../engine/types.ts";
 import { HttpError, type AuthUser } from "./auth.ts";
 import { extractText } from "./documents.ts";
-import { isValidIndex, TABLES } from "./ingest-rows.ts";
+import { rebuildFeatureSearch } from "./feature-search.ts";
+import { clearGraph, ingestGraph, relinkContracts } from "./ingest-graph.ts";
+import { clearIndexRows, insertPaths, isValidIndex, TABLES } from "./ingest-rows.ts";
 import { scanSecrets, SecretFoundError, throwIfSecrets } from "./secrets.ts";
 
 /** `version` of this repo's package.json, located from this module so any cwd works. */
@@ -113,21 +115,39 @@ function record(
   db.query("UPDATE submissions SET payload_path = ? WHERE id = ?").run(writePayload(id), id);
   if (status === "stale") return { id, status };
 
+  const touched = featureCodesOf(db, t);
+  const previous = db.query("SELECT submission_id FROM repo_state WHERE project_id = ? AND repo = ? AND branch = ?")
+    .get(t.projectId, t.repo, t.branch) as { submission_id: number } | null;
   replaceIndexRows(db, `${t.projectId}|${t.repo}|${t.branch}`, index);
   db.query(
     `INSERT INTO repo_state(project_id, repo, branch, submission_id, "commit", ancestors_json) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(project_id, repo, branch) DO UPDATE SET submission_id = excluded.submission_id, "commit" = excluded."commit",
        ancestors_json = excluded.ancestors_json, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
   ).run(t.projectId, t.repo, t.branch, id, index.commit, JSON.stringify(index.ancestors));
+  // The graph of the replaced submission goes; the new one is stored and the repos are linked again.
+  if (previous) clearGraph(db, previous.submission_id);
+  if (index.graph) ingestGraph(db, id, t.projectId, index.graph);
+  relinkContracts(db, t.projectId);
   replaceChunks(db, t, id, index, sub.summary);
+  for (const f of index.features) touched.add(f.code);
+  for (const d of index.docs) for (const code of d.features ?? []) touched.add(code);
+  rebuildFeatureSearch(db, t.projectId, [...touched]);
   return { id, status };
 }
 
-function replaceIndexRows(db: Database, rsk: string, index: IndexJson): void {
-  for (const spec of TABLES) {
-    if (spec.fts) db.query(`DELETE FROM ${spec.fts.table} WHERE rowid IN (SELECT id FROM ${spec.table} WHERE repo_state_key = ?)`).run(rsk);
-    db.query(`DELETE FROM ${spec.table} WHERE repo_state_key = ?`).run(rsk);
+/** Codes whose search text this repo-branch feeds before its data is replaced: its features and the codes in its repo docs. */
+function featureCodesOf(db: Database, t: Target): Set<string> {
+  const rows = db.query(
+    `SELECT code FROM features WHERE repo_state_key = ?1
+     UNION SELECT j.value FROM chunks c JOIN submissions s ON s.id = c.submission_id, json_each(c.features_json) j
+       WHERE c.origin = 'repo-doc' AND s.kind = 'code-index' AND s.project_id = ?2 AND s.repo = ?3 AND s.branch = ?4`,
+  ).all(`${t.projectId}|${t.repo}|${t.branch}`, t.projectId, t.repo, t.branch) as { code: string }[];
+  return new Set(rows.map((r) => r.code));
+}
 
+function replaceIndexRows(db: Database, rsk: string, index: IndexJson): void {
+  clearIndexRows(db, rsk);
+  for (const spec of TABLES) {
     const marks = (n: number) => Array(n).fill("?").join(", ");
     const insert = db.prepare(`INSERT INTO ${spec.table}(repo_state_key, ${spec.cols.join(", ")}) VALUES (?, ${marks(spec.cols.length)})`);
     const fts = spec.fts && db.prepare(`INSERT INTO ${spec.fts.table}(rowid, ${spec.fts.cols.join(", ")}) VALUES (?, ${marks(spec.fts.cols.length)})`);
@@ -136,6 +156,7 @@ function replaceIndexRows(db: Database, rsk: string, index: IndexJson): void {
       if (fts) fts.run(rowid, ...spec.fts!.values(row));
     }
   }
+  insertPaths(db, rsk, index.files);
 }
 
 /** Drops earlier `repo-doc` chunks of this repo-branch; adds this submission's docs and summary. */
@@ -240,10 +261,12 @@ function projectIdOf(db: Database, slug: string): number {
 type NewSubmission = {
   projectId: number; kind: string; userId: number; repo: string; branch: string; commit: string;
   meta: object | null; files: Record<string, Uint8Array | string>; chunks: NewChunk[]; origin: string;
+  /** Extra rows tied to the submission, written inside the same transaction. */
+  extra?: (id: number) => void;
 };
 
 /** Submission row, payload files and chunks in one transaction; files are removed if it fails. */
-function storeSubmission(db: Database, dataDir: string, n: NewSubmission): number {
+export function storeSubmission(db: Database, dataDir: string, n: NewSubmission): number {
   let payloadDir: string | undefined;
   try {
     return db.transaction(() => {
@@ -259,6 +282,11 @@ function storeSubmission(db: Database, dataDir: string, n: NewSubmission): numbe
       db.query("UPDATE submissions SET payload_path = ? WHERE id = ?").run(payloadPath, id);
       const add = chunkInserter(db, n.projectId, id);
       for (const c of n.chunks) add(c, n.origin);
+      n.extra?.(id);
+      if (n.origin === "document") {
+        const codes = [...new Set(n.chunks.flatMap((c) => c.features))];
+        if (codes.length) rebuildFeatureSearch(db, n.projectId, codes);
+      }
       return id;
     })();
   } catch (e) {

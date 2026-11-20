@@ -12,6 +12,7 @@ import {
   getFeature, getSource, getSymbol, impact, listFeatures, listProjects, logTool, search, timeline,
   type Empty, type Source,
 } from "../src/queries";
+import { SEARCH_MAX, searchLimit } from "../src/queries/search";
 
 const FIXTURE = join(import.meta.dir, "fixtures", "mini-his");
 const SERVICE = "HIS.Server/Service/M02/M02F00720Service.cs";
@@ -162,6 +163,15 @@ describe("read queries on a hub with code index, document and note", () => {
       expect(notes.map((x) => x.source.submission_id)).toContain(noteSub);
       const one = search(db, "M02F00720", { project: "his", limit: 1 });
       expect(isEmpty(one) ? 0 : one.length).toBe(1);
+    });
+
+    test("a limit above the cap is brought down to the cap, so one search cannot flood the agent", () => {
+      expect(searchLimit(undefined)).toBe(20);
+      expect(searchLimit(5)).toBe(5);
+      expect(searchLimit(100)).toBe(SEARCH_MAX);
+      expect(SEARCH_MAX).toBe(20);
+      const many = search(db, "a e i o u n t M02F00720 thuốc", { limit: 1000 });
+      expect(isEmpty(many) ? 0 : many.length).toBeLessThanOrEqual(SEARCH_MAX);
     });
   });
 
@@ -420,7 +430,7 @@ describe("superseded and pruned sources", () => {
 function syntheticIndex(over: Partial<IndexJson>): IndexJson {
   return {
     engine_version: SERVER_VERSION, repo: "synthetic", branch: "main", commit: "c1", ancestors: [],
-    indexed_at: "2026-10-27T00:00:00Z", conventions: "his-server",
+    indexed_at: "2026-10-27T00:00:00Z", conventions: "his-server", files: [],
     features: [], endpoints: [], handlers: [], services: [], entities: [], migrations: [], reports: [], tests: [],
     symbols: [], calls: [], commits: [], docs: [], warnings: [],
     ...over,

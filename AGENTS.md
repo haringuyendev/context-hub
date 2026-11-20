@@ -7,6 +7,7 @@ Kho ngữ cảnh dự án dùng chung: `engine/` index repo C# trên máy dev, s
 - Test: `bun test` (một test: `bun test tests/server-auth.test.ts -t "<tên>"`)
 - Lint: chưa có
 - Server: `bun run serve` (đọc `CTXHUB_DATA`, `PORT`) · Admin: `bun run admin user add <tên> --role ba|dev|admin` · Index: `bun run index -- run --repo <path>`
+- Hub local: `bun src/admin.ts init` (ghi `config.json` + `token` vào `CTXHUB_CONFIG_DIR`); plugin tự bật server ở `127.0.0.1` khi hook phiên đầu thấy hub tắt. Test plugin: `bun test tests/plugin-server.test.ts tests/plugin-bridge.test.ts tests/plugin-latency.test.ts`.
 
 ## Conventions
 - Dữ liệu runtime (SQLite, file nộp) chỉ nằm dưới `CTXHUB_DATA`; test dùng thư mục tạm, không chạy trên `./data` thật.
@@ -16,10 +17,11 @@ Kho ngữ cảnh dự án dùng chung: `engine/` index repo C# trên máy dev, s
 
 ## Architecture
 - `engine/` → `ctxhub-index`: parse C# (tree-sitter), gom endpoint/handler/entity/tính năng, lịch sử commit, tài liệu, che secret, ghi `index.json.gz`.
-- `src/server.ts` → Hono: `/health`, `POST /api/submit`, `/mcp` (Streamable HTTP, bearer token theo user). `src/mcp.ts` → 10 tool + `instructions` theo vai.
+- `src/server.ts` → Hono: `/health`, `POST /api/submit`, REST cho hook (`GET /api/repo|state|file`, `POST /api/repos|recall|note`, đăng ký trong `src/api.ts`), `/mcp` (Streamable HTTP, bearer token theo user). `src/mcp.ts` → 13 tool + `instructions` theo vai.
 - `src/db.ts`, `auth.ts`, `admin.ts` (`bun run admin`), `ingest*.ts`, `queries*`, `documents.ts`, `secrets.ts` → SQLite, user/role/token hash, nạp index, truy vấn, trích văn bản tài liệu.
 - `tests/` → `engine-*.test.ts`, `server-*.test.ts`; `tests/fixtures/` có repo C# giả `mini-his` và tài liệu mẫu.
-- `plugin/` (Claude Code) và `desktop/` (Claude Desktop): chưa có, sẽ thêm sau.
+- `plugin/` (Claude Code): `hooks/hooks.json` đăng ký 5 sự kiện (4 vào `hooks/hook.ts`, `Stop` vào `hooks/stop.ts`); `core/server.ts` (`ensureServer`) tự khởi động server local khi hub tắt; `bin/mcp-bridge.ts` là cầu nối MCP stdio → `/mcp`, đọc địa chỉ và token từ thư mục cấu hình, người dùng không đặt biến môi trường. `plugin/` không import npm package hay file ngoài `plugin/`. `desktop/` (Claude Desktop): chưa có.
+- Độ trễ hook: `tests/plugin-latency.test.ts` giữ p95 dưới 300 ms trên hub tạm có 35 repo, 100 ghi chú.
 
 ## Verifying your work
 - Chạy build, test ở trên trước khi báo xong và dán output.

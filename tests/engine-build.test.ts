@@ -216,6 +216,22 @@ describe("buildIndex", () => {
     expect(index.warnings).toEqual([{ file: "src/Broken.cs", reason: "parse_error" }]);
   });
 
+  test("the index is named after the enrolled repo, not the folder or the origin; git names it only without a configured name", async () => {
+    const cached = await fixtureRepo(); // remoteless, folder basename is random: enrolled with --name billing
+    mkdirSync(join(cached, ".ctxhub"), { recursive: true });
+    writeFileSync(join(cached, ".ctxhub", "repo.json"), JSON.stringify({ project: "medviet", repo: "billing", conventions: "his-server" }));
+    expect((await buildIndex(cached, {})).index.repo).toBe("billing");
+
+    const own = await fixtureRepo(); // an origin whose last segment differs from the configured name
+    await git(own, "remote", "add", "origin", "git@gitlab.example.com:medviet/his-server.git");
+    writeFileSync(join(own, "ctxhub.json"), JSON.stringify({ project: "medviet", repo: "his-main" }));
+    expect((await buildIndex(own, {})).index.repo).toBe("his-main");
+
+    const bare = await fixtureRepo(); // no configured name: the origin's last segment, as before
+    await git(bare, "remote", "add", "origin", "git@gitlab.example.com:medviet/his-server.git");
+    expect((await buildIndex(bare, {})).index.repo).toBe("his-server");
+  });
+
   test("non-git directory: walk output as is, empty git metadata", async () => {
     const dir = tempDir();
     copyFixture(dir);

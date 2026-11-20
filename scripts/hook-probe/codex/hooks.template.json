@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "bun __PROBE_DIR__/probe.ts SessionStart", "timeout": 10 }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "bun __PROBE_DIR__/probe.ts UserPromptSubmit", "timeout": 10 }] }],
+    "PreToolUse": [{ "hooks": [{ "type": "command", "command": "bun __PROBE_DIR__/probe.ts PreToolUse", "timeout": 10 }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "bun __PROBE_DIR__/probe.ts PostToolUse", "timeout": 10 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "bun __PROBE_DIR__/probe.ts Stop", "timeout": 10 }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "bun __PROBE_DIR__/probe.ts SessionEnd", "timeout": 3 }] }]
+  }
+}

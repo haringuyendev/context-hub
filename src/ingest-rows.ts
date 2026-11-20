@@ -1,4 +1,4 @@
-import type { SQLQueryBindings } from "bun:sqlite";
+import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { IndexJson, Loc } from "../engine/types.ts";
 
 type Value = SQLQueryBindings;
@@ -76,19 +76,55 @@ export const TABLES: TableSpec[] = [
   },
 ];
 
+/**
+ * Every top-level field of an index the server reads: `isValidIndex` checks the first ones and the lists in `TABLES`;
+ * the ingest reads `indexed_at` and `conventions` into the submission's meta. Checked by tests/data-format.test.ts.
+ */
+export const INDEX_FIELD_NAMES: readonly string[] = [
+  "engine_version", "repo", "branch", "commit", "ancestors", "indexed_at", "conventions", "files",
+  ...TABLES.map((spec) => spec.key as string), "docs", "warnings",
+];
+
 const isObj = (x: unknown): x is Row => !!x && typeof x === "object" && !Array.isArray(x);
 const isLoc = (l: unknown) => isObj(l) && typeof l.file === "string" && typeof l.line === "number";
 
 /**
  * Checks the shape the server relies on: header strings, `ancestors` as strings, every list an
- * array of objects with its required fields and `loc`. Missing lists become `[]`.
+ * array of objects with its required fields and `loc`, `files` an array of strings. Missing lists become `[]`.
  */
 export function isValidIndex(x: unknown): x is IndexJson {
   if (!isObj(x)) return false;
-  for (const k of ["engine_version", "repo", "branch", "commit"]) if (typeof x[k] !== "string" || !x[k]) return false;
+  for (const k of ["engine_version", "repo"]) if (typeof x[k] !== "string" || !x[k]) return false;
+  for (const k of ["branch", "commit"]) if (typeof x[k] !== "string") return false;
+  // Only the index of a folder (no git) has an empty branch and commit: both empty, and no commits.
+  if ((x.branch === "" || x.commit === "") && !(x.branch === "" && x.commit === "" && (x.commits === undefined || (Array.isArray(x.commits) && x.commits.length === 0)))) return false;
   if (!Array.isArray(x.ancestors) || !x.ancestors.every((a: unknown) => typeof a === "string")) return false;
+  if (x.files === undefined) x.files = []; // indexes from engines before the file list
+  if (!Array.isArray(x.files) || !x.files.every((f: unknown) => typeof f === "string")) return false;
   for (const spec of TABLES) if (!validList(x, spec.key, spec.required, spec.hasLoc)) return false;
+  if (Object.hasOwn(x, "graph") && x.graph !== undefined && !isValidGraph(x.graph)) return false;
   return validList(x, "docs", ["text"], true) && validList(x, "warnings", [], false);
+}
+
+const GRAPH_LISTS: Record<string, string[]> = {
+  files: ["path", "language", "hash"],
+  symbols: ["id", "kind", "name", "qualified", "file", "module"],
+  edges: ["src", "dst", "kind", "confidence", "reason"],
+  routes: ["verb", "path", "handler", "framework"],
+  entities: ["id", "name", "file"],
+  flows: ["id", "label", "entry", "terminal", "kind"],
+  unresolved: ["symbol", "cause"],
+  contracts: ["role", "verb", "path", "symbol"],
+};
+
+/** The optional code graph: every list present as an array of objects with its string fields; missing lists become []. */
+function isValidGraph(g: unknown): boolean {
+  if (!isObj(g)) return false;
+  for (const [key, required] of Object.entries(GRAPH_LISTS)) if (!validList(g, key, required, false)) return false;
+  const num = (r: Row, ...ks: string[]) => ks.every((k) => typeof r[k] === "number");
+  return g.symbols.every((r: Row) => num(r, "line", "end_line")) && g.entities.every((r: Row) => num(r, "line"))
+    && g.unresolved.every((r: Row) => num(r, "count"))
+    && g.flows.every((r: Row) => Array.isArray(r.steps) && r.steps.every((s: unknown) => typeof s === "string"));
 }
 
 function validList(x: Row, key: string, required: string[], hasLoc: boolean): boolean {
@@ -96,4 +132,24 @@ function validList(x: Row, key: string, required: string[], hasLoc: boolean): bo
   const list = x[key];
   if (!Array.isArray(list)) return false;
   return list.every((r) => isObj(r) && required.every((f) => typeof r[f] === "string") && (!hasLoc || isLoc(r.loc)));
+}
+
+/** Removes everything an index put into the repo-branch `rsk`: rows, FTS rows, files and paths. */
+export function clearIndexRows(db: Database, rsk: string): void {
+  for (const spec of TABLES) {
+    if (spec.fts) db.query(`DELETE FROM ${spec.fts.table} WHERE rowid IN (SELECT id FROM ${spec.table} WHERE repo_state_key = ?)`).run(rsk);
+    db.query(`DELETE FROM ${spec.table} WHERE repo_state_key = ?`).run(rsk);
+  }
+  db.query("DELETE FROM paths_fts WHERE repo_state_key = ?").run(rsk);
+  db.query("DELETE FROM files WHERE repo_state_key = ?").run(rsk);
+}
+
+/** Stores the file list and indexes file paths and symbol names (symbols must already be inserted). */
+export function insertPaths(db: Database, rsk: string, files: string[]): void {
+  const insertFile = db.prepare("INSERT INTO files(repo_state_key, path) VALUES (?, ?)");
+  const insertPath = db.prepare("INSERT INTO paths_fts(text, kind, ref, repo_state_key) VALUES (?, 'file', ?, ?)");
+  for (const path of files) insertPath.run(path, insertFile.run(rsk, path).lastInsertRowid, rsk);
+  db.query(
+    "INSERT INTO paths_fts(text, kind, ref, repo_state_key) SELECT name, 'symbol', id, repo_state_key FROM symbols WHERE repo_state_key = ?",
+  ).run(rsk);
 }
