@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 8 chờ suite; rồi Task 9–11
+next: ai-native-sdlc:build — Task 9 (skill, init, docs, 0.4.0) đang chạy; rồi Task 10–11
 blocked_by:
 test_lock: false
 approvals:
@@ -35,3 +35,4 @@ Viết plan.md 11 task (Task 11 đo thật cần Hai). Hai duyệt, subagent-dri
 - 2026-11-21: Task 6 code 246ae50 (tìm gộp), review cần sửa: mất ứng viên/thông tin hàm khi trả lời lớn. Task 7 code 87eb0ea (hub_resume), review cần sửa: mọi hub_exec chung một khóa lỗi. Đang sửa lần lượt.
 - 2026-11-21: Task 6 complete sau vòng sửa 1 (1f1646c). Task 7 đang sửa.
 - 2026-11-21: Task 7 complete sau vòng sửa 1 (8bd8710: dấu vân tay script, lật trang không lặp). Task 8 (stats/doctor/purge) chờ suite.
+- 2026-11-21: Task 8 complete (37290c8: hub_stats, hub_doctor, hub_purge; review sạch, 2 sửa nhỏ chuyển sang Task 9). Task 9 đang chạy.

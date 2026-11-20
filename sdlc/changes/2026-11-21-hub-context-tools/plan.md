@@ -282,7 +282,7 @@ test("hook records the current session for the bridge", async () => { await runH
   - `doctorTool(args: {}, ctx: ToolCtx, home?: string): Promise<ToolResult>` — mỗi dòng `ĐẠT <mục>` hoặc `LỖI <mục>: <lệnh sửa>` cho: cấu hình + token, hub tới được, kho mở được + FTS5, hook hub đã bật trong `enabledPlugins`, context-mode đang bật (`CHÚ Ý`: hộp cách ly đứng ngoài), 5 tool được cho phép sẵn trong `permissions.allow`
   - `purgeTool(args: { confirm?: boolean; session?: string; label?: string; all?: boolean }, ctx: ToolCtx): Promise<ToolResult>` — thiếu `confirm: true` hoặc không đúng một phạm vi → lỗi, không xóa; trả `{ removed }`
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```ts
 test("stats shows session and 7-day lines and never sums server numbers", async () => { /* recordUsage a few */ const t = text(await call(b, "hub_stats", {})); expect(t).toContain("phiên này"); expect(t).toContain("7 ngày"); });
@@ -292,10 +292,10 @@ test("purge needs confirm and exactly one scope", async () => { expect((await ca
 test("read-only annotations", () => { for (const n of ["hub_stats", "hub_doctor", "hub_resume", "hub_find_output"]) expect(LOCAL_TOOLS.find((t) => t.name === n)!.annotations).toEqual({ readOnlyHint: true }); expect(LOCAL_TOOLS.find((t) => t.name === "hub_purge")!.annotations?.readOnlyHint).toBeUndefined(); });
 ```
 
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-tool-ops.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `ops.ts`**
-- [ ] **Step 4: Chạy, thấy xanh** — cùng lệnh — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub_stats, hub_doctor, hub_purge"` — Expected: một commit
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-tool-ops.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `ops.ts`**
+- [x] **Step 4: Chạy, thấy xanh** — cùng lệnh — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub_stats, hub_doctor, hub_purge"` — Expected: một commit
 
 ### Task 9: Skill, quyền `init`, server, tài liệu, 0.4.0
 
