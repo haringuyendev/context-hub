@@ -119,3 +119,4 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-sandbox` (plugin nhánh fb8e17c qua --plugi
   - Task 8: minor (deferred): pointer size trim cuts hub_find_output line last-first (unreachable today); Bun.sleep(20) after fire-and-forget report; withOutput JSON.parse outside try; no RED-first evidence.
   - Task 9: minor (deferred): init call site untested; capitalization AGENTS.md:76.
   - Task 9: minor (deferred): permissions:null / allow:null treated as absent and rewritten; JSDoc backup wording.
+- Merge fast-forward vào master tại cae53ef. Trên master: tsc sạch; bun test 1276 pass/1 fail (latency p95 khi deja chiếm CPU), chạy lại riêng ca đó pass (session start 214, prompt 144, file 139 ms).
