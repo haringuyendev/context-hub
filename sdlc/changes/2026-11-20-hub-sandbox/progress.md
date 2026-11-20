@@ -3,7 +3,7 @@ change: 2026-11-20-hub-sandbox
 title: Hộp cách ly output trong Context Hub (thay context-mode)
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 4 đang chạy; sau đó vòng sửa 1 Task 3 (3 Important), rồi Task 5–10
+next: ai-native-sdlc:build — chờ review Task 4 (7ebd1aa) và vòng sửa 1 Task 3; rồi Task 5–10
 blocked_by:
 test_lock: false
 approvals:
@@ -33,3 +33,8 @@ Viết plan.md 10 task (Task 1 thử hook, Task 10 đo thật cần Hai). Hai du
 - Task 2 review sạch, complete (09f8d63).
 - Task 3 code 33e92cf; review cần sửa 3 Important (cắt dòng dài bậc hai, find nuốt lỗi DB, nhãn chưa che secret) — chờ Task 4 xong mới sửa.
 - Task 4 implementer đang chạy. Rủi ro: test plugin-latency chập chờn khi chạy cả suite.
+
+### 2026-11-20 — Hai + Claude (build, tiếp 2)
+- Task 4 code 7ebd1aa (runInSandbox; suite 1191 pass/0 fail), đang review.
+- Task 3 vòng sửa 1 đang chạy (3 Important).
+- Rủi ro: excerpt trả agent lấy từ output gốc chưa che (chỉ bản trong kho được che) — chờ review quyết.
