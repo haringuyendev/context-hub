@@ -68,3 +68,4 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-
 
 ### 2026-11-21 — Hai + Claude (bổ sung phạm vi)
 - Anh Hai: "Làm luôn phần hub có luôn chỗ cho agents viết scripts luôn trong đợt này!". Spec R17–R19 + plan Task 12–14 (b42569f). Hai duyệt; hàm hub.* chỉ đọc + save/load (không ghi lên hub). Stage quay lại build.
+- 2026-11-21: Task 11 đo xong (6be928f). Task 12 (đối tượng hub trong script) đang chạy suite; chưa commit/review.
