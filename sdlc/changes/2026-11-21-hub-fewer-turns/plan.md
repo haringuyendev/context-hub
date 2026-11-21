@@ -50,11 +50,11 @@
 **Interfaces:**
 - Produces: `featureView(db: Database, project: string, q: string, branch?: string): FeatureView | Ambiguous | Empty` với `FeatureView = { feature: {code, name}, endpoints: {method, path, handler, source}[], callees: {name, source}[], flows: unknown[], graph?: "absent", tables: {name, resolution: "by-name", source}[], files: string[], staleness }`; `Ambiguous = { reason: "ambiguous", candidates: {code, name}[] }`. Mode `hub({mode:"feature", q})` dựng `lists` theo thứ tự endpoints, callees, flows, tables, files rồi `pageObject` một lần với 4.096 byte, cursor `hub:feature`.
 
-- [ ] **Step 1: Viết test** trên fixture `mini-his` đã nạp (theo cách test hub hiện có): mã tính năng → có endpoint với nguồn, callees của `Handle`, bảng `by-name`, `staleness`; tên khớp nhiều tính năng → `candidates`; tính năng 300 endpoint tổng hợp → ≤ 4.096 byte và `more` trả phần sau không trùng; repo không đồ thị → `graph: "absent"`; thiếu project trên hub 2 dự án → 422.
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/server-hub-overview.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `featureView` và nhánh mode**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/server-hub-overview.test.ts tests/server-hub-tool.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add src tests && git commit -m "feat(server): hub mode feature"` — Expected: một commit
+- [x] **Step 1: Viết test** trên fixture `mini-his` đã nạp (theo cách test hub hiện có): mã tính năng → có endpoint với nguồn, callees của `Handle`, bảng `by-name`, `staleness`; tên khớp nhiều tính năng → `candidates`; tính năng 300 endpoint tổng hợp → ≤ 4.096 byte và `more` trả phần sau không trùng; repo không đồ thị → `graph: "absent"`; thiếu project trên hub 2 dự án → 422.
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/server-hub-overview.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `featureView` và nhánh mode**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/server-hub-overview.test.ts tests/server-hub-tool.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add src tests && git commit -m "feat(server): hub mode feature"` — Expected: một commit
 
 ### Task 2: Mode `overview`
 
