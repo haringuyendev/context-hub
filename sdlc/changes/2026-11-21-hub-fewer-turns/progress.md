@@ -3,7 +3,7 @@ change: 2026-11-21-hub-fewer-turns
 title: Agent gom bước tra cứu vào một script để bớt lượt
 owner: Hai
 stage: review
-next: ai-native-sdlc:fix-review (F1–F5) → finish
+next: Hai chọn ở menu finish (merge, cài 0.5.0)
 blocked_by:
 test_lock: false
 approvals:
@@ -63,3 +63,4 @@ plan.md 4 task. Hai đã nói "làm luôn" khi duyệt spec, nên ghi duyệt pl
 | log-exception | 2 → 2 | 43k → 43k |
 | git-hot-file | 7 → 6 | 124k → 102k |
 (trung vị tính lại thẳng từ `num_turns` của từng lượt nên anh-huong ra 13, bảng trên ghi 12 theo cột "rounds" của báo cáo bộ đo.)
+- 2026-11-21: vòng sửa review cb2ab2c (F1–F4) + c88358d (tra callees nhẹ; feature 0,58–0,96 s trên hub thật). tsc sạch, 129 test liên quan pass; suite đầy đủ khi load 100–260: 14 fail thời gian, chạy riêng pass. Chờ Hai chọn ở menu finish.
