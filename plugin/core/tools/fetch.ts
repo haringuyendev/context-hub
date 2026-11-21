@@ -125,11 +125,17 @@ async function readBody(res: Response): Promise<Uint8Array | null> {
   return Buffer.concat(parts);
 }
 
-export async function fetchTool(args: { url: string; label?: string }, ctx: ToolCtx, deps: FetchDeps = {}): Promise<ToolResult> {
-  const asked = str(args.url)?.trim();
-  if (!asked) return fail("thiếu url");
+/** A refusal with its final Vietnamese text (as opposed to a network error, which gets a prefix). */
+class Refusal extends Error {}
+const refuse = (m: string): never => { throw new Refusal(m); };
+
+/**
+ * Downloads a text page under the SSRF guard (internal addresses, `fetch_allow`, redirects re-checked) and returns its text
+ * (HTML reduced to page text) and status. Throws Error with a Vietnamese message; never stores anything.
+ */
+export async function fetchText(asked: string, deps: FetchDeps = {}): Promise<{ text: string; status: number }> {
   let url: URL;
-  try { url = new URL(asked); } catch { return fail("url không hợp lệ"); }
+  try { url = new URL(asked); } catch { throw new Error("url không hợp lệ"); }
   const doFetch = deps.fetch ?? fetch;
   const resolveHost = deps.resolve ?? defaultResolve;
   const allow = new Set(readConfig()?.fetch_allow ?? []);
@@ -138,43 +144,56 @@ export async function fetchTool(args: { url: string; label?: string }, ctx: Tool
   try {
     let res: Response | null = null;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      if (url.protocol !== "http:" && url.protocol !== "https:") return fail("chỉ nhận http hoặc https");
-      if (url.username || url.password) return fail("url không được chứa tài khoản");
+      if (url.protocol !== "http:" && url.protocol !== "https:") refuse("chỉ nhận http hoặc https");
+      if (url.username || url.password) refuse("url không được chứa tài khoản");
       const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
       if (!allow.has(host)) {
         const addrs = isIP(host) ? [host] : await resolveHost(host);
-        if (addrs.length === 0 || addrs.some(isBlockedAddress)) return fail("từ chối: địa chỉ nội bộ; thêm host vào fetch_allow trong config nếu cần");
+        if (addrs.length === 0 || addrs.some(isBlockedAddress)) refuse("từ chối: địa chỉ nội bộ; thêm host vào fetch_allow trong config nếu cần");
       }
       res = await doFetch(url.toString(), { redirect: "manual", signal: ac.signal, headers: { accept: "text/*, application/json, application/xml", "user-agent": "ctxhub-plugin" } });
       const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
       if (!next) break;
       try { await res.body?.cancel(); } catch { /* closed */ }
-      if (hop === MAX_REDIRECTS) return fail("quá 5 lần chuyển hướng");
-      try { url = new URL(next, url); } catch { return fail("chuyển hướng tới url không hợp lệ"); }
+      if (hop === MAX_REDIRECTS) refuse("quá 5 lần chuyển hướng");
+      try { url = new URL(next, url); } catch { refuse("chuyển hướng tới url không hợp lệ"); }
     }
-    if (!res) return fail("không tải được");
-    if (res.status >= 400) { try { await res.body?.cancel(); } catch { /* closed */ } return fail(`máy chủ trả HTTP ${res.status}`); }
+    if (!res) return refuse("không tải được");
+    if (res.status >= 400) { try { await res.body?.cancel(); } catch { /* closed */ } refuse(`máy chủ trả HTTP ${res.status}`); }
     const type = mediaType(res.headers.get("content-type"));
-    if (!isTextType(type)) { try { await res.body?.cancel(); } catch { /* closed */ } return fail(`loại nội dung không nhận: ${type || "không rõ"}`); }
+    if (!isTextType(type)) { try { await res.body?.cancel(); } catch { /* closed */ } refuse(`loại nội dung không nhận: ${type || "không rõ"}`); }
     const body = await readBody(res);
-    if (!body) return fail("trang lớn hơn 5 MB");
+    if (!body) return refuse("trang lớn hơn 5 MB");
     const raw = new TextDecoder("utf-8").decode(body);
     const content = isHtml(type) ? htmlToText(raw) : raw;
-    if (content.trim() === "") return fail("trang không có nội dung chữ");
+    if (content.trim() === "") refuse("trang không có nội dung chữ");
+    return { text: content, status: res.status };
+  } catch (e) {
+    if (e instanceof Refusal) throw new Error(e.message);
+    throw new Error(ac.signal.aborted ? "quá 15 giây, đã hủy" : e instanceof Error ? `tải lỗi: ${e.message}` : "hub_fetch lỗi");
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
+export async function fetchTool(args: { url: string; label?: string }, ctx: ToolCtx, deps: FetchDeps = {}): Promise<ToolResult> {
+  const asked = str(args.url)?.trim();
+  if (!asked) return fail("thiếu url");
+  let page: { text: string; status: number };
+  try { page = await fetchText(asked, deps); } catch (e) { return fail(e instanceof Error ? e.message : "hub_fetch lỗi"); }
+  const content = page.text;
+  try {
     const s = ctx.store();
     if (!s) return fail("không mở được kho output cục bộ");
     const label = str(args.label)?.trim() || asked;
     const put = await s.put({ session: ctx.session, label, text: content, kind: "url" });
     if (!put) return fail("không cất được: bộ che secret chưa sẵn sàng");
     const bytes = byteLen(content);
-    const reply = JSON.stringify({ id: put.id, label: [...label].slice(0, LABEL_SHOWN).join(""), chunks: put.chunks, bytes, status: res.status });
+    const reply = JSON.stringify({ id: put.id, label: [...label].slice(0, LABEL_SHOWN).join(""), chunks: put.chunks, bytes, status: page.status });
     reportUsage("hub_fetch", byteLen(reply), bytes);
     try { s.recordUsage({ session: ctx.session, tool: "hub_fetch", served: byteLen(reply), source: bytes }); } catch { /* best effort */ }
     return ok(reply);
   } catch (e) {
-    return fail(ac.signal.aborted ? "quá 15 giây, đã hủy" : e instanceof Error ? `tải lỗi: ${e.message}` : "hub_fetch lỗi");
-  } finally {
-    clearTimeout(timer);
+    return fail(e instanceof Error ? `tải lỗi: ${e.message}` : "hub_fetch lỗi");
   }
 }

@@ -15,8 +15,8 @@ const STREAM_GRACE_MS = 200;
 export type ProcessResult = { text: string; code: number; timedOut: boolean; capped: boolean };
 
 /** Runs argv in its own process group, merging stdout and stderr; kills the group on timeout or when output passes maxBytes. */
-export async function runProcess(argv: string[], cwd: string, timeoutMs: number, maxBytes: number): Promise<ProcessResult> {
-  const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", ...({ detached: true } as object) });
+export async function runProcess(argv: string[], cwd: string, timeoutMs: number, maxBytes: number, env?: Record<string, string>): Promise<ProcessResult> {
+  const proc = Bun.spawn(argv, { cwd, ...(env ? { env } : {}), stdout: "pipe", stderr: "pipe", stdin: "ignore", ...({ detached: true } as object) });
   const parts: string[] = [];
   const decoder = new TextDecoder();
   let total = 0, capped = false, closed = false, timedOut = false;
@@ -62,10 +62,14 @@ export type ScriptOptions = {
   timeoutMs?: number;
   maxOutputBytes?: number;
   tmpDir?: string;
+  /** The project root and session a JS/TS script's `hub` object works in (CTXHUB_SDK_PROJECT, CTXHUB_SDK_SESSION); the project defaults to cwd. */
+  projectDir?: string;
+  session?: string;
 };
 
 export type ScriptResult = { output: string; exit_code: number; timed_out: boolean; capped: boolean };
 
+const SDK_PRELOAD = join(import.meta.dir, "script-sdk.ts");
 const EXT: Record<Language, string> = { shell: "sh", javascript: "js", typescript: "ts" };
 
 export async function runScript(o: ScriptOptions): Promise<ScriptResult> {
@@ -75,9 +79,10 @@ export async function runScript(o: ScriptOptions): Promise<ScriptResult> {
   writeFileSync(file, o.code, { mode: 0o600 });
   const asked = typeof o.timeoutMs === "number" && Number.isFinite(o.timeoutMs) ? o.timeoutMs : SCRIPT_TIMEOUT_MS;
   const timeout = Math.min(SCRIPT_TIMEOUT_MAX_MS, Math.max(1, asked));
-  const argv = o.language === "shell" ? ["/bin/sh", file] : [process.execPath, file];
+  const argv = o.language === "shell" ? ["/bin/sh", file] : [process.execPath, "--preload", SDK_PRELOAD, file];
+  const env = o.language === "shell" ? undefined : { ...(process.env as Record<string, string>), CTXHUB_SDK_PROJECT: o.projectDir ?? o.cwd, CTXHUB_SDK_SESSION: o.session ?? "" };
   try {
-    const r = await runProcess(argv, o.cwd, timeout, o.maxOutputBytes ?? SCRIPT_MAX_OUTPUT);
+    const r = await runProcess(argv, o.cwd, timeout, o.maxOutputBytes ?? SCRIPT_MAX_OUTPUT, env);
     return { output: r.text, exit_code: r.code, timed_out: r.timedOut, capped: r.capped };
   } finally {
     try { rmSync(file, { force: true }); } catch {}

@@ -25,9 +25,10 @@ function looksBinary(file: string): boolean {
 }
 
 /** The file text, or a Vietnamese refusal. Checks the real path (symlinks followed) for location, secret name, kind, size and binary content. */
-function readProjectFile(asked: string, ctx: ToolCtx): { text: string } | { error: string } {
+export function readProjectFile(asked: string, ctx: Pick<ToolCtx, "cwd" | "projectDir">): { text: string } | { error: string } {
   const joined = resolve(ctx.cwd, asked);
   if (isSensitivePath(joined)) return { error: "từ chối: file chứa secret" };
+  if (!isInside(joined, ctx.projectDir)) return { error: "path phải nằm trong thư mục dự án" };
   let real: string;
   try { real = realpathSync(joined); } catch { return { error: "không tìm thấy file" }; }
   if (!isInside(real, ctx.projectDir)) return { error: "path phải nằm trong thư mục dự án" };

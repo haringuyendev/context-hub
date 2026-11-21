@@ -75,7 +75,7 @@ export async function execTool(args: ExecArgs, ctx: ToolCtx): Promise<ToolResult
 
   try {
     const timeoutMs = typeof args.timeout_ms === "number" ? args.timeout_ms : undefined;
-    const r = await runScript({ language: language as Language, code, cwd, timeoutMs });
+    const r = await runScript({ language: language as Language, code, cwd, timeoutMs, projectDir: ctx.projectDir, session: ctx.session });
     const bytes = byteLen(r.output);
     const limit = Math.min(ctx.replyLimit ?? REPLY_LIMIT, REPLY_LIMIT);
     const small: Reply = { exit_code: r.exit_code, bytes, stored: false, excerpt: r.output };

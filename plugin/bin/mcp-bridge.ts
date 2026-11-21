@@ -1,5 +1,5 @@
 import { readConfig, readToken } from "../core/config.ts";
-import { cachedContext, rootOfDir } from "../core/repo.ts";
+import { callHubTool } from "../core/hub-call.ts";
 import { ensureServer } from "../core/server.ts";
 import { LOCAL_TOOLS, callLocalTool, newSession } from "../core/local-tools.ts";
 
@@ -31,35 +31,8 @@ async function post(url: string, token: string, line: string): Promise<Response 
   }
 }
 
-/**
- * The `hub` tool called from a local tool: the parsed JSON-RPC `result`, or null on timeout, network failure or missing
- * config, or `{ error }` when the hub answered with a refusal. It never starts the server; the repo comes from the cache the hooks keep, with no hub request and no process.
- */
-async function callHub(args: object): Promise<unknown> {
-  try {
-    const cfg = readConfig();
-    const token = readToken();
-    if (!cfg || !token) return null;
-    const root = rootOfDir(projectDir);
-    const repo = root ? cachedContext(root)?.cfg : null;
-    const scope = repo ? { project: repo.project, repo: repo.repo } : {};
-    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hub", arguments: { ...scope, ...args } } });
-    const res = await fetch(cfg.server_url.replace(/\/+$/, "") + "/mcp", {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
-      body,
-      signal: AbortSignal.timeout(HUB_CALL_TIMEOUT_MS),
-    });
-    // a refusal is a value, not null, so the caller can say why; it never carries the token
-    if (!res.ok) return { error: `HTTP ${res.status}` };
-    const answer = JSON.parse(await res.text()) as { jsonrpc?: unknown; result?: unknown; error?: { message?: unknown } } | null;
-    if (answer?.jsonrpc !== "2.0") return { error: "hub trả lời không phải JSON-RPC" };
-    if (answer.error) return { error: typeof answer.error.message === "string" ? answer.error.message : "lỗi JSON-RPC" };
-    return answer.result ?? null;
-  } catch {
-    return null;
-  }
-}
+/** The `hub` tool called from a local tool (see core/hub-call.ts): the parsed result, null when unreachable, or `{ error }`. */
+const callHub = (args: object): Promise<unknown> => callHubTool(projectDir, args, HUB_CALL_TIMEOUT_MS);
 
 async function forward(line: string): Promise<void> {
   let id: Id = null;
