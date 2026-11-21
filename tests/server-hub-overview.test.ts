@@ -155,7 +155,7 @@ describe("hub mode overview", () => {
     expect(MODE_BYTES.overview).toBe(4096);
   });
 
-  test("a symbol gives callers, depth-1 impact with risk, flows, routes, last 5 changes, feature and staleness in one answer", () => {
+  test("a symbol gives callers, full-depth impact with risk, flows, routes, last 5 changes, feature and staleness in one answer", () => {
     withCommits();
     const r = hub({ mode: "overview", q: "M02F00720Service.Save", head: "abc1234" });
     expect(r.target).toMatchObject({ kind: "symbol", name: "Save", file: SERVICE, line: 17 });
@@ -163,9 +163,11 @@ describe("hub mode overview", () => {
     expect(r.callers[0].at).toContain("his-server");
     expect(r.callers[0].ref).toBeTruthy();
     expect(r.depth1.map((c: any) => c.name)).toEqual(["Handle"]);
-    expect(r.counts).toEqual([1]);
+    expect(r.counts).toEqual([1, 1]);
     expect(r.risk).toBe("low");
-    expect(r.routes).toEqual([]); // depth 1 stops before the controller
+    expect(r.routes).toContainEqual({ verb: "POST", path: "/api/m02f00720/cuprescription", repo: "his-server" });
+    expect(r.target.at).toContain("his-server");
+    expect(r.target.ref).toBeTruthy();
     expect(r.flows.length).toBe(2);
     expect(r.epistemic.bound).toBe("lower");
     expect(r.changes.length).toBe(5);
@@ -181,6 +183,17 @@ describe("hub mode overview", () => {
     expect(r.routes).toEqual([{ verb: "POST", path: "/api/m02f00720/cuprescription", repo: "his-server" }]);
     expect(r.depth1).toEqual([]);
     expect(r.counts).toEqual([0]);
+  });
+
+  test("overview and mode impact agree on risk, counts, flows and routes", () => {
+    for (const q of ["M02F00720Service.Save", "CUPrescriptionHandler.Handle", "M02F00720Controller.CUPrescription"]) {
+      const o = hub({ mode: "overview", q });
+      const i = hub({ mode: "impact", q });
+      expect({ q, risk: o.risk }).toEqual({ q, risk: i.risk });
+      expect(o.counts).toEqual(i.counts);
+      expect(o.flows).toEqual(i.flows);
+      expect(o.routes).toEqual(i.routes);
+    }
   });
 
   test("staleness is unknown without head", () => {

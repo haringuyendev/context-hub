@@ -524,6 +524,22 @@ describe("hub tool on a large hub with a graph and session records", () => {
     expect(MODE_BYTES).toEqual(HUB_MODE_BYTES);
   });
 
+  test("a file-mode overview call has p95 under 1000 ms over 10 calls on the large hub", async () => {
+    const hub = graphed();
+    for (const q of ["Target.cs", "Big.cs"]) {
+      const times: number[] = [];
+      for (let i = 0; i < 10; i++) {
+        const t0 = performance.now();
+        const r = await hub.call("hub", { mode: "overview", q, project: "syn", head: "c1" });
+        times.push(performance.now() - t0);
+        expect(r.isError).toBe(false);
+        expect(r.data.target.kind).toBe("file");
+      }
+      times.sort((a, b) => a - b);
+      expect(times[Math.ceil(times.length * 0.95) - 1]!).toBeLessThan(1000);
+    }
+  });
+
   test("following more visits every item once for each paged mode", async () => {
     const hub = graphed();
     const pagesOfHub = async (args: object) => {

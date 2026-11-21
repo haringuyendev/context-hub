@@ -28,7 +28,7 @@ export type Impact = {
 export type Change = { commit: string; date: string; message: string; source: string };
 export type FileImpact = { symbol: string; risk: GraphImpact["risk"]; counts: number[]; flows: string[]; routes: GraphImpact["routes"]; cross_repo: GraphImpact["cross_repo"]; epistemic: GraphImpact["epistemic"]; depth1: Depth1[] };
 export type SymbolOverview = {
-  target: { kind: "symbol" | "file"; name?: string; container?: string; file: string; line?: number; repo: string };
+  target: { kind: "symbol" | "file"; at?: string; ref?: string; name?: string; container?: string; file: string; line?: number; repo: string };
   callers: Ref[]; callees: Ref[];
   /** Symbol target: its depth-1 impact. File target: the impact of up to 3 top symbols is in `impacts`. */
   impact: Impact; impacts: FileImpact[];
@@ -49,6 +49,12 @@ function splitLine(q: string): { path: string; line: number } | null {
   return m ? { path: m[1]!, line: Number(m[2]) } : null;
 }
 
+const SOURCE_EXT = /\.(cs|ts|tsx|js|jsx|mjs|cjs|json|sql|md|cshtml|razor|csproj|sln|xml|yml|yaml|config|go|java|vue|html|css|scss)$/i;
+/** A name that reads as a file path (a slash and an extension, or a known source extension); anything else skips the per-repo file lookup. */
+function looksLikePath(q: string): boolean {
+  return q !== "" && !/\s/.test(q) && (SOURCE_EXT.test(q) || (q.includes("/") && /\.[A-Za-z0-9]+$/.test(q)));
+}
+
 /** The hub_file view of `path` in the named repo, else in the first repo of the scope that knows it. */
 function fileIn(db: Database, scope: Scope, repo: string | undefined, path: string): { repo: string; rsk: string | undefined; view: FileView } | null {
   const clean = path.trim().replace(/^\.\//, "");
@@ -63,18 +69,22 @@ function fileIn(db: Database, scope: Scope, repo: string | undefined, path: stri
 const changesOf = (view: FileView | null): Change[] =>
   (view?.commits ?? []).slice(0, CHANGE_LIMIT).map((c) => ({ commit: c.hash, date: c.date, message: cutText(c.message, MESSAGE_CHARS), source: atOf(c.source) }));
 
+type Status = "ok" | "absent" | "ambiguous";
+
 function impactOf(
   db: Database, project: string, qualified: string, opts: { branch?: string; head?: string },
-): { g: GraphImpact | null; impact: Impact } {
-  const g = graphImpact(db, project, qualified, { branch: opts.branch, depth: 1, head: opts.head });
+): { status: Status; impact: Impact } {
+  // Default depth: risk, counts, flows, routes and cross_repo are the same as mode impact; only the symbol list is cut to level 1.
+  const g = graphImpact(db, project, qualified, { branch: opts.branch, head: opts.head });
+  const none = { counts: [], flows: [], routes: [], cross_repo: [], depth1: [] };
   if (g === null) {
     const marks = noGraphMarks(db, project, opts.branch, opts.head);
-    return { g: null, impact: { graph: "absent", counts: [], flows: [], routes: [], cross_repo: [], depth1: [], epistemic: marks?.epistemic ?? { bound: "lower", reasons: ["chưa có đồ thị"] } } };
+    return { status: "absent", impact: { graph: "absent", ...none, epistemic: marks?.epistemic ?? { bound: "lower", reasons: ["chưa có đồ thị"] } } };
   }
   if (isEmpty(g) || "reason" in g) {
-    return { g: null, impact: { counts: [], flows: [], routes: [], cross_repo: [], depth1: [], epistemic: { bound: "lower", reasons: ["đích không phân giải duy nhất trong đồ thị"] } } };
+    return { status: "ambiguous", impact: { ...none, epistemic: { bound: "lower", reasons: ["ambiguous: đích không phân giải duy nhất trong đồ thị"] } } };
   }
-  return { g, impact: shape(g) };
+  return { status: "ok", impact: shape(g) };
 }
 
 function shape(g: GraphImpact): Impact {
@@ -92,11 +102,11 @@ export function symbolOverview(
   const code = codeScope(db, project, scope.branch);
   if (isEmpty(code)) return code;
 
-  const whole = fileIn(db, code, scope.repo, term);
+  const whole = looksLikePath(term) ? fileIn(db, code, scope.repo, term) : null;
   if (whole) return fileOverview(db, project, whole, scope);
 
   const at = splitLine(term);
-  const inFile = at ? fileIn(db, code, scope.repo, at.path) : null;
+  const inFile = at && looksLikePath(at.path) ? fileIn(db, code, scope.repo, at.path) : null;
   if (at && inFile) {
     const row = symbolAt(db, inFile.rsk, inFile.view.path, at.line);
     if (!row) return { ...empty("no_symbol_at_line"), target: { kind: "file", file: inFile.view.path, line: at.line } };
@@ -133,7 +143,7 @@ function symbolView(
   const { impact } = impactOf(db, project, qualifiedOf(symbol), scope);
   const noteIds = new Set(notes.map((n) => n.id));
   return {
-    target: { kind: "symbol", name: symbol.name, ...(symbol.container ? { container: symbol.container } : {}), file: symbol.source.file, ...(symbol.source.line !== undefined ? { line: symbol.source.line } : {}), repo: symbol.repo },
+    target: { kind: "symbol", name: symbol.name, ...cite(symbol.source), ...(symbol.container ? { container: symbol.container } : {}), file: symbol.source.file, ...(symbol.source.line !== undefined ? { line: symbol.source.line } : {}), repo: symbol.repo },
     callers: callers.slice(0, PART_LIMIT).map(refOf), callees: callees.slice(0, PART_LIMIT).map(refOf),
     impact, impacts: [],
     changes: changesOf(hist?.view ?? null),
@@ -152,14 +162,15 @@ function fileOverview(
   const rows = rsk === undefined ? [] : (db.query(
     "SELECT name, container, kind, loc_line FROM symbols WHERE repo_state_key = ? AND loc_file = ? AND kind NOT IN ('ctor', 'property', 'field') ORDER BY loc_line, id LIMIT ?",
   ).all(rsk, view.path, FILE_CANDIDATES) as Row[]);
-  let graphAbsent: Impact | null = null;
+  let failed: Impact | null = null;
+  let absent = false;
   const scored: { impact: FileImpact; score: number; method: boolean; line: number }[] = [];
   for (const r of rows) {
-    const { g, impact } = impactOf(db, project, qualifiedOf({ name: r.name as string, container: r.container as string | null }), scope);
-    if (!g) { graphAbsent ??= impact; continue; }
+    const { status, impact } = impactOf(db, project, qualifiedOf({ name: r.name as string, container: r.container as string | null }), scope);
+    if (status !== "ok") { if (status === "absent") absent = true; failed ??= impact; continue; }
     scored.push({
       impact: { symbol: qualifiedOf({ name: r.name as string, container: r.container as string | null }), risk: impact.risk!, counts: impact.counts, flows: impact.flows, routes: impact.routes, cross_repo: impact.cross_repo, epistemic: impact.epistemic, depth1: impact.depth1 },
-      score: g.counts[0]! + g.flows.length + g.routes.length + g.cross_repo.length, method: r.kind === "method", line: r.loc_line,
+      score: impact.counts[0]! + impact.flows.length + impact.routes.length + impact.cross_repo.length, method: r.kind === "method", line: r.loc_line,
     });
   }
   scored.sort((a, b) => b.score - a.score || Number(b.method) - Number(a.method) || a.line - b.line);
@@ -167,7 +178,7 @@ function fileOverview(
   return {
     target: { kind: "file", file: view.path, repo },
     callers: [], callees: [],
-    impact: !impacts.length && graphAbsent ? graphAbsent : { counts: [], flows: [], routes: [], cross_repo: [], depth1: [], epistemic: { bound: "lower", reasons: [] } },
+    impact: !impacts.length && failed ? (absent ? failed : { ...failed, epistemic: { bound: "lower", reasons: ["ambiguous: mọi symbol của file đều không phân giải duy nhất"] } }) : { counts: [], flows: [], routes: [], cross_repo: [], depth1: [], epistemic: { bound: "lower", reasons: [] } },
     impacts,
     changes: changesOf(view), notes: view.notes.map(noteRef), knowledge: view.knowledge ?? [], features: view.features,
   };
@@ -177,8 +188,8 @@ function fileOverview(
 export function overviewParts(v: SymbolOverview): { base: Record<string, unknown>; lists: Record<string, unknown[]> } {
   const common = { changes: v.changes, notes: v.notes, knowledge: v.knowledge, features: v.features };
   if (v.target.kind === "file") {
-    const absent = v.impact.graph === "absent";
-    return { base: { target: v.target, ...(absent ? { graph: "absent", epistemic: v.impact.epistemic } : {}) }, lists: { impacts: v.impacts, ...common } };
+    const noted = v.impact.graph === "absent" || v.impact.epistemic.reasons.length > 0;
+    return { base: { target: v.target, ...(v.impact.graph ? { graph: "absent" } : {}), ...(noted ? { epistemic: v.impact.epistemic } : {}) }, lists: { impacts: v.impacts, ...common } };
   }
   const { risk, counts, epistemic, graph, depth1, flows, routes, cross_repo } = v.impact;
   return {
