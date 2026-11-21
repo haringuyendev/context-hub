@@ -316,7 +316,7 @@ HOST=127.0.0.1 PORT=7777 bun src/server.ts        # terminal khác, để chạy
 #   cho phép một IP như 127.0.0.1 là mở loopback. init/restore giữ nguyên mảng fetch_allow đang có.
 #   Script hub_exec (javascript/typescript) có sẵn `hub`: await hub.find(q) / hub.symbol(tên) / hub.impact(tên) (chỉ đọc hub),
 #   hub.search(q), hub.read(path), await hub.fetch(url); await hub.save(tên, giá trị) / hub.load(tên) / hub.list() giữ kết quả
-#   có tên (JSON <= 1 MB mỗi dự án, 7 ngày, trên máy mình) và hub_resume liệt kê chúng ở mục "Đã lưu". Script không ghi lên hub.
+#   có tên (JSON <= 1 MB mỗi giá trị, 7 ngày, trên máy mình) và hub_resume liệt kê chúng ở mục "Đã lưu". Script không ghi lên hub.
 bun engine/cli.ts enroll --project his --all <repos> --git-hooks
 #   -> một dòng mỗi repo; mã thoát 1 nếu có repo lỗi (chưa có commit, không phải repo git)
 #   repo không có remote được ghi danh theo đường dẫn tuyệt đối (tên mặc định là tên thư mục, đổi bằng --name)

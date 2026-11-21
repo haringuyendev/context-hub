@@ -202,3 +202,80 @@ test("named results: an unparseable stored value is reported as corrupt", async 
   try { raw.run("UPDATE named SET value='{oops'"); } finally { raw.close(); }
   expect(() => s.loadNamed("/p", "x")).toThrow(/bị hỏng/);
 });
+
+test("named results: secrets inside string values are masked after JSON decoding (A1)", async () => {
+  const s = open();
+  const a = 'API_KEY="sk_live_abcdefghijklmnop"';
+  const b = '<add password="hunter2hunter2" />';
+  const c = 'token="abcdefghijklmnopqrstu"';
+  await s.saveNamed("/p", "conf", { a, b, c, multi: `line one\n${a}\nline three`, ok: "plain" });
+  const v = s.loadNamed("/p", "conf") as Record<string, string>;
+  expect(v.ok).toBe("plain");
+  for (const raw of ["sk_live_abcdefghijklmnop", "hunter2hunter2", "abcdefghijklmnopqrstu"]) expect(JSON.stringify(v)).not.toContain(raw);
+  expect(v.multi.split("\n")[0]).toBe("line one");
+  expect(v.multi.split("\n")[2]).toBe("line three");
+  expect(v.multi).toContain("[REDACTED:");
+  const rawDb = new Database(join(base, "sandbox", "outputs.db"));
+  try {
+    const stored = (rawDb.query("SELECT value FROM named").get() as { value: string }).value;
+    for (const raw of ["sk_live_abcdefghijklmnop", "hunter2hunter2", "abcdefghijklmnopqrstu"]) expect(stored).not.toContain(raw);
+  } finally { rawDb.close(); }
+});
+
+test("named results: a secret-looking key with an object value is renamed, not thrown (A1)", async () => {
+  const s = open();
+  const key = "AKIA" + "ABCDEFGHIJKLMNOP";
+  await s.saveNamed("/p", "k", { [key]: { x: 1 }, other: 2, bool: true });
+  const v = s.loadNamed("/p", "k") as Record<string, unknown>;
+  expect(JSON.stringify(v)).not.toContain(key);
+  expect(Object.values(v)).toContainEqual({ x: 1 });
+  expect(v.other).toBe(2);
+});
+
+test("named results: expire after 7 days on load and list, without cleanup() (A3)", async () => {
+  const s = open();
+  await s.saveNamed("/p", "stale", 1);
+  await s.saveNamed("/p", "fresh", 2);
+  const raw = new Database(join(base, "sandbox", "outputs.db"));
+  try { raw.run("UPDATE named SET updated_at=? WHERE name='stale'", [Date.now() - 8 * 86_400_000]); } finally { raw.close(); }
+  expect(s.loadNamed("/p", "stale")).toBeUndefined();
+  const raw2 = new Database(join(base, "sandbox", "outputs.db"));
+  try { expect((raw2.query("SELECT COUNT(*) AS n FROM named WHERE name='stale'").get() as { n: number }).n).toBe(0); } finally { raw2.close(); }
+  await s.saveNamed("/p", "stale2", 3);
+  const raw3 = new Database(join(base, "sandbox", "outputs.db"));
+  try { raw3.run("UPDATE named SET updated_at=? WHERE name='stale2'", [Date.now() - 8 * 86_400_000]); } finally { raw3.close(); }
+  expect(s.listNamed("/p").map((r) => r.name)).toEqual(["fresh"]);
+});
+
+test("purge all removes named results; purge by session or label keeps them (A3)", async () => {
+  const s = open();
+  await s.saveNamed("/p", "keep", 1);
+  await s.put({ session: "s1", label: "l1", text: "hello" });
+  s.purge({ session: "s1" });
+  s.purge({ label: "zzz" });
+  expect(s.loadNamed("/p", "keep")).toBe(1);
+  s.purge({ all: true });
+  expect(s.loadNamed("/p", "keep")).toBeUndefined();
+  expect(s.listNamed("/p")).toEqual([]);
+});
+
+test("opening a store runs cleanup once: old outputs and named rows go (A3)", async () => {
+  const dir = join(base, "fresh-open");
+  const first = openStore(dir);
+  await first.put({ session: "s", label: "old", text: "old text" });
+  await first.saveNamed("/p", "oldnamed", 1);
+  first.close();
+  const raw = new Database(join(dir, "outputs.db"));
+  try {
+    raw.run("UPDATE outputs SET created_at=?", [Date.now() - 9 * 86_400_000]);
+    raw.run("UPDATE named SET updated_at=?", [Date.now() - 9 * 86_400_000]);
+  } finally { raw.close(); }
+  // same process, same file: the run-once guard means this second open must NOT be what removes them... so use a new dir copy
+  const dir2 = join(base, "fresh-open2");
+  mkdirSync(dir2, { recursive: true });
+  await Bun.write(join(dir2, "outputs.db"), Bun.file(join(dir, "outputs.db")));
+  const s = open(dir2);
+  expect(s.stats().outputs).toBe(0);
+  const r2 = new Database(join(dir2, "outputs.db"));
+  try { expect((r2.query("SELECT COUNT(*) AS n FROM named").get() as { n: number }).n).toBe(0); } finally { r2.close(); }
+});

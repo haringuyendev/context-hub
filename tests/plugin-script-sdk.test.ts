@@ -167,3 +167,33 @@ describe("named results in scripts", () => {
     expect(o.output).toBe("undefined 0\n");
   });
 });
+
+describe("ask skill example (A2)", () => {
+  const skill = () => {
+    const md = require("node:fs").readFileSync(join(import.meta.dir, "..", "plugin", "skills", "ask", "SKILL.md"), "utf8") as string;
+    const blocks = [...md.matchAll(/```javascript\n([\s\S]*?)```/g)].map((m) => m[1]!);
+    const b = blocks.find((x) => x.includes("hub.save"));
+    if (!b) throw new Error("no example script with hub.save in SKILL.md");
+    return b;
+  };
+  const realImpact = { target: "OrderService", resolution: "by-name", counts: { symbols: 2 }, levels: [{ depth: 1, symbols: [{ name: "OrdersController" }] }], risk: "low" };
+
+  test("a real impact reply (no items field) is saved", async () => {
+    hubReply = (b: any) => hubText(b.params?.arguments?.mode === "impact" ? realImpact : { symbol: { name: "OrderService" } });
+    const r = await run("javascript", skill() + '\nconsole.log("loaded", JSON.stringify(await hub.load("impact-orderservice")) !== undefined)');
+    expect(r.exit_code).toBe(0);
+    expect(r.output).toContain("loaded true");
+    const s = openStore(join(cfg, "sandbox"));
+    try { expect((s.loadNamed(work, "impact-orderservice") as any).imp.target).toBe("OrderService"); } finally { s.close(); }
+  });
+
+  test("an empty reply (items [] + reason) or ambiguous candidates saves nothing", async () => {
+    for (const body of [{ items: [], reason: "không có" }, { reason: "mơ hồ", candidates: [{ name: "A" }, { name: "B" }] }]) {
+      hubReply = () => hubText(body);
+      const r = await run("javascript", skill());
+      expect(r.exit_code).toBe(0);
+      const s = openStore(join(cfg, "sandbox"));
+      try { expect(s.loadNamed(work, "impact-orderservice")).toBeUndefined(); } finally { s.close(); }
+    }
+  });
+});

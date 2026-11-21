@@ -62,7 +62,7 @@ export type ScriptOptions = {
   timeoutMs?: number;
   maxOutputBytes?: number;
   tmpDir?: string;
-  /** The project root and session a JS/TS script's `hub` object works in (CTXHUB_SDK_PROJECT, CTXHUB_SDK_SESSION); the project defaults to cwd. */
+  /** The project root a JS/TS script's `hub` object works in (CTXHUB_SDK_PROJECT); the project defaults to cwd. */
   projectDir?: string;
   session?: string;
 };
@@ -80,7 +80,7 @@ export async function runScript(o: ScriptOptions): Promise<ScriptResult> {
   const asked = typeof o.timeoutMs === "number" && Number.isFinite(o.timeoutMs) ? o.timeoutMs : SCRIPT_TIMEOUT_MS;
   const timeout = Math.min(SCRIPT_TIMEOUT_MAX_MS, Math.max(1, asked));
   const argv = o.language === "shell" ? ["/bin/sh", file] : [process.execPath, "--preload", SDK_PRELOAD, file];
-  const env = o.language === "shell" ? undefined : { ...(process.env as Record<string, string>), CTXHUB_SDK_PROJECT: o.projectDir ?? o.cwd, CTXHUB_SDK_SESSION: o.session ?? "" };
+  const env = o.language === "shell" ? undefined : { ...(process.env as Record<string, string>), CTXHUB_SDK_PROJECT: o.projectDir ?? o.cwd };
   try {
     const r = await runProcess(argv, o.cwd, timeout, o.maxOutputBytes ?? SCRIPT_MAX_OUTPUT, env);
     return { output: r.text, exit_code: r.code, timed_out: r.timedOut, capped: r.capped };

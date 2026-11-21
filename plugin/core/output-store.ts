@@ -27,7 +27,7 @@ export type OutputKind = "exec" | "batch" | "file" | "url" | "text" | "mcp";
 export type UsageRow = { tool: string; calls: number; served: number; source: number };
 export type NamedRow = { name: string; bytes: number; updated_at: number };
 export type OutputStore = {
-  /** Saves `value` (as masked JSON) under `name` for `project`; null when the secret masker cannot load. Throws on a bad name or a value over 1 MB. */
+  /** Saves `value` (as JSON, each decoded string leaf masked) under `name` for `project`; null when the secret masker cannot load. Throws on a bad name or a value over 1 MB. */
   saveNamed(project: string, name: string, value: unknown): Promise<{ bytes: number } | null>;
   /** The saved value (parsed JSON); undefined when absent. Throws if the stored text is not JSON (corrupt). */
   loadNamed(project: string, name: string): unknown | undefined;
@@ -73,6 +73,44 @@ export function chunkText(text: string): string[] {
 }
 
 const quote = (s: string) => `"${s.replace(/"/g, '""')}"`;
+
+const markerFor = (rule: string) => `[REDACTED:${rule}]`;
+const ruleOf = (masked: string): string => /\[REDACTED:([^\]]*)\]/.exec(masked)?.[1] ?? "secret";
+
+/** One line of a string leaf: the line alone first (keeps surrounding text), then with its key as context (`password: x`); a key-context hit blanks the whole line. */
+function maskLine(line: string, key: string | undefined, m: Masker): string {
+  const alone = m.redactLines(line, markerFor).text;
+  if (alone !== line) return alone;
+  if (key !== undefined) {
+    const ctx = m.redactLines(`${key}: ${line}`, markerFor).text;
+    if (ctx !== `${key}: ${line}`) return markerFor(ruleOf(ctx));
+  }
+  return line;
+}
+
+/** Walks the decoded value (so JSON escaping cannot hide a secret); a secret leaf becomes [REDACTED:rule], a multi-line string keeps its other lines, a secret key is renamed to a marker. */
+function maskValue(v: unknown, key: string | undefined, m: Masker): unknown {
+  if (typeof v === "string") return v.split("\n").map((l) => maskLine(l, key, m)).join("\n");
+  if (typeof v === "number" || typeof v === "boolean") {
+    if (key === undefined) return v;
+    const ctx = m.redactLines(`${key}: ${String(v)}`, markerFor).text;
+    return ctx !== `${key}: ${String(v)}` ? markerFor(ruleOf(ctx)) : v;
+  }
+  if (Array.isArray(v)) return v.map((x) => maskValue(x, key, m));
+  if (v && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      const kk = m.redactLines(k, markerFor).text;
+      let outKey = kk !== k ? markerFor(ruleOf(kk)) : k;
+      if (outKey in out) { let i = 2; while (`${outKey}#${i}` in out) i++; outKey = `${outKey}#${i}`; }
+      out[outKey] = maskValue(x, k, m);
+    }
+    return out;
+  }
+  return v;
+}
+
+const openedFiles = new Set<string>();
 
 export function openStore(dir: string = join(configDir(), "sandbox")): OutputStore {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -134,33 +172,24 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     if (byteLen(json) > NAMED_MAX_BYTES) throw new Error("giá trị quá lớn: tối đa 1 MB JSON");
     const masker = await engineModule<Masker>("secrets");
     if (!masker) return null;
-    // mask the pretty-printed JSON line by line; a hit line keeps its key, comma and indent and only the value becomes the marker string
-    const orig = JSON.stringify(value, null, 2).split("\n");
-    // the engine's password rule needs `password: x`, not `"password": x`: scan a copy with the quotes around keys removed
-    const scan = orig.map((l) => l.replace(/^(\s*)"((?:[^"\\]|\\.)*)"(\s*:)/, "$1$2$3"));
-    const maskedLines = masker.redactLines(scan.join("\n"), (rule) => `[REDACTED:${rule}]`).text.split("\n");
-    const rebuilt = orig.map((line, i) => {
-      const m = maskedLines[i]!;
-      if (m === scan[i]) return line;
-      const rule = /^\[REDACTED:(.*)\]$/.exec(m)?.[1] ?? "secret";
-      const parts = /^(\s*)("(?:[^"\\]|\\.)*"\s*:\s*)?(.*?)(,?)$/.exec(line)!;
-      const [, indent, key, , comma] = parts;
-      const keyMasked = key && masker.redactLines(key, (r) => `[REDACTED:${r}]`).text !== key ? `${JSON.stringify(`[REDACTED:${rule}]`)}: ` : key;
-      return `${indent}${keyMasked ?? ""}${JSON.stringify(`[REDACTED:${rule}]`)}${comma}`;
-    });
-    const masked = JSON.stringify(JSON.parse(rebuilt.join("\n")));
+    const masked = JSON.stringify(maskValue(value, undefined, masker));
     const bytes = byteLen(masked);
     db.run("INSERT INTO named(project, name, value, bytes, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(project, name) DO UPDATE SET value=excluded.value, bytes=excluded.bytes, updated_at=excluded.updated_at", [projectKey(project), name, masked, bytes, Date.now()]);
     return { bytes };
   }
 
+  /** Named rows older than STORE_KEEP_DAYS are dropped when touched, so a long-running process never serves a stale one. */
+  const dropStaleNamed = () => { db.run("DELETE FROM named WHERE updated_at < ?", [Date.now() - STORE_KEEP_DAYS * DAY_MS]); };
+
   function loadNamed(project: string, name: string): unknown | undefined {
+    dropStaleNamed();
     const r = db.query("SELECT value FROM named WHERE project=? AND name=?").get(projectKey(project), name) as { value: string } | null;
     if (!r) return undefined;
     try { return JSON.parse(r.value); } catch { throw new Error(`kết quả đã lưu "${name}" bị hỏng, hãy lưu lại`); }
   }
 
   function listNamed(project: string): NamedRow[] {
+    dropStaleNamed();
     return db.query("SELECT name, bytes, updated_at FROM named WHERE project=? ORDER BY updated_at DESC, name ASC").all(projectKey(project)) as NamedRow[];
   }
 
@@ -283,6 +312,8 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
         : db.query("SELECT id FROM outputs WHERE label=?").all(scope.label)
       ) as { id: string }[];
       for (const r of rows) { dropOutput(r.id); removed++; }
+      // only a full purge clears named results; by session or label they stay (they belong to a project, not a session)
+      if ("all" in scope) db.run("DELETE FROM named");
     }).immediate();
     return { removed };
   }
@@ -292,6 +323,12 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     for (const r of db.query("SELECT COALESCE(kind,'exec') AS kind, COUNT(*) AS n FROM outputs GROUP BY 1").all() as { kind: string; n: number }[]) byKind[r.kind] = r.n;
     const o = db.query("SELECT COUNT(*) AS n, COALESCE(SUM(bytes),0) AS b FROM outputs").get() as { n: number; b: number };
     return { outputs: o.n, bytes: o.b, byKind };
+  }
+
+  // retention without waiting for the 500 MB trigger: once per process per store file
+  if (!openedFiles.has(file)) {
+    openedFiles.add(file);
+    try { cleanup(); } catch { /* busy or read-only: retention is best effort */ }
   }
 
   return { saveNamed, loadNamed, listNamed, put, find, chunk, cleanup, recordUsage, usageSince, setCurrentSession, currentSession, purge, stats, close: () => db.close() };

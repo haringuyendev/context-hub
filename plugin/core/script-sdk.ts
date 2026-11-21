@@ -56,7 +56,7 @@ async function withStore<T>(fail: string, fn: (s: ReturnType<typeof openStore>) 
     store = openStore();
     return await fn(store);
   } catch (e) {
-    if (e instanceof Error && /^(tên|giá trị) /.test(e.message)) throw e;
+    if (e instanceof Error && /^(tên|giá trị|thiếu|kết quả đã lưu) /.test(e.message)) throw e;
     throw new Error(fail);
   } finally {
     try { store?.close(); } catch { /* closed */ }

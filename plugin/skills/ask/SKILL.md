@@ -33,9 +33,9 @@ Ví dụ (sửa `OrderService` ảnh hưởng gì):
 const s = await hub.symbol("OrderService");
 const imp = await hub.impact("OrderService");
 console.log(JSON.stringify(imp).slice(0, 1500));
-const empty = !imp || imp.reason || !imp.items || imp.items.length === 0;
-if (!empty) await hub.save("impact-orderservice", { s, imp });
-else console.log("hub chưa có thông tin này, không lưu");
+const empty = !imp || (Array.isArray(imp.items) && imp.items.length === 0);
+if (!empty && !imp.candidates) await hub.save("impact-orderservice", { s, imp });
+else console.log("hub chưa có thông tin này hoặc tên chưa rõ, không lưu");
 ```
 
 ## Định dạng trả lời
