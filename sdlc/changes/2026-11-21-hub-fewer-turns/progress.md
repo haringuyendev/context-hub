@@ -2,13 +2,14 @@
 change: 2026-11-21-hub-fewer-turns
 title: Agent gom bước tra cứu vào một script để bớt lượt
 owner: Hai
-stage: plan
-next: ai-native-sdlc:plan → plan.md
+stage: build
+next: ai-native-sdlc:build (Task 1–3), rồi Task 4 đo lại
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-21 }
   spec: { by: Hai, at: 2026-11-21 }
+  plan: { by: Hai, at: 2026-11-21 }
 ---
 
 ## Log
@@ -18,3 +19,6 @@ Viết intent: agent gom bước tra cứu vào một hub_exec dùng hub.* để
 
 ### 2026-11-21 — Hai + Claude (spec)
 spec.md R1–R9: hub mode feature + overview, mô tả/instructions/skill ask, không hook nhắc, đo lại theo số lượt. Builder check 8 câu, Claude tự quyết hết (ghi trong Design). Hai duyệt ("Duyệt spec, làm luôn nhé").
+
+### 2026-11-21 — Hai + Claude (plan)
+plan.md 4 task. Hai đã nói "làm luôn" khi duyệt spec, nên ghi duyệt plan và vào build (subagent-driven, implementer Sonnet như các change trước).
