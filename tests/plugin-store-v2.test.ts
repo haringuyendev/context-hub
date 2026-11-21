@@ -126,3 +126,59 @@ test("purge by session, by label, all", async () => {
   expect(s.purge({ all: true }).removed).toBe(1);
   expect(s.stats()).toEqual({ outputs: 0, bytes: 0, byKind: {} });
 });
+
+test("named results: save, load, list, overwrite", async () => {
+  const s = open();
+  expect(await s.saveNamed("/p", "endpoints", [{ a: 1 }, { a: 2 }])).toEqual({ bytes: JSON.stringify([{ a: 1 }, { a: 2 }]).length });
+  expect(s.loadNamed("/p", "endpoints")).toEqual([{ a: 1 }, { a: 2 }]);
+  expect(s.loadNamed("/p", "missing")).toBeUndefined();
+  await s.saveNamed("/p", "endpoints", { n: 3 });
+  await s.saveNamed("/p", "other.v-2_x", "text");
+  expect(s.loadNamed("/p", "endpoints")).toEqual({ n: 3 });
+  expect(s.listNamed("/p").map((r) => r.name).sort()).toEqual(["endpoints", "other.v-2_x"]);
+});
+
+test("named results: bad names, over 1 MB and unserialisable values throw", async () => {
+  const s = open();
+  for (const bad of ["", "a b", "a/b", "x".repeat(81), "tên"]) await expect(s.saveNamed("/p", bad, 1)).rejects.toThrow(/tên/);
+  await s.saveNamed("/p", "x".repeat(80), 1);
+  await expect(s.saveNamed("/p", "big", "x".repeat(1_048_576))).rejects.toThrow(/1 MB/);
+  await expect(s.saveNamed("/p", "undef", undefined)).rejects.toThrow(/JSON/);
+  const cyc: any = {}; cyc.self = cyc;
+  await expect(s.saveNamed("/p", "cyc", cyc)).rejects.toThrow(/JSON/);
+  expect(s.listNamed("/p").map((r) => r.name)).toEqual(["x".repeat(80)]);
+});
+
+test("named results: secrets are masked on disk and on load; projects are separate", async () => {
+  const s = open();
+  const key = "AKIA" + "ABCDEFGHIJKLMNOP";
+  await s.saveNamed("/p1", "cfg", { aws: key, note: "ok" });
+  const loaded = JSON.stringify(s.loadNamed("/p1", "cfg"));
+  expect(loaded).not.toContain(key);
+  expect(loaded).toContain("REDACTED:aws_key"); // the masker blanks the whole line, so the JSON is gone: the masked string comes back
+  expect(s.loadNamed("/p2", "cfg")).toBeUndefined();
+  expect(s.listNamed("/p2")).toEqual([]);
+  const raw = new Database(join(base, "sandbox", "outputs.db"));
+  try { expect((raw.query("SELECT value FROM named").get() as { value: string }).value).not.toContain(key); } finally { raw.close(); }
+});
+
+test("named results: cleanup drops entries after 7 days only", async () => {
+  const s = open();
+  await s.saveNamed("/p", "old", 1);
+  s.cleanup(Date.now() + 6 * 86_400_000);
+  expect(s.loadNamed("/p", "old")).toBe(1);
+  s.cleanup(Date.now() + 8 * 86_400_000);
+  expect(s.loadNamed("/p", "old")).toBeUndefined();
+  expect(s.listNamed("/p")).toEqual([]);
+});
+
+test("named table is added to an older store", async () => {
+  const dir = join(base, "old-sandbox");
+  mkdirSync(dir, { recursive: true });
+  const db = new Database(join(dir, "outputs.db"));
+  db.run("CREATE TABLE outputs(id TEXT PRIMARY KEY, session TEXT NOT NULL, label TEXT NOT NULL, bytes INTEGER NOT NULL, created_at INTEGER NOT NULL)");
+  db.close();
+  const s = open(dir);
+  await s.saveNamed("/p", "a", 1);
+  expect(s.loadNamed("/p", "a")).toBe(1);
+});

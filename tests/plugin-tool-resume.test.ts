@@ -295,3 +295,30 @@ describe("hooks keep the session book", () => {
     } finally { rmSync(stray, { recursive: true, force: true }); }
   });
 });
+
+describe("hub_resume saved section", () => {
+  test("lists saved names with size and age, within 2048 bytes; absent when nothing saved", async () => {
+    writeJournal("s1", [user("x"), cmd("ls", 0)]);
+    setCurrent("s1");
+    const b = startBridge(work);
+    expect(text(await call(b, "hub_resume", {}))).not.toContain("Đã lưu");
+    const s = openStore(join(cfg, "sandbox"));
+    try { await s.saveNamed(work, "endpoints", [1, 2, 3]); await s.saveNamed(work, "tables", { a: 1 }); } finally { s.close(); }
+    const t = text(await call(b, "hub_resume", {}));
+    expect(t).toContain("Đã lưu:");
+    expect(t).toMatch(/- endpoints \(7 B, 0 phút\)/);
+    expect(t).toContain("- tables (");
+    expect(bytes(t)).toBeLessThanOrEqual(2048);
+  });
+
+  test("saved list is capped at 10 and dropped before the rest when space is tight", async () => {
+    writeJournal("s1", [user("y".repeat(300)), ...Array.from({ length: 8 }, (_, i) => edit(`src/${"d".repeat(60)}${i}.ts`)), ...Array.from({ length: 6 }, (_, i) => cmd(`bun test ${"t".repeat(150)}${i}`, 1))]);
+    setCurrent("s1");
+    const s = openStore(join(cfg, "sandbox"));
+    try { for (let i = 0; i < 12; i++) await s.saveNamed(work, `result-${i}`, i); } finally { s.close(); }
+    const t = text(await call(startBridge(work), "hub_resume", {}));
+    expect(bytes(t)).toBeLessThanOrEqual(2048);
+    expect(t).toContain("Lỗi đang mở");
+    expect((t.match(/^- result-/gm) ?? []).length).toBeLessThanOrEqual(10);
+  });
+});

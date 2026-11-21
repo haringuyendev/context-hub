@@ -19,6 +19,17 @@ const SHAPES = [
   { files: 2, cmds: 1, errs: 1, line: 40 },
 ];
 
+const SAVED_MAX = 10;
+
+type Saved = { name: string; bytes: number; updated_at: number };
+
+/** "Đã lưu": results kept by hub.save, as `name (size, age)`. */
+function savedLines(saved: Saved[], now: number): string[] {
+  const age = (ms: number) => { const m = Math.max(0, Math.floor((now - ms) / 60_000)); return m < 60 ? `${m} phút` : m < 1440 ? `${Math.floor(m / 60)} giờ` : `${Math.floor(m / 1440)} ngày`; };
+  const size = (b: number) => (b < 1024 ? `${b} B` : `${(b / 1024).toFixed(1)} KB`);
+  return ["Đã lưu:", ...saved.slice(0, SAVED_MAX).map((r) => `- ${r.name} (${size(r.bytes)}, ${age(r.updated_at)})`)];
+}
+
 type Numbered = { seq: number; rec: SessionRecord };
 
 /** The record at index i of `records` has seq next_seq - records.length + i + 1 (journal.ts); a journal without next_seq counts from 1. */
@@ -49,7 +60,7 @@ function cutBytes(s: string, bytes: number): string {
 const withSeq = (text: string, seq: number | null, max: number): string =>
   [...text].length <= max ? text : seq !== null ? `… (seq ${seq})` : `${[...text].slice(0, max - 1).join("")}…`;
 
-function stateBlock(items: Numbered[], j: Journal, shape: (typeof SHAPES)[number]): string {
+function stateBlock(items: Numbered[], j: Journal, shape: (typeof SHAPES)[number], saved: Saved[] = []): string {
   const last = <K extends SessionRecord["kind"]>(kind: K) => [...items].reverse().find((n) => n.rec.kind === kind);
   const doing = last("user") ?? last("compaction") ?? last("conclusion");
   const doingLine = doing ? withSeq(oneLine(doing.rec.text ?? ""), doing.seq, shape.line) : "(chưa có yêu cầu nào trong sổ)";
@@ -78,6 +89,7 @@ function stateBlock(items: Numbered[], j: Journal, shape: (typeof SHAPES)[number
     "File đã sửa:", `- ${fileLine}`,
     "Lệnh gần nhất:", ...(cmdLines.length ? cmdLines : ["- (chưa có)"]),
     "Lỗi đang mở:", ...(errLines.length ? errLines : ["- (không)"]),
+    ...(saved.length ? savedLines(saved, Date.now()) : []),
   ].join("\n");
 }
 
@@ -126,6 +138,13 @@ export async function resumeTool(args: ResumeArgs, ctx: ToolCtx): Promise<ToolRe
   if (!j) return ok("Repo này chưa có sổ phiên nào (chưa có phiên nào chạy hook ở đây).");
   const items = numbered(j);
   if (args.seq === undefined || args.seq === null) {
+    let saved: Saved[] = [];
+    try { saved = ctx.store()?.listNamed(ctx.projectDir) ?? []; } catch { /* no store: no saved section */ }
+    // the saved list goes first when space is tight: try every shape with it, then every shape without
+    if (saved.length) for (const shape of SHAPES) {
+      const block = stateBlock(items, j, shape, saved);
+      if (byteLen(block) <= LIMIT) return ok(block);
+    }
     for (const shape of SHAPES) {
       const block = stateBlock(items, j, shape);
       if (byteLen(block) <= LIMIT) return ok(block);

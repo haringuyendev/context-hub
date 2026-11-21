@@ -18,6 +18,12 @@ export type HubSdk = {
   read(path: string, opts?: { offset?: number; limit?: number }): string;
   /** A text page, with the same internal-address guard and `fetch_allow` as hub_fetch. */
   fetch(url: string): Promise<{ text: string; status: number }>;
+  /** Saves a JSON-able value under a name for this project (secrets masked; max 1 MB; kept 7 days). Async like the other hub.* calls. */
+  save(name: string, value: unknown): Promise<{ bytes: number }>;
+  /** A value saved earlier by hub.save in this project (any script, any session); undefined when absent. */
+  load(name: string): Promise<unknown>;
+  /** Names saved in this project, newest first. */
+  list(): Promise<{ name: string; bytes: number; updated_at: number }[]>;
 };
 
 declare global {
@@ -41,6 +47,20 @@ async function ask(mode: "find" | "symbol" | "impact", q: unknown): Promise<unkn
   const raw = typeof r.content?.[0]?.text === "string" ? r.content[0].text : "";
   if (r.isError) throw new Error(`hub từ chối: ${raw.slice(0, 200)}`);
   try { return JSON.parse(raw); } catch { throw new Error("hub trả lời không đọc được"); }
+}
+
+/** Runs `fn` on a freshly opened local store; every failure but our own Vietnamese Errors becomes `fail`. */
+async function withStore<T>(fail: string, fn: (s: ReturnType<typeof openStore>) => Promise<T> | T): Promise<T> {
+  let store: ReturnType<typeof openStore> | null = null;
+  try {
+    store = openStore();
+    return await fn(store);
+  } catch (e) {
+    if (e instanceof Error && /^(tên|giá trị) /.test(e.message)) throw e;
+    throw new Error(fail);
+  } finally {
+    try { store?.close(); } catch { /* closed */ }
+  }
 }
 
 const sdk: HubSdk = {
@@ -68,6 +88,13 @@ const sdk: HubSdk = {
     return (Number.isInteger(opts?.limit) && opts!.limit! >= 0 ? lines.slice(0, opts!.limit!) : lines).join("\n");
   },
   fetch: (url) => fetchText(need(url, "url").trim()),
+  async save(name, value) {
+    const r = await withStore("lưu kết quả có tên lỗi", (s) => s.saveNamed(projectDir, name, value));
+    if (r === null) throw new Error("không lưu được: chưa nạp được bộ che secret nên không lưu giá trị chưa che");
+    return r;
+  },
+  load: (name) => withStore("đọc kết quả có tên lỗi", (s) => s.loadNamed(projectDir, need(name, "name"))),
+  list: () => withStore("liệt kê kết quả có tên lỗi", (s) => s.listNamed(projectDir)),
 };
 
 (globalThis as { hub?: HubSdk }).hub = sdk;

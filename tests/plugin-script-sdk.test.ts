@@ -137,3 +137,33 @@ for (const p of [".env", "../x"]) { try { hub.read(p); console.log("no error"); 
     expect(r.output).toBe("\nok\n");
   });
 });
+
+describe("named results in scripts", () => {
+  test("script A saves, script B loads; list shows it", async () => {
+    const a = await run("javascript", 'const r = await hub.save("endpoints", [1,2,3]); console.log(r.bytes)');
+    expect(a.output).toBe("7\n");
+    const b = await run("javascript", 'console.log(hub.load ? (await hub.load("endpoints")).length : "no", (await hub.list()).map((x) => x.name).join(","), await hub.load("nope"))');
+    expect(b.output).toBe("3 endpoints undefined\n");
+  });
+
+  test("big value and bad name throw Vietnamese errors", async () => {
+    const r = await run("javascript", `
+      for (const f of [() => hub.save("big", "x".repeat(1048576)), () => hub.save("bad name", 1)]) {
+        try { await f(); console.log("no throw"); } catch (e) { console.log(e.message); }
+      }`);
+    expect(r.output).toContain("tối đa 1 MB");
+    expect(r.output).toContain("tên phải dài 1-80");
+    expect(r.output).not.toContain("no throw");
+  });
+
+  test("secrets are masked on load; other project does not see the value", async () => {
+    await run("javascript", 'await hub.save("k", { aws: "AKIA" + "ABCDEFGHIJKLMNOP" })');
+    const r = await run("javascript", 'console.log(JSON.stringify(await hub.load("k")))');
+    expect(r.output).not.toContain("ABCDEFGHIJKLMNOP");
+    expect(r.output).toContain("REDACTED");
+    const other = join(root, `other-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(other, { recursive: true });
+    const o = await runScript({ language: "javascript", code: 'console.log(await hub.load("k"), (await hub.list()).length)', cwd: other, tmpDir, projectDir: other, session: "s2" });
+    expect(o.output).toBe("undefined 0\n");
+  });
+});

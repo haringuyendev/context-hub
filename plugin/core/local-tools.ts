@@ -31,7 +31,7 @@ export const LOCAL_TOOLS: { name: LocalName; description: string; inputSchema: o
   {
     name: "hub_exec",
     description:
-      "Chạy mã (shell, javascript, typescript) trên máy. Dùng cho lệnh build/test, tải web, đọc log hoặc dữ liệu lớn: output đầy đủ được cất trên máy, chỉ trả phần cần; ghi `intent` là điều cần tìm. Script javascript/typescript có sẵn `hub` để làm trọn chuỗi tra cứu trong một bước (kết quả trung gian không vào ngữ cảnh, chỉ in điều cần): `await hub.find(q)`, `await hub.symbol(tên)`, `await hub.impact(tên)` (gọi tool hub), `hub.search(q, {id?})` (kho output cục bộ), `hub.read(path, {offset?, limit?})` (file trong dự án, theo dòng), `await hub.fetch(url)` ({text, status}).",
+      "Chạy mã (shell, javascript, typescript) trên máy. Dùng cho lệnh build/test, tải web, đọc log hoặc dữ liệu lớn: output đầy đủ được cất trên máy, chỉ trả phần cần; ghi `intent` là điều cần tìm. Script javascript/typescript có sẵn `hub` để làm trọn chuỗi tra cứu trong một bước (kết quả trung gian không vào ngữ cảnh, chỉ in điều cần): `await hub.find(q)`, `await hub.symbol(tên)`, `await hub.impact(tên)` (gọi tool hub), `hub.search(q, {id?})` (kho output cục bộ), `hub.read(path, {offset?, limit?})` (file trong dự án, theo dòng), `await hub.fetch(url)` ({text, status}), `await hub.save(tên, giá trị)` / `await hub.load(tên)` / `await hub.list()` (lưu và lấy lại kết quả có tên giữa các script trong dự án: JSON, tối đa 1 MB, secret bị che, giữ 7 ngày).",
     inputSchema: {
       type: "object",
       properties: {
