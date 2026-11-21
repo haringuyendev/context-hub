@@ -2,14 +2,15 @@
 change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
-stage: build
-next: Hai chọn ở menu finish (merge local / PR / giữ nhánh)
+stage: done
+next: không còn (merge vào master). Follow-up: khiến agent dùng hub_exec + hub.* cho tra cứu nhiều bước; thử updatedToolOutput; minor còn lại trong review.md.
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-21 }
   spec: { by: Hai, at: 2026-11-21 }
   plan: { by: Hai, at: 2026-11-21 }
+  review: { by: Hai, at: 2026-11-21 }
 ---
 
 ## Log
@@ -102,3 +103,45 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-
 - Agent gần như không dùng script: `hub_exec` được gọi 1 lần trên 40 lượt của cấu hình hub; context-mode `ctx_execute` 25 lần trên 40 lượt. Câu output lớn được giải bằng lệnh in ít ở cả hai bên (2 lượt). Lợi ích của `hub.*` trong script chưa được agent khai thác — cần gợi ý mạnh hơn (instructions/skill) ở change sau.
 - 2026-11-21: suite trước finish: tsc sạch, 1446 pass / 2 fail (thời gian, load ~13; chạy riêng cả hai pass). Đã đưa menu finish cho Hai, chờ chọn.
 - 2026-11-21: vẫn chờ Hai chọn ở menu finish; không có thay đổi code.
+
+### 2026-11-21 — Hai + Claude (finish)
+- Hai chọn merge vào master và cài 0.4.0. review.md không còn dòng open. Code không đổi từ lần đo lại (bench-commit 6927f71) nên không đo lại.
+- Rulings I made:
+  - Task 2: Ruling: accept buildExcerpt budget = bytes of the excerpt string (not whole reply JSON) — callers (Task 3+) wrap and re-measure the final reply anyway — cost if wrong: one reply over 4 KB caught by the final size check.
+  - Task 3: Ruling: fold into fix round — non-string intent TypeError after run; restore `cat ~/.ssh/id_rsa` refusal assertion; stale hub_run entry test in server-admin-init — cheap, user-facing — cost: small diff.
+  - Task 4: Ruling: fold into fix round — reply fail after all commands ran (wide labels) loses exit codes: shrink labels/drop ids instead; hub_find_output description mentions only hub_exec — cheap — cost: small diff.
+  - Task 5: Ruling: fetch_allow normalisation (strip trailing dot, reject port in entries) + document "allowed host = every port" → fold into Task 9 (config/docs); hub_find_output description mentioning index/fetch → forwarded to Task 6 (rewrites that tool) — cost if wrong: small follow-up.
+  - Task 6: Ruling: fold into fix round — callHub ignores JSON-RPC error/HTTP status → misleading "không phản hồi" reason; lone lowercase word (e.g. "timeout") forced to symbol mode: IDENT should need an uppercase letter, "_" or "." (plan-mandated rule refined) — cost: small.
+  - Task 7: Ruling: fold into fix round — recordView no-progress cursor (infinite loop risk); file line capped at 160 not 320 — correctness — cost: small.
+  - Task 7: Ruling: two sessions in one repo → last-writer-wins currentSession kept (spec mandates; bridge has no reliable session id) — cost if wrong: hub_resume shows the other session's journal.
+  - Task 8: Ruling: R9 "lệnh sửa" gap (two LỖI lines are hints) + missing usage_local-survives-purge test → forwarded to Task 9 implementer (small) — cost: none.
+  - Task 10: Ruling: fold into fix round — broken runs summed into totals unmarked (misleading cost); stderr note when web question skipped; warn on broken warm-up — cost: small.
+  - Ruling: whole-branch review before Task 11 (real measurement needs Hai; measure reviewed code) — cost if wrong: re-measure.
+  - Final: parked — exec label first line cut to 120 chars before masking can store a <20-char bearer fragment (R13) — Ruling: genuine, small; no second fix wave after final review per process; presented to Hai at finish with a one-line fix (mask then cut) — cost if wrong: short token fragment in local store only (never sent to server).
+  - Task 13: Ruling: fold in "+N khác" when >10 saved names and assert saved list dropped first in resume test — cheap.
+  - Task 14: Ruling: fold minors into a small follow-up before measuring (they shape agent behavior in the bench): skill notes 5 s timeout + single ~4 KB page per hub.* call, example guards empty {items:[]} before saving, test asserts hub_exec…Đã lưu — cost: tiny.
+  - Ruling: fold nits: drop unused CTXHUB_SDK_SESSION, pass through "thiếu name"/corrupt messages in withStore, run store cleanup once per process open (outputs and named both get 7-day retention without the 500 MB trigger) — cost: small.
+  - Amendment fix 671197f: purge-all removed count excludes named rows — Ruling: keep (removed = outputs), deferred minor; cost: misleading 0 when only named rows existed.
+  - Ruling: second targeted round (my ruling caused the regression): retention only from the bridge (never in hook processes), bounded per pass (≤ 20 outputs per transaction, repeat over calls); walk JSON.parse(json) for masking; carry nearest secret-looking ancestor key down (cheap R13 hardening) — cost if wrong: one more round.
+- Minor đã hoãn:
+  - Task 1: minor (deferred): first-open ALTER race between two processes (duplicate column); limit NaN not clamped; no index on (kind,label); missing tests for batch/mcp exemption, default kind, purge with masked label; purge({label}) compares raw vs masked label.
+  - Task 2: minor (deferred): duplicated excerpt block in runInSandbox (removed by Task 3); NaN timeout; timeout test doesn't prove group kill; no clamp/default tmpDir/pool tests; decoder flush; cap overshoot one chunk.
+  - Task 3: minor (deferred): Read redirect no longer records file touch; doubled blank line; reply drops timed_out/capped; 5 unexplained skips in report.
+  - Task 4: minor (deferred): single catch loses partial results if put throws; REPLY_LIMIT declared 3×; duplicate labels; tests for continue-after-nonzero, ask rule, timeout_ms, put null; fit cuts tail of hit.
+  - Task 3: minor (deferred): events/sandbox.ts:24 comment still says hub_run.
+  - Task 5: minor (deferred): rare ranges (::ffff:0:x SIIT, 2002::/16 6to4, 64:ff9b:1::/48, 198.18/15, fec0::/10); DNS lookup not bound to 15 s abort; timeout message hard-codes 15 s; charset ignored; non-string path message; hard links inside project.
+  - Task 6: minor (deferred): hub asked on every page; >100 matches invisible; REPLY_LIMIT redeclared; unnamed flaky test in report; body-stall after headers untested.
+  - Task 7: minor (deferred): replyJson parsed twice; read-only tool writes journal via no-op update; trackSession writes every event; tests for Đang làm fallback and batch failure; no red run.
+  - Task 6: minor (deferred): SSE hub reply falls to null ("không phản hồi").
+  - Task 7: minor (deferred): fingerprint of raw code (whitespace edits = new script); 8-hex hash of trivial scripts guessable if journal sent to hub; Bash command ending " #word" stripped from key (pre-existing).
+  - Task 8: minor (deferred): stats/doctor no explicit REPLY_LIMIT guard; test counts chars not bytes; hub_resume served==source dilutes kept ratio.
+  - Task 9: minor (deferred): plugin.json/marketplace descriptions don't name doctor/stats skills; fetch_allow drops IPv6 entries (doc "IPv4 only"); doctor rm -rf line lacks data-loss warning; server_url quoting in suggested command.
+  - Task 10: minor (deferred): DEFAULT_RUNS missing semicolon; interleave tested with codex only.
+  - Task 10: minor (deferred): README still lists big-log-line as "large output" (it forces many small grep -c calls); "13" substring match loose.
+  - Final: minor (deferred): UTF-16 window/label cut can split astral chars; CRLF \r kept in label; queryTerms includes FTS operators.
+  - Final: minor (deferred): labels >150 chars sharing a prefix replace each other (index/fetch/text replace-by-label); hub_purge {label} not normalized like put (long or secret labels → removed 0).
+  - Task 12: minor (deferred): no red run; untested hub.search {id}, SDK-level symlink read, read limit 0/offset only; "hub_fetch lỗi" message in script errors; hub.search hides cause; sandbox-hook 20 ms flush race (ticket).
+  - Task 13: minor (deferred): saved names themselves not scanned for secrets.
+  - Task 14: minor (deferred): AGENTS.md sandbox paragraph is one very long line.
+  - Task 13: minor (deferred): key that looks like a secret opening {/[ makes save throw (fails closed, generic message); masked keys can collide; corrupt-value message swallowed by withStore; engine false negatives on escaped quotes / nested under password key / IGNORE words (pre-existing).
+  - Final: minor (deferred): retention batch capped by rows not bytes → lock up to ~3.5 s vs hook busy_timeout 2 s (hooks catch, degrade); bridge first local call stalls ~9 s per 30 MB expired (sync sweep blocks event loop); put() size-cap cleanup can still run expired sweep in a hook at the 500 MB cap; purge-all removed count excludes named.
