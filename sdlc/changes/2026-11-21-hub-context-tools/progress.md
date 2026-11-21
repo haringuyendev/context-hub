@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: build
-next: vòng sửa Task 13 (che giữ cấu trúc JSON) → bổ sung nhỏ skill Task 14 → review phần bổ sung → đo lại (hỏi Hai) → finish
+next: re-review sửa phần bổ sung (671197f) → đo lại (hỏi Hai) → finish (merge, cài 0.4.0)
 blocked_by:
 test_lock: false
 approvals:
@@ -74,3 +74,4 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-
 - 2026-11-21: Task 13 code fa4c6a8 (hub.save/load/list), review cần sửa: che secret làm mất cả giá trị đã lưu; đang sửa. Task 14 bước 1–3 (773dc62: skill ask + tài liệu) review sạch, còn 3 chỉnh nhỏ trước khi đo.
 - 2026-11-21: Task 13 vòng sửa 1 (df81340: che giữ cấu trúc JSON, sửa lọt "password" dạng JSON, +N khác) đang re-review; Task 14 chỉnh nhỏ skill đang làm.
 - 2026-11-21: Task 12–14 xong (9fdd6ac, fa4c6a8+df81340, 773dc62+1849318). Controller: tsc sạch, 1436 pass/0 fail. Bắt đầu review phần bổ sung.
+- 2026-11-21: review phần bổ sung (Opus): A1 lọt secret khi hub.save chuỗi có dấu nháy, A2 ví dụ skill sai dạng trả lời, A3 kết quả có tên không hết hạn. Sửa ở 671197f (suite 1441 pass, 2 fail thời gian, chạy riêng pass); đang re-review.
