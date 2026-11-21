@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 13 (hub.save/load/list) chờ suite; rồi Task 14; review phần bổ sung; đo lại; finish
+next: vòng sửa Task 13 (che giữ cấu trúc JSON) → bổ sung nhỏ skill Task 14 → review phần bổ sung → đo lại (hỏi Hai) → finish
 blocked_by:
 test_lock: false
 approvals:
@@ -71,3 +71,4 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-
 - 2026-11-21: Task 11 đo xong (6be928f). Task 12 (đối tượng hub trong script) đang chạy suite; chưa commit/review.
 - 2026-11-21: Task 12 complete (9fdd6ac: hub.find/symbol/impact/search/read/fetch trong script; review sạch). Rủi ro: p95 hook gần 300 ms khi máy tải.
 - 2026-11-21: Task 13 đang chạy suite, chưa commit.
+- 2026-11-21: Task 13 code fa4c6a8 (hub.save/load/list), review cần sửa: che secret làm mất cả giá trị đã lưu; đang sửa. Task 14 bước 1–3 (773dc62: skill ask + tài liệu) review sạch, còn 3 chỉnh nhỏ trước khi đo.
