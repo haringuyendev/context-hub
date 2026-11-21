@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: build
-next: Hai chọn: đo lại (Task 14 bước 4) hoặc ai-native-sdlc:finish (merge, cài 0.4.0)
+next: chờ đo lại đúng (2026-11-21-tools2, real có context-mode) → finish (merge, cài 0.4.0)
 blocked_by:
 test_lock: false
 approvals:
@@ -80,3 +80,4 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-
 - 2026-11-21: re-review vòng 2 sạch (đo kho lớn: hook 16 ms, cầu nối dọn theo đợt, giữ tiến độ khi bị giết). Phần bổ sung R17–R19 xong; còn đo lại (Task 14 bước 4).
 - 2026-11-21: phiên Claude Code mở lại (context-mode tắt trong settings, Code Mode bật). Nhánh ở a74875b, Task 1–14 xong trừ đo lại (Task 14 bước 4); chờ Hai chọn đo lại trước hay merge + cài 0.4.0 trước.
 - 2026-11-21 (đính chính): hai lần đo ngày 2026-11-21 (`~/.ctxhub/bench/2026-11-21-sandbox` và `2026-11-21-tools`) chạy thiếu `--extra-plugins`, nên cấu hình "real" thực ra chỉ có hub, không có context-mode (raw không có lần nào nhắc context-mode; lần đo 2026-11-20 có). Các bảng so "hub + context-mode" ngày 2026-11-21 vì vậy là so hub với hub, không dùng để kết luận. Đo lại với `--extra-plugins ~/.claude/plugins/cache/context-mode/context-mode/2.2.0`.
+- 2026-11-21: đo lại Task 14 bước 4 đang chạy ở ~/.ctxhub/bench/2026-11-21-tools2 (--extra-plugins context-mode 2.2.0). Rủi ro: tốn ~$15–20.
