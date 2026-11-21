@@ -78,3 +78,4 @@ plan.md 4 task. Hai đã nói "làm luôn" khi duyệt spec, nên ghi duyệt pl
   - Task 2: minor (deferred): empty-epistemic lower bound; codeScope called twice.
   - Task 2: minor (deferred): mixed ambiguous/absent in file mode keeps first failure; SOURCE_EXT matches Settings.Config-like symbols (cost only); paths with spaces / extensionless files not treated as files; no test for ambiguous file case.
   - Task 1: minor (deferred): file narrowing compares handler to controller file (duplicates in one repo always skipped, reported); tests rewritten after red run.
+- Merge vào master tại 049e03d; trên master (load ~3): tsc sạch, 1484 pass/0 fail. Worktree và nhánh đã xóa. Plugin 0.4.1 → 0.5.0; hub khởi động lại bằng code master.
