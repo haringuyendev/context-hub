@@ -11,7 +11,7 @@ Kiểm: tsc sạch; reviewer chạy 124 test liên quan pass; controller chạy 
 | F2 | Compliance | Nit | plugin/skills/ask/SKILL.md:28 | Dòng cũ vẫn bảo viết script `hub_exec` cho "sửa X ảnh hưởng gì", mâu thuẫn quy tắc mới (dùng overview). | open |
 | F3 | Bugs | Nit | src/queries/symbol-overview.ts:111-117 | `path:dòng` với path không có trong repo nào → tra symbol "path:18" → báo `symbol_not_found` thay vì không tìm thấy file. | open |
 | F4 | Bugs | Nit | src/hub-tool.ts:149; feature-overview.ts:34 | Mode feature bỏ qua `repo` nhưng vẫn lặp lại trong `more.args`. | open |
-| F5 | Compliance | Nit | progress.md (bảng R8) | Bảng ghi "8 câu" nhưng 7 dòng; token đọc lại chỉ có anh-huong; thiếu số lượt vài câu. | open |
+| F5 | Compliance | Nit | progress.md (bảng R8) | Bảng ghi "8 câu" nhưng 7 dòng; token đọc lại chỉ có anh-huong; thiếu số lượt vài câu. | fixed (progress.md bảng đầy đủ) |
 
 ## Declined to judge
 - Chi phí theo câu ở R8: spec để chỉ báo cáo.

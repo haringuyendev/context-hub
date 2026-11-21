@@ -50,3 +50,16 @@ plan.md 4 task. Hai đã nói "làm luôn" khi duyệt spec, nên ghi duyệt pl
 
 ### 2026-11-21 — Hai + Claude (review)
 - Review toàn nhánh (Opus): With fixes — F1 cắt im lặng 10 mục; 4 Nit. Suite khi load ~17: 1475 pass/1 fail thời gian.
+
+#### Bảng đầy đủ theo câu (chỉ hub, trung vị 5 lượt; sửa review F5)
+| câu | lượt trước → sau | token đọc lại trước → sau |
+|---|---|---|
+| api | 10 → 11 | 174k → 204k |
+| anh-huong | 25 → 13 | 390k → 271k |
+| dang-do | 10 → 7 | 134k → 132k |
+| lich-su | 8 → 10 | 111k → 136k |
+| ngoai-le | 1 → 1 | 21k → 21k |
+| lock-dev | 2 → 2 | 43k → 43k |
+| log-exception | 2 → 2 | 43k → 43k |
+| git-hot-file | 7 → 6 | 124k → 102k |
+(trung vị tính lại thẳng từ `num_turns` của từng lượt nên anh-huong ra 13, bảng trên ghi 12 theo cột "rounds" của báo cáo bộ đo.)
