@@ -307,11 +307,14 @@ describe("hub mode overview", () => {
     });
     let args: HubArgs = { mode: "overview", q: "Target.Run", project: "syn" };
     const names: string[] = [];
+    let depth1Total: number | undefined;
     let pages = 0;
     for (;;) {
       const r = hubTool(s.db, s.dataDir, s.user, args) as any;
       expect(bytes(r)).toBeLessThanOrEqual(MODE_BYTES.overview);
       names.push(...r.callers.map((c: any) => c.at));
+      depth1Total ??= r.depth1_total;
+      expect(r.depth1.length).toBeLessThanOrEqual(10);
       pages++;
       if (!r.more) break;
       expect(pages).toBeLessThan(50);
@@ -321,5 +324,74 @@ describe("hub mode overview", () => {
     }
     expect(pages).toBeGreaterThan(1);
     expect(new Set(names).size).toBe(names.length);
+    expect(names.length).toBe(40); // every caller is reachable through more
+    expect(depth1Total).toBe(40); // the depth-1 list is cut to 10 and says how many there are
+  });
+
+  test("a path:line whose file is in no repo says file_not_found with the path", () => {
+    const r = hub({ mode: "overview", q: "Nope/Missing.cs:18" });
+    expect(r.reason).toBe("file_not_found");
+    expect(r.path).toBe("Nope/Missing.cs");
+    expect(r.staleness).toBeDefined();
+  });
+});
+
+describe("hub mode feature: completeness and repo", () => {
+  test("a feature with 15 tables returns all of them through more, with no repeats", () => {
+    const body = Array.from({ length: 15 }, (_, i) => `db.Tbl${i}.ToList();`).join(" ");
+    const s = syntheticHub({
+      features: 1,
+      index: {
+        symbols: [{ id: "A.cs#A.Run", kind: "method", name: "Run", container: "A", signature: "void Run()", body, feature: "M01F00001", module: "M01", attributes: [], loc: { file: "A.cs", line: 1 } }] as any,
+        entities: Array.from({ length: 15 }, (_, i) => ({ table: `Tbl${i}`, module: "M01", props: [], loc: { file: `E${i}.cs`, line: 1 } })) as any,
+      },
+    });
+    const seen: string[] = [];
+    let args: HubArgs = { mode: "feature", q: "M01F00001", project: "syn" };
+    for (let pages = 0; pages < 50; pages++) {
+      const r = hubTool(s.db, s.dataDir, s.user, args) as any;
+      expect(bytes(r)).toBeLessThanOrEqual(MODE_BYTES.feature);
+      seen.push(...r.tables.map((x: any) => x.name));
+      if (!r.more) break;
+      args = r.more.args as HubArgs;
+    }
+    expect(seen.length).toBe(15);
+    expect(new Set(seen).size).toBe(15);
+  });
+
+  test("a feature with 40 callees returns all of them through more", () => {
+    const sym = (i: number) => ({ id: `C.cs#C.Do${i}`, kind: "method", name: `Do${i}`, container: "C", signature: "void Do()", attributes: [], loc: { file: "C.cs", line: i + 1 } });
+    const run = { id: "K.cs#K.Action1", kind: "method", name: "Action1", container: "M01F00001Controller", signature: "void Action1()", attributes: [], loc: { file: "K.cs", line: 1 } };
+    const s = syntheticHub({
+      features: 1,
+      index: {
+        symbols: [run, ...Array.from({ length: 40 }, (_, i) => sym(i))] as any,
+        calls: Array.from({ length: 40 }, (_, i) => ({ from: run.id, to: `C.cs#C.Do${i}`, resolution: "by-name" })) as any,
+      },
+    });
+    const seen: string[] = [];
+    let args: HubArgs = { mode: "feature", q: "M01F00001", project: "syn" };
+    for (let pages = 0; pages < 50; pages++) {
+      const r = hubTool(s.db, s.dataDir, s.user, args) as any;
+      seen.push(...r.callees.map((x: any) => x.name));
+      if (!r.more) break;
+      args = r.more.args as HubArgs;
+    }
+    expect(seen.length).toBe(40);
+    expect(new Set(seen).size).toBe(40);
+  });
+
+  test("repo restricts endpoints, callees and tables to that repo", () => {
+    const s = syntheticHub({ features: 1, repos: 2 });
+    const all = hubTool(s.db, s.dataDir, s.user, { mode: "feature", q: "M01F00001", project: "syn" }) as any;
+    expect(all.endpoints.length).toBe(4);
+    for (const [repo, other] of [["synthetic", "synthetic-2@"], ["synthetic-2", "synthetic@"]] as const) {
+      const r = hubTool(s.db, s.dataDir, s.user, { mode: "feature", q: "M01F00001", project: "syn", repo }) as any;
+      expect(r.endpoints.length).toBe(2);
+      for (const e of r.endpoints) {
+        expect(e.source.startsWith(`${repo}@`)).toBe(true);
+        expect(e.source.startsWith(other)).toBe(false);
+      }
+    }
   });
 });

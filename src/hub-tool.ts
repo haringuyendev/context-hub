@@ -146,7 +146,7 @@ export function hubTool(db: Database, dataDir: string, user: AuthUser, args: Hub
   if (mode === "feature") {
     const q = need(args, "q");
     checkQ(q);
-    const view = featureView(db, project, q, args.branch);
+    const view = featureView(db, project, q, args.branch, args.repo);
     if (isEmpty(view)) return { ...view, staleness };
     const call = callOf({ q, ...scope });
     if ("reason" in view) return pageObject({ staleness, reason: view.reason }, { candidates: view.candidates }, call, start, cap);

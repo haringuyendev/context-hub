@@ -9,8 +9,7 @@ import { findFlows, type FlowHit } from "./flows.ts";
 import { calleesOf, getSymbol } from "./symbols.ts";
 import { atOf, encodeRef } from "../ref.ts";
 
-/** Items kept per part (callees, flows, tables); endpoints are paged by the caller, files are cut to FILE_LIMIT. */
-export const PART_LIMIT = 10;
+/** Every list is paged by the caller (`more`); only `files` is cut, to FILE_LIMIT. */
 const FILE_LIMIT = 5;
 
 export type Cited = { source: string; ref: string };
@@ -31,7 +30,7 @@ export type FeatureAmbiguous = { reason: "ambiguous"; candidates: { code: string
 const cite = (s: Source): Cited => ({ source: atOf(s), ref: encodeRef(s) });
 const lastPart = (s: string) => s.slice(s.lastIndexOf(".") + 1);
 
-export function featureView(db: Database, project: string, q: string, branch?: string): FeatureView | FeatureAmbiguous | Empty {
+export function featureView(db: Database, project: string, q: string, branch?: string, repo?: string): FeatureView | FeatureAmbiguous | Empty {
   const term = q.trim();
   let code = /^[A-Za-z0-9_]+$/.test(term) ? term.toUpperCase() : "";
   let found = code ? getFeature(db, project, code, branch) : empty("feature_not_found");
@@ -44,7 +43,10 @@ export function featureView(db: Database, project: string, q: string, branch?: s
     found = getFeature(db, project, code, branch);
     if (isEmpty(found)) return found;
   }
-  const { feature, endpoints, handlers, entities } = found;
+  const { feature, handlers } = found;
+  const inRepo = <T extends { source: Source }>(xs: T[]): T[] => (repo === undefined ? xs : xs.filter((x) => x.source.repo === repo));
+  const endpoints = inRepo(found.endpoints);
+  const entities = inRepo(found.entities);
 
   const handlerOf = (request: string | undefined | null) => {
     if (!request) return undefined;
@@ -60,12 +62,12 @@ export function featureView(db: Database, project: string, q: string, branch?: s
     const h = handlerOf(e.sends);
     const name = h ? `${h}.Handle` : e.controller && e.method ? `${e.controller}.${e.method}` : undefined;
     if (name && !targets.some((t) => t.name === name && t.repo === e.source.repo)) targets.push({ name, repo: e.source.repo ?? "", file: e.source.file ?? "" });
-    if (targets.length >= PART_LIMIT) break;
   }
   const callees = new Map<string, FeatureView["callees"][number]>();
   let skipped = 0;
   const take = (list: SymbolInfo[]) => {
     for (const c of list) {
+      if (repo !== undefined && c.repo !== repo) continue;
       const name = c.container ? `${c.container}.${c.name}` : c.name;
       if (!callees.has(name)) callees.set(name, { name, ...cite(c.source) });
     }
@@ -84,8 +86,8 @@ export function featureView(db: Database, project: string, q: string, branch?: s
     else skipped++;
   }
 
-  const flowAnswer = findFlows(db, project, code, { branch, maxBytes: Number.MAX_SAFE_INTEGER });
-  const flows = isEmpty(flowAnswer) ? [] : flowAnswer.flows.slice(0, PART_LIMIT);
+  const flowAnswer = findFlows(db, project, code, { branch, repo, maxBytes: Number.MAX_SAFE_INTEGER });
+  const flows = isEmpty(flowAnswer) ? [] : flowAnswer.flows;
   const absent = !isEmpty(flowAnswer) && flowAnswer.graph === "absent";
 
   const tables = new Map<string, FeatureView["tables"][number]>();
@@ -93,7 +95,7 @@ export function featureView(db: Database, project: string, q: string, branch?: s
 
   return {
     feature: { code, ...(feature.name ? { name: feature.name } : {}) },
-    endpoints: eps, callees: [...callees.values()].slice(0, PART_LIMIT), flows, ...(skipped ? { callees_skipped: skipped, epistemic: { bound: "lower" as const, reasons: ["ambiguous"] } } : {}), ...(absent ? { graph: "absent" as const } : {}),
-    tables: [...tables.values()].slice(0, PART_LIMIT), files: feature.files.slice(0, FILE_LIMIT),
+    endpoints: eps, callees: [...callees.values()], flows, ...(skipped ? { callees_skipped: skipped, epistemic: { bound: "lower" as const, reasons: ["ambiguous"] } } : {}), ...(absent ? { graph: "absent" as const } : {}),
+    tables: [...tables.values()], files: feature.files.slice(0, FILE_LIMIT),
   };
 }

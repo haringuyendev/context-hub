@@ -11,7 +11,7 @@ import { graphImpact, noGraphMarks, type GraphImpact } from "./graph-impact.ts";
 import { fileHistory, type FileView, type NoteView } from "./memory.ts";
 import { getSymbol } from "./symbols.ts";
 
-/** Items kept per part (callers, callees, depth-1 symbols, flows, routes, cross-repo consumers). */
+/** Depth-1 symbols kept (the spec fixes it); every other list is paged whole through `more`. */
 export const PART_LIMIT = 10;
 const CHANGE_LIMIT = 5;
 const FILE_IMPACT_LIMIT = 3;
@@ -23,7 +23,7 @@ export type Ref = { name: string; container?: string; at: string; ref: string };
 export type Depth1 = { name: string; at: string; ref: string; via: string };
 export type Impact = {
   risk?: GraphImpact["risk"]; counts: number[]; flows: string[]; routes: GraphImpact["routes"]; cross_repo: GraphImpact["cross_repo"];
-  epistemic: GraphImpact["epistemic"]; depth1: Depth1[]; graph?: "absent";
+  epistemic: GraphImpact["epistemic"]; depth1: Depth1[]; /** Symbols reached at level 1 when `depth1` was cut to PART_LIMIT. */ depth1_total?: number; graph?: "absent";
 };
 export type Change = { commit: string; date: string; message: string; source: string };
 export type FileImpact = { symbol: string; risk: GraphImpact["risk"]; counts: number[]; flows: string[]; routes: GraphImpact["routes"]; cross_repo: GraphImpact["cross_repo"]; epistemic: GraphImpact["epistemic"]; depth1: Depth1[] };
@@ -36,7 +36,7 @@ export type SymbolOverview = {
 };
 export type OverviewAmbiguous = { reason: "ambiguous"; candidates: Ref[] };
 /** An empty answer; `no_symbol_at_line` also says which file and line were asked. */
-export type OverviewEmpty = Empty & { target?: { kind: "file"; file: string; line: number } };
+export type OverviewEmpty = Empty & { target?: { kind: "file"; file: string; line: number }; path?: string };
 
 const refOf = (s: SymbolInfo): Ref => ({ name: s.name, ...(s.container ? { container: s.container } : {}), at: atOf(s.source), ref: encodeRef(s.source) });
 const qualifiedOf = (s: { name: string; container?: string | null }) => (s.container ? `${s.container}.${s.name}` : s.name);
@@ -89,8 +89,9 @@ function impactOf(
 
 function shape(g: GraphImpact): Impact {
   return {
-    risk: g.risk, counts: g.counts, flows: g.flows.slice(0, PART_LIMIT), routes: g.routes.slice(0, PART_LIMIT), cross_repo: g.cross_repo.slice(0, PART_LIMIT),
+    risk: g.risk, counts: g.counts, flows: g.flows, routes: g.routes, cross_repo: g.cross_repo,
     epistemic: g.epistemic,
+    ...((g.counts[0] ?? 0) > PART_LIMIT ? { depth1_total: g.counts[0]! } : {}),
     depth1: (g.levels[0]?.symbols ?? []).slice(0, PART_LIMIT).map(({ name, at, ref, via }) => ({ name, at, ref, via })),
   };
 }
@@ -112,6 +113,8 @@ export function symbolOverview(
     if (!row) return { ...empty("no_symbol_at_line"), target: { kind: "file", file: inFile.view.path, line: at.line } };
     return symbolView(db, project, qualifiedOf({ name: row.name as string, container: row.container as string | null }), scope, { file: inFile.view.path, line: row.loc_line });
   }
+  // A `path:line` that names a file no repo has is a missing file, not a symbol called "path:18".
+  if (at && looksLikePath(at.path)) return { ...empty("file_not_found"), path: at.path };
   return symbolView(db, project, term, scope);
 }
 
@@ -144,7 +147,7 @@ function symbolView(
   const noteIds = new Set(notes.map((n) => n.id));
   return {
     target: { kind: "symbol", name: symbol.name, ...cite(symbol.source), ...(symbol.container ? { container: symbol.container } : {}), file: symbol.source.file, ...(symbol.source.line !== undefined ? { line: symbol.source.line } : {}), repo: symbol.repo },
-    callers: callers.slice(0, PART_LIMIT).map(refOf), callees: callees.slice(0, PART_LIMIT).map(refOf),
+    callers: callers.map(refOf), callees: callees.map(refOf),
     impact, impacts: [],
     changes: changesOf(hist?.view ?? null),
     notes: [...notes, ...(hist?.view.notes ?? []).filter((n) => !noteIds.has(n.id))].map(noteRef),
@@ -191,9 +194,9 @@ export function overviewParts(v: SymbolOverview): { base: Record<string, unknown
     const noted = v.impact.graph === "absent" || v.impact.epistemic.reasons.length > 0;
     return { base: { target: v.target, ...(v.impact.graph ? { graph: "absent" } : {}), ...(noted ? { epistemic: v.impact.epistemic } : {}) }, lists: { impacts: v.impacts, ...common } };
   }
-  const { risk, counts, epistemic, graph, depth1, flows, routes, cross_repo } = v.impact;
+  const { risk, counts, epistemic, graph, depth1, depth1_total, flows, routes, cross_repo } = v.impact;
   return {
-    base: { target: v.target, ...(risk ? { risk } : {}), counts, epistemic, ...(graph ? { graph } : {}) },
+    base: { target: v.target, ...(risk ? { risk } : {}), counts, ...(depth1_total ? { depth1_total } : {}), epistemic, ...(graph ? { graph } : {}) },
     lists: { callers: v.callers, callees: v.callees, depth1, flows, routes, cross_repo, ...common },
   };
 }
