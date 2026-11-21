@@ -311,14 +311,29 @@ describe("hub_resume saved section", () => {
     expect(bytes(t)).toBeLessThanOrEqual(2048);
   });
 
-  test("saved list is capped at 10 and dropped before the rest when space is tight", async () => {
-    writeJournal("s1", [user("y".repeat(300)), ...Array.from({ length: 8 }, (_, i) => edit(`src/${"d".repeat(60)}${i}.ts`)), ...Array.from({ length: 6 }, (_, i) => cmd(`bun test ${"t".repeat(150)}${i}`, 1))]);
+  test("saved list is dropped first when space is tight: the other sections keep their full shape", async () => {
+    const c = (i: number) => cmd(`bun test ${"t".repeat(90)}${i}`, 1);
+    writeJournal("s1", [user("y".repeat(100)), ...Array.from({ length: 8 }, (_, i) => edit(`src/${"d".repeat(10)}${i}.ts`)), ...Array.from({ length: 6 }, (_, i) => c(i))]);
+    setCurrent("s1");
+    const b = startBridge(work);
+    const before = text(await call(b, "hub_resume", {}));
+    expect(before).not.toContain("Đã lưu");
+    expect((before.match(/^- bun test /gm) ?? []).length).toBe(8); // 5 recent commands + 3 open errors: the first shape
+    const s = openStore(join(cfg, "sandbox"));
+    try { for (let i = 0; i < 10; i++) await s.saveNamed(work, `${"n".repeat(70)}-${i}`, i); } finally { s.close(); }
+    const t = text(await call(b, "hub_resume", {}));
+    expect(bytes(t)).toBeLessThanOrEqual(2048);
+    expect(t).not.toContain("Đã lưu");
+    expect(t).toBe(before);
+  });
+
+  test("more than 10 names end with a +N khác line", async () => {
+    writeJournal("s1", [user("x")]);
     setCurrent("s1");
     const s = openStore(join(cfg, "sandbox"));
-    try { for (let i = 0; i < 12; i++) await s.saveNamed(work, `result-${i}`, i); } finally { s.close(); }
+    try { for (let i = 0; i < 12; i++) await s.saveNamed(work, `r-${i}`, i); } finally { s.close(); }
     const t = text(await call(startBridge(work), "hub_resume", {}));
-    expect(bytes(t)).toBeLessThanOrEqual(2048);
-    expect(t).toContain("Lỗi đang mở");
-    expect((t.match(/^- result-/gm) ?? []).length).toBeLessThanOrEqual(10);
+    expect((t.match(/^- r-/gm) ?? []).length).toBe(10);
+    expect(t).toContain("+2 khác");
   });
 });

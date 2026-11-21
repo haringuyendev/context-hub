@@ -29,7 +29,7 @@ export type NamedRow = { name: string; bytes: number; updated_at: number };
 export type OutputStore = {
   /** Saves `value` (as masked JSON) under `name` for `project`; null when the secret masker cannot load. Throws on a bad name or a value over 1 MB. */
   saveNamed(project: string, name: string, value: unknown): Promise<{ bytes: number } | null>;
-  /** The saved value; undefined when absent. If masking broke the JSON, the masked string itself. */
+  /** The saved value (parsed JSON); undefined when absent. Throws if the stored text is not JSON (corrupt). */
   loadNamed(project: string, name: string): unknown | undefined;
   listNamed(project: string): NamedRow[];
   put(o: { session: string; label: string; text: string; kind?: OutputKind }): Promise<{ id: string; bytes: number; chunks: number } | null>;
@@ -134,7 +134,21 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     if (byteLen(json) > NAMED_MAX_BYTES) throw new Error("giá trị quá lớn: tối đa 1 MB JSON");
     const masker = await engineModule<Masker>("secrets");
     if (!masker) return null;
-    const masked = masker.redactLines(json, (rule) => `[REDACTED:${rule}]`).text;
+    // mask the pretty-printed JSON line by line; a hit line keeps its key, comma and indent and only the value becomes the marker string
+    const orig = JSON.stringify(value, null, 2).split("\n");
+    // the engine's password rule needs `password: x`, not `"password": x`: scan a copy with the quotes around keys removed
+    const scan = orig.map((l) => l.replace(/^(\s*)"((?:[^"\\]|\\.)*)"(\s*:)/, "$1$2$3"));
+    const maskedLines = masker.redactLines(scan.join("\n"), (rule) => `[REDACTED:${rule}]`).text.split("\n");
+    const rebuilt = orig.map((line, i) => {
+      const m = maskedLines[i]!;
+      if (m === scan[i]) return line;
+      const rule = /^\[REDACTED:(.*)\]$/.exec(m)?.[1] ?? "secret";
+      const parts = /^(\s*)("(?:[^"\\]|\\.)*"\s*:\s*)?(.*?)(,?)$/.exec(line)!;
+      const [, indent, key, , comma] = parts;
+      const keyMasked = key && masker.redactLines(key, (r) => `[REDACTED:${r}]`).text !== key ? `${JSON.stringify(`[REDACTED:${rule}]`)}: ` : key;
+      return `${indent}${keyMasked ?? ""}${JSON.stringify(`[REDACTED:${rule}]`)}${comma}`;
+    });
+    const masked = JSON.stringify(JSON.parse(rebuilt.join("\n")));
     const bytes = byteLen(masked);
     db.run("INSERT INTO named(project, name, value, bytes, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(project, name) DO UPDATE SET value=excluded.value, bytes=excluded.bytes, updated_at=excluded.updated_at", [projectKey(project), name, masked, bytes, Date.now()]);
     return { bytes };
@@ -143,7 +157,7 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
   function loadNamed(project: string, name: string): unknown | undefined {
     const r = db.query("SELECT value FROM named WHERE project=? AND name=?").get(projectKey(project), name) as { value: string } | null;
     if (!r) return undefined;
-    try { return JSON.parse(r.value); } catch { return r.value; }
+    try { return JSON.parse(r.value); } catch { throw new Error(`kết quả đã lưu "${name}" bị hỏng, hãy lưu lại`); }
   }
 
   function listNamed(project: string): NamedRow[] {

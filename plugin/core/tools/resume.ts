@@ -27,7 +27,8 @@ type Saved = { name: string; bytes: number; updated_at: number };
 function savedLines(saved: Saved[], now: number): string[] {
   const age = (ms: number) => { const m = Math.max(0, Math.floor((now - ms) / 60_000)); return m < 60 ? `${m} phút` : m < 1440 ? `${Math.floor(m / 60)} giờ` : `${Math.floor(m / 1440)} ngày`; };
   const size = (b: number) => (b < 1024 ? `${b} B` : `${(b / 1024).toFixed(1)} KB`);
-  return ["Đã lưu:", ...saved.slice(0, SAVED_MAX).map((r) => `- ${r.name} (${size(r.bytes)}, ${age(r.updated_at)})`)];
+  const more = saved.length - SAVED_MAX;
+  return ["Đã lưu:", ...saved.slice(0, SAVED_MAX).map((r) => `- ${r.name} (${size(r.bytes)}, ${age(r.updated_at)})`), ...(more > 0 ? [`+${more} khác`] : [])];
 }
 
 type Numbered = { seq: number; rec: SessionRecord };
@@ -140,12 +141,12 @@ export async function resumeTool(args: ResumeArgs, ctx: ToolCtx): Promise<ToolRe
   if (args.seq === undefined || args.seq === null) {
     let saved: Saved[] = [];
     try { saved = ctx.store()?.listNamed(ctx.projectDir) ?? []; } catch { /* no store: no saved section */ }
-    // the saved list goes first when space is tight: try every shape with it, then every shape without
-    if (saved.length) for (const shape of SHAPES) {
-      const block = stateBlock(items, j, shape, saved);
-      if (byteLen(block) <= LIMIT) return ok(block);
-    }
+    // when space is tight the saved list goes first: each shape is tried with it, then without it, before the next (tighter) shape
     for (const shape of SHAPES) {
+      if (saved.length) {
+        const withSaved = stateBlock(items, j, shape, saved);
+        if (byteLen(withSaved) <= LIMIT) return ok(withSaved);
+      }
       const block = stateBlock(items, j, shape);
       if (byteLen(block) <= LIMIT) return ok(block);
     }

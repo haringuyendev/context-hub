@@ -155,7 +155,7 @@ test("named results: secrets are masked on disk and on load; projects are separa
   await s.saveNamed("/p1", "cfg", { aws: key, note: "ok" });
   const loaded = JSON.stringify(s.loadNamed("/p1", "cfg"));
   expect(loaded).not.toContain(key);
-  expect(loaded).toContain("REDACTED:aws_key"); // the masker blanks the whole line, so the JSON is gone: the masked string comes back
+  expect(s.loadNamed("/p1", "cfg")).toEqual({ aws: "[REDACTED:aws_key]", note: "ok" });
   expect(s.loadNamed("/p2", "cfg")).toBeUndefined();
   expect(s.listNamed("/p2")).toEqual([]);
   const raw = new Database(join(base, "sandbox", "outputs.db"));
@@ -181,4 +181,24 @@ test("named table is added to an older store", async () => {
   const s = open(dir);
   await s.saveNamed("/p", "a", 1);
   expect(s.loadNamed("/p", "a")).toBe(1);
+});
+
+test("named results: a secret blanks only its own value, structure and other values stay", async () => {
+  const s = open();
+  await s.saveNamed("/p", "pw", { password: "hunter2hunter2", n: 1 });
+  expect(s.loadNamed("/p", "pw")).toEqual({ password: "[REDACTED:password_assign]", n: 1 });
+  const key = "AKIA" + "ABCDEFGHIJKLMNOP";
+  await s.saveNamed("/p", "arr", [{ id: 1, k: key }, { id: 2, k: "fine" }, { id: 3, nested: { list: [key, "x"] } }]);
+  expect(s.loadNamed("/p", "arr")).toEqual([{ id: 1, k: "[REDACTED:aws_key]" }, { id: 2, k: "fine" }, { id: 3, nested: { list: ["[REDACTED:aws_key]", "x"] } }]);
+  await s.saveNamed("/p", "bare", key);
+  expect(s.loadNamed("/p", "bare")).toBe("[REDACTED:aws_key]");
+  expect((await s.saveNamed("/p", "sz", [1, 2]))!.bytes).toBe(5);
+});
+
+test("named results: an unparseable stored value is reported as corrupt", async () => {
+  const s = open();
+  await s.saveNamed("/p", "x", 1);
+  const raw = new Database(join(base, "sandbox", "outputs.db"));
+  try { raw.run("UPDATE named SET value='{oops'"); } finally { raw.close(); }
+  expect(() => s.loadNamed("/p", "x")).toThrow(/bị hỏng/);
 });
