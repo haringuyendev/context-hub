@@ -422,11 +422,11 @@ test("hub configs allow the new tools and not hub_run", () => { const cmd = buil
 **Interfaces:**
 - Produces: `saveNamed(project: string, name: string, value: unknown): Promise<{bytes: number} | null>` (che secret trên chuỗi JSON; > 1 MB → throw; tên 1–80 ký tự `[\w.-]`), `loadNamed(project: string, name: string): unknown | undefined`, `listNamed(project: string): {name: string; bytes: number; updated_at: number}[]`; trong script `hub.save(name, value)`, `hub.load(name)`, `hub.list()`
 
-- [ ] **Step 1: Viết test** — script A `hub.save("endpoints", [..])`, script B `console.log(hub.load("endpoints").length)` in đúng; giá trị > 1 MB ném lỗi; tên sai ném lỗi; secret trong giá trị bị che khi load; khác dự án không thấy nhau; `hub_resume` có mục "Đã lưu" với tên; `cleanup` sau 8 ngày xóa.
-- [ ] **Step 2: Chạy, thấy đỏ**
-- [ ] **Step 3: Viết thay đổi**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-script-sdk.test.ts tests/plugin-store-v2.test.ts tests/plugin-tool-resume.test.ts`
-- [ ] **Step 5: Commit** — `feat(plugin): named results for scripts`
+- [x] **Step 1: Viết test** — script A `hub.save("endpoints", [..])`, script B `console.log(hub.load("endpoints").length)` in đúng; giá trị > 1 MB ném lỗi; tên sai ném lỗi; secret trong giá trị bị che khi load; khác dự án không thấy nhau; `hub_resume` có mục "Đã lưu" với tên; `cleanup` sau 8 ngày xóa.
+- [x] **Step 2: Chạy, thấy đỏ**
+- [x] **Step 3: Viết thay đổi**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-script-sdk.test.ts tests/plugin-store-v2.test.ts tests/plugin-tool-resume.test.ts`
+- [x] **Step 5: Commit** — `feat(plugin): named results for scripts`
 
 ### Task 14: Skill, tài liệu, đo lại (controller chạy phần đo, cần Hai)
 
