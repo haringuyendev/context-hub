@@ -120,3 +120,4 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-sandbox` (plugin nhánh fb8e17c qua --plugi
   - Task 9: minor (deferred): init call site untested; capitalization AGENTS.md:76.
   - Task 9: minor (deferred): permissions:null / allow:null treated as absent and rewritten; JSDoc backup wording.
 - Merge fast-forward vào master tại cae53ef. Trên master: tsc sạch; bun test 1276 pass/1 fail (latency p95 khi deja chiếm CPU), chạy lại riêng ca đó pass (session start 214, prompt 144, file 139 ms).
+- 2026-11-21 (đính chính): hai lần đo ngày 2026-11-21 (`~/.ctxhub/bench/2026-11-21-sandbox` và `2026-11-21-tools`) chạy thiếu `--extra-plugins`, nên cấu hình "real" thực ra chỉ có hub, không có context-mode (raw không có lần nào nhắc context-mode; lần đo 2026-11-20 có). Các bảng so "hub + context-mode" ngày 2026-11-21 vì vậy là so hub với hub, không dùng để kết luận. Đo lại với `--extra-plugins ~/.claude/plugins/cache/context-mode/context-mode/2.2.0`.
