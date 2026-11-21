@@ -25,3 +25,14 @@ Khuyến nghị (không thành dòng): server `USAGE_TOOLS` nhận thêm `hub_ru
 
 ## Verdict
 With fixes. Thiết kế đúng plan, các đường nhạy cảm (SSRF, đường dẫn/secret, sổ phiên không lưu code) vững; nhưng F1, F2 làm hỏng chính `hub_find_output` — tính năng change này hướng tới — và ảnh hưởng trực tiếp tới đo Task 11; F3 là sửa nhỏ.
+
+## Review phần bổ sung (Task 12–14), Range 6be928f..668fe89 · Claude Opus 5.5 · 2026-11-21
+
+| # | Pass | Mức | File:line | Vấn đề | Status |
+|---|---|---|---|---|---|
+| A1 | Security | Important | plugin/core/output-store.ts:138-150 | `hub.save` che trên chuỗi JSON đã escape: `API_KEY="…"`, `password="…"` trong chuỗi bị lưu nguyên (R13/R18). Sửa: che từng giá trị lá đã giải mã, kèm ngữ cảnh khóa. | open |
+| A2 | Bugs | Important | plugin/skills/ask/SKILL.md:36 | Ví dụ kiểm rỗng sai với dạng trả lời impact/symbol thật (không có `items`) → không bao giờ lưu kết quả thật và báo "hub chưa có thông tin này". | open |
+| A3 | Bugs | Important | plugin/core/output-store.ts:122,157-165,277-288 | Kết quả có tên không hết hạn (cleanup chỉ chạy khi kho > 500 MB) và `hub_purge all` không xóa chúng (R18). | open |
+| A4 | Compliance | Nit | AGENTS.md; docs/local-run.md | Ghi "1 MB mỗi dự án" trong khi code giới hạn 1 MB mỗi giá trị. | open |
+
+Verdict: With fixes — SDK vững (token, lỗi, chặn fetch/đường dẫn dùng chung); ba lỗi nhỏ, khoanh vùng.
