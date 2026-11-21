@@ -132,7 +132,7 @@ describe("plugin wiring", () => {
       expect(entry(event)).toMatchObject({ type: "command", command: viaHook });
     }
     expect(entry("PostToolUse")).toMatchObject({ matcher: "Read|Edit|Write|NotebookEdit|Bash|Grep|Glob|mcp__.*", type: "command", command: viaHook });
-    expect(entry("PreToolUse")).toMatchObject({ matcher: "Bash|Read|WebFetch", type: "command", command: viaHook });
+    expect(entry("PreToolUse")).toMatchObject({ matcher: "Bash|Read", type: "command", command: viaHook });
     expect(entry("SessionEnd").timeout).toBe(5);
     expect(entry("Stop")).toMatchObject({ type: "command", command: 'bun "${CLAUDE_PLUGIN_ROOT}/hooks/stop.ts"', timeout: 30 });
     for (const event of ["SessionStart", "UserPromptSubmit", "PostToolUse"]) expect(entry(event).timeout).toBeLessThanOrEqual(5);

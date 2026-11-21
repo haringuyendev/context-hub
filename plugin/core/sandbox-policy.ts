@@ -10,7 +10,7 @@ export const EXEC_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_exec"
 export const BATCH_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_batch";
 export const FIND_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_find_output";
 
-export type Kind = "fetch" | "http" | "build" | "read" | "dump";
+export type Kind = "http" | "build" | "read" | "dump";
 export type Decision = { reason: string; kind: Kind } | null;
 
 const MAX_REASON_BYTES = 600;
@@ -149,13 +149,6 @@ function decideRead(input: any, cwd: string): Decision {
   return decision("read", "File này lớn hơn 16 KB, đọc cả file sẽ tràn ngữ cảnh.", { language: "shell", code: `cat ${shellQuote(abs)}` }, cwd);
 }
 
-function decideFetch(input: any, cwd: string): Decision {
-  const url = input?.url;
-  if (typeof url !== "string" || !url) return null;
-  const snippet = `console.log(await (await fetch(${JSON.stringify(url)})).text())`;
-  return decision("fetch", "Trang web có thể rất dài.", { language: "javascript", code: snippet }, cwd);
-}
-
 /** True when `child` (real path) is `root` or below it. */
 export function isInside(child: string, root: string): boolean {
   const c = realPath(child), r = realPath(root);
@@ -165,7 +158,6 @@ export function isInside(child: string, root: string): boolean {
 
 export function decidePre(tool: string, input: any, cwd: string): Decision {
   try {
-    if (tool === "WebFetch") return decideFetch(input, cwd);
     if (tool === "Bash") return typeof input?.command === "string" ? decideBash(input.command, cwd) : null;
     if (tool === "Read") return decideRead(input, cwd);
     return null;

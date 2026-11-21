@@ -1,6 +1,6 @@
 {
   "name": "medviet-context-hub",
   "description": "Context Hub cho dev: index repo và nộp lên hub sau mỗi commit, nhắc viết ghi chú cuối phiên cho BA, MCP server context-hub (cầu nối stdio, tự bật hub local khi hub tắt), đưa và nhắc ghi mục tri thức (quyết định, quy ước, sự thật, hướng dẫn) và các skill index, ask, note, remember.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "author": { "name": "MedViet" }
 }

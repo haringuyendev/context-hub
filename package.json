@@ -1,6 +1,6 @@
 {
   "name": "context-hub",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Shared Context Hub: ctxhub-index indexes a C# repo on the dev machine; a Bun + Hono + SQLite server stores it and answers BA/dev questions through MCP (10 tools) and a submit API.",
   "type": "module",
   "bin": {

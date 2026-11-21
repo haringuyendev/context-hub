@@ -35,7 +35,7 @@ test("blocked kinds", () => {
   const blocked: [string, any, string][] = [
     ["Bash", { command: "bun test" }, "build"], ["Bash", { command: "cd x && npm run build" }, "build"],
     ["Bash", { command: "curl -s https://a.b" }, "http"], ["Bash", { command: "bun -e 'await fetch(\"http://x\")'" }, "http"],
-    ["WebFetch", { url: "https://a.b" }, "fetch"], ["Read", { file_path: bigLog }, "read"],
+    ["Read", { file_path: bigLog }, "read"],
     ["Bash", { command: `cat ${bigLog}` }, "dump"], ["Bash", { command: `tail ${bigLog}` }, "dump"],
     ["Bash", { command: "cat big.log" }, "dump"], ["Read", { file_path: "big.log" }, "read"],
   ];
@@ -61,12 +61,8 @@ test("reason names the full hub_exec call and the raw prefix", () => {
   expect(Buffer.byteLength(r.reason)).toBeLessThanOrEqual(600);
 });
 
-test("fetch replacement is javascript code that carries the url as a JSON string", () => {
-  const url = `https://a.b/x"');rm -rf /;('`;
-  const r = decidePre("WebFetch", { url }, cwd)!;
-  const args = JSON.parse(r.reason.slice(r.reason.indexOf(EXEC_TOOL) + EXEC_TOOL.length + 1).split("\n")[0].replace(/\)$/, ""));
-  expect(args.language).toBe("javascript");
-  expect(args.code).toBe(`console.log(await (await fetch(${JSON.stringify(url)})).text())`);
+test("WebFetch is never blocked: Claude Code already returns a model-processed answer, not the raw page", () => {
+  for (const url of ["https://a.b", "https://code.claude.com/docs/en/statusline", "http://127.0.0.1:7777/"]) expect([url, decidePre("WebFetch", { url }, cwd)]).toEqual([url, null]);
 });
 
 test("read reason carries a shell cat of the path", () => {
@@ -85,7 +81,7 @@ test("fix round 1: informational flags let build tools run", () => {
 });
 
 test("reason carries the hook's cwd in the replacement call and stays within 600 bytes", () => {
-  for (const [tool, input] of [["Bash", { command: "bun test" }], ["WebFetch", { url: "https://a.b/c" }]] as const) {
+  for (const [tool, input] of [["Bash", { command: "bun test" }], ["Read", { file_path: bigLog }]] as const) {
     const r = decidePre(tool, input, cwd)!;
     expect(r.reason).toContain(`"cwd":${JSON.stringify(cwd)}`);
     expect(Buffer.byteLength(r.reason)).toBeLessThanOrEqual(600);
