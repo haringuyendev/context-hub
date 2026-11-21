@@ -3,7 +3,7 @@ change: 2026-11-21-hub-fewer-turns
 title: Agent gom bước tra cứu vào một script để bớt lượt
 owner: Hai
 stage: build
-next: ai-native-sdlc:build (Task 1–3), rồi Task 4 đo lại
+next: ai-native-sdlc:build — Task 2 đang chạy; vòng sửa 1 Task 1; rồi Task 3–4
 blocked_by:
 test_lock: false
 approvals:
@@ -22,3 +22,8 @@ spec.md R1–R9: hub mode feature + overview, mô tả/instructions/skill ask, k
 
 ### 2026-11-21 — Hai + Claude (plan)
 plan.md 4 task. Hai đã nói "làm luôn" khi duyệt spec, nên ghi duyệt plan và vào build (subagent-driven, implementer Sonnet như các change trước).
+
+### 2026-11-21 — Hai + Claude (build)
+- Worktree .claude/worktrees/hub-fewer-turns, nhánh change/hub-fewer-turns.
+- Task 1 code fcd8075 (mode feature); review cần sửa: handler trùng tên làm mất callees không báo, test callees lỏng. Chờ Task 2 xong mới sửa.
+- Task 2 (mode overview) đang chạy.
