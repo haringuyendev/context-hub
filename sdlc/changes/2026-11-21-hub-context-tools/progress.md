@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: review
-next: Task 11 đo thật (cần Hai cho chạy) → finish
+next: ai-native-sdlc:finish (merge, cài 0.4.0); sau đó change mới: script gọi hub.* + lưu kết quả có tên; thử updatedToolOutput và Code Mode
 blocked_by:
 test_lock: false
 approvals:
@@ -45,3 +45,23 @@ Viết plan.md 11 task (Task 11 đo thật cần Hai). Hai duyệt, subagent-dri
 - 2026-11-21: một implementer đang sửa F1–F3 (+ server nhận hub_run thêm một bản); chờ suite.
 - 2026-11-21: vòng sửa sau review (69f13fb): F1 cắt cửa sổ quanh chỗ khớp, F2 nhãn hub_exec ngắn, F3 purge session "current"; re-review sạch. Controller: tsc sạch, 1411 pass/0 fail. Còn 1 điểm nhỏ về che secret ở nhãn (đưa Hai quyết).
 - 2026-11-21: sửa che-rồi-cắt nhãn (9383f1b) theo anh Hai, re-review sạch, 1413 pass/0 fail. Task 11 đo thật đang chạy (8 câu × 2 cấu hình × 5 lượt + làm nóng) ở ~/.ctxhub/bench/2026-11-21-tools.
+
+### 2026-11-21 — Hai + Claude (Task 11: đo thật)
+Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-dir, Claude, cwd ~/MedViet, 5 lượt/ô + 1 làm nóng, xen kẽ hub/real). Trung vị chi phí:
+
+| câu | chỉ hub (0.4.0) | hub + context-mode |
+|---|---|---|
+| api | $0,12 | $0,12 |
+| anh-huong | $0,34 (0,19–0,49) | $0,34 (0,17–0,37) |
+| dang-do | $0,10 | $0,09 |
+| lich-su | $0,15 | $0,12 |
+| ngoai-le | $0,01 | $0,01 |
+| lock-dev (output lớn) | $0,06, điểm 1 | $0,07, điểm 1 |
+| log-exception (output lớn) | $0,05, điểm 1 | $0,05, điểm 1 |
+| git-hot-file (output lớn) | $0,07, điểm 0,5 | $0,05, điểm 0,5 |
+| **tổng 8 câu** | **$0,85 (0,74–1,28)** | **$0,80 (0,69–0,86)** |
+
+- Hai cấu hình gần như ngang nhau; chênh $0,05 nằm trong khoảng dao động (hub có một lượt anh-huong $0,49 kéo max lên).
+- Ở 3 câu output lớn, agent ở cả hai cấu hình đều tự dùng Bash/Grep với lệnh in ít (đếm, grep -c, đọc có giới hạn): 47/43 Bash, 20/17 Grep, 4 Read; không có lệnh nào bị hộp cách ly chặn và không gọi hub_exec; context-mode cũng không gọi ctx_*. Vậy lần đo này vẫn chưa kích hoạt được phần giữ output của cả hub lẫn context-mode; chi phí do số lượt tra cứu quyết định.
+- git-hot-file điểm 0,5 ở cả hai: bench-guard chặn `git rev-list` (không thuộc danh sách lệnh git chỉ đọc của bộ đo).
+- Kết luận cho R16 (chỉ báo cáo): chỉ hub ≈ hub + context-mode. Chỗ tiết kiệm tiếp theo nằm ở câu tra cứu nhiều bước (anh-huong) — đúng hướng "script gọi hub.* trong một bước" anh Hai đề xuất cho change sau.

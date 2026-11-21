@@ -361,10 +361,10 @@ test("hub configs allow the new tools and not hub_run", () => { const cmd = buil
 **Interfaces:**
 - Consumes: bộ đo Task 10, plugin của nhánh qua `--plugin-dir`
 
-- [ ] **Step 1: Hỏi Hai cho chạy (tài khoản Claude, ước tính chi phí)**
-- [ ] **Step 2: Chạy** — Run: `bun bench/run.ts --questions <dir>/questions.json --out <dir>/run --cwd ~/MedViet --runs 5 --warmup 1 --agents claude --configs hub,real --hub-plugin $PWD/plugin --hub-server ctxhub` — Expected: status ok mọi hàng
-- [ ] **Step 3: Ghi báo cáo** (R16: báo cáo, không chặn merge): trung vị tổng và min–max mỗi cấu hình; số lần gọi `hub_exec`/`hub_batch`/`hub_find_output` ở câu output lớn
-- [ ] **Step 4: Commit** — Run: `git commit -m "sdlc(hub-context-tools): measurements" -- sdlc/changes/2026-11-21-hub-context-tools/progress.md` — Expected: một commit
+- [x] **Step 1: Hỏi Hai cho chạy (tài khoản Claude, ước tính chi phí)**
+- [x] **Step 2: Chạy** — Run: `bun bench/run.ts --questions <dir>/questions.json --out <dir>/run --cwd ~/MedViet --runs 5 --warmup 1 --agents claude --configs hub,real --hub-plugin $PWD/plugin --hub-server ctxhub` — Expected: status ok mọi hàng
+- [x] **Step 3: Ghi báo cáo** (R16: báo cáo, không chặn merge): trung vị tổng và min–max mỗi cấu hình; số lần gọi `hub_exec`/`hub_batch`/`hub_find_output` ở câu output lớn
+- [x] **Step 4: Commit** — Run: `git commit -m "sdlc(hub-context-tools): measurements" -- sdlc/changes/2026-11-21-hub-context-tools/progress.md` — Expected: một commit
 
 ## Risks
 
