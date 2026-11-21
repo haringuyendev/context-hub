@@ -407,11 +407,11 @@ test("hub configs allow the new tools and not hub_run", () => { const cmd = buil
 - Consumes: `openStore` (Task 1), `isBlockedAddress`/logic tải của `tools/fetch.ts` (Task 5; tách hàm dùng chung `fetchText(url, cfg): Promise<{text, status}>` nếu cần), `isSensitivePath`, `isInside`, `readConfig`/`readToken`
 - Produces (trong script): `hub.find(q: string): Promise<unknown>`, `hub.symbol(name: string): Promise<unknown>`, `hub.impact(name: string): Promise<unknown>` — POST `tools/call` tool `hub` (mode find|symbol|impact, kèm project/repo suy từ `CTXHUB_SDK_PROJECT` như cầu nối) tới `/mcp`, chờ tối đa 5 s, trả `result` đã parse JSON; `hub.search(q: string, opts?: {id?: string}): {hits: {id,label,seq,text}[]}`; `hub.read(path: string, opts?: {offset?: number; limit?: number}): string` (trong dự án, từ chối secret, tối đa 50 MB); `hub.fetch(url: string): Promise<{text: string; status: number}>`. Lỗi → `throw new Error("<thông báo tiếng Việt>")`.
 
-- [ ] **Step 1: Viết test** — script `console.log((await hub.find("AddPrescription")).items.length)` với hub giả trả 2 mục → in `2`; `hub.search` tìm được output đã cất; `hub.read(".env")` ném lỗi secret; `hub.read("../x")` ném lỗi ngoài dự án; `hub.fetch("http://127.0.0.1/")` ném lỗi địa chỉ nội bộ; hub tắt → `hub.find` ném lỗi trong ≤ 6 s; shell script không có `hub` (không đổi hành vi).
-- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-script-sdk.test.ts` — Expected: FAIL
-- [ ] **Step 3: Viết `script-sdk.ts`, nối preload**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-script-sdk.test.ts tests/plugin-tool-exec.test.ts tests/plugin-script-run.test.ts` — Expected: PASS
-- [ ] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub object in scripts"` — Expected: một commit
+- [x] **Step 1: Viết test** — script `console.log((await hub.find("AddPrescription")).items.length)` với hub giả trả 2 mục → in `2`; `hub.search` tìm được output đã cất; `hub.read(".env")` ném lỗi secret; `hub.read("../x")` ném lỗi ngoài dự án; `hub.fetch("http://127.0.0.1/")` ném lỗi địa chỉ nội bộ; hub tắt → `hub.find` ném lỗi trong ≤ 6 s; shell script không có `hub` (không đổi hành vi).
+- [x] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-script-sdk.test.ts` — Expected: FAIL
+- [x] **Step 3: Viết `script-sdk.ts`, nối preload**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-script-sdk.test.ts tests/plugin-tool-exec.test.ts tests/plugin-script-run.test.ts` — Expected: PASS
+- [x] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub object in scripts"` — Expected: một commit
 
 ### Task 13: Lưu và lấy lại kết quả có tên
 
