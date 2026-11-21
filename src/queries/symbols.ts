@@ -162,3 +162,30 @@ export function calleesOf(db: Database, project: string, pick: SymbolInfo): Symb
   const state = scope.states.find((s) => s.repo === pick.repo && s.branch === pick.branch);
   return state ? linked(db, state, pick.id, "callees").map((r) => toSymbol(r, state)) : [];
 }
+
+/**
+ * The callees of many named symbols in one scope, without notes, features or flows (the light path of `hub` mode feature).
+ * A name that matches one symbol gives its callees; one that matches several is resolved by the target's repo, then its file;
+ * when that still leaves none or several, the target counts in `skipped` (a name with no match counts in neither).
+ */
+export function calleesOfNamed(
+  db: Database, project: string, targets: { name: string; repo: string; file: string }[], branch?: string,
+): { callees: SymbolInfo[]; skipped: number } {
+  const scope = codeScope(db, project, branch);
+  if (isEmpty(scope)) return { callees: [], skipped: 0 };
+  const callees: SymbolInfo[] = [];
+  let skipped = 0;
+  for (const t of targets) {
+    const found = findSymbols(db, scope, t.name);
+    if (!found.length) continue;
+    let pick = found;
+    if (pick.length > 1) {
+      pick = pick.filter(({ state }) => state.repo === t.repo);
+      if (pick.length > 1) pick = pick.filter(({ row }) => row.loc_file === t.file);
+    }
+    if (pick.length !== 1) { skipped++; continue; }
+    const { row, state } = pick[0]!;
+    for (const r of linked(db, state, row.sym_id, "callees")) callees.push(toSymbol(r, state));
+  }
+  return { callees, skipped };
+}

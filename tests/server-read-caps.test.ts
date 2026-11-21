@@ -557,6 +557,37 @@ describe("hub tool on a large hub with a graph and session records", () => {
     }
   });
 
+  test("mode feature on a feature with 130 endpoints and distinct handlers has p95 under 1000 ms and a complete callee list", async () => {
+    const mk = (id: string, container: string, name: string): Sym => ({ id, kind: "method", name, container, signature: `void ${name}()`, attributes: [], loc: { file: `${container}.cs`, line: 1 } });
+    const actions = Array.from({ length: 130 }, (_, i) => mk(`A.cs#Action${i + 1}`, "M01F00001Controller", `Action${i + 1}`));
+    const callees = Array.from({ length: 130 }, (_, i) => [mk(`S${i}a.cs#Run`, `Sa${i}`, "Run"), mk(`S${i}b.cs#Run`, `Sb${i}`, "Run")]).flat();
+    const hub = syntheticHub({
+      features: 1, endpointsPerFeature: 130,
+      index: {
+        symbols: [...actions, ...callees],
+        calls: actions.flatMap((a, i) => [{ from: a.id, to: `S${i}a.cs#Run`, resolution: "by-name" }, { from: a.id, to: `S${i}b.cs#Run`, resolution: "by-name" }]) as Call[],
+      },
+    });
+    const times: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      const t0 = performance.now();
+      const r = await hub.call("hub", { mode: "feature", q: "M01F00001", project: "syn" });
+      times.push(performance.now() - t0);
+      expect(r.isError).toBe(false);
+    }
+    times.sort((x, y) => x - y);
+    expect(times[Math.ceil(times.length * 0.95) - 1]!).toBeLessThan(1000);
+    const seen: string[] = [];
+    let next: { tool: string; args: object } | undefined = { tool: "hub", args: { mode: "feature", q: "M01F00001", project: "syn" } };
+    for (let pages = 0; next && pages < 200; pages++) {
+      const r: { data: any } = await hub.call(next.tool, next.args);
+      seen.push(...r.data.callees.map((c: any) => c.name));
+      next = r.data.more;
+    }
+    expect(seen.length).toBe(260);
+    expect(new Set(seen).size).toBe(260);
+  });
+
   test("following more visits every item once for each paged mode", async () => {
     const hub = graphed();
     const pagesOfHub = async (args: object) => {
