@@ -550,6 +550,7 @@ describe("hub tool on a large hub with a graph and session records", () => {
         times.push(performance.now() - t0);
         expect(r.isError).toBe(false);
         if (kind) expect(r.data.target.kind).toBe(kind);
+        else expect((r.data.endpoints?.length ?? 0) + (r.data.files?.length ?? 0)).toBeGreaterThan(0);
       }
       times.sort((a, b) => a - b);
       expect(times[Math.ceil(times.length * 0.95) - 1]!).toBeLessThan(1000);

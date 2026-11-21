@@ -10,14 +10,22 @@ const ROOT = join(import.meta.dir, "..");
 const OLD_READ_TOOL = /hub_(projects|features|search|feature|symbol|impact|timeline|get|state|file)\b/;
 
 describe("instructions", () => {
-  test("INSTRUCTIONS is under 1024 bytes and says to call hub first", () => {
-    expect(Buffer.byteLength(INSTRUCTIONS)).toBeLessThan(1024);
+  test("INSTRUCTIONS is under 1280 bytes and says to call hub first", () => {
+    expect(Buffer.byteLength(INSTRUCTIONS)).toBeLessThan(1280); // raised from 1024 for the feature/overview rule in change 2026-11-21-hub-fewer-turns
     expect(INSTRUCTIONS).toContain("Với câu hỏi về code hay việc cũ của repo đã ghi danh, gọi `hub` trước khi tự tìm.");
   });
 });
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+
+describe("instructions rules", () => {
+  test("INSTRUCTIONS keeps the role and hub_state clauses", () => {
+    expect(INSTRUCTIONS).toContain("Trả lời tiếng Việt");
+    expect(INSTRUCTIONS).toContain("dev được nêu trực tiếp");
+    expect(INSTRUCTIONS).toContain("(ghi chú làm dở, tri thức đang hiệu lực)");
+  });
+});
 
 describe("state block", () => {
   test("the state block names HEAD and how to pass it", async () => {

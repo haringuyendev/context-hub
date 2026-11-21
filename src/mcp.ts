@@ -30,8 +30,8 @@ export const INSTRUCTIONS = [
   "Gọi hub_features trước khi đoán mã tính năng.",
   "BA hoặc PO: kết thúc bằng mục \"Gợi ý task cho dev\".",
   "resolution: by-name nghĩa là \"có thể\", không phải \"chắc chắn\".",
-  "Tiếng Việt; BA/PO: ngôn ngữ nghiệp vụ, tên file và hàm chỉ ở phần nguồn.",
-  "Vào repo: hub_state.",
+  "Trả lời tiếng Việt; BA/PO dùng ngôn ngữ nghiệp vụ, tên file và hàm chỉ ghi ở phần nguồn; dev được nêu trực tiếp.",
+  "Vào repo: hub_state (ghi chú làm dở, tri thức đang hiệu lực).",
   "Trước khi sửa file: `hub` mode find với đường dẫn file (hoặc hub_file).",
   "Cuối phiên có thay đổi: hub_note; quyết định lâu dài: hub_submit kind \"knowledge\".",
 ].join("\n");
