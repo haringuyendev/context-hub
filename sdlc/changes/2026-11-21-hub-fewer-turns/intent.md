@@ -1,6 +1,6 @@
 # Intent: Agent gom bước tra cứu vào một script để bớt lượt
 
-Author: Hai (chủ repo). Status: draft. Source: idea.
+Author: Hai (chủ repo). Status: accepted (Hai, 2026-11-21). Source: idea.
 
 ## Problem
 - Lời anh Hai (2026-11-21): "Về bản chất agents tốn token là do nó đang phải g[ọi nhiều bước]…" và "Mở change mới làm luôn nhé em" — sau khi thấy agent tốn token chủ yếu vì đi nhiều lượt.
@@ -28,7 +28,9 @@ Author: Hai (chủ repo). Status: draft. Source: idea.
 - Không cho phép sẵn tool chạy mã tùy ý.
 - Không chép mã context-mode; hook p95 dưới 300 ms, lỗi thì cho qua; dữ liệu thật không vào repo.
 
+## Decisions (anh Hai, 2026-11-21)
+- Giữ việc hỏi quyền cho `hub_exec` như `ctx_execute` của context-mode (context-mode cũng không cho phép sẵn; anh Hai thường chạy bypass nên không bị hỏi; trong bộ đo cả hai đều được cho phép). Không thêm loại script "an toàn để cho phép sẵn". Change tập trung vào hướng dẫn, ví dụ mẫu và lời nhắc.
+
 ## Open questions
-- Rào cản hỏi quyền: chấp nhận hỏi mỗi lần, hay thêm một cách chạy script chỉ được gọi `hub.*` (không shell, không đọc/ghi file ngoài `hub.read`, không mạng ngoài `hub.fetch`) để có thể cho phép sẵn?
 - "Lệnh gộp sẵn" cho câu hay gặp (vd. tính năng → endpoint + hàm gọi + bảng; sửa X ảnh hưởng gì): thêm mode mới cho tool `hub` hay để script mẫu trong skill?
 - Hook nhắc khi gọi `hub` lần 2 liên tiếp: có muốn không, hay chỉ dựa vào hướng dẫn?
