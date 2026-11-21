@@ -473,6 +473,13 @@ describe("plugin files", () => {
 });
 
 describe("plugin skills", () => {
+  test("ask skill teaches chaining hub.* in one hub_exec script and saving with hub.save", () => {
+    const body = readFileSync(join(ROOT, "plugin", "skills", "ask", "SKILL.md"), "utf8");
+    expect(body).toContain("hub.find");
+    expect(body).toContain("hub.save");
+    expect(body).toContain("hub.load");
+  });
+
   test.each(["ask", "doctor", "stats", "index", "note", "remember"])("%s skill has name and description frontmatter", (s) => {
     const body = readFileSync(join(ROOT, "plugin", "skills", s, "SKILL.md"), "utf8");
     expect(body).toMatch(/^---\nname: .+\ndescription: .+/m);
