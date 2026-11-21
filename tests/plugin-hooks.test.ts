@@ -478,6 +478,8 @@ describe("plugin skills", () => {
     expect(body).toContain("hub.find");
     expect(body).toContain("hub.save");
     expect(body).toContain("hub.load");
+    expect(body).toMatch(/hub_resume[\s\S]*Đã lưu[\s\S]*hub\.load/);
+    expect(body).toContain("5 s");
   });
 
   test.each(["ask", "doctor", "stats", "index", "note", "remember"])("%s skill has name and description frontmatter", (s) => {

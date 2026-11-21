@@ -23,7 +23,7 @@ Mỗi câu trả lời tối đa vài KB. Kết quả có `more` nghĩa là còn
 ## Output lớn và phiên dài
 
 - Lệnh hay đọc file ra output lớn (build, test, log, file dữ liệu): chạy bằng `hub_exec` (một lệnh) hoặc `hub_batch` (nhiều lệnh), chỉ đoạn liên quan trả về ngữ cảnh.
-- Tra cứu nhiều bước (`sửa X ảnh hưởng gì`, lần từ endpoint → handler → nơi gọi): viết MỘT script `hub_exec` (`language: "javascript"`) nối các lệnh `hub.*` (`hub.find`, `hub.symbol`, `hub.impact`, `hub.search`, `hub.read`, `hub.fetch`), chỉ `console.log` phần tóm tắt cần; kết quả trung gian không vào ngữ cảnh. Kết quả dùng lại thì `await hub.save(tên, giá trị)`. Lượt sau xem mục "Đã lưu" của `hub_resume` trước, có thì `await hub.load(tên)` thay vì tra lại (`hub.list()` liệt kê). Trong script hub chỉ đọc, không ghi lên hub.
+- Tra cứu nhiều bước (`sửa X ảnh hưởng gì`, lần từ endpoint → handler → nơi gọi): viết MỘT script `hub_exec` (`language: "javascript"`) nối các lệnh `hub.*` (`hub.find`, `hub.symbol`, `hub.impact`, `hub.search`, `hub.read`, `hub.fetch`), chỉ `console.log` phần tóm tắt cần; kết quả trung gian không vào ngữ cảnh. Kết quả dùng lại thì `await hub.save(tên, giá trị)`. Lượt sau xem `hub_resume`, mục "Đã lưu", trước, có thì `await hub.load(tên)` thay vì tra lại (`hub.list()` liệt kê). Trong script hub chỉ đọc, không ghi lên hub. Mỗi lệnh `hub.find`, `hub.symbol`, `hub.impact` chờ tối đa 5 s và trả một trang khoảng 4 KB; cần nhiều hơn thì thu hẹp `q` rồi gọi lại với `q` hẹp hơn.
 - Tra lại output đã lưu và code của repo: `hub_find_output` (kho + code), không chạy lại lệnh.
 - Sau khi ngữ cảnh bị nén: `hub_resume` để lấy lại việc đang làm.
 
@@ -33,7 +33,9 @@ Ví dụ (sửa `OrderService` ảnh hưởng gì):
 const s = await hub.symbol("OrderService");
 const imp = await hub.impact("OrderService");
 console.log(JSON.stringify(imp).slice(0, 1500));
-await hub.save("impact-orderservice", { s, imp });
+const empty = !imp || imp.reason || !imp.items || imp.items.length === 0;
+if (!empty) await hub.save("impact-orderservice", { s, imp });
+else console.log("hub chưa có thông tin này, không lưu");
 ```
 
 ## Định dạng trả lời
