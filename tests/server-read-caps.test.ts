@@ -488,7 +488,7 @@ function graphed() {
   return graphedHub;
 }
 
-const HUB_MODE_BYTES = { find: 4096, symbol: 4096, impact: 4096, changes: 4096, recall: 8192, get: 8192, feature: 4096 } as const;
+const HUB_MODE_BYTES = { find: 4096, symbol: 4096, impact: 4096, changes: 4096, recall: 8192, get: 8192, feature: 4096, overview: 4096 } as const;
 
 describe("hub tool on a large hub with a graph and session records", () => {
   test("every mode of hub answers within its byte cap on a large synthetic hub", async () => {
@@ -505,6 +505,8 @@ describe("hub tool on a large hub with a graph and session records", () => {
       ["recall", { mode: "recall", q: "ZEBRAMARK", project: "syn", repo: "synthetic" }],
       ["get", { mode: "get", ref: sym.data.symbol.ref }],
       ["feature", { mode: "feature", q: "M01F00001", project: "syn" }],
+      ["overview", { mode: "overview", q: "Target.Run", project: "syn", head: "c1" }],
+      ["overview", { mode: "overview", q: "Target.cs", project: "syn" }],
     ];
     for (const [mode, args] of calls) {
       let next: { tool: string; args: object } | undefined = { tool: "hub", args };

@@ -9,9 +9,10 @@ import { initTypeScript } from "../engine/typescript.ts";
 import type { IndexJson } from "../engine/types.ts";
 import { HttpError, authenticate, createUser, type AuthUser } from "../src/auth.ts";
 import { openDb } from "../src/db.ts";
+import { decodeCursor } from "../src/reply.ts";
 import { MODE_BYTES, hubTool, type HubArgs } from "../src/hub-tool.ts";
 import { ingestCodeIndex } from "../src/ingest.ts";
-import { syntheticHub } from "./hub-synthetic.ts";
+import { syntheticGraph, syntheticHub } from "./hub-synthetic.ts";
 
 const HIS = join(import.meta.dir, "fixtures", "mini-his");
 const dirs: string[] = [];
@@ -43,13 +44,13 @@ afterAll(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-const load = (withGraph: boolean) => {
+const load = (withGraph: boolean, commits?: IndexJson["commits"]) => {
   db = openDb(":memory:");
   db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('his', 'HIS', 'main')");
   dev = authenticate(db, createUser(db, "hai", "dev").token)!;
   dataDir = tempDir("ctxhub-odata-");
   const { graph, ...bare } = his;
-  const index = withGraph ? his : bare;
+  const index = { ...(withGraph ? his : bare), ...(commits ? { commits } : {}) };
   ingestCodeIndex(db, dataDir, { user: dev, project: "his", indexGz: Bun.gzipSync(new TextEncoder().encode(JSON.stringify({ ...index, repo: "his-server", branch: "main", commit: "abc1234", ancestors: [] }))), summary: "s" });
 };
 beforeEach(() => load(true));
@@ -138,5 +139,146 @@ describe("hub mode feature", () => {
     expect(err).toBeInstanceOf(HttpError);
     expect((err as HttpError).status).toBe(422);
     expect((err as HttpError).message).toBe("missing_field:project");
+  });
+});
+
+// ---- mode overview ----
+const SERVICE = "HIS.Server/Service/M02/M02F00720Service.cs";
+const COMMANDS = "HIS.Server/Features/Command/M02/M02F00720Commands.cs";
+const seven = Array.from({ length: 7 }, (_, i) => ({
+  hash: `c${i}0000000`, date: `2026-11-0${i + 1}T10:00:00+07:00`, author: "hai", message: `sửa Save lần ${i}`, files: [SERVICE], features: [], jira: [],
+}));
+const withCommits = () => load(true, seven);
+
+describe("hub mode overview", () => {
+  test("MODE_BYTES.overview is 4096", () => {
+    expect(MODE_BYTES.overview).toBe(4096);
+  });
+
+  test("a symbol gives callers, depth-1 impact with risk, flows, routes, last 5 changes, feature and staleness in one answer", () => {
+    withCommits();
+    const r = hub({ mode: "overview", q: "M02F00720Service.Save", head: "abc1234" });
+    expect(r.target).toMatchObject({ kind: "symbol", name: "Save", file: SERVICE, line: 17 });
+    expect(r.callers.map((c: any) => c.name)).toEqual(["Handle"]);
+    expect(r.callers[0].at).toContain("his-server");
+    expect(r.callers[0].ref).toBeTruthy();
+    expect(r.depth1.map((c: any) => c.name)).toEqual(["Handle"]);
+    expect(r.counts).toEqual([1]);
+    expect(r.risk).toBe("low");
+    expect(r.routes).toEqual([]); // depth 1 stops before the controller
+    expect(r.flows.length).toBe(2);
+    expect(r.epistemic.bound).toBe("lower");
+    expect(r.changes.length).toBe(5);
+    for (const c of r.changes) expect(Object.keys(c).sort()).toEqual(["commit", "date", "message", "source"].sort());
+    expect(r.features).toEqual(["M02F00720"]);
+    expect(r.staleness).toBe("current");
+    expect(r.more).toBeUndefined();
+    expect(bytes(r)).toBeLessThanOrEqual(MODE_BYTES.overview);
+  });
+
+  test("a controller action gives its route", () => {
+    const r = hub({ mode: "overview", q: "M02F00720Controller.CUPrescription" });
+    expect(r.routes).toEqual([{ verb: "POST", path: "/api/m02f00720/cuprescription", repo: "his-server" }]);
+    expect(r.depth1).toEqual([]);
+    expect(r.counts).toEqual([0]);
+  });
+
+  test("staleness is unknown without head", () => {
+    expect(hub({ mode: "overview", q: "M02F00720Service.Save" }).staleness).toBe("unknown");
+  });
+
+  test("a file path gives the file history and the impact of up to 3 of its symbols", () => {
+    withCommits();
+    const r = hub({ mode: "overview", q: SERVICE });
+    expect(r.target).toMatchObject({ kind: "file", file: SERVICE, repo: "his-server" });
+    expect(r.changes.length).toBe(5);
+    expect(r.features).toEqual(["M02F00720"]);
+    expect(Array.isArray(r.notes)).toBe(true);
+    expect(Array.isArray(r.knowledge)).toBe(true);
+    expect(r.impacts.length).toBeGreaterThan(0);
+    expect(r.impacts.length).toBeLessThanOrEqual(3);
+    const save = r.impacts.find((i: any) => i.symbol === "M02F00720Service.Save");
+    expect(save).toBeDefined();
+    expect(save.risk).toBe("low");
+    expect(save.depth1.map((d: any) => d.name)).toEqual(["Handle"]);
+    expect(r.impacts.some((i: any) => i.symbol.endsWith(".Save") || i.symbol.includes("Service"))).toBe(true);
+    expect(bytes(r)).toBeLessThanOrEqual(MODE_BYTES.overview);
+  });
+
+  test("path:line inside a method gives that method", () => {
+    const r = hub({ mode: "overview", q: `${SERVICE}:18` });
+    expect(r.target).toMatchObject({ kind: "symbol", name: "Save", file: SERVICE, line: 17 });
+    expect(r.callers.map((c: any) => c.name)).toEqual(["Handle"]);
+  });
+
+  test("path:line picks the innermost symbol (Handle, not its class)", () => {
+    const r = hub({ mode: "overview", q: `${COMMANDS}:22` });
+    expect(r.target).toMatchObject({ kind: "symbol", name: "Handle", file: COMMANDS, line: 20 });
+    expect(r.callees.map((c: any) => c.name)).toEqual(["Save", "Save"]);
+  });
+
+  test("a line outside every symbol says why", () => {
+    const r = hub({ mode: "overview", q: `${SERVICE}:1` });
+    expect(r.reason).toBe("no_symbol_at_line");
+    expect(r.target).toMatchObject({ kind: "file", file: SERVICE, line: 1 });
+    expect(r.staleness).toBeDefined();
+    expect(r.target.name).toBeUndefined();
+  });
+
+  test("a name shared by several symbols returns candidates", () => {
+    const r = hub({ mode: "overview", q: "Handle" });
+    expect(r.reason).toBe("ambiguous");
+    expect(r.candidates.length).toBe(2);
+    expect(r.candidates[0].ref).toBeTruthy();
+    expect(r.target).toBeUndefined();
+  });
+
+  test("an unknown symbol is an empty answer with staleness", () => {
+    const r = hub({ mode: "overview", q: "NoSuchThing" });
+    expect(r.reason).toBe("symbol_not_found");
+    expect(r.staleness).toBeDefined();
+  });
+
+  test("without a graph the answer says graph absent but keeps callers", () => {
+    load(false);
+    const r = hub({ mode: "overview", q: "M02F00720Service.Save" });
+    expect(r.graph).toBe("absent");
+    expect(r.epistemic.bound).toBe("lower");
+    expect(r.callers.map((c: any) => c.name)).toEqual(["Handle"]);
+    expect(r.depth1).toEqual([]);
+  });
+
+  test("q is required and capped", () => {
+    expect(() => hub({ mode: "overview" })).toThrow("missing_field:q");
+    expect(() => hub({ mode: "overview", q: "x".repeat(501) })).toThrow("invalid_field:q");
+  });
+
+  test("a big symbol answer stays within 4096 bytes and more continues without repeats", () => {
+    const sym = (i: number) => ({ id: `Svc${i}.cs#Svc${i}.Call`, kind: "method", name: "Call", container: `Svc${i}`, signature: "void Call()", attributes: [], loc: { file: `src/Hospital/Modules/Prescription/Services/Implementation/Svc${i}.cs`, line: 3 } });
+    const target = { id: "Target.cs#Target.Run", kind: "method", name: "Run", container: "Target", signature: "void Run()", attributes: [], loc: { file: "Target.cs", line: 7, end_line: 20 } };
+    const s = syntheticHub({
+      index: {
+        symbols: [target, ...Array.from({ length: 40 }, (_, i) => sym(i))] as any,
+        calls: Array.from({ length: 40 }, (_, i) => ({ from: `Svc${i}.cs#Svc${i}.Call`, to: target.id, resolution: "by-name" })) as any,
+        commits: Array.from({ length: 8 }, (_, i) => ({ hash: `h${i}`, date: "2026-11-01", author: "a", message: `thay đổi lớn ${i} ` + "dài ".repeat(150), files: ["Target.cs"], features: [], jira: [] })),
+        graph: syntheticGraph(40, 20),
+      },
+    });
+    let args: HubArgs = { mode: "overview", q: "Target.Run", project: "syn" };
+    const names: string[] = [];
+    let pages = 0;
+    for (;;) {
+      const r = hubTool(s.db, s.dataDir, s.user, args) as any;
+      expect(bytes(r)).toBeLessThanOrEqual(MODE_BYTES.overview);
+      names.push(...r.callers.map((c: any) => c.at));
+      pages++;
+      if (!r.more) break;
+      expect(pages).toBeLessThan(50);
+      expect(r.more.tool).toBe("hub");
+      expect(decodeCursor("hub:overview", r.more.args.cursor)).toBeGreaterThan(0);
+      args = r.more.args as HubArgs;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(new Set(names).size).toBe(names.length);
   });
 });

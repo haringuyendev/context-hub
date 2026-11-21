@@ -9,6 +9,7 @@ import { featureNames } from "./feature-search.ts";
 import { buildHandoff, latestHandoff, renderHandoff } from "./handoff.ts";
 import { empty, findProject, selectStates } from "./queries/common.ts";
 import { featureView } from "./queries/feature-overview.ts";
+import { overviewParts, symbolOverview } from "./queries/symbol-overview.ts";
 import { findFlows, type FlowAnswer } from "./queries/flows.ts";
 import { impactReply } from "./queries/impact-reply.ts";
 import { staleness as stalenessOf, type GraphImpact } from "./queries/graph-impact.ts";
@@ -23,10 +24,10 @@ export const HUB_DESCRIPTION =
   "Gọi trước lần sửa đầu tiên, trước khi lập kế hoạch, trước khi nói X không tồn tại, trước khi gỡ lại một lỗi cũ. Không gọi cho câu hỏi lập trình chung. "
   + "mode: find (q), symbol (q), impact (q, head), changes (q), recall (q hoặc id phiên), get (ref). Chỉ đọc; ghi chú dùng hub_note. Có more thì gọi lại đúng more.";
 
-export type HubMode = "find" | "symbol" | "impact" | "changes" | "recall" | "get" | "feature";
-export const HUB_MODES: readonly HubMode[] = ["find", "symbol", "impact", "changes", "recall", "get", "feature"];
+export type HubMode = "find" | "symbol" | "impact" | "changes" | "recall" | "get" | "feature" | "overview";
+export const HUB_MODES: readonly HubMode[] = ["find", "symbol", "impact", "changes", "recall", "get", "feature", "overview"];
 export const MODE_BYTES: Record<HubMode, number> = {
-  find: 4096, symbol: 4096, impact: 4096, changes: 4096, recall: 8192, get: 8192, feature: 4096,
+  find: 4096, symbol: 4096, impact: 4096, changes: 4096, recall: 8192, get: 8192, feature: 4096, overview: 4096,
 };
 /** Other names an agent may use for a mode. */
 export const MODE_ALIASES: Record<string, HubMode> = { search: "find", read: "get", history: "changes" };
@@ -150,6 +151,17 @@ export function hubTool(db: Database, dataDir: string, user: AuthUser, args: Hub
     if ("reason" in view) return pageObject({ staleness, reason: view.reason }, { candidates: view.candidates }, call, start, cap);
     const { feature, graph, endpoints, callees, flows, tables, files } = view;
     return pageObject({ staleness, feature, ...(graph ? { graph } : {}) }, { endpoints, callees, flows, tables, files }, call, start, cap);
+  }
+
+  if (mode === "overview") {
+    const q = need(args, "q");
+    checkQ(q);
+    const view = symbolOverview(db, project, q, { repo: args.repo, branch: args.branch, head: args.head });
+    if (isEmpty(view)) return { ...view, staleness };
+    const call = callOf({ q, ...scope });
+    if ("candidates" in view) return pageObject({ staleness, reason: view.reason }, { candidates: view.candidates }, call, start, cap);
+    const { base, lists } = overviewParts(view);
+    return pageObject({ staleness, ...base }, lists, call, start, cap);
   }
 
   if (mode === "symbol") {
