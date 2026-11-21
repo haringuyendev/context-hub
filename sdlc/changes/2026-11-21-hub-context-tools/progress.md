@@ -72,3 +72,4 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-
 - 2026-11-21: Task 12 complete (9fdd6ac: hub.find/symbol/impact/search/read/fetch trong script; review sạch). Rủi ro: p95 hook gần 300 ms khi máy tải.
 - 2026-11-21: Task 13 đang chạy suite, chưa commit.
 - 2026-11-21: Task 13 code fa4c6a8 (hub.save/load/list), review cần sửa: che secret làm mất cả giá trị đã lưu; đang sửa. Task 14 bước 1–3 (773dc62: skill ask + tài liệu) review sạch, còn 3 chỉnh nhỏ trước khi đo.
+- 2026-11-21: Task 13 vòng sửa 1 (df81340: che giữ cấu trúc JSON, sửa lọt "password" dạng JSON, +N khác) đang re-review; Task 14 chỉnh nhỏ skill đang làm.
