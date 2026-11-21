@@ -2,8 +2,8 @@
 change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
-stage: review
-next: ai-native-sdlc:finish (merge, cài 0.4.0); sau đó change mới: script gọi hub.* + lưu kết quả có tên; thử updatedToolOutput và Code Mode
+stage: build
+next: ai-native-sdlc:build — Task 12–14 (script gọi hub); rồi review phần bổ sung; đo lại; finish
 blocked_by:
 test_lock: false
 approvals:
@@ -65,3 +65,6 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-
 - Ở 3 câu output lớn, agent ở cả hai cấu hình đều tự dùng Bash/Grep với lệnh in ít (đếm, grep -c, đọc có giới hạn): 47/43 Bash, 20/17 Grep, 4 Read; không có lệnh nào bị hộp cách ly chặn và không gọi hub_exec; context-mode cũng không gọi ctx_*. Vậy lần đo này vẫn chưa kích hoạt được phần giữ output của cả hub lẫn context-mode; chi phí do số lượt tra cứu quyết định.
 - git-hot-file điểm 0,5 ở cả hai: bench-guard chặn `git rev-list` (không thuộc danh sách lệnh git chỉ đọc của bộ đo).
 - Kết luận cho R16 (chỉ báo cáo): chỉ hub ≈ hub + context-mode. Chỗ tiết kiệm tiếp theo nằm ở câu tra cứu nhiều bước (anh-huong) — đúng hướng "script gọi hub.* trong một bước" anh Hai đề xuất cho change sau.
+
+### 2026-11-21 — Hai + Claude (bổ sung phạm vi)
+- Anh Hai: "Làm luôn phần hub có luôn chỗ cho agents viết scripts luôn trong đợt này!". Spec R17–R19 + plan Task 12–14 (b42569f). Hai duyệt; hàm hub.* chỉ đọc + save/load (không ghi lên hub). Stage quay lại build.
