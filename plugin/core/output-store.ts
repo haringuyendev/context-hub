@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { configDir, engineModule } from "./config.ts";
 import { clipAround } from "./clip-window.ts";
 
+/** A stored label: `hub_exec <language> [<fingerprint>] ` plus a first line of up to 120 chars. */
+export const LABEL_MAX_CHARS = 150;
 export const STORE_CHUNK_BYTES = 4096;
 export const STORE_MAX_BYTES = 500 * 1024 * 1024;
 export const STORE_KEEP_DAYS = 7;
@@ -116,7 +118,8 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     if (!masker) return null;
     const mark = (rule: string) => `[REDACTED:${rule}]`;
     const masked = masker.redactLines(o.text, mark).text;
-    const label = masker.redactLines(o.label, mark).text;
+    // mask first, then cut: a cut inside a token would leave a fragment the masking rule no longer recognises
+    const label = masker.redactLines(o.label, mark).text.slice(0, LABEL_MAX_CHARS);
     const pieces = chunkText(masked);
     const id = randomUUID().replace(/-/g, "").slice(0, 12);
     const bytes = byteLen(masked);

@@ -12,6 +12,8 @@ import { byteLen, fail, ok, str, type ToolResult } from "./result.ts";
 
 const REPLY_LIMIT = 4096;
 const FIND_BYTES = 256 * 1024;
+// the first line goes to the store whole (capped only to bound memory): it masks secrets, then cuts the label
+const LINE_CAP = 4000;
 const LANGUAGES: readonly string[] = ["shell", "javascript", "typescript"];
 
 export type ExecArgs = { language: Language; code: string; intent?: string; cwd?: string; timeout_ms?: number };
@@ -38,7 +40,7 @@ export function resolveCwd(askedCwd: unknown, ctx: ToolCtx): string | { error: s
 /** A short name for the stored output: language, a fingerprint of the code and its first line; never the whole script. */
 function execLabel(language: string, code: string): string {
   const fp = createHash("sha256").update(code).digest("hex").slice(0, 8);
-  return `hub_exec ${language} [${fp}] ${(code.trim().split("\n")[0] ?? "").slice(0, 120)}`;
+  return `hub_exec ${language} [${fp}] ${(code.trim().split(/\r\n|\r|\n/)[0] ?? "").slice(0, LINE_CAP)}`;
 }
 
 const size = (r: Reply) => byteLen(JSON.stringify(r));

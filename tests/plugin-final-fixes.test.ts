@@ -72,6 +72,29 @@ describe("F2: a long script does not become a long label", () => {
     expect(label).toMatch(/^hub_exec shell \[[0-9a-f]{8}\] # x+/);
   });
 
+  test("the label is masked before it is cut: no token characters survive", async () => {
+    const token = "eyJhbGciOiJIUzI1NiJ9" + "AbCdEf0123456789".repeat(3) + "Zz";
+    const line = `curl -H 'Authorization: Bearer ${token}' https://x`;
+    const pad = "echo " + "y".repeat(60) + "; ";
+    const first = pad + line; // token straddles char 120
+    expect(first.indexOf(token)).toBeLessThan(120);
+    expect(first.indexOf(token) + token.length).toBeGreaterThan(120);
+    const r = await execTool({ language: "shell", code: first + "\nseq 1 3000", intent: "x" }, ctx);
+    const id = JSON.parse(r.content[0]!.text).id;
+    const label = (st.find("1", { id }).hits[0] as any).label as string;
+    expect(label).not.toMatch(/eyJ|AbCdEf|Zz/);
+    expect(label.length).toBeLessThanOrEqual(150);
+  });
+
+  test("a CRLF or bare CR first line has no \\r and ends at the break", async () => {
+    for (const nl of ["\r\n", "\r"]) {
+      const r = await execTool({ language: "shell", code: `echo first-line${nl}seq 1 3000`, intent: "x" }, ctx);
+      const id = JSON.parse(r.content[0]!.text).id;
+      const label = (st.find("1", { id }).hits[0] as any).label as string;
+      expect(label).toMatch(/\] echo first-line$/);
+    }
+  });
+
   test("find clips an old long label", async () => {
     await st.put({ session: "s", label: "L".repeat(5000), text: "needle-label ".repeat(900), kind: "exec" });
     const f = await findTool({ q: "needle-label" }, ctx);
