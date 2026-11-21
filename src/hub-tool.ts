@@ -21,8 +21,9 @@ import { ftsTerms } from "./text.ts";
 
 /** When to call it, in the user's words; every mode only reads (notes go to hub_note). */
 export const HUB_DESCRIPTION =
-  "Gọi trước lần sửa đầu tiên, trước khi lập kế hoạch, trước khi nói X không tồn tại, trước khi gỡ lại một lỗi cũ. Không gọi cho câu hỏi lập trình chung. "
-  + "mode: find (q), symbol (q), impact (q, head), changes (q), recall (q hoặc id phiên), get (ref). Chỉ đọc; ghi chú dùng hub_note. Có more thì gọi lại đúng more.";
+  "Câu về một tính năng → mode feature; \"sửa X ảnh hưởng gì / X dùng ở đâu\" → mode overview; gọi một lần trước khi tự nối nhiều mode hay grep. Bảng của tính năng là \"có thể\". "
+  + "Gọi trước lần sửa đầu tiên, trước khi lập kế hoạch, trước khi nói X không tồn tại, trước khi gỡ lại một lỗi cũ. Không gọi cho câu hỏi lập trình chung. "
+  + "mode: find (q), symbol (q), impact (q, head), changes (q), recall (q hoặc id phiên), get (ref), feature (q), overview (q). Chỉ đọc; ghi chú dùng hub_note. Có more thì gọi lại đúng more.";
 
 export type HubMode = "find" | "symbol" | "impact" | "changes" | "recall" | "get" | "feature" | "overview";
 export const HUB_MODES: readonly HubMode[] = ["find", "symbol", "impact", "changes", "recall", "get", "feature", "overview"];

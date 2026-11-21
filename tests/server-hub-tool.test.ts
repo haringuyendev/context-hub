@@ -9,6 +9,7 @@ import { initTypeScript } from "../engine/typescript.ts";
 import type { IndexJson } from "../engine/types.ts";
 import { HttpError, authenticate, createUser, type AuthUser } from "../src/auth.ts";
 import { openDb } from "../src/db.ts";
+import { INSTRUCTIONS } from "../src/mcp.ts";
 import { HUB_DESCRIPTION, MODE_BYTES, hubTool, modeOf, type HubArgs } from "../src/hub-tool.ts";
 import { ingestCodeIndex, ingestDocument } from "../src/ingest.ts";
 import { createApp } from "../src/server.ts";
@@ -239,6 +240,11 @@ describe("hub tool", () => {
     expect(tool.description).toContain(trigger);
     expect(tool.description).toContain("more");
     expect(tool.description).not.toContain("Chỉ mode note ghi");
+    expect(tool.description).toContain("mode feature");
+    expect(tool.description).toContain("mode overview");
+    expect(tool.description.indexOf("mode feature")).toBeLessThan(tool.description.indexOf("find (q)"));
+    expect(INSTRUCTIONS).toContain("mode feature");
+    expect(INSTRUCTIONS).toContain("mode overview");
     expect(tool.annotations.readOnlyHint).toBe(true);
   });
 

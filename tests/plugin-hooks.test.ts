@@ -473,6 +473,18 @@ describe("plugin files", () => {
 });
 
 describe("plugin skills", () => {
+  test("ask skill names mode feature and mode overview and no longer counts 6 modes", () => {
+    const body = readFileSync(join(ROOT, "plugin", "skills", "ask", "SKILL.md"), "utf8");
+    expect(body).toContain("mode feature");
+    expect(body).toContain("mode overview");
+    expect(body).not.toContain("6 chế độ");
+  });
+
+  test("manifests are at 0.5.0", () => {
+    for (const p of ["package.json", "plugin/.claude-plugin/plugin.json"]) expect(JSON.parse(readFileSync(join(ROOT, p), "utf8")).version).toBe("0.5.0");
+    expect(JSON.parse(readFileSync(join(ROOT, ".claude-plugin", "marketplace.json"), "utf8")).plugins[0].version).toBe("0.5.0");
+  });
+
   test("ask skill teaches chaining hub.* in one hub_exec script and saving with hub.save", () => {
     const body = readFileSync(join(ROOT, "plugin", "skills", "ask", "SKILL.md"), "utf8");
     expect(body).toContain("hub.find");

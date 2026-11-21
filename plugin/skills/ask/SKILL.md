@@ -9,8 +9,10 @@ Mọi câu trả lời phải dựa trên kết quả tool của MCP server `con
 
 ## Cách gọi
 
-Chỉ cần một tool đọc: `hub`, chọn `mode`. Gọi `hub` trước khi tự tìm; truyền `head` (commit đang làm) để biết index còn tươi không (`staleness`).
+Chỉ cần một tool đọc: `hub`, chọn `mode`. Câu về một tính năng → mode feature; "sửa X ảnh hưởng gì / X dùng ở đâu" → mode overview; gọi một lần trước khi tự nối nhiều mode hay grep. Bảng của tính năng là "có thể". Gọi `hub` trước khi tự tìm; truyền `head` (commit đang làm) để biết index còn tươi không (`staleness`).
 
+- `feature` (`q` = mã hoặc tên tính năng): endpoint, hàm được gọi, luồng, bảng (có thể), file.
+- `overview` (`q` = symbol, đường dẫn file hoặc file:dòng): nơi gọi, symbol liền kề, route/luồng/repo khác bị ảnh hưởng, rủi ro, thay đổi gần đây, ghi chú.
 - `find` (`q`): tính năng, luồng, tài liệu, commit, ghi chú, symbol khớp câu hỏi. Không tự bịa mã tính năng.
 - `symbol` (`q`): một class/hàm. Nếu `reason: "ambiguous"` thì gọi lại với tên đầy đủ trong `candidates`.
 - `impact` (`q`, `head`): sửa một class/hàm thì ảnh hưởng đâu.

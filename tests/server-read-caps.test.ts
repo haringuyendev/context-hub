@@ -540,6 +540,22 @@ describe("hub tool on a large hub with a graph and session records", () => {
     }
   });
 
+  test("feature and symbol overview have p95 under 1000 ms over 20 calls on the large hub", async () => {
+    const hub = graphed();
+    for (const [what, q, kind] of [["feature", "M01F00001", undefined], ["overview", "Target.Run", "symbol"]] as const) {
+      const times: number[] = [];
+      for (let i = 0; i < 20; i++) {
+        const t0 = performance.now();
+        const r = await hub.call("hub", { mode: what, q, project: "syn", head: "c1" });
+        times.push(performance.now() - t0);
+        expect(r.isError).toBe(false);
+        if (kind) expect(r.data.target.kind).toBe(kind);
+      }
+      times.sort((a, b) => a - b);
+      expect(times[Math.ceil(times.length * 0.95) - 1]!).toBeLessThan(1000);
+    }
+  });
+
   test("following more visits every item once for each paged mode", async () => {
     const hub = graphed();
     const pagesOfHub = async (args: object) => {
