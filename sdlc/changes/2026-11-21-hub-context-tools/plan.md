@@ -437,4 +437,4 @@ test("hub configs allow the new tools and not hub_run", () => { const cmd = buil
 - [x] **Step 1: Viết test skill** — Expected: FAIL rồi PASS sau khi sửa
 - [x] **Step 2: Sửa skill và tài liệu; chạy `bunx tsc --noEmit && bun test`** — Expected: 0 fail
 - [x] **Step 3: Commit** — `docs: hub scripts`
-- [ ] **Step 4 (controller, hỏi Hai): đo lại** bộ 8 câu như Task 11, 5 lượt + làm nóng, ghi bảng so sánh vào progress.md
+- [x] **Step 4 (controller, hỏi Hai): đo lại** bộ 8 câu như Task 11, 5 lượt + làm nóng, ghi bảng so sánh vào progress.md

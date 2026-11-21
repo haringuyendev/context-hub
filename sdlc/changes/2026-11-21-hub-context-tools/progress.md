@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: build
-next: chờ đo lại đúng (2026-11-21-tools2, real có context-mode) → finish (merge, cài 0.4.0)
+next: ai-native-sdlc:finish (merge, cài 0.4.0); follow-up: khiến agent dùng hub_exec + hub.* cho tra cứu nhiều bước
 blocked_by:
 test_lock: false
 approvals:
@@ -82,3 +82,21 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-
 - 2026-11-21 (đính chính): hai lần đo ngày 2026-11-21 (`~/.ctxhub/bench/2026-11-21-sandbox` và `2026-11-21-tools`) chạy thiếu `--extra-plugins`, nên cấu hình "real" thực ra chỉ có hub, không có context-mode (raw không có lần nào nhắc context-mode; lần đo 2026-11-20 có). Các bảng so "hub + context-mode" ngày 2026-11-21 vì vậy là so hub với hub, không dùng để kết luận. Đo lại với `--extra-plugins ~/.claude/plugins/cache/context-mode/context-mode/2.2.0`.
 - 2026-11-21: đo lại Task 14 bước 4 đang chạy ở ~/.ctxhub/bench/2026-11-21-tools2 (--extra-plugins context-mode 2.2.0). Rủi ro: tốn ~$15–20.
 - 2026-11-21: đo lại 5/82 lượt; real đã nạp context-mode (kiểm raw), hub gọi hub_exec ở anh-huong (6 lần lượt 1). Chờ đo xong.
+
+### 2026-11-21 — Hai + Claude (Task 14 bước 4: đo lại đúng)
+`~/.ctxhub/bench/2026-11-21-tools2` (plugin nhánh 6927f71 qua --plugin-dir; real = hub + context-mode 2.2.0 qua --extra-plugins, đã kiểm raw có context-mode; 5 lượt/ô + 1 làm nóng, xen kẽ). Model của `claude -p` lần này là claude-fable-5-2 (mặc định đã đổi), nên số tiền không so được với các ngày trước; trong lần đo này hai cấu hình cùng model.
+
+| câu | chỉ hub (0.4.0) | hub + context-mode |
+|---|---|---|
+| api | $0,27 | $0,29 |
+| anh-huong | $0,77 (0,73–0,89) | $0,80 (0,71–1,25) |
+| dang-do | $0,29 | $0,37 |
+| lich-su | $0,20 | $0,35 |
+| ngoai-le | $0,01 | $0,01 |
+| lock-dev | $0,03, điểm 1 | $0,03, điểm 1 |
+| log-exception | $0,02, điểm 1 | $0,02, điểm 1 |
+| git-hot-file | $0,15, điểm 1 (0,5–1) | $0,10, điểm 0,5 |
+| **tổng 8 câu** | **$1,86 (1,76–2,50)** | **$1,95 (1,79–2,97)** |
+
+- Chỉ hub rẻ hơn hub + context-mode khoảng 5% theo trung vị, khoảng dao động trùng nhau; R16 (chỉ hub không tốn hơn): đạt, báo cáo.
+- Agent gần như không dùng script: `hub_exec` được gọi 1 lần trên 40 lượt của cấu hình hub; context-mode `ctx_execute` 25 lần trên 40 lượt. Câu output lớn được giải bằng lệnh in ít ở cả hai bên (2 lượt). Lợi ích của `hub.*` trong script chưa được agent khai thác — cần gợi ý mạnh hơn (instructions/skill) ở change sau.
