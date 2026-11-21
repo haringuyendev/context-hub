@@ -30,9 +30,11 @@ With fixes. Thiết kế đúng plan, các đường nhạy cảm (SSRF, đườ
 
 | # | Pass | Mức | File:line | Vấn đề | Status |
 |---|---|---|---|---|---|
-| A1 | Security | Important | plugin/core/output-store.ts:138-150 | `hub.save` che trên chuỗi JSON đã escape: `API_KEY="…"`, `password="…"` trong chuỗi bị lưu nguyên (R13/R18). Sửa: che từng giá trị lá đã giải mã, kèm ngữ cảnh khóa. | open |
-| A2 | Bugs | Important | plugin/skills/ask/SKILL.md:36 | Ví dụ kiểm rỗng sai với dạng trả lời impact/symbol thật (không có `items`) → không bao giờ lưu kết quả thật và báo "hub chưa có thông tin này". | open |
-| A3 | Bugs | Important | plugin/core/output-store.ts:122,157-165,277-288 | Kết quả có tên không hết hạn (cleanup chỉ chạy khi kho > 500 MB) và `hub_purge all` không xóa chúng (R18). | open |
-| A4 | Compliance | Nit | AGENTS.md; docs/local-run.md | Ghi "1 MB mỗi dự án" trong khi code giới hạn 1 MB mỗi giá trị. | open |
+| A1 | Security | Important | plugin/core/output-store.ts:138-150 | `hub.save` che trên chuỗi JSON đã escape: `API_KEY="…"`, `password="…"` trong chuỗi bị lưu nguyên (R13/R18). Sửa: che từng giá trị lá đã giải mã, kèm ngữ cảnh khóa. | fixed 671197f |
+| A2 | Bugs | Important | plugin/skills/ask/SKILL.md:36 | Ví dụ kiểm rỗng sai với dạng trả lời impact/symbol thật (không có `items`) → không bao giờ lưu kết quả thật và báo "hub chưa có thông tin này". | fixed 671197f |
+| A3 | Bugs | Important | plugin/core/output-store.ts:122,157-165,277-288 | Kết quả có tên không hết hạn (cleanup chỉ chạy khi kho > 500 MB) và `hub_purge all` không xóa chúng (R18). | fixed 671197f |
+| A4 | Compliance | Nit | AGENTS.md; docs/local-run.md | Ghi "1 MB mỗi dự án" trong khi code giới hạn 1 MB mỗi giá trị. | fixed 671197f |
 
 Verdict: With fixes — SDK vững (token, lỗi, chặn fetch/đường dẫn dùng chung); ba lỗi nhỏ, khoanh vùng.
+
+Sau 2 vòng sửa (671197f, b764f4b): A1–A4 đóng; lỗi mới từ vòng 1 (hook dọn kho lớn → bị giết lặp lại) đã sửa: hook không dọn, cầu nối dọn theo đợt 20 output (đo lại: hook mở 16 ms; cầu nối 8,8 s, bị giết giữa chừng vẫn giữ tiến độ). Còn lại (Minor): đợt 20 output lớn giữ khóa ~3,5 s > busy_timeout 2 s của hook (hook bắt lỗi, mất một con trỏ); lần gọi tool cục bộ đầu tiên của cầu nối có thể chậm ~9 s với 30 MB đã hết hạn.

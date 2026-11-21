@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: build
-next: re-review sửa phần bổ sung (671197f) → đo lại (hỏi Hai) → finish (merge, cài 0.4.0)
+next: đo lại bộ 8 câu (hỏi Hai) → finish (merge, cài 0.4.0)
 blocked_by:
 test_lock: false
 approvals:
@@ -77,3 +77,4 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-
 - 2026-11-21: review phần bổ sung (Opus): A1 lọt secret khi hub.save chuỗi có dấu nháy, A2 ví dụ skill sai dạng trả lời, A3 kết quả có tên không hết hạn. Sửa ở 671197f (suite 1441 pass, 2 fail thời gian, chạy riêng pass); đang re-review.
 - 2026-11-21: re-review 671197f: A1–A4 đóng; lỗi mới (do đề xuất dọn kho khi mở): hook dọn kho lớn quá 5 s → vòng lặp bị giết. Vòng sửa 2 đang chạy (chỉ cầu nối dọn, dọn từng đợt, Date/URL, che sâu theo khóa cha). Rủi ro: hook chậm nếu chưa sửa.
 - 2026-11-21: vòng sửa 2 (b764f4b: chỉ cầu nối dọn kho, dọn từng đợt 20, Date/URL, che theo khóa cha), suite 1448/0; đang re-review kèm đo kho lớn.
+- 2026-11-21: re-review vòng 2 sạch (đo kho lớn: hook 16 ms, cầu nối dọn theo đợt, giữ tiến độ khi bị giết). Phần bổ sung R17–R19 xong; còn đo lại (Task 14 bước 4).
