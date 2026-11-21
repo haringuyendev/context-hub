@@ -24,6 +24,10 @@ Nguồn: intent.md (accepted, Hai, 2026-11-21). Quyết định của anh Hai gh
 - **R15** Viết lại từ hành vi, không chép mã context-mode (Elastic License 2.0).
 - **R16** Bộ đo `bench/` công bằng hơn: chạy xen kẽ các cấu hình theo từng lượt, có một lượt làm nóng không tính cho mỗi cấu hình, và bộ câu có ít nhất 3 câu bắt buộc output lớn (chạy test có lỗi, tìm một dòng trong log lớn, tải một trang web). Đo trên máy anh Hai: cấu hình chỉ hub (đã tắt context-mode) không tốn hơn hub + context-mode, tính theo trung vị tổng, báo kèm min–max. (anh Hai 2026-11-21: "Báo cáo, không chặn merge") Kết quả đo là báo cáo, không phải điều kiện merge; change xong khi bộ đo đã sửa có test và có báo cáo đo trên máy anh, 5 lượt mỗi ô cộng một lượt làm nóng.
 
+- **R17** (anh Hai 2026-11-21: "Làm luôn phần hub có luôn chỗ cho agents viết scripts luôn trong đợt này!") Script JavaScript/TypeScript chạy bằng `hub_exec` có sẵn đối tượng `hub` để làm trọn một chuỗi tra cứu trong một bước: `hub.find(q)`, `hub.symbol(name)`, `hub.impact(name)` (gọi tool `hub` của server như agent gọi), `hub.search(q, {id?})` (kho output cục bộ, như `hub_find_output`), `hub.read(path, {offset?, limit?})` (file trong dự án, từ chối file secret), `hub.fetch(url)` (cùng lớp chặn địa chỉ nội bộ và `fetch_allow` như `hub_fetch`). Kết quả trung gian không vào ngữ cảnh; agent chỉ nhận cái script in ra (≤ 4.096 byte, phần dư cất vào kho như mọi output của `hub_exec`).
+- **R18** Script lưu và lấy lại kết quả có tên để dùng ở lượt sau: `hub.save(name, value)`, `hub.load(name)`, `hub.list()`. Giá trị là JSON tối đa 1 MB, theo từng dự án, giữ 7 ngày như kho output, qua bộ che secret khi lưu; `hub_resume` liệt kê các tên đã lưu (tên + kích thước + thời điểm).
+- **R19** Lỗi trong một lệnh `hub.*` (hub tắt, quá giờ, file bị từ chối) ném lỗi có thông báo tiếng Việt trong script, không làm treo; mỗi lệnh gọi server chờ tối đa 5 s.
+
 ## Design
 
 - **Đặt ở đâu**: mọi tool mới là tool cục bộ trong cầu nối MCP (`plugin/bin/mcp-bridge.ts`, `plugin/core/local-tools.ts`), giống `hub_run`/`hub_find_output` hiện có; chạy được khi hub tắt (trừ phần index code của R6 và phần server của R8).
@@ -43,6 +47,8 @@ Nguồn: intent.md (accepted, Hai, 2026-11-21). Quyết định của anh Hai gh
 - **URL** (quyết định của Claude): tối đa 5 lần chuyển hướng, kiểm từng bước; chỉ nhận text/*, JSON, XML; tối đa 5 MB, 15 s; HTML bỏ thẻ bằng regex đơn giản; PDF và nhị phân từ chối. Lỗ hổng DNS rebinding được chấp nhận và ghi lại.
 - **Bộ đo** (quyết định của Claude): cấu hình hub trong `bench/` cho phép `hub_exec`, `hub_batch`, `hub_index`, `hub_fetch` (chạy không người trực); mẫu "tải trang web" trong repo dùng `hub_exec` với fixture cục bộ. `init` cho phép sẵn năm tool: bốn tool chỉ đọc và `hub_index`. Kiểm `decidePre` còn dùng `runnable` không trước khi gỡ.
 - **Để builder chọn**: tên trường chi tiết của từng tool, định dạng khối trạng thái, cách trình bày kết quả gộp.
+
+- **Script gọi hub** (quyết định của Claude): `hub` được nạp vào script qua một file preload của plugin (`bun --preload`), đọc địa chỉ và token từ thư mục cấu hình như cầu nối; gọi thẳng `/mcp` (tool `hub`) và mở kho cục bộ. Chỉ có hàm đọc, tra cứu và `save/load/list`; hàm ghi lên hub (ghi chú, tri thức) để change sau trừ khi anh Hai yêu cầu. `hub_exec` vẫn không cho phép sẵn (script chạy mã tùy ý).
 
 ## Out of scope
 

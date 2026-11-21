@@ -393,3 +393,48 @@ test("hub configs allow the new tools and not hub_run", () => { const cmd = buil
 - R14: `tests/plugin-latency.test.ts` (ca Task 7)
 - R15: review cuối
 - R16: `tests/bench-run.test.ts` + Task 11 báo cáo
+
+## Bổ sung 2026-11-21: script gọi hub (R17–R19)
+
+### Task 12: Đối tượng `hub` trong script
+
+**Files:**
+- Create: `plugin/core/script-sdk.ts` (preload: định nghĩa `globalThis.hub`)
+- Modify: `plugin/core/script-run.ts` (JS/TS chạy `process.execPath --preload <script-sdk.ts> <file>`; truyền `CTXHUB_SDK_PROJECT=<projectDir>`, `CTXHUB_SDK_SESSION=<session>` qua env), `plugin/core/tools/exec.ts` (mô tả tool nêu `hub.*`)
+- Test: `tests/plugin-script-sdk.test.ts`
+
+**Interfaces:**
+- Consumes: `openStore` (Task 1), `isBlockedAddress`/logic tải của `tools/fetch.ts` (Task 5; tách hàm dùng chung `fetchText(url, cfg): Promise<{text, status}>` nếu cần), `isSensitivePath`, `isInside`, `readConfig`/`readToken`
+- Produces (trong script): `hub.find(q: string): Promise<unknown>`, `hub.symbol(name: string): Promise<unknown>`, `hub.impact(name: string): Promise<unknown>` — POST `tools/call` tool `hub` (mode find|symbol|impact, kèm project/repo suy từ `CTXHUB_SDK_PROJECT` như cầu nối) tới `/mcp`, chờ tối đa 5 s, trả `result` đã parse JSON; `hub.search(q: string, opts?: {id?: string}): {hits: {id,label,seq,text}[]}`; `hub.read(path: string, opts?: {offset?: number; limit?: number}): string` (trong dự án, từ chối secret, tối đa 50 MB); `hub.fetch(url: string): Promise<{text: string; status: number}>`. Lỗi → `throw new Error("<thông báo tiếng Việt>")`.
+
+- [ ] **Step 1: Viết test** — script `console.log((await hub.find("AddPrescription")).items.length)` với hub giả trả 2 mục → in `2`; `hub.search` tìm được output đã cất; `hub.read(".env")` ném lỗi secret; `hub.read("../x")` ném lỗi ngoài dự án; `hub.fetch("http://127.0.0.1/")` ném lỗi địa chỉ nội bộ; hub tắt → `hub.find` ném lỗi trong ≤ 6 s; shell script không có `hub` (không đổi hành vi).
+- [ ] **Step 2: Chạy, thấy đỏ** — Run: `bun test tests/plugin-script-sdk.test.ts` — Expected: FAIL
+- [ ] **Step 3: Viết `script-sdk.ts`, nối preload**
+- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-script-sdk.test.ts tests/plugin-tool-exec.test.ts tests/plugin-script-run.test.ts` — Expected: PASS
+- [ ] **Step 5: Commit** — Run: `git add plugin tests && git commit -m "feat(plugin): hub object in scripts"` — Expected: một commit
+
+### Task 13: Lưu và lấy lại kết quả có tên
+
+**Files:**
+- Modify: `plugin/core/output-store.ts` (bảng `named(project, name, value, bytes, updated_at)`; `saveNamed`, `loadNamed`, `listNamed`; dọn 7 ngày trong `cleanup`), `plugin/core/script-sdk.ts` (`hub.save/load/list`), `plugin/core/tools/resume.ts` (mục "Đã lưu" liệt kê tên)
+- Test: `tests/plugin-script-sdk.test.ts`, `tests/plugin-store-v2.test.ts`, `tests/plugin-tool-resume.test.ts`
+
+**Interfaces:**
+- Produces: `saveNamed(project: string, name: string, value: unknown): Promise<{bytes: number} | null>` (che secret trên chuỗi JSON; > 1 MB → throw; tên 1–80 ký tự `[\w.-]`), `loadNamed(project: string, name: string): unknown | undefined`, `listNamed(project: string): {name: string; bytes: number; updated_at: number}[]`; trong script `hub.save(name, value)`, `hub.load(name)`, `hub.list()`
+
+- [ ] **Step 1: Viết test** — script A `hub.save("endpoints", [..])`, script B `console.log(hub.load("endpoints").length)` in đúng; giá trị > 1 MB ném lỗi; tên sai ném lỗi; secret trong giá trị bị che khi load; khác dự án không thấy nhau; `hub_resume` có mục "Đã lưu" với tên; `cleanup` sau 8 ngày xóa.
+- [ ] **Step 2: Chạy, thấy đỏ**
+- [ ] **Step 3: Viết thay đổi**
+- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/plugin-script-sdk.test.ts tests/plugin-store-v2.test.ts tests/plugin-tool-resume.test.ts`
+- [ ] **Step 5: Commit** — `feat(plugin): named results for scripts`
+
+### Task 14: Skill, tài liệu, đo lại (controller chạy phần đo, cần Hai)
+
+**Files:**
+- Modify: `plugin/skills/ask/SKILL.md` (tra cứu nhiều bước → một `hub_exec` javascript dùng `hub.*`, lưu bằng `hub.save`), `AGENTS.md`, `docs/local-run.md`
+- Test: `tests/plugin-hooks.test.ts` (skill ask nhắc `hub.find`, `hub.save`)
+
+- [ ] **Step 1: Viết test skill** — Expected: FAIL rồi PASS sau khi sửa
+- [ ] **Step 2: Sửa skill và tài liệu; chạy `bunx tsc --noEmit && bun test`** — Expected: 0 fail
+- [ ] **Step 3: Commit** — `docs: hub scripts`
+- [ ] **Step 4 (controller, hỏi Hai): đo lại** bộ 8 câu như Task 11, 5 lượt + làm nóng, ghi bảng so sánh vào progress.md
