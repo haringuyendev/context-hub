@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: build
-next: ai-native-sdlc:finish (merge, cài 0.4.0); follow-up: khiến agent dùng hub_exec + hub.* cho tra cứu nhiều bước
+next: Hai chọn ở menu finish (merge local / PR / giữ nhánh)
 blocked_by:
 test_lock: false
 approvals:
@@ -100,3 +100,4 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-
 
 - Chỉ hub rẻ hơn hub + context-mode khoảng 5% theo trung vị, khoảng dao động trùng nhau; R16 (chỉ hub không tốn hơn): đạt, báo cáo.
 - Agent gần như không dùng script: `hub_exec` được gọi 1 lần trên 40 lượt của cấu hình hub; context-mode `ctx_execute` 25 lần trên 40 lượt. Câu output lớn được giải bằng lệnh in ít ở cả hai bên (2 lượt). Lợi ích của `hub.*` trong script chưa được agent khai thác — cần gợi ý mạnh hơn (instructions/skill) ở change sau.
+- 2026-11-21: suite trước finish: tsc sạch, 1446 pass / 2 fail (thời gian, load ~13; chạy riêng cả hai pass). Đã đưa menu finish cho Hai, chờ chọn.
