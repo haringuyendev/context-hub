@@ -2,8 +2,8 @@
 change: 2026-11-21-hub-fewer-turns
 title: Agent gom bước tra cứu vào một script để bớt lượt
 owner: Hai
-stage: build
-next: ai-native-sdlc:review toàn nhánh → finish (merge, cài 0.5.0)
+stage: review
+next: ai-native-sdlc:fix-review (F1–F5) → finish
 blocked_by:
 test_lock: false
 approvals:
@@ -47,3 +47,6 @@ plan.md 4 task. Hai đã nói "làm luôn" khi duyệt spec, nên ghi duyệt pl
 - anh-huong giảm số lượt trung vị từ 25 xuống 12 và token đọc lại khoảng 31%; chi phí trung vị gần như không đổi vì câu trả lời của mode gộp dài hơn và dao động lớn (0,35–0,93).
 - Tổng chỉ hub giảm $1,86 → $1,71 (~8%); hub + context-mode cũng $1,71 vì cấu hình real dùng chung hub mới.
 - R8 chỉ báo cáo: số lượt giảm rõ ở câu mục tiêu; chi phí giảm nhẹ.
+
+### 2026-11-21 — Hai + Claude (review)
+- Review toàn nhánh (Opus): With fixes — F1 cắt im lặng 10 mục; 4 Nit. Suite khi load ~17: 1475 pass/1 fail thời gian.
