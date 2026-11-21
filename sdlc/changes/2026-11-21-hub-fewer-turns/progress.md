@@ -2,14 +2,15 @@
 change: 2026-11-21-hub-fewer-turns
 title: Agent gom bước tra cứu vào một script để bớt lượt
 owner: Hai
-stage: review
-next: Hai chọn ở menu finish (merge, cài 0.5.0)
+stage: done
+next: không còn (merge vào master). Follow-up: depth1 lật trang thay vì 10 + tổng; files/commits kèm tổng.
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-21 }
   spec: { by: Hai, at: 2026-11-21 }
   plan: { by: Hai, at: 2026-11-21 }
+  review: { by: Hai, at: 2026-11-21 }
 ---
 
 ## Log
@@ -64,3 +65,16 @@ plan.md 4 task. Hai đã nói "làm luôn" khi duyệt spec, nên ghi duyệt pl
 | git-hot-file | 7 → 6 | 124k → 102k |
 (trung vị tính lại thẳng từ `num_turns` của từng lượt nên anh-huong ra 13, bảng trên ghi 12 theo cột "rounds" của báo cáo bộ đo.)
 - 2026-11-21: vòng sửa review cb2ab2c (F1–F4) + c88358d (tra callees nhẹ; feature 0,58–0,96 s trên hub thật). tsc sạch, 129 test liên quan pass; suite đầy đủ khi load 100–260: 14 fail thời gian, chạy riêng pass. Chờ Hai chọn ở menu finish.
+
+### 2026-11-21 — Hai + Claude (finish)
+- Hai chọn merge vào master và cài 0.5.0.
+- Rulings I made:
+  - Ruling: plan approval taken from Hai's 'Duyệt spec, làm luôn nhé' — he asked to proceed end to end — cost if wrong: Hai reviews plan.md after the fact.
+  - Task 1: Ruling: fold in Minors — vague "unknown feature" assertion, stray find lines in test 3, flows typed unknown/no flows test — cheap — cost: small.
+  - Task 2: Ruling: fold in Minors — ambiguous vs absent impact flag in file mode; skip fileHistory unless q looks like a path; target gets ref — cost: small. My Design wording "chỉ tầng 1" was ambiguous; reviewer's reading (symbol list only) is the spec intent.
+  - Task 3: review Needs fixes — Important: instructions trim dropped 'dev được nêu trực tiếp' and hub_state parenthetical (restored on purpose in 99ce47e); feature speed test asserts nothing. Ruling: raise INSTRUCTIONS cap deliberately (1024→1280) rather than drop rules; add tests guarding both phrases — cost: ~250 bytes more per session start.
+- Minor đã hoãn:
+  - Task 1: minor (deferred): duplicate import; handler-order callee crowding.
+  - Task 2: minor (deferred): empty-epistemic lower bound; codeScope called twice.
+  - Task 2: minor (deferred): mixed ambiguous/absent in file mode keeps first failure; SOURCE_EXT matches Settings.Config-like symbols (cost only); paths with spaces / extensionless files not treated as files; no test for ambiguous file case.
+  - Task 1: minor (deferred): file narrowing compares handler to controller file (duplicates in one repo always skipped, reported); tests rewritten after red run.
