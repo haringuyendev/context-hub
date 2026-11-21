@@ -157,7 +157,7 @@ let store: OutputStore | null = null;
 const getStore = (): OutputStore | null => {
   if (store) return store;
   try {
-    store = openStore();
+    store = openStore(undefined, { retention: true });
   } catch {
     store = null;
   }

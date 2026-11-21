@@ -8,8 +8,8 @@ import { openStore, type OutputStore } from "../plugin/core/output-store";
 const ROOT = join(import.meta.dir, "..");
 let base: string, prevCfg: string | undefined;
 let stores: OutputStore[] = [];
-const open = (dir = join(base, "sandbox")) => {
-  const s = openStore(dir);
+const open = (dir = join(base, "sandbox"), retention = false) => {
+  const s = openStore(dir, { retention });
   stores.push(s);
   return s;
 };
@@ -274,8 +274,80 @@ test("opening a store runs cleanup once: old outputs and named rows go (A3)", as
   const dir2 = join(base, "fresh-open2");
   mkdirSync(dir2, { recursive: true });
   await Bun.write(join(dir2, "outputs.db"), Bun.file(join(dir, "outputs.db")));
-  const s = open(dir2);
+  const s = open(dir2, true);
   expect(s.stats().outputs).toBe(0);
   const r2 = new Database(join(dir2, "outputs.db"));
   try { expect((r2.query("SELECT COUNT(*) AS n FROM named").get() as { n: number }).n).toBe(0); } finally { r2.close(); }
+});
+
+const seedOld = async (dir: string, n: number) => {
+  const s = openStore(dir);
+  for (let i = 0; i < n; i++) await s.put({ session: "s", label: `old-${i}`, text: `old text ${i}` });
+  await s.saveNamed("/p", "oldnamed", 1);
+  s.close();
+  const raw = new Database(join(dir, "outputs.db"));
+  try {
+    raw.run("UPDATE outputs SET created_at=?", [Date.now() - 9 * 86_400_000]);
+    raw.run("UPDATE named SET updated_at=?", [Date.now() - 9 * 86_400_000]);
+  } finally { raw.close(); }
+};
+const count = (dir: string, table: string) => {
+  const raw = new Database(join(dir, "outputs.db"));
+  try { return (raw.query(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n; } finally { raw.close(); }
+};
+
+test("retention is off by default: a plain open leaves expired rows (round 2)", async () => {
+  const dir = join(base, "noret");
+  await seedOld(dir, 3);
+  const s = open(dir);
+  s.close();
+  expect(count(dir, "outputs")).toBe(3);
+  expect(count(dir, "named")).toBe(1);
+});
+
+test("hook-path openers call openStore() without retention; only the bridge store opts in (round 2)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = (p: string) => readFileSync(join(ROOT, "plugin", "core", p), "utf8");
+  for (const p of ["session-track.ts", "events/sandbox.ts", "script-sdk.ts"]) expect(src(p)).not.toContain("retention");
+  expect(src("local-tools.ts")).toContain("openStore(undefined, { retention: true })");
+  // the default store location (what hooks open) keeps expired rows
+  const def = join(base, "cfg", "sandbox");
+  await seedOld(def, 3);
+  const st = openStore();
+  st.close();
+  expect(count(def, "outputs")).toBe(3);
+});
+
+test("retention:true removes expired rows, in bounded batches (round 2)", async () => {
+  const dir = join(base, "ret");
+  await seedOld(dir, 45);
+  const probe = open(join(base, "probe"));
+  void probe;
+  // an interruption after one batch keeps that batch's deletions
+  const s0 = openStore(dir);
+  const r1 = s0.cleanup(Date.now(), { maxBatches: 1 });
+  s0.close();
+  expect(r1.removed).toBe(20);
+  expect(count(dir, "outputs")).toBe(25);
+  const s = openStore(dir, { retention: true });
+  s.close();
+  expect(count(dir, "outputs")).toBe(0);
+  expect(count(dir, "chunks")).toBe(0);
+  expect(count(dir, "named")).toBe(0);
+});
+
+test("a Date and a URL round-trip as their JSON strings (round 2)", async () => {
+  const s = open();
+  const d = new Date("2026-01-02T03:04:05.000Z");
+  await s.saveNamed("/p", "d", { d, u: new URL("https://example.com/a") });
+  expect(s.loadNamed("/p", "d")).toEqual({ d: d.toISOString(), u: "https://example.com/a" });
+});
+
+test("a secret-looking ancestor key masks deeper leaves (round 2)", async () => {
+  const s = open();
+  await s.saveNamed("/p", "deep", { password: { inner: "hunter2hunter2" }, api_key: { a: { b: "sk_live_abcdefghijklmnop" } }, list: ["fine"] });
+  const out = JSON.stringify(s.loadNamed("/p", "deep"));
+  expect(out).not.toContain("hunter2hunter2");
+  expect(out).not.toContain("sk_live_abcdefghijklmnop");
+  expect(out).toContain("fine");
 });

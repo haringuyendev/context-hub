@@ -15,6 +15,7 @@ export const NAMED_MAX_BYTES = 1_048_576;
 export const NAMED_NAME_RE = /^[A-Za-z0-9_.-]{1,80}$/;
 
 const DAY_MS = 86_400_000;
+const RETENTION_BATCH = 20;
 const PAGE_ROWS = 100;
 const USAGE_KEEP_DAYS = 30;
 const REPLACING_KINDS: OutputKind[] = ["file", "url", "text"];
@@ -41,7 +42,8 @@ export type OutputStore = {
   purge(scope: { session: string } | { label: string } | { all: true }): { removed: number };
   stats(): { outputs: number; bytes: number; byKind: Record<string, number> };
   chunk(id: string, seq: number): string | null;
-  cleanup(now?: number): { removed: number };
+  /** Drops outputs and named rows past 7 days, then enforces the size cap, in transactions of at most 20 rows; `maxBatches` stops early (a test hook for an interrupted run). */
+  cleanup(now?: number, opts?: { maxBatches?: number }): { removed: number };
   close(): void;
 };
 
@@ -78,10 +80,10 @@ const markerFor = (rule: string) => `[REDACTED:${rule}]`;
 const ruleOf = (masked: string): string => /\[REDACTED:([^\]]*)\]/.exec(masked)?.[1] ?? "secret";
 
 /** One line of a string leaf: the line alone first (keeps surrounding text), then with its key as context (`password: x`); a key-context hit blanks the whole line. */
-function maskLine(line: string, key: string | undefined, m: Masker): string {
+function maskLine(line: string, keys: string[], m: Masker): string {
   const alone = m.redactLines(line, markerFor).text;
   if (alone !== line) return alone;
-  if (key !== undefined) {
+  for (const key of keys) {
     const ctx = m.redactLines(`${key}: ${line}`, markerFor).text;
     if (ctx !== `${key}: ${line}`) return markerFor(ruleOf(ctx));
   }
@@ -89,21 +91,23 @@ function maskLine(line: string, key: string | undefined, m: Masker): string {
 }
 
 /** Walks the decoded value (so JSON escaping cannot hide a secret); a secret leaf becomes [REDACTED:rule], a multi-line string keeps its other lines, a secret key is renamed to a marker. */
-function maskValue(v: unknown, key: string | undefined, m: Masker): unknown {
-  if (typeof v === "string") return v.split("\n").map((l) => maskLine(l, key, m)).join("\n");
+function maskValue(v: unknown, keys: string[], m: Masker): unknown {
+  if (typeof v === "string") return v.split("\n").map((l) => maskLine(l, keys, m)).join("\n");
   if (typeof v === "number" || typeof v === "boolean") {
-    if (key === undefined) return v;
-    const ctx = m.redactLines(`${key}: ${String(v)}`, markerFor).text;
-    return ctx !== `${key}: ${String(v)}` ? markerFor(ruleOf(ctx)) : v;
+    for (const key of keys) {
+      const ctx = m.redactLines(`${key}: ${String(v)}`, markerFor).text;
+      if (ctx !== `${key}: ${String(v)}`) return markerFor(ruleOf(ctx));
+    }
+    return v;
   }
-  if (Array.isArray(v)) return v.map((x) => maskValue(x, key, m));
+  if (Array.isArray(v)) return v.map((x) => maskValue(x, keys, m));
   if (v && typeof v === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
       const kk = m.redactLines(k, markerFor).text;
       let outKey = kk !== k ? markerFor(ruleOf(kk)) : k;
       if (outKey in out) { let i = 2; while (`${outKey}#${i}` in out) i++; outKey = `${outKey}#${i}`; }
-      out[outKey] = maskValue(x, k, m);
+      out[outKey] = maskValue(x, kk !== k ? keys : [k, ...keys], m);
     }
     return out;
   }
@@ -112,7 +116,8 @@ function maskValue(v: unknown, key: string | undefined, m: Masker): unknown {
 
 const openedFiles = new Set<string>();
 
-export function openStore(dir: string = join(configDir(), "sandbox")): OutputStore {
+/** `retention: true` runs the 7-day sweep once per process for this file; hooks never pass it (they are short-lived and must not hold the write lock). */
+export function openStore(dir: string = join(configDir(), "sandbox"), opts: { retention?: boolean } = {}): OutputStore {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, "outputs.db");
   if (!existsSync(file)) writeFileSync(file, "", { mode: 0o600 });
@@ -143,21 +148,36 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     db.run("DELETE FROM outputs WHERE id=?", [id]);
   };
 
-  function cleanup(now: number = Date.now()): { removed: number } {
-    let removed = 0;
-    const run = db.transaction(() => {
-      const old = db.query("SELECT id FROM outputs WHERE created_at < ?").all(now - STORE_KEEP_DAYS * DAY_MS) as { id: string }[];
-      for (const o of old) { dropOutput(o.id); removed++; }
-      while (totalBytes() > STORE_MAX_BYTES) {
-        const oldest = db.query("SELECT id FROM outputs ORDER BY created_at ASC, rowid ASC LIMIT 1").get() as { id: string } | null;
-        if (!oldest) break;
-        dropOutput(oldest.id);
-        removed++;
+  function cleanup(now: number = Date.now(), o: { maxBatches?: number } = {}): { removed: number } {
+    let removed = 0, batches = 0;
+    const more = () => o.maxBatches === undefined || batches < o.maxBatches;
+    // each batch is its own short transaction: a killed process keeps every finished batch and never holds the write lock for long
+    while (more()) {
+      const n = db.transaction(() => {
+        const old = db.query("SELECT id FROM outputs WHERE created_at < ? LIMIT ?").all(now - STORE_KEEP_DAYS * DAY_MS, RETENTION_BATCH) as { id: string }[];
+        for (const x of old) dropOutput(x.id);
+        return old.length;
+      }).immediate();
+      if (n === 0) break;
+      removed += n; batches++;
+    }
+    while (more() && totalBytes() > STORE_MAX_BYTES) {
+      const n = db.transaction(() => {
+        const oldest = db.query("SELECT id FROM outputs ORDER BY created_at ASC, rowid ASC LIMIT ?").all(RETENTION_BATCH) as { id: string }[];
+        for (const x of oldest) dropOutput(x.id);
+        return oldest.length;
+      }).immediate();
+      if (n === 0) break;
+      removed += n; batches++;
+    }
+    for (const [table, col] of [["usage_local", "created_at"], ["named", "updated_at"]] as const) {
+      const cutoff = now - (table === "named" ? STORE_KEEP_DAYS : USAGE_KEEP_DAYS) * DAY_MS;
+      while (more()) {
+        const r = db.run(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${col} < ? LIMIT ?)`, [cutoff, RETENTION_BATCH * 25]);
+        if (r.changes === 0) break;
+        batches++;
       }
-    });
-    run.immediate();
-    db.run("DELETE FROM usage_local WHERE created_at < ?", [now - USAGE_KEEP_DAYS * DAY_MS]);
-    db.run("DELETE FROM named WHERE updated_at < ?", [now - STORE_KEEP_DAYS * DAY_MS]);
+    }
     return { removed };
   }
 
@@ -172,7 +192,7 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     if (byteLen(json) > NAMED_MAX_BYTES) throw new Error("giá trị quá lớn: tối đa 1 MB JSON");
     const masker = await engineModule<Masker>("secrets");
     if (!masker) return null;
-    const masked = JSON.stringify(maskValue(value, undefined, masker));
+    const masked = JSON.stringify(maskValue(JSON.parse(json), [], masker));
     const bytes = byteLen(masked);
     db.run("INSERT INTO named(project, name, value, bytes, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(project, name) DO UPDATE SET value=excluded.value, bytes=excluded.bytes, updated_at=excluded.updated_at", [projectKey(project), name, masked, bytes, Date.now()]);
     return { bytes };
@@ -325,8 +345,8 @@ export function openStore(dir: string = join(configDir(), "sandbox")): OutputSto
     return { outputs: o.n, bytes: o.b, byKind };
   }
 
-  // retention without waiting for the 500 MB trigger: once per process per store file
-  if (!openedFiles.has(file)) {
+  // retention without waiting for the 500 MB trigger: only when the opener asks (the bridge), once per process per store file
+  if (opts.retention && !openedFiles.has(file)) {
     openedFiles.add(file);
     try { cleanup(); } catch { /* busy or read-only: retention is best effort */ }
   }
