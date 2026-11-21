@@ -16,7 +16,7 @@ Kiểm: tsc sạch; bun test 1405 pass / 5 skip / 0 fail (4d77d16); bench 67 pas
 Khuyến nghị (không thành dòng): server `USAGE_TOOLS` nhận thêm `hub_run` một bản nữa cho plugin 0.3.0 còn báo về hub dùng chung; hook WebFetch hiện gợi ý `hub_exec` + fetch thô (bỏ qua chặn SSRF) — đổi sang `hub_fetch` cần sửa spec; thêm test cho F1 (khớp sau 2,4 KB) và F2 (script > 3 KB).
 
 ## Sau vòng sửa (re-review Opus, 69f13fb)
-- Còn lại (Minor, chưa sửa, đưa anh Hai quyết ở finish): (a) nhãn `hub_exec` cắt dòng đầu ở 120 ký tự **trước** khi che secret → mảnh token Bearer < 20 ký tự có thể lưu nguyên (R13); (b) cắt cửa sổ/nhãn theo UTF-16 có thể tách emoji; (c) dòng đầu CRLF giữ `\r`. Ngoài phạm vi: bộ che bỏ sót `X=secret` không ở đầu dòng và URL `postgres://user:pass@` (có từ trước).
+- (a) đã sửa 9383f1b theo quyết định anh Hai (che rồi mới cắt nhãn 150 ký tự; bỏ `\r`). Còn lại (Minor):  nhãn `hub_exec` cắt dòng đầu ở 120 ký tự **trước** khi che secret → mảnh token Bearer < 20 ký tự có thể lưu nguyên (R13); (b) cắt cửa sổ/nhãn theo UTF-16 có thể tách emoji; nhãn > 150 ký tự trùng phần đầu thay nhau khi index/fetch lại; `hub_purge` theo nhãn chưa chuẩn hóa nhãn như lúc cất. Ngoài phạm vi: bộ che bỏ sót `X=secret` không ở đầu dòng và URL `postgres://user:pass@` (có từ trước).
 
 ## Declined to judge
 - Tiến trình nền (`cmd &`) chạy tiếp sau khi script kết thúc bình thường: spec chỉ yêu cầu giết khi hết giờ, giống `hub_run` cũ.
