@@ -67,11 +67,11 @@
 - Consumes: `getSymbol`, `graphImpact`, `fileHistory`
 - Produces: `symbolOverview(db, project, q, scope): SymbolOverview | Ambiguous | Empty` với `SymbolOverview = { target: {kind: "symbol"|"file", name?, file, line?}, callers, callees, impact: {risk, counts, flows, routes, cross_repo, epistemic, depth1}, changes: {commit, date, message}[] (≤5), notes, knowledge, features, staleness }`. Nhánh: đường dẫn (có `/` và đuôi file, tồn tại trong `files`) → file; `path:dòng` → symbol bao dòng (lý do rõ khi không có); còn lại → symbol. Mode `hub({mode:"overview", q})` cắt một lần 4.096 byte, cursor `hub:overview`.
 
-- [ ] **Step 1: Viết test** — symbol → callers, impact tầng 1, ≤5 thay đổi, nguồn; đường dẫn → lịch sử file + impact tối đa 3 symbol; `file:dòng` trong một method → symbol đó; dòng ngoài mọi symbol → lý do; tên trùng → `candidates`; câu trả lời lớn ≤ 4.096 và `more` hoạt động.
-- [ ] **Step 2: Chạy, thấy đỏ**
-- [ ] **Step 3: Viết `symbolOverview` và nhánh mode**
-- [ ] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/server-hub-overview.test.ts tests/server-hub-tool.test.ts`
-- [ ] **Step 5: Commit** — `feat(server): hub mode overview`
+- [x] **Step 1: Viết test** — symbol → callers, impact tầng 1, ≤5 thay đổi, nguồn; đường dẫn → lịch sử file + impact tối đa 3 symbol; `file:dòng` trong một method → symbol đó; dòng ngoài mọi symbol → lý do; tên trùng → `candidates`; câu trả lời lớn ≤ 4.096 và `more` hoạt động.
+- [x] **Step 2: Chạy, thấy đỏ**
+- [x] **Step 3: Viết `symbolOverview` và nhánh mode**
+- [x] **Step 4: Chạy, thấy xanh** — Run: `bun test tests/server-hub-overview.test.ts tests/server-hub-tool.test.ts`
+- [x] **Step 5: Commit** — `feat(server): hub mode overview`
 
 ### Task 3: Hướng dẫn, tốc độ, phiên bản
 
