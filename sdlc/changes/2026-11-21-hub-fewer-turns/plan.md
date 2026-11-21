@@ -79,16 +79,16 @@
 - Modify: `src/hub-tool.ts` (mô tả: "Câu về một tính năng → mode feature; 'sửa X ảnh hưởng gì / X dùng ở đâu' → mode overview; gọi một lần trước khi tự nối nhiều mode hay grep", đặt trước danh sách mode cũ), `src/mcp.ts` `instructionsFor` (cùng quy tắc, một dòng), `plugin/skills/ask/SKILL.md` (cùng quy tắc, sửa chỗ ghi số mode), `AGENTS.md`, version 0.5.0 ở ba manifest
 - Test: `tests/server-hub-tool.test.ts` (mô tả nhắc `feature` và `overview`), `tests/plugin-hooks.test.ts` (skill ask nhắc hai mode), `tests/server-hub-overview.test.ts` (tốc độ)
 
-- [ ] **Step 1: Viết test** — mô tả tool và instructions chứa "mode feature" và "mode overview"; skill ask chứa cả hai; trên dữ liệu `tests/hub-synthetic.ts`, p95 của 20 lần gọi mỗi mode < 1.000 ms.
-- [ ] **Step 2: Chạy, thấy đỏ**
-- [ ] **Step 3: Sửa mô tả, instructions, skill, AGENTS.md, version**
-- [ ] **Step 4: Chạy toàn bộ** — Run: `bunx tsc --noEmit && bun test` — Expected: 0 fail (ca thời gian chập chờn khi máy tải: chạy riêng, ghi số)
-- [ ] **Step 5: Commit** — `feat: guide agents to hub feature/overview; 0.5.0`
+- [x] **Step 1: Viết test** — mô tả tool và instructions chứa "mode feature" và "mode overview"; skill ask chứa cả hai; trên dữ liệu `tests/hub-synthetic.ts`, p95 của 20 lần gọi mỗi mode < 1.000 ms.
+- [x] **Step 2: Chạy, thấy đỏ**
+- [x] **Step 3: Sửa mô tả, instructions, skill, AGENTS.md, version**
+- [x] **Step 4: Chạy toàn bộ** — Run: `bunx tsc --noEmit && bun test` — Expected: 0 fail (ca thời gian chập chờn khi máy tải: chạy riêng, ghi số)
+- [x] **Step 5: Commit** — `feat: guide agents to hub feature/overview; 0.5.0`
 
 ### Task 4: Đo lại (controller chạy)
 
-- [ ] **Step 1: Chạy** — Run: `bun bench/run.ts --questions ~/.ctxhub/bench/2026-11-21-tools/questions.json --out <dir> --cwd ~/MedViet --runs 5 --warmup 1 --agents claude --configs hub,real --hub-plugin $PWD/plugin --extra-plugins ~/.claude/plugins/cache/context-mode/context-mode/2.2.0 --hub-server ctxhub` (hub đang chạy phải là code của nhánh) — Expected: ok mọi hàng; kiểm raw real có context-mode
-- [ ] **Step 2: Ghi báo cáo** — số lượt, token đọc lại, chi phí theo câu; số lần gọi mode feature/overview; model; so với 2026-11-21-tools2 (cùng model)
+- [x] **Step 1: Chạy** — Run: `bun bench/run.ts --questions ~/.ctxhub/bench/2026-11-21-tools/questions.json --out <dir> --cwd ~/MedViet --runs 5 --warmup 1 --agents claude --configs hub,real --hub-plugin $PWD/plugin --extra-plugins ~/.claude/plugins/cache/context-mode/context-mode/2.2.0 --hub-server ctxhub` (hub đang chạy phải là code của nhánh) — Expected: ok mọi hàng; kiểm raw real có context-mode
+- [x] **Step 2: Ghi báo cáo** — số lượt, token đọc lại, chi phí theo câu; số lần gọi mode feature/overview; model; so với 2026-11-21-tools2 (cùng model)
 
 ## Risks
 

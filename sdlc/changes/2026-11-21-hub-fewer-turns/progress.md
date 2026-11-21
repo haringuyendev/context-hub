@@ -3,7 +3,7 @@ change: 2026-11-21-hub-fewer-turns
 title: Agent gom bước tra cứu vào một script để bớt lượt
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — vòng sửa 1 Task 3; rồi Task 4 đo lại; review toàn nhánh; finish
+next: ai-native-sdlc:review toàn nhánh → finish (merge, cài 0.5.0)
 blocked_by:
 test_lock: false
 approvals:
@@ -30,3 +30,20 @@ plan.md 4 task. Hai đã nói "làm luôn" khi duyệt spec, nên ghi duyệt pl
 - 2026-11-21: Task 2 complete sau vòng sửa 1 (2bd5d20, fe58b58: overview lấy ảnh hưởng đủ tầng, chỉ danh sách hàm tầng 1; khớp risk với mode impact; suite 1470/0). Task 1 vòng sửa 1 đang chạy.
 - 2026-11-21: Task 1 complete sau vòng sửa 1 (2ab31ef: handler trùng tên chọn theo repo hoặc báo bỏ qua; luồng tra theo mã tính năng). Task 3 đang chạy.
 - 2026-11-21: Task 3 code c781a18 (mô tả/instructions/skill/AGENTS.md, test tốc độ, 0.5.0); review cần sửa: rút gọn instructions làm mất "dev được nêu trực tiếp" và giải thích hub_state, test tốc độ feature không kiểm kết quả. Ruling: nới giới hạn instructions 1024→1280. Vòng sửa 1 đang chạy.
+
+### 2026-11-21 — Hai + Claude (Task 4: đo lại)
+`~/.ctxhub/bench/2026-11-21-tools3` (hub chạy code nhánh b976342; plugin nhánh; real = hub + context-mode 2.2.0; claude-fable-5-2, cùng model với 2026-11-21-tools2; 5 lượt/ô + làm nóng, xen kẽ). Cả hai cấu hình đều có hub mới (real cũng gọi feature/overview).
+
+| câu (chỉ hub) | trước (tools2) | sau (tools3) |
+|---|---|---|
+| anh-huong | 25 lượt, ~390k đọc lại, $0,77 | **12 lượt** (2–20), ~268k, $0,74 (0,35–0,93) |
+| dang-do | 10 lượt, $0,29 | 7 lượt, $0,16 |
+| api | 10 lượt, $0,27 | 11 lượt, $0,29 |
+| lich-su | 8 lượt, $0,20 | 10 lượt, $0,29 |
+| lock-dev / log-exception / git-hot-file | $0,03 / $0,02 / $0,15 | $0,02 / $0,02 / $0,10 |
+| **tổng 8 câu** | **$1,86** | **$1,71 (1,21–2,26)** |
+
+- Agent tự dùng mode mới: ở cấu hình hub, câu anh-huong gọi feature/overview 12 lần trên 6 lượt, api 20 lần trên 5 lượt.
+- anh-huong giảm số lượt trung vị từ 25 xuống 12 và token đọc lại khoảng 31%; chi phí trung vị gần như không đổi vì câu trả lời của mode gộp dài hơn và dao động lớn (0,35–0,93).
+- Tổng chỉ hub giảm $1,86 → $1,71 (~8%); hub + context-mode cũng $1,71 vì cấu hình real dùng chung hub mới.
+- R8 chỉ báo cáo: số lượt giảm rõ ở câu mục tiêu; chi phí giảm nhẹ.
