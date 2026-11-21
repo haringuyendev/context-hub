@@ -149,8 +149,8 @@ export function hubTool(db: Database, dataDir: string, user: AuthUser, args: Hub
     if (isEmpty(view)) return { ...view, staleness };
     const call = callOf({ q, ...scope });
     if ("reason" in view) return pageObject({ staleness, reason: view.reason }, { candidates: view.candidates }, call, start, cap);
-    const { feature, graph, endpoints, callees, flows, tables, files } = view;
-    return pageObject({ staleness, feature, ...(graph ? { graph } : {}) }, { endpoints, callees, flows, tables, files }, call, start, cap);
+    const { feature, graph, endpoints, callees, flows, tables, files, callees_skipped, epistemic } = view;
+    return pageObject({ staleness, feature, ...(graph ? { graph } : {}), ...(callees_skipped ? { callees_skipped, epistemic } : {}) }, { endpoints, callees, flows, tables, files }, call, start, cap);
   }
 
   if (mode === "overview") {

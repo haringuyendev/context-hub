@@ -3,12 +3,11 @@
  * the flow search. Tables are the by-name guess of getFeature (`resolution: "by-name"` = "maybe"), never graph edges.
  */
 import type { Database } from "bun:sqlite";
-import { empty, type Empty, type Source } from "./common.ts";
+import { empty, isEmpty, type Empty, type Source, type SymbolInfo } from "./common.ts";
 import { getFeature, listFeatures } from "./code.ts";
-import { findFlows } from "./flows.ts";
-import { getSymbol } from "./symbols.ts";
+import { findFlows, type FlowHit } from "./flows.ts";
+import { calleesOf, getSymbol } from "./symbols.ts";
 import { atOf, encodeRef } from "../ref.ts";
-import { isEmpty } from "./common.ts";
 
 /** Items kept per part (callees, flows, tables); endpoints are paged by the caller, files are cut to FILE_LIMIT. */
 export const PART_LIMIT = 10;
@@ -19,7 +18,10 @@ export type FeatureView = {
   feature: { code: string; name?: string };
   endpoints: ({ method: string; path: string; handler?: string } & Cited)[];
   callees: ({ name: string } & Cited)[];
-  flows: unknown[];
+  flows: FlowHit[];
+  /** Handler or controller targets whose symbol could not be chosen among several; callees are then incomplete. */
+  callees_skipped?: number;
+  epistemic?: { bound: "lower"; reasons: string[] };
   graph?: "absent";
   tables: ({ name: string; resolution: "by-name" } & Cited)[];
   files: string[];
@@ -52,25 +54,37 @@ export function featureView(db: Database, project: string, q: string, branch?: s
     method: e.verb, path: e.route, handler: handlerOf(e.sends) ?? (e.controller && e.method ? `${e.controller}.${e.method}` : undefined), ...cite(e.source),
   }));
 
-  // One level below the Handle method of each distinct handler (or the controller method when there is none).
-  const targets: string[] = [];
+  // One level below the Handle method of each distinct handler (or the controller method when there is none), per repo of the endpoint.
+  const targets: { name: string; repo: string; file: string }[] = [];
   for (const e of endpoints) {
     const h = handlerOf(e.sends);
-    const target = h ? `${h}.Handle` : e.controller && e.method ? `${e.controller}.${e.method}` : undefined;
-    if (target && !targets.includes(target)) targets.push(target);
+    const name = h ? `${h}.Handle` : e.controller && e.method ? `${e.controller}.${e.method}` : undefined;
+    if (name && !targets.some((t) => t.name === name && t.repo === e.source.repo)) targets.push({ name, repo: e.source.repo ?? "", file: e.source.file ?? "" });
     if (targets.length >= PART_LIMIT) break;
   }
   const callees = new Map<string, FeatureView["callees"][number]>();
-  for (const t of targets) {
-    const sym = getSymbol(db, project, t, branch);
-    if (isEmpty(sym) || "reason" in sym) continue;
-    for (const c of sym.callees) {
+  let skipped = 0;
+  const take = (list: SymbolInfo[]) => {
+    for (const c of list) {
       const name = c.container ? `${c.container}.${c.name}` : c.name;
       if (!callees.has(name)) callees.set(name, { name, ...cite(c.source) });
     }
+  };
+  for (const t of targets) {
+    const sym = getSymbol(db, project, t.name, branch);
+    if (isEmpty(sym)) continue;
+    if (!("reason" in sym)) {
+      take(sym.callees);
+      continue;
+    }
+    // Several symbols share the name: take the one in the endpoint repo (then the one in its file), else choose none.
+    let pick = sym.candidates.filter((c) => c.repo === t.repo);
+    if (pick.length > 1) pick = pick.filter((c) => c.source.file === t.file);
+    if (pick.length === 1) take(calleesOf(db, project, pick[0]!));
+    else skipped++;
   }
 
-  const flowAnswer = findFlows(db, project, feature.name ?? code, { branch, maxBytes: Number.MAX_SAFE_INTEGER });
+  const flowAnswer = findFlows(db, project, code, { branch, maxBytes: Number.MAX_SAFE_INTEGER });
   const flows = isEmpty(flowAnswer) ? [] : flowAnswer.flows.slice(0, PART_LIMIT);
   const absent = !isEmpty(flowAnswer) && flowAnswer.graph === "absent";
 
@@ -79,7 +93,7 @@ export function featureView(db: Database, project: string, q: string, branch?: s
 
   return {
     feature: { code, ...(feature.name ? { name: feature.name } : {}) },
-    endpoints: eps, callees: [...callees.values()].slice(0, PART_LIMIT), flows, ...(absent ? { graph: "absent" as const } : {}),
+    endpoints: eps, callees: [...callees.values()].slice(0, PART_LIMIT), flows, ...(skipped ? { callees_skipped: skipped, epistemic: { bound: "lower" as const, reasons: ["ambiguous"] } } : {}), ...(absent ? { graph: "absent" as const } : {}),
     tables: [...tables.values()].slice(0, PART_LIMIT), files: feature.files.slice(0, FILE_LIMIT),
   };
 }

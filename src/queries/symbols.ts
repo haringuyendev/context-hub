@@ -154,3 +154,11 @@ function level(db: Database, depth: number, items: Item[]): ImpactLevel {
   for (const e of endpoints) if (e.feature) features.add(e.feature);
   return { depth, symbols: items.map(({ row, state }) => toSymbol(row, state)), endpoints, features: [...features] };
 }
+
+/** The callees of one already-chosen symbol (an ambiguous candidate picked by the caller), read in its own repo and branch. */
+export function calleesOf(db: Database, project: string, pick: SymbolInfo): SymbolInfo[] {
+  const scope = codeScope(db, project, pick.branch);
+  if (isEmpty(scope)) return [];
+  const state = scope.states.find((s) => s.repo === pick.repo && s.branch === pick.branch);
+  return state ? linked(db, state, pick.id, "callees").map((r) => toSymbol(r, state)) : [];
+}

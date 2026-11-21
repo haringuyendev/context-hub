@@ -68,7 +68,10 @@ describe("hub mode feature", () => {
     }
     const withHandler = r.endpoints.find((e: any) => e.handler?.includes("Handler"));
     expect(withHandler).toBeDefined();
-    expect(r.callees.length).toBeGreaterThan(0);
+    expect(r.callees.map((c: any) => c.name)).toEqual(expect.arrayContaining(["M02F00720Service.Save", "IM02F00720Service.Save"]));
+    expect(r.callees_skipped).toBeUndefined();
+    expect(r.flows.length).toBeGreaterThan(0);
+    expect(r.flows.some((fl: any) => fl.steps.some((st: any) => st.name === "Save"))).toBe(true);
     for (const c of r.callees) expect(c.source).toContain("his-server");
     expect(r.tables.length).toBeGreaterThan(0);
     for (const t of r.tables) expect(t.resolution).toBe("by-name");
@@ -85,9 +88,7 @@ describe("hub mode feature", () => {
   });
 
   test("a name that matches several features returns candidates, not a pick", () => {
-    const codes = (hub({ mode: "find", q: "prescription" }).items as any[]).filter((i) => i.type === "feature");
-    expect(codes.length).toBeGreaterThan(0);
-    const { hub: s } = { hub: syntheticHub({ features: 3 }) };
+    const s = syntheticHub({ features: 3 });
     const r = hubTool(s.db, s.dataDir, s.user, { mode: "feature", q: "Tính năng", project: "syn" }) as any;
     expect(r.reason).toBe("ambiguous");
     expect(r.candidates.map((c: any) => c.code)).toEqual(["M01F00001", "M01F00002", "M01F00003"]);
@@ -96,8 +97,35 @@ describe("hub mode feature", () => {
 
   test("an unknown feature is an empty answer with staleness", () => {
     const r = hub({ mode: "feature", q: "M99F99999" });
-    expect(r.reason).toBeTruthy();
-    expect(r.staleness).toBeDefined();
+    expect(r.reason).toBe("no_match");
+    expect(r.staleness).toBe("unknown");
+  });
+
+  const ingestAs = (indexes: [string, any][]) => {
+    db = openDb(":memory:");
+    db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('his', 'HIS', 'main')");
+    dev = authenticate(db, createUser(db, "hai", "dev").token)!;
+    dataDir = tempDir("ctxhub-odata-");
+    for (const [repo, index] of indexes) {
+      ingestCodeIndex(db, dataDir, { user: dev, project: "his", indexGz: Bun.gzipSync(new TextEncoder().encode(JSON.stringify({ ...index, repo, branch: "main", commit: "abc1234", ancestors: [] }))), summary: "s" });
+    }
+  };
+
+  test("a handler name shared by two repos resolves per endpoint repo, not silently to nothing", () => {
+    ingestAs([["his-server", his], ["his-server-2", his]]);
+    const r = hub({ mode: "feature", q: "M02F00720" });
+    expect(r.callees_skipped).toBeUndefined();
+    expect(r.callees.map((c: any) => c.name)).toContain("M02F00720Service.Save");
+  });
+
+  test("a handler that cannot be told apart inside its repo is skipped and the answer says so", () => {
+    const dupIndex = structuredClone(his);
+    const dup = dupIndex.symbols.filter((s) => s.id.includes("CUPrescriptionHandler"));
+    dupIndex.symbols.push(...dup.map((s) => ({ ...s, id: "Other/Dup.cs#" + s.id.split("#")[1], loc: { ...s.loc, file: "Other/Dup.cs" } })));
+    ingestAs([["his-server", dupIndex]]);
+    const r = hub({ mode: "feature", q: "M02F00720" });
+    expect(r.callees_skipped).toBeGreaterThan(0);
+    expect(r.epistemic).toEqual({ bound: "lower", reasons: ["ambiguous"] });
   });
 
   test("a repo without a graph says graph absent", () => {
