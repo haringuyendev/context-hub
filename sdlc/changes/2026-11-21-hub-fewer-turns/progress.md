@@ -3,7 +3,7 @@ change: 2026-11-21-hub-fewer-turns
 title: Agent gom bước tra cứu vào một script để bớt lượt
 owner: Hai
 stage: build
-next: ai-native-sdlc:build — Task 3 đang chạy; rồi Task 4 đo lại
+next: ai-native-sdlc:build — vòng sửa 1 Task 3; rồi Task 4 đo lại; review toàn nhánh; finish
 blocked_by:
 test_lock: false
 approvals:
@@ -29,3 +29,4 @@ plan.md 4 task. Hai đã nói "làm luôn" khi duyệt spec, nên ghi duyệt pl
 - Task 2 (mode overview) đang chạy.
 - 2026-11-21: Task 2 complete sau vòng sửa 1 (2bd5d20, fe58b58: overview lấy ảnh hưởng đủ tầng, chỉ danh sách hàm tầng 1; khớp risk với mode impact; suite 1470/0). Task 1 vòng sửa 1 đang chạy.
 - 2026-11-21: Task 1 complete sau vòng sửa 1 (2ab31ef: handler trùng tên chọn theo repo hoặc báo bỏ qua; luồng tra theo mã tính năng). Task 3 đang chạy.
+- 2026-11-21: Task 3 code c781a18 (mô tả/instructions/skill/AGENTS.md, test tốc độ, 0.5.0); review cần sửa: rút gọn instructions làm mất "dev được nêu trực tiếp" và giải thích hub_state, test tốc độ feature không kiểm kết quả. Ruling: nới giới hạn instructions 1024→1280. Vòng sửa 1 đang chạy.
