@@ -75,3 +75,4 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-
 - 2026-11-21: Task 13 vòng sửa 1 (df81340: che giữ cấu trúc JSON, sửa lọt "password" dạng JSON, +N khác) đang re-review; Task 14 chỉnh nhỏ skill đang làm.
 - 2026-11-21: Task 12–14 xong (9fdd6ac, fa4c6a8+df81340, 773dc62+1849318). Controller: tsc sạch, 1436 pass/0 fail. Bắt đầu review phần bổ sung.
 - 2026-11-21: review phần bổ sung (Opus): A1 lọt secret khi hub.save chuỗi có dấu nháy, A2 ví dụ skill sai dạng trả lời, A3 kết quả có tên không hết hạn. Sửa ở 671197f (suite 1441 pass, 2 fail thời gian, chạy riêng pass); đang re-review.
+- 2026-11-21: re-review 671197f: A1–A4 đóng; lỗi mới (do đề xuất dọn kho khi mở): hook dọn kho lớn quá 5 s → vòng lặp bị giết. Vòng sửa 2 đang chạy (chỉ cầu nối dọn, dọn từng đợt, Date/URL, che sâu theo khóa cha). Rủi ro: hook chậm nếu chưa sửa.
