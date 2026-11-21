@@ -3,7 +3,7 @@ change: 2026-11-21-hub-context-tools
 title: Viết lại bộ tool, hook, skill kiểu context-mode trong Context Hub
 owner: Hai
 stage: build
-next: đo lại bộ 8 câu (hỏi Hai) → finish (merge, cài 0.4.0)
+next: Hai chọn: đo lại (Task 14 bước 4) hoặc ai-native-sdlc:finish (merge, cài 0.4.0)
 blocked_by:
 test_lock: false
 approvals:
@@ -78,3 +78,4 @@ Bộ đo `~/.ctxhub/bench/2026-11-21-tools` (plugin nhánh 9383f1b qua --plugin-
 - 2026-11-21: re-review 671197f: A1–A4 đóng; lỗi mới (do đề xuất dọn kho khi mở): hook dọn kho lớn quá 5 s → vòng lặp bị giết. Vòng sửa 2 đang chạy (chỉ cầu nối dọn, dọn từng đợt, Date/URL, che sâu theo khóa cha). Rủi ro: hook chậm nếu chưa sửa.
 - 2026-11-21: vòng sửa 2 (b764f4b: chỉ cầu nối dọn kho, dọn từng đợt 20, Date/URL, che theo khóa cha), suite 1448/0; đang re-review kèm đo kho lớn.
 - 2026-11-21: re-review vòng 2 sạch (đo kho lớn: hook 16 ms, cầu nối dọn theo đợt, giữ tiến độ khi bị giết). Phần bổ sung R17–R19 xong; còn đo lại (Task 14 bước 4).
+- 2026-11-21: phiên Claude Code mở lại (context-mode tắt trong settings, Code Mode bật). Nhánh ở a74875b, Task 1–14 xong trừ đo lại (Task 14 bước 4); chờ Hai chọn đo lại trước hay merge + cài 0.4.0 trước.
