@@ -65,8 +65,9 @@ describe("antigravity adapter", () => {
     expect(of({ hookEventName: "PreInvocation", invocationNum: 1 })).toBeNull();
     expect(of({ hookEventName: "PreInvocation", invocationNum: 6 })).toBeNull();
     expect(of({ hookEventName: "PreInvocation" })).toBeNull();
+    expect(of({ hookEventName: "PreToolUse", ...file })).toBe("tool_pre");
     // events the contract says do not exist or carry nothing the core needs
-    for (const name of ["SessionEnd", "UserPromptSubmit", "PostInvocation", "PreToolUse", "PreModelRequest", ""]) {
+    for (const name of ["SessionEnd", "UserPromptSubmit", "PostInvocation", "PreModelRequest", ""]) {
       expect(of({ hookEventName: name, ...file })).toBeNull();
     }
     expect(of({})).toBeNull();
@@ -349,9 +350,10 @@ describe("antigravity install package", () => {
     const hooks = JSON.parse(read(dest, "hooks.json"));
     expect(Object.keys(hooks)).toHaveLength(1); // one named hook group, never a top-level "hooks" key
     const group = hooks[Object.keys(hooks)[0]!];
-    expect(Object.keys(group).sort()).toEqual(["PostToolUse", "PreInvocation", "SessionStart", "Stop"]);
+    expect(Object.keys(group).sort()).toEqual(["PostToolUse", "PreInvocation", "PreToolUse", "SessionStart", "Stop"]);
     expect(group.SessionStart).toEqual([{ type: "command", command: "bun ./hooks/hook.ts --agent antigravity", timeout: 5 }]);
     expect(group.PreInvocation).toEqual([{ type: "command", command: "bun ./hooks/hook.ts --agent antigravity", timeout: 5 }]);
+    expect(group.PreToolUse).toEqual([{ matcher: "read_file|run_command", hooks: [{ type: "command", command: "bun ./hooks/hook.ts --agent antigravity", timeout: 5 }] }]);
     expect(group.PostToolUse).toEqual([{ matcher: "read_file|edit_file|write_file|run_command", hooks: [{ type: "command", command: "bun ./hooks/hook.ts --agent antigravity", timeout: 5 }] }]);
     expect(group.Stop).toEqual([{ type: "command", command: "bun ./hooks/stop.ts --agent antigravity", timeout: 30 }]);
 
@@ -485,5 +487,28 @@ describe("antigravity install package", () => {
     calls.length = 0;
     await expect(installAntigravity(async (a) => { calls.push(a); return failing(a); })).rejects.toThrow();
     expect(calls.map((c) => c[1])).toEqual(["validate"]); // a failed validation stops before install
+  });
+
+  test("PreToolUse denies heavy run_command and big data read_file with hub_exec guidance", async () => {
+    const repo = h.makeRepo();
+    const pre = (name: string, args: unknown) => ({ ...common(repo, "run tests"), hookEventName: "PreToolUse", stepIdx: 1, toolCall: { id: "t1", name, args } });
+
+    const denyRun = await hook(pre("run_command", { CommandLine: "bun test" }));
+    expect(denyRun.code).toBe(0);
+    const runOut = JSON.parse(denyRun.stdout);
+    expect(runOut.decision).toBe("deny");
+    expect(runOut.reason).toContain("call_mcp_tool(");
+    expect(runOut.reason).toContain('"ToolName":"hub_exec"');
+
+    const rawRun = await hook(pre("run_command", { CommandLine: "CTXHUB_RAW=1 bun test" }));
+    expect(rawRun.stdout.trim()).toBe("");
+
+    const bigJson = join(repo, "big.json");
+    writeFileSync(bigJson, "x".repeat(20_000));
+    const denyRead = await hook(pre("read_file", { Path: bigJson }));
+    expect(JSON.parse(denyRead.stdout).decision).toBe("deny");
+
+    const partialRead = await hook(pre("read_file", { Path: bigJson, StartLine: 1, EndLine: 50 }));
+    expect(partialRead.stdout.trim()).toBe("");
   });
 });

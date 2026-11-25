@@ -20,13 +20,16 @@ const BUILD = /^(bun (test|run (test|build))|npm (test|run (test|build))|pnpm (t
 const INFO_FLAGS = new Set(["--version", "-v", "--help", "-h"]);
 const LIMITER_VERBS = new Set(["head", "tail", "grep", "wc", "rg"]);
 
-function reasonFor(why: string, args: { language: string; code: string }, cwd: string): string | null {
-  const reason = `${why}\nGọi thay: ${EXEC_TOOL}(${JSON.stringify({ ...args, cwd, intent: "<điều cần tìm>" })})\nCần xem đầy đủ: thêm tiền tố CTXHUB_RAW=1`;
+export type ExecCall = (args: { language: string; code: string; cwd: string; intent: string }) => string;
+const defaultExecCall: ExecCall = (args) => `${EXEC_TOOL}(${JSON.stringify(args)})`;
+
+function reasonFor(why: string, args: { language: string; code: string }, cwd: string, execCall: ExecCall = defaultExecCall): string | null {
+  const reason = `${why}\nGọi thay: ${execCall({ ...args, cwd, intent: "<điều cần tìm>" })}\nCần xem đầy đủ: thêm tiền tố CTXHUB_RAW=1`;
   return Buffer.byteLength(reason) <= MAX_REASON_BYTES ? reason : null;
 }
 
-function decision(kind: Kind, why: string, args: { language: string; code: string }, cwd: string): Decision {
-  const reason = reasonFor(why, args, cwd);
+function decision(kind: Kind, why: string, args: { language: string; code: string }, cwd: string, execCall?: ExecCall): Decision {
+  const reason = reasonFor(why, args, cwd, execCall);
   return reason ? { kind, reason } : null;
 }
 
@@ -122,7 +125,7 @@ function classify(segment: string, cwd: string, whole: string): { kind: Kind; wh
   return null;
 }
 
-function decideBash(command: string, cwd: string): Decision {
+function decideBash(command: string, cwd: string, execCall?: ExecCall): Decision {
   if (isRaw(command)) return null;
   const parts = splitCommand(command);
   if (!parts) return null;
@@ -131,14 +134,14 @@ function decideBash(command: string, cwd: string): Decision {
     if (!hit) continue;
     if (redirectsToFile(parts[i]) || parts.slice(i + 1).some(limits)) return null;
     if (bashRuleFor(command, cwd)) return null; // under the user's Bash deny/ask rule: Claude Code decides, no redirect around it
-    return decision(hit.kind, hit.why, hit.args, cwd);
+    return decision(hit.kind, hit.why, hit.args, cwd, execCall);
   }
   return null;
 }
 
 const shellQuote = (p: string): string => (/^[A-Za-z0-9_./+-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`);
 
-function decideRead(input: any, cwd: string): Decision {
+function decideRead(input: any, cwd: string, execCall?: ExecCall): Decision {
   const file = input?.file_path;
   if (typeof file !== "string" || !file) return null;
   if (input.offset != null || input.limit != null) return null;
@@ -146,7 +149,7 @@ function decideRead(input: any, cwd: string): Decision {
   if (SKIP_EXT.has(ext) || SOURCE_EXT.has(ext)) return null;
   const abs = bigFile(file, cwd);
   if (!abs || hasNul(abs)) return null;
-  return decision("read", "File này lớn hơn 16 KB, đọc cả file sẽ tràn ngữ cảnh.", { language: "shell", code: `cat ${shellQuote(abs)}` }, cwd);
+  return decision("read", "File này lớn hơn 16 KB, đọc cả file sẽ tràn ngữ cảnh.", { language: "shell", code: `cat ${shellQuote(abs)}` }, cwd, execCall);
 }
 
 /** True when `child` (real path) is `root` or below it. */
@@ -156,10 +159,10 @@ export function isInside(child: string, root: string): boolean {
 }
 
 
-export function decidePre(tool: string, input: any, cwd: string): Decision {
+export function decidePre(tool: string, input: any, cwd: string, execCall?: ExecCall): Decision {
   try {
-    if (tool === "Bash") return typeof input?.command === "string" ? decideBash(input.command, cwd) : null;
-    if (tool === "Read") return decideRead(input, cwd);
+    if (tool === "Bash") return typeof input?.command === "string" ? decideBash(input.command, cwd, execCall) : null;
+    if (tool === "Read") return decideRead(input, cwd, execCall);
     return null;
   } catch { return null; }
 }

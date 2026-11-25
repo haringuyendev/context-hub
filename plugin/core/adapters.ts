@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { globTerm, regexTerm, searchTerm } from "./events/search.ts";
-import { BATCH_TOOL, EXEC_TOOL } from "./sandbox-policy.ts";
+import { BATCH_TOOL, EXEC_TOOL, type ExecCall } from "./sandbox-policy.ts";
 import { lastAssistantText } from "./session-log.ts";
 import { responseText } from "./tool-text.ts";
 
@@ -26,6 +26,10 @@ export type AgentAdapter = {
   context(event: CanonicalEvent, text: string, input?: any): string;
   /** What the agent expects on stdout to refuse a tool call for `reason` (the model sees the reason); absent when the agent has no such channel. */
   deny?(reason: string): string;
+  /** Normalises a PreToolUse input into the Bash/Read shape `decidePre` expects; absent when the agent already uses Claude Code's shape. */
+  preTool?(input: any): { tool: string; input: unknown } | null;
+  /** Formats the replacement `hub_exec` call shown in a PreToolUse denial; absent when the agent calls `EXEC_TOOL` directly. */
+  execCall?: ExecCall;
   /** The tool event's stdout (`context`, or null) with the tool's output replaced by `output`; absent when the agent cannot replace outputs. */
   withOutput?(context: string | null, output: string): string;
   /** What the agent expects on stdout to keep going for `reason`. */
@@ -272,6 +276,7 @@ const antigravity: AgentAdapter = {
     switch (text(input?.hookEventName)) {
       case "SessionStart": return "session_start";
       case "PreInvocation": return input?.invocationNum === 0 ? "prompt" : null;
+      case "PreToolUse": return "tool_pre";
       case "PostToolUse": return antigravity.tool(input) ? "tool" : null;
       case "Stop": return "stop";
       default: return null;
@@ -301,6 +306,20 @@ const antigravity: AgentAdapter = {
     return event === "session_start" || event === "prompt" ? JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: body } }] }) : "";
   },
   block: (reason) => JSON.stringify({ decision: "continue", reason }),
+  deny: (reason) => JSON.stringify({ decision: "deny", reason }),
+  preTool(input) {
+    const name = text(input?.toolCall?.name);
+    const args = input?.toolCall?.args;
+    if (name === "run_command") return { tool: "Bash", input: { command: text(args?.CommandLine) } };
+    if (name === "read_file") {
+      return {
+        tool: "Read",
+        input: { file_path: text(args?.Path), offset: args?.StartLine ?? args?.ByteOffset ?? null, limit: args?.EndLine ?? null },
+      };
+    }
+    return null;
+  },
+  execCall: (args) => `call_mcp_tool(${JSON.stringify({ ServerName: "ctxhub_context-hub", ToolName: "hub_exec", Arguments: args })})`,
   stopContinued: (input) => typeof input?.executionNum === "number" && input.executionNum > 0,
   toolContext: false,
 };

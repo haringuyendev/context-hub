@@ -25,7 +25,9 @@ const FLUSH_MS = 20;
 export async function onToolPre(a: AgentAdapter, input: any): Promise<string | null> {
   try {
     if (sandboxMode(a.cwd(input)) !== "on") return null;
-    const decision = decidePre(String(input?.tool_name ?? ""), input?.tool_input, a.cwd(input));
+    const pre = a.preTool ? a.preTool(input) : { tool: String(input?.tool_name ?? ""), input: input?.tool_input };
+    if (!pre) return null;
+    const decision = decidePre(pre.tool, pre.input, a.cwd(input), a.execCall);
     if (!decision) return null;
     const { reportUsage } = await import("../local-tools.ts");
     reportUsage("hook_deny", byteLen(decision.reason), 0);
