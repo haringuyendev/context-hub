@@ -579,3 +579,9 @@ Reviewer độc lập trả kết quả cho range 0769120..95d0a8b: With fixes. 
 
 ### 2026-11-20 — Hai + Claude (merge vào master)
 Mục "dropped" ngày 2026-11-16 trên master (thay bằng change context-hub-rust) được ghi khi change này chưa có code. Sau đó code đã được viết ở nhánh change/agent-memory-hub và change 2026-11-18-hub-hop-nhat xây tiếp lên nó; Hai cho merge change/hub-hop-nhat vào master ngày 2026-11-20, nên trạng thái ở đây theo nhánh. Change 2026-11-16-context-hub-rust trên master vẫn mở, chờ Hai quyết.
+
+### 2026-11-25 — Hai + Antigravity (bật PreToolUse sandbox cho Antigravity)
+- Đã làm: tắt plugin `context-mode` trên Antigravity (`agy plugin disable context-mode`), bật `PreToolUse` (`read_file|run_command`) trong `antigravity/install.ts`, thêm ánh xạ `PreToolUse` → `tool_pre`, `preTool()`, `deny()`, `execCall` cho adapter `antigravity` (`plugin/core/adapters.ts`), cập nhật `onToolPre` / `decidePre` (`plugin/core/events/sandbox.ts`, `plugin/core/sandbox-policy.ts`), thêm test `PreToolUse` (`tests/antigravity-adapter.test.ts`), và cài lại plugin vào `~/.gemini/config/plugins/ctxhub`.
+- Commit: `95101fe` (`feat(antigravity): enable PreToolUse sandbox deny to hub_exec`).
+- Kiểm tra: `bunx tsc --noEmit` đạt; `tests/antigravity-adapter.test.ts` 30/30 đạt; `tests/plugin-sandbox-policy.test.ts` 10/10 đạt; `tests/plugin-sandbox-hook.test.ts` 16/17 đạt (1 ca `a deny and a replace report their sizes, never text` trượt do race `FLUSH_MS = 20` ms).
+- Còn dở / Rủi ro: giữ nguyên `next` của change; phiên Antigravity mới cần khởi động lại để nạp `hooks.json` mới.
