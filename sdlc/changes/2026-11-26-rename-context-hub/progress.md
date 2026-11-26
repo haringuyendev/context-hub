@@ -8,6 +8,8 @@ blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-26 }
+  spec: { by: Hai, at: 2026-11-26 }  # change gọn: Design trong progress.md, Hai bảo làm ngay ("đổi giúp anh")
+  plan: { by: Hai, at: 2026-11-26 }  # change gọn: Plan trong progress.md
 links: {}
 ---
 ## Design
@@ -29,3 +31,4 @@ links: {}
 - Đổi tên plugin thành `context-hub` ở 19 file (manifest, hằng số tool, doctor, post-commit, README, desktop, test), lên 0.6.0. `allowRunTool` bỏ 5 luật allow tên cũ và giữ các luật khác; thêm 2 test.
 - Kiểm tra: `bunx tsc --noEmit` đạt. `bun test` lần đầu 1494/1500 đạt; 6 ca đỏ đều do đo thời gian hoặc chập chờn (latency, ingest perf, read-caps, sessions 100 ms, ensureServer, FLUSH_MS race). Chạy lại 6 file đó: bản đổi 110/110 đạt; bản gốc (stash) 107/110, đỏ 3 ca latency và FLUSH_MS.
 - Rủi ro: máy đã cài tên cũ phải cài lại plugin; phiên đang mở vẫn thấy tool tên cũ đến khi khởi động lại.
+- Viết review.md (tự review, 2 Nit); chờ Hai xác nhận 0.6.0.
