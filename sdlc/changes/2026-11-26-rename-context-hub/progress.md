@@ -8,8 +8,8 @@ blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-26 }
-  spec: { by: Hai, at: 2026-11-26 }  # change gọn: Design trong progress.md, Hai bảo làm ngay ("đổi giúp anh")
-  plan: { by: Hai, at: 2026-11-26 }  # change gọn: Plan trong progress.md
+  spec: { by: Hai, at: 2026-11-26 }
+  plan: { by: Hai, at: 2026-11-26 }
 links: {}
 ---
 ## Design
@@ -33,3 +33,4 @@ links: {}
 - Rủi ro: máy đã cài tên cũ phải cài lại plugin; phiên đang mở vẫn thấy tool tên cũ đến khi khởi động lại.
 - Viết review.md (tự review, 2 Nit); chờ Hai xác nhận 0.6.0.
 - Hai xác nhận lên 0.6.0; review.md cập nhật Verdict.
+- approvals.spec và approvals.plan: change gọn, Design và Plan nằm trong progress.md, Hai bảo làm ngay khi duyệt intent.
