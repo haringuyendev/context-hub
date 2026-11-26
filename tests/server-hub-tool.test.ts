@@ -248,10 +248,11 @@ describe("hub tool", () => {
     expect(tool.annotations.readOnlyHint).toBe(true);
   });
 
-  test("tools/list has the 13 old tools plus hub", async () => {
+  test("tools/list has the 13 old tools plus hub and fast_search", async () => {
     const names = ((await rpc("tools/list")).result.tools as { name: string }[]).map((t) => t.name);
-    expect(names).toHaveLength(14);
+    expect(names).toHaveLength(15);
     expect(names).toContain("hub");
+    expect(names).toContain("fast_search");
     for (const old of [
       "hub_projects", "hub_features", "hub_search", "hub_feature", "hub_symbol", "hub_impact", "hub_timeline",
       "hub_file", "hub_state", "hub_get", "hub_submit", "hub_submit_document", "hub_note",

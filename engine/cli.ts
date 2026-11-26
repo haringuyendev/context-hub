@@ -6,7 +6,7 @@ import { setup } from "./setup.ts";
 import { submit } from "./submit.ts";
 
 const USAGE = [
-  "usage: ctxhub-index run [--full] [--out <path>] [--repo <path>]",
+  "usage: ctxhub-index run [--full] [--out <path>] [--repo <path>] [--graph-json <path>]",
   "       ctxhub-index submit [--summary <file>] [--repo <path>]",
   "       ctxhub-index setup [--project <slug>] [--server <url>] [--token <token>] [--repo <path>]",
   "       ctxhub-index enroll --project <slug> (--repo <path> | --all <dir>) [--conventions his-server|generic] [--git-hooks]",
@@ -33,7 +33,7 @@ const str = (v: string | true | undefined): string | undefined => (typeof v === 
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   const spec: Record<string, [string[], string[]]> = {
-    run: [["full"], ["out", "repo"]],
+    run: [["full"], ["out", "repo", "graph-json"]],
     submit: [[], ["summary", "repo"]],
     setup: [[], ["project", "server", "token", "repo"]],
     enroll: [["git-hooks", "move"], ["project", "repo", "all", "conventions", "name"]],
@@ -53,7 +53,7 @@ async function main(argv: string[]): Promise<number> {
     return enroll({ project, repo: str(flags.repo), all: str(flags.all), conventions: conventions as Conventions | undefined, gitHooks: flags["git-hooks"] === true, name: str(flags.name), move: flags.move === true });
   }
   const repo = str(flags.repo) ?? process.cwd();
-  if (cmd === "run") return runIndex({ full: flags.full === true, out: str(flags.out), repo });
+  if (cmd === "run") return runIndex({ full: flags.full === true, out: str(flags.out), repo, graphJson: str(flags["graph-json"]) });
   if (cmd === "submit") return submit({ repo, summary: str(flags.summary) });
   return setup({ repo, project: str(flags.project), server: str(flags.server), token: str(flags.token) });
 }

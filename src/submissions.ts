@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { HttpError } from "./auth.ts";
+import { clearFastSearchGraph } from "./ingest-fast-search.ts";
 import { clearGraph, relinkContracts } from "./ingest-graph.ts";
 import { clearIndexRows } from "./ingest-rows.ts";
 import { rebuildFeatureSearch } from "./feature-search.ts";
@@ -41,6 +42,7 @@ export function deleteSubmission(
       db.query("DELETE FROM repo_state WHERE submission_id = ?").run(id);
     }
     clearGraph(db, id);
+    clearFastSearchGraph(db, id);
     db.query("DELETE FROM work_notes WHERE submission_id = ?").run(id);
     const item = db.query("SELECT key FROM knowledge WHERE submission_id = ?").get(id) as { key: string } | null;
     db.query("DELETE FROM knowledge WHERE submission_id = ?").run(id);

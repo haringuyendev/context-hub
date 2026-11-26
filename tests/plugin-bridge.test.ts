@@ -55,7 +55,7 @@ describe("mcp bridge", () => {
       b.send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })); // a notification: no answer line
       const list = await b.ask({ jsonrpc: "2.0", id: 2, method: "tools/list" });
       expect(list.id).toBe(2);
-      expect(list.result.tools.length).toBe(23);
+      expect(list.result.tools.length).toBe(24);
     } finally {
       b.stop();
     }
@@ -68,7 +68,7 @@ describe("mcp bridge", () => {
       const bad = JSON.parse(await b.nextLine()) as Rpc;
       expect(bad.error?.code).toBe(-32700);
       expect(bad.id).toBeNull();
-      expect((await b.ask({ jsonrpc: "2.0", id: 7, method: "tools/list" })).result.tools.length).toBe(23);
+      expect((await b.ask({ jsonrpc: "2.0", id: 7, method: "tools/list" })).result.tools.length).toBe(24);
     } finally {
       b.stop();
     }

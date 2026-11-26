@@ -1,5 +1,6 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { IndexJson, Loc } from "../engine/types.ts";
+import { isValidDiscoveryGraph } from "./ingest-fast-search.ts";
 
 type Value = SQLQueryBindings;
 type Row = Record<string, any>;
@@ -103,6 +104,7 @@ export function isValidIndex(x: unknown): x is IndexJson {
   if (!Array.isArray(x.files) || !x.files.every((f: unknown) => typeof f === "string")) return false;
   for (const spec of TABLES) if (!validList(x, spec.key, spec.required, spec.hasLoc)) return false;
   if (Object.hasOwn(x, "graph") && x.graph !== undefined && !isValidGraph(x.graph)) return false;
+  if (Object.hasOwn(x, "discovery_graph") && x.discovery_graph !== undefined && !isValidDiscoveryGraph(x.discovery_graph)) return false;
   return validList(x, "docs", ["text"], true) && validList(x, "warnings", [], false);
 }
 

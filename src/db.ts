@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { ensureFeatureSearch } from "./feature-search.ts";
+import { ensureFastSearchSchema } from "./fast-search-db.ts";
 import { ensureGraphSchema } from "./graph-db.ts";
 import { ensureKnowledgeChunks } from "./knowledge.ts";
 import { ensureSessionSchema, purgeExpired, sessionDays } from "./sessions.ts";
@@ -242,6 +243,7 @@ export function openDb(path: string): Database {
   db.run("PRAGMA busy_timeout=5000"); // another process opening or migrating the same file is waited for, not refused
   db.exec(SCHEMA);
   ensureGraphSchema(db);
+  ensureFastSearchSchema(db);
   // DBs created before chunks.origin existed: CREATE TABLE IF NOT EXISTS left the old shape.
   const chunkCols = db.query("PRAGMA table_info(chunks)").all() as { name: string }[];
   if (!chunkCols.some((c) => c.name === "origin")) {

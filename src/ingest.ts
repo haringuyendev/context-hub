@@ -8,6 +8,7 @@ import type { IndexJson } from "../engine/types.ts";
 import { HttpError, type AuthUser } from "./auth.ts";
 import { extractText } from "./documents.ts";
 import { rebuildFeatureSearch } from "./feature-search.ts";
+import { clearFastSearchGraph, ingestDiscoveryGraph } from "./ingest-fast-search.ts";
 import { clearGraph, ingestGraph, relinkContracts } from "./ingest-graph.ts";
 import { clearIndexRows, insertPaths, isValidIndex, TABLES } from "./ingest-rows.ts";
 import { scanSecrets, SecretFoundError, throwIfSecrets } from "./secrets.ts";
@@ -125,8 +126,12 @@ function record(
        ancestors_json = excluded.ancestors_json, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
   ).run(t.projectId, t.repo, t.branch, id, index.commit, JSON.stringify(index.ancestors));
   // The graph of the replaced submission goes; the new one is stored and the repos are linked again.
-  if (previous) clearGraph(db, previous.submission_id);
+  if (previous) {
+    clearGraph(db, previous.submission_id);
+    clearFastSearchGraph(db, previous.submission_id);
+  }
   if (index.graph) ingestGraph(db, id, t.projectId, index.graph);
+  if (index.discovery_graph) ingestDiscoveryGraph(db, id, t.projectId, index.discovery_graph);
   relinkContracts(db, t.projectId);
   replaceChunks(db, t, id, index, sub.summary);
   for (const f of index.features) touched.add(f.code);

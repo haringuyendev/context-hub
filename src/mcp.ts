@@ -10,11 +10,13 @@ import { HttpError, requireRole, type AuthUser, type Role } from "./auth.ts";
 import { acceptCandidate } from "./candidates.ts";
 import { putKnowledge, type KnowledgeInput, type KnowledgeKind, type KnowledgeRefs } from "./knowledge.ts";
 import { ingestCodeIndex, ingestDocument, ingestSessionNote } from "./ingest.ts";
+import { ingestStandaloneDiscovery } from "./ingest-fast-search.ts";
 import { featureNames } from "./feature-search.ts";
 import { ingestWorkNote } from "./notes.ts";
 import {
   featureSection, featureSummary, fileHistory, getSourceLines, getSymbol, impact, isEmpty, isFeatureSection, listFeatures, listProjects, logTool, repoState, search, timeline,
 } from "./queries.ts";
+import { FAST_SEARCH_DESCRIPTION, fastSearch } from "./queries/fast-search.ts";
 import { empty, findProject, type Source } from "./queries/common.ts";
 import { hubTool, HUB_DESCRIPTION, modeOf } from "./hub-tool.ts";
 import { cutText, decodeCursor, pageItems, pageObject } from "./reply.ts";
@@ -23,7 +25,7 @@ import { recordUsage, sourceBytesOf } from "./usage.ts";
 import { atOf, decodeRef, encodeRef, withRef } from "./ref.ts";
 
 export const INSTRUCTIONS = [
-  "Với câu hỏi về code hay việc cũ của repo đã ghi danh, gọi `hub` trước khi tự tìm. Tính năng: mode feature; sửa X ảnh hưởng gì: mode overview; gọi một lần, đừng tự nối mode hay grep.",
+  "Với câu hỏi về code hay việc cũ của repo đã ghi danh, gọi `hub` trước khi tự tìm. Khám phá diện rộng/cộng đồng/đa nguồn: `fast_search`; chi tiết tính năng/tác động: mode feature, mode overview; gọi một lần, đừng tự nối mode hay grep.",
   "Dẫn nguồn (repo, file, dòng, commit) từ kết quả hub; có more thì gọi lại đúng cursor; hub_get mở ref; branch bỏ trống là nhánh mặc định.",
   "Rỗng thì nói \"hub chưa có thông tin này\", không đoán.",
   "Nêu index lấy từ commit nào, ngày nào (xem hub_state).",
@@ -46,7 +48,7 @@ const EMPTY_HINT = " Rỗng: \"hub chưa có thông tin này\".";
 
 export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 /** Payload arguments logged as their size only, for every tool: free text (queries included) and files, never the content. */
-export const PAYLOAD_ARGS = ["content", "index_gz_base64", "text", "summary", "note", "q", "query", "error_line", "message"];
+export const PAYLOAD_ARGS = ["content", "index_gz_base64", "text", "summary", "note", "q", "query", "error_line", "message", "discovery_graph_json"];
 /** Object arguments logged as their size only (the knowledge item of `hub_submit`, the sections of `hub_note`). */
 export const PAYLOAD_OBJECT_ARGS = ["knowledge", "sections"];
 
@@ -184,7 +186,30 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
   }
 
   /** A read tool: its description also says how to answer an empty result. */
-  const readTool: typeof tool = (name, description, inputSchema, run) => tool(name, description + EMPTY_HINT, inputSchema, run, true);
+  const readTool = <S extends z.ZodRawShape>(
+    name: string, description: string, inputSchema: S,
+    run: (args: z.objectOutputType<S, z.ZodTypeAny>) => unknown,
+    usageOf?: (args: z.objectOutputType<S, z.ZodTypeAny>) => { mode?: string } | null,
+  ): void => tool(name, description + EMPTY_HINT, inputSchema, run, true, usageOf);
+
+  readTool(
+    "fast_search",
+    FAST_SEARCH_DESCRIPTION,
+    {
+      query: z.string().describe("Từ khóa, khái niệm hoặc triệu chứng cần tra cứu diện rộng (≤500 ký tự)"),
+      project: z.string().optional(),
+      repo: z.string().optional(),
+      branch: z.string().optional(),
+      head: z.string().optional().describe("HEAD git hiện tại ở máy người gọi để tính staleness"),
+      depth: z.number().int().min(0).max(2).optional().describe("Số bước mở rộng trên đồ thị (0..2, mặc định 1)"),
+      limit: z.number().int().min(1).max(30).optional().describe("Số seed tối đa mỗi lượt (mặc định 12)"),
+      include_external: z.boolean().optional().describe("Có gồm node phụ thuộc ngoài hay không (mặc định false)"),
+      demote_tests: z.boolean().optional().describe("Hạ bậc file test trong kết quả seed (mặc định true)"),
+      cursor: z.string().optional().describe("Lấy từ `more.args.cursor` ở trang trước"),
+    },
+    (args) => fastSearch(db, args),
+    () => ({ mode: "fast_search" }),
+  );
 
   readTool(
     "hub_projects",
@@ -441,9 +466,9 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
 
   tool(
     "hub_submit",
-    "Chỉ dev/admin. Nộp kind \"code-index\", \"session-note\" hoặc \"knowledge\" (trường theo kind); mật khẩu, khóa API bị che.",
+    "Chỉ dev/admin. Nộp kind \"code-index\", \"session-note\", \"knowledge\" hoặc \"discovery-graph\"; mật khẩu, khóa API bị che.",
     {
-      kind: z.enum(["code-index", "session-note", "knowledge"]),
+      kind: z.enum(["code-index", "session-note", "knowledge", "discovery-graph"]),
       project,
       index_gz_base64: z.string().optional(),
       summary: z.string().optional(),
@@ -451,6 +476,8 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
       branch: z.string().optional(),
       commit: z.string().optional(),
       text: z.string().optional(),
+      ancestors: z.array(z.string()).optional(),
+      discovery_graph_json: z.string().optional().describe("kind discovery-graph: JSON DiscoveryGraph v1 hoặc Graphify graph.json"),
       from_candidate: z.number().int().optional().describe("kind knowledge: id ứng viên được nhận (accept)"),
       knowledge: z.object({
         repo: z.string().optional(),
@@ -469,6 +496,24 @@ export function createMcpServer(db: Database, dataDir: string, user: AuthUser): 
     (args) => {
       requireRole(user, "dev", "admin");
       const a = args as Record<string, unknown>;
+      if (args.kind === "discovery-graph") {
+        const repo = requireField<string>(a, "repo");
+        const raw = requireField<string>(a, "discovery_graph_json");
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          throw new HttpError(422, "invalid_discovery_graph");
+        }
+        return ingestStandaloneDiscovery(db, user, {
+          project: args.project,
+          repo,
+          branch: args.branch,
+          commit: args.commit,
+          ancestors: args.ancestors,
+          graph: parsed,
+        });
+      }
       if (args.kind === "knowledge") {
         const item = requireField<Record<string, unknown>>(a, "knowledge");
         if (args.from_candidate !== undefined) {
