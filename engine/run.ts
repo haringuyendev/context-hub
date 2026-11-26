@@ -5,7 +5,7 @@ import { buildIndex } from "./build.ts";
 import { workdirOf } from "./cache.ts";
 import { SecretFoundError } from "./secrets.ts";
 
-export type RunOptions = { full: boolean; out?: string; repo: string };
+export type RunOptions = { full: boolean; out?: string; repo: string; graphJson?: string };
 
 /** `ctxhub-index run`: writes `index.json.gz` and `index.meta.json`. Exit code 2 when secrets survive redaction. */
 export async function runIndex(opts: RunOptions): Promise<number> {
@@ -13,7 +13,7 @@ export async function runIndex(opts: RunOptions): Promise<number> {
   const repo = resolve(opts.repo);
   let built;
   try {
-    built = await buildIndex(repo, { full: opts.full });
+    built = await buildIndex(repo, { full: opts.full, graphJsonPath: opts.graphJson ? resolve(opts.graphJson) : undefined });
   } catch (e) {
     if (!(e instanceof SecretFoundError)) throw e;
     console.error(`secrets found, index not written (${e.hits.length}):`);

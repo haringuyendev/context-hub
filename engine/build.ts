@@ -5,6 +5,7 @@ import { GraphCache, ParseCache, workdirOf } from "./cache.ts";
 import { configuredRepoName, loadConfig, type CtxhubConfig } from "./config.ts";
 import { initParser } from "./csharp.ts";
 import { buildGraph } from "./graph/build.ts";
+import { buildDiscoveryGraphFromGraph, normalizeGraphifyJson } from "./graph/discovery.ts";
 import { chunkMarkdown, featureNamesFromCatalog, firstSummaryComment } from "./docs.ts";
 import { extractEndpoints } from "./extract/endpoints.ts";
 import { extractEntities } from "./extract/entities.ts";
@@ -93,7 +94,7 @@ async function collectHisServer(
 /** Index one repository. Throws `SecretFoundError` when the output would carry a secret. */
 export async function buildIndex(
   repoRoot: string,
-  opts: { full?: boolean },
+  opts: { full?: boolean; graphJsonPath?: string },
 ): Promise<{ index: IndexJson; stats: BuildStats }> {
   const started = performance.now();
   const root = resolve(repoRoot);
@@ -131,6 +132,9 @@ export async function buildIndex(
   const built = cfg.conventions === "folder"
     ? undefined
     : await buildGraph(root, listed, (f) => readFileSync(join(root, f), "utf8"), opts.full ? undefined : graphCache.load(), graphCache.store);
+  const discoveryGraph = opts.graphJsonPath
+    ? normalizeGraphifyJson(JSON.parse(readFileSync(opts.graphJsonPath, "utf8")))
+    : buildDiscoveryGraphFromGraph({ graph: built?.graph, docs: c.docs, files: listed });
   const index = assemble(c, cfg, {
     engine_version: ENGINE_VERSION,
     repo: configuredRepoName(root) ?? info?.repo ?? cfg.repo, // the enrolled name wins over the git-derived one
@@ -140,6 +144,7 @@ export async function buildIndex(
     commits: info?.commits ?? [],
     files: listed,
     graph: built?.graph,
+    discovery_graph: discoveryGraph,
   });
   if (built) {
     graphCache.save(index.graph!, built.hashes); // the redacted graph: no secret at rest in the work dir

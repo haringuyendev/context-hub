@@ -59,6 +59,8 @@ Trường tùy chọn `graph` (đồ thị mã, thêm từ engine có `graph`; i
 - `graph.flows`: `{ id, label, entry, terminal, kind: "data" | "http" | "queue" | "leaf", steps }` (`steps` là danh sách `id` symbol).
 - `graph.unresolved`: `{ symbol, cause: "unknown-receiver" | "dynamic" | "external", count }`; `graph.contracts`: `{ role: "provider" | "consumer", verb, path, symbol }`.
 
+Trường tùy chọn `discovery_graph` phục vụ tra cứu diện rộng (`fast_search`): `{ version: 1, producer: "ctxhub-louvain" | "graphify-v1", hub_threshold, nodes[], edges[], communities[] }` (cộng đồng Louvain trên đồ thị mã + tài liệu Markdown, hoặc chuẩn hóa từ Graphify `graph.json` v1 qua `--graph-json`, `POST /api/submit-discovery`, hoặc `hub_submit` `kind: "discovery-graph"`). Toàn bộ chuỗi được quét và che secret trước khi lưu.
+
 File C#/TypeScript lỗi cú pháp không có trong `graph.symbols` (C#) hoặc chỉ có phần đọc được (TypeScript) và được ghi vào `warnings` với `reason: "parse_error"`. Engine index lại theo phần: chỉ parse lại file đổi hoặc xóa, file TypeScript import nó và file C# cùng project; quá nửa số file bị ảnh hưởng (repo từ 50 file) thì dựng lại toàn bộ. Kết quả luôn bằng một lần dựng đầy đủ.
 
 ## Ghi chú công việc (`work-note`)

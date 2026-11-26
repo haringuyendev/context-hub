@@ -107,4 +107,6 @@ export type IndexJson = {
   warnings: Warning[];
   /** Code graph (symbols, edges, routes, entities, flows, contracts); absent in indexes from older engines. */
   graph?: Graph;
+  /** Discovery graph (communities, normalized nodes/edges across code + docs); optional in older engines. */
+  discovery_graph?: import("./graph/discovery-types.ts").DiscoveryGraph;
 };

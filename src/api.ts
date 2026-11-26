@@ -14,6 +14,7 @@ import { fileHistory, isEmpty, recall, repoState } from "./queries.ts";
 import { findProject } from "./queries/common.ts";
 import { ERROR_LINE_MAX, HINT_NAME_MAX, hintForError, hintForFile, hintForName } from "./hint.ts";
 import { latestHandoff, ownHandoff, renderHandoff } from "./handoff.ts";
+import { ingestStandaloneDiscovery } from "./ingest-fast-search.ts";
 import { getSession, ingestRecords, type RecordsBody } from "./sessions.ts";
 import { recordUsage } from "./usage.ts";
 import { enrollRepo, findRepoByOrigin, findRepoByPath, type RepoConfig } from "./repos.ts";
@@ -31,6 +32,8 @@ const limited = bodyLimit({ maxSize: API_JSON_MAX_BYTES, onError: tooLarge });
 /** A batch of 200 session records may be larger than the other JSON bodies. */
 export const SESSION_RECORDS_MAX_BYTES = 4 * 1024 * 1024;
 const limitedRecords = bodyLimit({ maxSize: SESSION_RECORDS_MAX_BYTES, onError: tooLarge });
+export const DISCOVERY_MAX_BYTES = 16 * 1024 * 1024;
+const limitedDiscovery = bodyLimit({ maxSize: DISCOVERY_MAX_BYTES, onError: tooLarge });
 
 async function jsonBody(c: Context): Promise<Record<string, unknown>> {
   const body = await c.req.json().catch(() => {
@@ -144,6 +147,24 @@ export function registerApiRoutes(app: Hono<ApiEnv>, db: Database, dataDir: stri
   app.post("/api/note", devOnly, limited, async (c) => {
     const body = await jsonBody(c);
     return c.json(ingestWorkNote(db, dataDir, c.get("user"), body as unknown as WorkNoteInput));
+  });
+
+  app.post("/api/submit-discovery", devOnly, limitedDiscovery, async (c) => {
+    const body = await jsonBody(c);
+    const graph = body.graph ?? body.discovery_graph;
+    if (graph === undefined) throw new HttpError(422, "missing_field:graph");
+    const ancestors = Array.isArray(body.ancestors) ? (body.ancestors as string[]) : undefined;
+    if (body.ancestors !== undefined && !Array.isArray(body.ancestors)) throw new HttpError(422, "invalid_field:ancestors");
+    return c.json(
+      ingestStandaloneDiscovery(db, c.get("user"), {
+        project: text(body, "project"),
+        repo: text(body, "repo"),
+        branch: optionalText(body, "branch") || undefined,
+        commit: optionalText(body, "commit") || undefined,
+        ancestors,
+        graph,
+      }),
+    );
   });
 
   app.post("/api/session/records", devOnly, limitedRecords, async (c) => {
