@@ -4,10 +4,10 @@
   "owner": { "name": "MedViet" },
   "plugins": [
     {
-      "name": "medviet-context-hub",
+      "name": "context-hub",
       "source": "./plugin",
       "description": "Context Hub cho dev: index repo và nộp lên hub sau mỗi commit, nhắc viết ghi chú cuối phiên cho BA, MCP server context-hub và hai skill index, ask.",
-      "version": "0.5.0"
+      "version": "0.6.0"
     }
   ]
 }

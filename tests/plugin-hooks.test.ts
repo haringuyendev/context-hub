@@ -458,9 +458,9 @@ describe("plugin files", () => {
   test("manifests: plugin version = package.json, marketplace points at ./plugin, .mcp.json", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
     const plugin = JSON.parse(readFileSync(join(ROOT, "plugin", ".claude-plugin", "plugin.json"), "utf8"));
-    expect(plugin).toMatchObject({ name: "medviet-context-hub", version: pkg.version });
+    expect(plugin).toMatchObject({ name: "context-hub", version: pkg.version });
     const market = JSON.parse(readFileSync(join(ROOT, ".claude-plugin", "marketplace.json"), "utf8"));
-    expect(market.plugins).toEqual([expect.objectContaining({ name: "medviet-context-hub", source: "./plugin", version: pkg.version })]);
+    expect(market.plugins).toEqual([expect.objectContaining({ name: "context-hub", source: "./plugin", version: pkg.version })]);
     expect(JSON.parse(readFileSync(join(ROOT, "plugin", ".mcp.json"), "utf8"))).toEqual({
       mcpServers: { "context-hub": { command: "bun", args: ["${CLAUDE_PLUGIN_ROOT}/bin/mcp-bridge.ts"] } },
     });
@@ -480,9 +480,9 @@ describe("plugin skills", () => {
     expect(body).not.toContain("6 chế độ");
   });
 
-  test("manifests are at 0.5.0", () => {
-    for (const p of ["package.json", "plugin/.claude-plugin/plugin.json"]) expect(JSON.parse(readFileSync(join(ROOT, p), "utf8")).version).toBe("0.5.0");
-    expect(JSON.parse(readFileSync(join(ROOT, ".claude-plugin", "marketplace.json"), "utf8")).plugins[0].version).toBe("0.5.0");
+  test("manifests are at 0.6.0", () => {
+    for (const p of ["package.json", "plugin/.claude-plugin/plugin.json"]) expect(JSON.parse(readFileSync(join(ROOT, p), "utf8")).version).toBe("0.6.0");
+    expect(JSON.parse(readFileSync(join(ROOT, ".claude-plugin", "marketplace.json"), "utf8")).plugins[0].version).toBe("0.6.0");
   });
 
   test("ask skill teaches chaining hub.* in one hub_exec script and saving with hub.save", () => {

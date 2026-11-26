@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { allowRunTool, FIND_TOOL, EXEC_TOOL, PREALLOWED_TOOLS } from "../src/allow-run-tool";
+import { allowRunTool, FIND_TOOL, EXEC_TOOL, LEGACY_PREALLOWED_TOOLS, PREALLOWED_TOOLS } from "../src/allow-run-tool";
 import { initLocal } from "../src/local";
 import { LOCAL_TOOLS } from "../plugin/core/local-tools";
 import * as policy from "../plugin/core/sandbox-policy";
@@ -10,7 +10,7 @@ import * as policy from "../plugin/core/sandbox-policy";
 const dir = mkdtempSync(join(tmpdir(), "admin-init-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const STALE_RUN_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_run"; // what a 0.3.0-era init may have left in settings
-const FULL_PREFIX = "mcp__plugin_medviet-context-hub_context-hub__";
+const FULL_PREFIX = "mcp__plugin_context-hub_context-hub__";
 const readJson = (p: string) => JSON.parse(readFileSync(p, "utf8"));
 
 describe("allowRunTool", () => {
@@ -70,6 +70,21 @@ describe("allowRunTool", () => {
     expect(allowRunTool(p)).toBe("added");
     expect(readJson(p).permissions.allow).toEqual([STALE_RUN_TOOL, ...PREALLOWED_TOOLS]);
     expect(allowRunTool(p)).toBe("present");
+  });
+
+  test("the five tools under the old plugin name are replaced by the new names; other entries stay", () => {
+    const p = join(dir, "renamed.json");
+    writeFileSync(p, JSON.stringify({ permissions: { allow: ["Bash(git:*)", ...LEGACY_PREALLOWED_TOOLS, STALE_RUN_TOOL] } }));
+    expect(allowRunTool(p)).toBe("added");
+    expect(readJson(p).permissions.allow).toEqual(["Bash(git:*)", STALE_RUN_TOOL, ...PREALLOWED_TOOLS]);
+    expect(allowRunTool(p)).toBe("present");
+  });
+
+  test("an old-name entry alone, with the new names already there, is still removed", () => {
+    const p = join(dir, "renamed2.json");
+    writeFileSync(p, JSON.stringify({ permissions: { allow: [...PREALLOWED_TOOLS, LEGACY_PREALLOWED_TOOLS[0]] } }));
+    expect(allowRunTool(p)).toBe("added");
+    expect(readJson(p).permissions.allow).toEqual([...PREALLOWED_TOOLS]);
   });
 
   test("invalid JSON is left untouched", () => {

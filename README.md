@@ -51,7 +51,7 @@ Docker: `docker compose up --build` chạy server với `./data` gắn vào `/da
 
 ## Cài plugin cho dev
 
-Plugin Claude Code `medviet-context-hub` (thư mục `plugin/`) làm ba việc: sau mỗi commit tự index và nộp lên hub, cuối phiên có commit mới thì nhắc agent viết ghi chú cho BA, và cung cấp MCP server `context-hub` cùng hai skill `index`, `ask`.
+Plugin Claude Code `context-hub` (thư mục `plugin/`) làm ba việc: sau mỗi commit tự index và nộp lên hub, cuối phiên có commit mới thì nhắc agent viết ghi chú cho BA, và cung cấp MCP server `context-hub` cùng hai skill `index`, `ask`.
 
 ```bash
 # 1. trong checkout context_hub: cài lệnh ctxhub-index toàn cục
@@ -62,7 +62,7 @@ ctxhub-index setup --project his --server http://<hub>:7777 --token <token>
 
 # 3. cài plugin vào Claude Code
 claude plugin marketplace add <đường-dẫn-checkout-context_hub>
-claude plugin install medviet-context-hub@context-hub
+claude plugin install context-hub@context-hub
 ```
 
 `setup` làm:

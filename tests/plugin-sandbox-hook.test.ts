@@ -91,7 +91,7 @@ describe("sandbox hooks", () => {
   });
 
   test("hub's own tools are never replaced", async () =>
-    expect(await run(post("mcp__plugin_medviet-context-hub_context-hub__hub_search", "y".repeat(20000)))).not.toContain("updatedMCPToolOutput"));
+    expect(await run(post("mcp__plugin_context-hub_context-hub__hub_search", "y".repeat(20000)))).not.toContain("updatedMCPToolOutput"));
 
   test("Bash output is never replaced", async () => expect(await run(post("Bash", { stdout: "y".repeat(20000) }, { command: "ls" }))).not.toContain("updatedMCPToolOutput"));
 

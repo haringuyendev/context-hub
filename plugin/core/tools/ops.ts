@@ -11,9 +11,9 @@ import type { UsageRow } from "../output-store.ts";
 import { fail, ok, type ToolResult } from "./result.ts";
 
 const DAY_MS = 86_400_000;
-const PREFIX = "mcp__plugin_medviet-context-hub_context-hub__";
+const PREFIX = "mcp__plugin_context-hub_context-hub__";
 export const DOCTOR_ALLOW = ["hub_find_output", "hub_resume", "hub_stats", "hub_doctor", "hub_index"].map((n) => PREFIX + n);
-const HUB_PLUGIN = "medviet-context-hub@";
+const HUB_PLUGIN = "context-hub@";
 
 // ---------------------------------------------------------------- stats
 
@@ -98,7 +98,7 @@ export async function doctorTool(_args: object, ctx: ToolCtx, home: string = hom
 
   const plugins = (j: any) => (j.enabledPlugins && typeof j.enabledPlugins === "object" ? Object.entries(j.enabledPlugins) : []);
   if (settings.some((j) => plugins(j).some(([k, v]) => k.startsWith(HUB_PLUGIN) && v === true))) lines.push("ĐẠT hook hub đã bật");
-  else lines.push("LỖI hook hub: plugin chưa bật trong enabledPlugins: claude plugin enable medviet-context-hub@context-hub");
+  else lines.push("LỖI hook hub: plugin chưa bật trong enabledPlugins: claude plugin enable context-hub@context-hub");
 
   const allow = new Set(settings.flatMap((j) => (Array.isArray(j.permissions?.allow) ? j.permissions.allow : [])));
   const missing = DOCTOR_ALLOW.filter((n) => !allow.has(n));

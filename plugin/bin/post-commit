@@ -1,5 +1,5 @@
 #!/bin/sh
-# medviet-context-hub: sau mỗi commit, index repo rồi nộp lên hub, chạy nền nên commit không phải chờ.
+# context-hub: sau mỗi commit, index repo rồi nộp lên hub, chạy nền nên commit không phải chờ.
 # Do "ctxhub-index setup" sinh ra từ plugin/bin/post-commit; kết quả ghi vào file LOG.
 BUN=@BUN@
 CLI=@CLI@

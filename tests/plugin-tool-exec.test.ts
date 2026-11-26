@@ -197,6 +197,6 @@ describe("hook replacement", () => {
     const d = decidePre("Bash", { command: "bun test" }, work)!;
     expect(d.reason).toContain(`${EXEC_TOOL}({"language":"shell","code":"bun test","cwd":"${work}"`);
     expect(Buffer.byteLength(d.reason)).toBeLessThanOrEqual(600);
-    expect(EXEC_TOOL).toBe("mcp__plugin_medviet-context-hub_context-hub__hub_exec");
+    expect(EXEC_TOOL).toBe("mcp__plugin_context-hub_context-hub__hub_exec");
   });
 });

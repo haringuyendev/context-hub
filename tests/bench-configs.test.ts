@@ -183,8 +183,8 @@ describe("codex home per configuration", () => {
 
 describe("hub sandbox tools", () => {
   test("bench hub config allows the sandbox tools, never hub_run or hub_purge; none allows none", () => {
-    const hub = fakePlugin("medviet-context-hub", ["context-hub"]);
-    const prefix = "mcp__plugin_medviet-context-hub_context-hub__";
+    const hub = fakePlugin("context-hub", ["context-hub"]);
+    const prefix = "mcp__plugin_context-hub_context-hub__";
     for (const config of ["hub", "real"] as const) {
       const cmd = buildCommand("claude", config, "q", { ...opts, hubPlugin: hub }).cmd;
       for (const t of ["hub_exec", "hub_batch", "hub_index", "hub_fetch", "hub_find_output", "hub_resume", "hub_stats", "hub_doctor"]) expect(cmd).toContain(prefix + t);

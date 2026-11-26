@@ -4,7 +4,7 @@ Extension `.mcpb` giúp BA/PO hỏi Context Hub ngay trong Claude Desktop (gói 
 
 ## Cài đặt
 
-1. Nhờ người build chạy `sh desktop/build.sh` (cần Node.js và mạng) để tạo file `medviet-context-hub.mcpb`.
+1. Nhờ người build chạy `sh desktop/build.sh` (cần Node.js và mạng) để tạo file `context-hub.mcpb`.
 2. Mở file `.mcpb` bằng cách nhấp đúp, hoặc kéo thả vào Claude Desktop → Settings → Extensions.
 3. Khi được hỏi, nhập:
    - **Địa chỉ server**: nếu server chạy trên VPS, dùng `https://<tên miền>`. Địa chỉ `http://` chỉ dùng được với localhost (ví dụ `http://localhost:7777`); `mcp-remote` từ chối `http://` tới máy khác và sẽ báo lỗi kết nối. Không thêm `/mcp` ở cuối.
@@ -31,7 +31,7 @@ Mở một cuộc trò chuyện mới và hỏi một câu về dự án, ví d�
    ```json
    {
      "mcpServers": {
-       "medviet-context-hub": {
+       "context-hub": {
          "command": "node",
          "args": [
            "/Users/tenban/ctxhub-desktop/node_modules/mcp-remote/dist/proxy.js",

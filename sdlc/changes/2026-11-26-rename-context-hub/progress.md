@@ -2,8 +2,8 @@
 change: 2026-11-26-rename-context-hub
 title: Đổi tên plugin medviet-context-hub thành context-hub
 owner: Hai
-stage: build
-next: build theo kế hoạch ngắn bên dưới → verify → commit
+stage: review
+next: Hai cài lại plugin theo tên mới (claude plugin uninstall medviet-context-hub@context-hub; claude plugin install context-hub@context-hub; bun src/admin.ts init) → ai-native-sdlc:review
 blocked_by:
 test_lock: false
 approvals:
@@ -18,11 +18,14 @@ links: {}
 - Tăng phiên bản 0.5.0 → 0.6.0 (đổi tên phá vỡ: phải cài lại plugin).
 
 ## Plan
-- [ ] Đổi tên trong manifest, hằng số tool, doctor, post-commit, README, desktop
-- [ ] Bỏ luật allow tên cũ trong allowRunTool, thêm test
-- [ ] Đổi khẳng định tên trong test
-- [ ] bunx tsc --noEmit, bun test
+- [x] Đổi tên trong manifest, hằng số tool, doctor, post-commit, README, desktop
+- [x] Bỏ luật allow tên cũ trong allowRunTool, thêm test
+- [x] Đổi khẳng định tên trong test
+- [x] bunx tsc --noEmit, bun test
 
 ## Log
 ### 2026-11-26 — Hai + Claude
 - Intent được Hai duyệt.
+- Đổi tên plugin thành `context-hub` ở 19 file (manifest, hằng số tool, doctor, post-commit, README, desktop, test), lên 0.6.0. `allowRunTool` bỏ 5 luật allow tên cũ và giữ các luật khác; thêm 2 test.
+- Kiểm tra: `bunx tsc --noEmit` đạt. `bun test` lần đầu 1494/1500 đạt; 6 ca đỏ đều do đo thời gian hoặc chập chờn (latency, ingest perf, read-caps, sessions 100 ms, ensureServer, FLUSH_MS race). Chạy lại 6 file đó: bản đổi 110/110 đạt; bản gốc (stash) 107/110, đỏ 3 ca latency và FLUSH_MS.
+- Rủi ro: máy đã cài tên cũ phải cài lại plugin; phiên đang mở vẫn thấy tool tên cũ đến khi khởi động lại.

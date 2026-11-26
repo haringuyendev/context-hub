@@ -22,8 +22,8 @@ afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 
 test("constants", () => {
   expect(READ_BLOCK_BYTES).toBe(16_384);
-  expect(EXEC_TOOL).toBe("mcp__plugin_medviet-context-hub_context-hub__hub_exec");
-  expect(FIND_TOOL).toBe("mcp__plugin_medviet-context-hub_context-hub__hub_find_output");
+  expect(EXEC_TOOL).toBe("mcp__plugin_context-hub_context-hub__hub_exec");
+  expect(FIND_TOOL).toBe("mcp__plugin_context-hub_context-hub__hub_find_output");
 });
 
 test("fixtures exceed the threshold", () => {

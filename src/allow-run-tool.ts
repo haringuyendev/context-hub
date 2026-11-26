@@ -3,13 +3,16 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-export const EXEC_TOOL = "mcp__plugin_medviet-context-hub_context-hub__hub_exec";
-const PREFIX = "mcp__plugin_medviet-context-hub_context-hub__";
+export const EXEC_TOOL = "mcp__plugin_context-hub_context-hub__hub_exec";
+const PREFIX = "mcp__plugin_context-hub_context-hub__";
 export const FIND_TOOL = PREFIX + "hub_find_output";
 /** tests/server-admin-init.test.ts asserts every name exists in plugin/core/local-tools.ts. */
-export const PREALLOWED_TOOLS: readonly string[] = ["hub_find_output", "hub_resume", "hub_stats", "hub_doctor", "hub_index"].map((n) => PREFIX + n);
+const PREALLOWED_NAMES = ["hub_find_output", "hub_resume", "hub_stats", "hub_doctor", "hub_index"];
+export const PREALLOWED_TOOLS: readonly string[] = PREALLOWED_NAMES.map((n) => PREFIX + n);
+/** The same five as an init before 0.6.0 added them, under the plugin's old name medviet-context-hub; init removes exactly these. */
+export const LEGACY_PREALLOWED_TOOLS: readonly string[] = PREALLOWED_NAMES.map((n) => "mcp__plugin_medviet-context-hub_context-hub__" + n);
 
-/** Returns "skipped" (with a warning) when the file exists but is not JSON or has a `permissions`/`allow` of the wrong type: it is left as is. Adds PREALLOWED_TOOLS only to `permissions.allow`. Backs the old file up once; never rewrites a file it cannot parse. */
+/** Returns "skipped" (with a warning) when the file exists but is not JSON or has a `permissions`/`allow` of the wrong type: it is left as is. Adds PREALLOWED_TOOLS only to `permissions.allow` and drops LEGACY_PREALLOWED_TOOLS from it. Backs the old file up once; never rewrites a file it cannot parse. */
 export function allowRunTool(settingsPath: string): "added" | "present" | "skipped" {
   let settings: Record<string, any> = {};
   const exists = existsSync(settingsPath);
@@ -29,9 +32,10 @@ export function allowRunTool(settingsPath: string): "added" | "present" | "skipp
     console.warn(`cảnh báo: "permissions" trong ${settingsPath} có kiểu không đúng, giữ nguyên và không thêm quyền cho các tool hub`);
     return "skipped";
   }
-  const missing = PREALLOWED_TOOLS.filter((t) => !allow.includes(t)); // hub_exec, hub_batch, hub_fetch, hub_purge are never pre-allowed (they ask); a stale entry an earlier init added stays
-  if (missing.length === 0) return "present";
-  settings.permissions = { ...permissions, allow: [...allow, ...missing] };
+  const kept = allow.filter((t) => !LEGACY_PREALLOWED_TOOLS.includes(t as string)); // the old-name five go; any other entry, even an old-name hub_run, stays
+  const missing = PREALLOWED_TOOLS.filter((t) => !kept.includes(t)); // hub_exec, hub_batch, hub_fetch, hub_purge are never pre-allowed (they ask)
+  if (missing.length === 0 && kept.length === allow.length) return "present";
+  settings.permissions = { ...permissions, allow: [...kept, ...missing] };
   if (exists && !existsSync(`${settingsPath}.bak-ctxhub`)) copyFileSync(settingsPath, `${settingsPath}.bak-ctxhub`);
   mkdirSync(dirname(settingsPath), { recursive: true });
   const tmp = `${settingsPath}.tmp-ctxhub`;

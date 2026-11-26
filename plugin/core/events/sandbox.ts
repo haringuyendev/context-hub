@@ -7,7 +7,7 @@ import { onTool } from "./tool.ts";
 
 /** A third-party MCP output up to this size goes through; a bigger one is stored and replaced by a pointer of at most this size. */
 const POINTER_BYTES = 4096;
-const OWN_TOOLS = "mcp__plugin_medviet-context-hub_";
+const OWN_TOOLS = "mcp__plugin_context-hub_";
 const HEAD_LINES = 10;
 const ERROR_LINES = 3;
 const LINE_BYTES = 200;

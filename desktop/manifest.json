@@ -1,9 +1,9 @@
 {
   "manifest_version": "0.2",
-  "name": "medviet-context-hub",
-  "display_name": "MedViet Context Hub",
+  "name": "context-hub",
+  "display_name": "Context Hub",
   "version": "0.1.0",
-  "description": "Hỏi Context Hub của MedViet (dự án, đặc tả, luồng nghiệp vụ) ngay trong Claude Desktop, qua tool hub; nộp tài liệu bằng hub_submit_document.",
+  "description": "Hỏi Context Hub (dự án, đặc tả, luồng nghiệp vụ của mọi repo) ngay trong Claude Desktop, qua tool hub; nộp tài liệu bằng hub_submit_document.",
   "author": { "name": "MedViet" },
   "server": {
     "type": "node",

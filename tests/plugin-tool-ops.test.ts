@@ -138,14 +138,14 @@ describe("hub_doctor", () => {
     expect(none).toMatch(/LỖI hook hub.*enabledPlugins/);
     expect(none).toMatch(/LỖI 5 tool.*permissions\.allow/);
     expect(none).not.toContain("context-mode");
-    settings(home, { enabledPlugins: { "medviet-context-hub@context-hub": true }, permissions: { allow: DOCTOR_ALLOW.slice(0, 4) } });
+    settings(home, { enabledPlugins: { "context-hub@context-hub": true }, permissions: { allow: DOCTOR_ALLOW.slice(0, 4) } });
     const part = text(await call(startBridge(url()), "hub_doctor", {}));
     expect(part).toContain("ĐẠT hook hub");
     expect(part).toMatch(/LỖI 5 tool.*hub_index/);
   });
 
   test("allow list may come from the project settings; direct call takes a home param", async () => {
-    settings(home, { enabledPlugins: { "medviet-context-hub@context-hub": true } });
+    settings(home, { enabledPlugins: { "context-hub@context-hub": true } });
     settings(work, { permissions: { allow: DOCTOR_ALLOW } });
     const t = text(await call(startBridge(url()), "hub_doctor", {}));
     expect(t).toContain("ĐẠT 5 tool");
