@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { allowRunTool, FIND_TOOL, EXEC_TOOL, LEGACY_PREALLOWED_TOOLS, PREALLOWED_TOOLS } from "../src/allow-run-tool";
+import { allowRunTool, claudeSettingsPath, FIND_TOOL, EXEC_TOOL, LEGACY_PREALLOWED_TOOLS, PREALLOWED_TOOLS } from "../src/allow-run-tool";
 import { initLocal } from "../src/local";
 import { LOCAL_TOOLS } from "../plugin/core/local-tools";
 import * as policy from "../plugin/core/sandbox-policy";
@@ -121,6 +121,39 @@ describe("allowRunTool", () => {
     writeFileSync(p, "{}");
     allowRunTool(p);
     expect(existsSync(p + ".tmp-ctxhub")).toBe(false);
+  });
+});
+
+describe("claudeSettingsPath", () => {
+  test("CLAUDE_SETTINGS_PATH wins, then CLAUDE_CONFIG_DIR, then ~/.claude", () => {
+    expect(claudeSettingsPath({ CLAUDE_SETTINGS_PATH: "/a/s.json", CLAUDE_CONFIG_DIR: "/b" }, "/home/u")).toBe("/a/s.json");
+    expect(claudeSettingsPath({ CLAUDE_CONFIG_DIR: "/b" }, "/home/u")).toBe(join("/b", "settings.json"));
+    expect(claudeSettingsPath({}, "/home/u")).toBe(join("/home/u", ".claude", "settings.json"));
+  });
+});
+
+describe("admin init run twice", () => {
+  const ADMIN = join(import.meta.dir, "..", "src", "admin.ts");
+  const runInit = (env: Record<string, string>) => {
+    const p = Bun.spawnSync(["bun", ADMIN, "init", "--port", "7931"], { env: { ...process.env, ...env, CLAUDE_SETTINGS_PATH: "" }, stdout: "pipe", stderr: "pipe" });
+    return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() };
+  };
+
+  test("a second init keeps the hub and token and still renames the old-name allow rules in CLAUDE_CONFIG_DIR", () => {
+    const root = join(dir, "twice");
+    const claudeDir = join(root, "claude");
+    mkdirSync(claudeDir, { recursive: true });
+    const env = { CTXHUB_DATA: join(root, "data"), CTXHUB_CONFIG_DIR: join(root, "cfg"), CLAUDE_CONFIG_DIR: claudeDir };
+    const first = runInit(env);
+    expect(first.code).toBe(0);
+    const token = readFileSync(join(root, "cfg", "token"), "utf8");
+    const settings = join(claudeDir, "settings.json");
+    writeFileSync(settings, JSON.stringify({ permissions: { allow: [...LEGACY_PREALLOWED_TOOLS] } }));
+    const second = runInit(env);
+    expect(second.code).toBe(0);
+    expect(second.out).toContain("đã khởi tạo (đã có user)");
+    expect(readFileSync(join(root, "cfg", "token"), "utf8")).toBe(token);
+    expect(readJson(settings).permissions.allow).toEqual([...PREALLOWED_TOOLS]);
   });
 });
 

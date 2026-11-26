@@ -24,6 +24,7 @@ links: {}
 - [x] Bỏ luật allow tên cũ trong allowRunTool, thêm test
 - [x] Đổi khẳng định tên trong test
 - [x] bunx tsc --noEmit, bun test
+- [x] init đọc CLAUDE_CONFIG_DIR và chạy lại được khi hub đã khởi tạo
 
 ## Log
 ### 2026-11-26 — Hai + Claude
@@ -34,3 +35,6 @@ links: {}
 - Viết review.md (tự review, 2 Nit); chờ Hai xác nhận 0.6.0.
 - Hai xác nhận lên 0.6.0; review.md cập nhật Verdict.
 - approvals.spec và approvals.plan: change gọn, Design và Plan nằm trong progress.md, Hai bảo làm ngay khi duyệt intent.
+- init: `claudeSettingsPath` (CLAUDE_SETTINGS_PATH → $CLAUDE_CONFIG_DIR/settings.json → ~/.claude/settings.json); chạy lại khi hub đã khởi tạo thì giữ hub, token và chỉ cập nhật quyền (`AlreadyInitialized`). Thêm 2 test; cập nhật AGENTS.md, docs/local-run.md.
+- Kiểm tra: tsc đạt; `bun test` 1499/1502, 3 ca đỏ do máy bận (2 latency, 1 CLI subprocess vượt 5 s); chạy riêng tests/server-submissions.test.ts 6/6 đạt.
+- Còn: hook plugin (bash-rules, sandbox-config, hub_doctor) vẫn chỉ đọc ~/.claude/settings.json, chưa theo CLAUDE_CONFIG_DIR.

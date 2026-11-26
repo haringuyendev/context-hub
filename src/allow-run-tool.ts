@@ -1,7 +1,8 @@
 // Pre-approves five read-style plugin tools (never hub_exec, hub_batch, hub_fetch, hub_purge) in Claude Code settings. Redeclared here because src/ cannot import plugin/;
 // tests/server-admin-init.test.ts asserts the two names equal plugin/core/sandbox-policy.ts.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 
 export const EXEC_TOOL = "mcp__plugin_context-hub_context-hub__hub_exec";
 const PREFIX = "mcp__plugin_context-hub_context-hub__";
@@ -11,6 +12,13 @@ const PREALLOWED_NAMES = ["hub_find_output", "hub_resume", "hub_stats", "hub_doc
 export const PREALLOWED_TOOLS: readonly string[] = PREALLOWED_NAMES.map((n) => PREFIX + n);
 /** The same five as an init before 0.6.0 added them, under the plugin's old name medviet-context-hub; init removes exactly these. */
 export const LEGACY_PREALLOWED_TOOLS: readonly string[] = PREALLOWED_NAMES.map((n) => "mcp__plugin_medviet-context-hub_context-hub__" + n);
+
+/** The Claude Code user settings file init edits: CLAUDE_SETTINGS_PATH, else settings.json in CLAUDE_CONFIG_DIR (the folder Claude Code itself uses when set), else ~/.claude/settings.json. */
+export function claudeSettingsPath(env: Record<string, string | undefined> = process.env, home: string = homedir()): string {
+  if (env.CLAUDE_SETTINGS_PATH) return env.CLAUDE_SETTINGS_PATH;
+  if (env.CLAUDE_CONFIG_DIR) return join(env.CLAUDE_CONFIG_DIR, "settings.json");
+  return join(home, ".claude", "settings.json");
+}
 
 /** Returns "skipped" (with a warning) when the file exists but is not JSON or has a `permissions`/`allow` of the wrong type: it is left as is. Adds PREALLOWED_TOOLS only to `permissions.allow` and drops LEGACY_PREALLOWED_TOOLS from it. Backs the old file up once; never rewrites a file it cannot parse. */
 export function allowRunTool(settingsPath: string): "added" | "present" | "skipped" {

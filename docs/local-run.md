@@ -309,7 +309,7 @@ Thay cho `setup` từng repo (mục d) khi hub chạy ngay trên máy. Quy ướ
 # 1. Cài lần đầu
 cd <ctxhub> && bun install
 bun src/admin.ts init --owner hai --port 7777     # db + admin + config.json + token (0600, không in ra màn hình)
-#   cũng cho phép sẵn 5 tool (hub_find_output, hub_resume, hub_stats, hub_doctor, hub_index; hub_exec, hub_batch, hub_fetch, hub_purge vẫn hỏi xác nhận như ctx_execute của context-mode) trong ~/.claude/settings.json (CLAUDE_SETTINGS_PATH ghi đè; bản cũ: settings.json.bak-ctxhub)
+#   cũng cho phép sẵn 5 tool (hub_find_output, hub_resume, hub_stats, hub_doctor, hub_index; hub_exec, hub_batch, hub_fetch, hub_purge vẫn hỏi xác nhận như ctx_execute của context-mode) trong ~/.claude/settings.json (CLAUDE_SETTINGS_PATH ghi đè, rồi tới $CLAUDE_CONFIG_DIR/settings.json; bản cũ: settings.json.bak-ctxhub; chạy lại thì chỉ cập nhật quyền)
 HOST=127.0.0.1 PORT=7777 bun src/server.ts        # terminal khác, để chạy
 #   hub_fetch từ chối địa chỉ nội bộ. Muốn tải trang nội bộ: thêm "fetch_allow": ["gitlab.medviet.local"] vào ~/.config/ctxhub/config.json
 #   (tên host trần: không scheme, không cổng; mục có cổng hay scheme bị bỏ). Host đã cho phép thì được phép trên MỌI cổng;

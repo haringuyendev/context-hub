@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
-import { homedir, userInfo } from "node:os";
+import { userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { configDir, tokenFile } from "../engine/submit.ts";
 import { openDb } from "./db";
-import { allowRunTool } from "./allow-run-tool";
-import { backup, initLocal, restore } from "./local";
+import { allowRunTool, claudeSettingsPath } from "./allow-run-tool";
+import { AlreadyInitialized, backup, initLocal, restore } from "./local";
 import { listRepos } from "./repos";
 import { deleteSubmission } from "./submissions";
 import { createUser, revokeUser, type AuthUser, type Role } from "./auth";
@@ -58,10 +58,17 @@ async function runLocal(): Promise<void> {
   if (group === "init" && positionals.length === 1) {
     const owner = values.owner ?? userInfo().username;
     const port = portOption();
-    initLocal({ dataDir, owner, port, installDir });
-    console.log(`đã khởi tạo hub trong ${resolve(dataDir)}, admin ${owner}`);
-    console.log(`token của ${owner} ghi vào ${tokenFile()} (quyền 0600); cấu hình ở ${join(configDir(), "config.json")}`);
-    const settingsPath = process.env.CLAUDE_SETTINGS_PATH ?? join(homedir(), ".claude", "settings.json");
+    let fresh = true;
+    try {
+      initLocal({ dataDir, owner, port, installDir });
+      console.log(`đã khởi tạo hub trong ${resolve(dataDir)}, admin ${owner}`);
+      console.log(`token của ${owner} ghi vào ${tokenFile()} (quyền 0600); cấu hình ở ${join(configDir(), "config.json")}`);
+    } catch (e) {
+      if (!(e instanceof AlreadyInitialized)) throw e;
+      fresh = false; // a re-run still brings the tool permissions up to date (e.g. after the plugin was renamed)
+      console.log(`${e.message}: giữ nguyên hub và token, chỉ cập nhật quyền cho các tool hub`);
+    }
+    const settingsPath = claudeSettingsPath();
     const allowed = allowRunTool(settingsPath);
     console.log(
       allowed === "added" ? `đã cho phép 5 tool (hub_find_output, hub_resume, hub_stats, hub_doctor, hub_index) trong ${settingsPath} (bản cũ: ${settingsPath}.bak-ctxhub)`
@@ -69,7 +76,7 @@ async function runLocal(): Promise<void> {
         : `chưa cho phép 5 tool: ${settingsPath} không đọc được hoặc sai kiểu, đã giữ nguyên; tự thêm 5 tool này vào permissions.allow`,
     );
     console.log("hub_exec, hub_batch, hub_fetch, hub_purge không được cho phép sẵn: Claude Code sẽ hỏi xác nhận mỗi lần chạy, như các tool chạy lệnh khác");
-    console.log(`chạy server: HOST=127.0.0.1 PORT=${port ?? 7777} CTXHUB_DATA=${resolve(dataDir)} bun ${join(installDir, "src", "server.ts")}`);
+    if (fresh) console.log(`chạy server: HOST=127.0.0.1 PORT=${port ?? 7777} CTXHUB_DATA=${resolve(dataDir)} bun ${join(installDir, "src", "server.ts")}`);
   } else if (group === "backup" && positionals.length === 2) {
     await backup(dataDir, action!);
     console.log(`đã sao lưu ${resolve(dataDir)} vào ${resolve(action!)} (quyền 0600)`);

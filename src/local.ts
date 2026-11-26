@@ -30,13 +30,16 @@ function saveLocalAccess(opts: { dataDir: string; port?: number; installDir: str
   chmodSync(tokenFile(), 0o600);
 }
 
+/** initLocal on a data dir that already has a user: the hub and its token are left as they are. */
+export class AlreadyInitialized extends Error {}
+
 /** First-time setup of a hub that runs on this machine: db, an admin for the owner, `config.json` and `token`. */
 export function initLocal(opts: { dataDir: string; owner: string; port?: number; installDir: string }): { token: string } {
   const dataDir = resolve(opts.dataDir);
   const db = openDb(join(dataDir, DB_FILE));
   let token: string;
   try {
-    if (db.query("SELECT 1 FROM users LIMIT 1").get()) throw new Error(`hub trong ${dataDir} đã khởi tạo (đã có user)`);
+    if (db.query("SELECT 1 FROM users LIMIT 1").get()) throw new AlreadyInitialized(`hub trong ${dataDir} đã khởi tạo (đã có user)`);
     token = createUser(db, opts.owner, "admin").token;
   } finally {
     db.close();
