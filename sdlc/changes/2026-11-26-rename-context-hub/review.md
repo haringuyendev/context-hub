@@ -1,5 +1,5 @@
 # Review: Đổi tên plugin medviet-context-hub thành context-hub
-Range: d898b67..14d4661. Reviewer: Claude (tự review trong phiên làm, chưa chạy ai-native-sdlc:review). Ngày: 2026-11-26. Pass và mức độ theo REVIEW.md.
+Range: d898b67..a971b81 (14d4661 đổi tên; a971b81 sửa init theo CLAUDE_CONFIG_DIR, chạy lại được). Reviewer: Claude (tự review trong phiên làm, chưa chạy ai-native-sdlc:review). Ngày: 2026-11-26. Pass và mức độ theo REVIEW.md.
 
 ## Findings
 | # | Pass | Mức | File:line | Vấn đề và vì sao quan trọng | Status |

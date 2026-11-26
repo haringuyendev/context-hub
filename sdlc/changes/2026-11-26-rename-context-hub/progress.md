@@ -2,14 +2,15 @@
 change: 2026-11-26-rename-context-hub
 title: Đổi tên plugin medviet-context-hub thành context-hub
 owner: Hai
-stage: review
-next: Hai cài lại plugin theo tên mới (claude plugin uninstall medviet-context-hub@context-hub; claude plugin install context-hub@context-hub; bun src/admin.ts init) → ai-native-sdlc:review
+stage: done
+next: —
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-26 }
   spec: { by: Hai, at: 2026-11-26 }
   plan: { by: Hai, at: 2026-11-26 }
+  review: { by: Hai, at: 2026-11-26 }
 links: {}
 ---
 ## Design
@@ -38,3 +39,8 @@ links: {}
 - init: `claudeSettingsPath` (CLAUDE_SETTINGS_PATH → $CLAUDE_CONFIG_DIR/settings.json → ~/.claude/settings.json); chạy lại khi hub đã khởi tạo thì giữ hub, token và chỉ cập nhật quyền (`AlreadyInitialized`). Thêm 2 test; cập nhật AGENTS.md, docs/local-run.md.
 - Kiểm tra: tsc đạt; `bun test` 1499/1502, 3 ca đỏ do máy bận (2 latency, 1 CLI subprocess vượt 5 s); chạy riêng tests/server-submissions.test.ts 6/6 đạt.
 - Còn: hook plugin (bash-rules, sandbox-config, hub_doctor) vẫn chỉ đọc ~/.claude/settings.json, chưa theo CLAUDE_CONFIG_DIR.
+
+### 2026-11-26 — Hai + Claude (finish)
+- Hai chọn finish và push thẳng lên master (làm trực tiếp trên master, không có nhánh riêng). Trước khi push: `bun test` 1502/1502 đạt.
+- Rulings I made: tên `context-hub` (kebab-case); lên 0.6.0 (Hai xác nhận); init chỉ gỡ 5 luật allow tên cũ; init ưu tiên CLAUDE_SETTINGS_PATH rồi CLAUDE_CONFIG_DIR.
+- Deferred minors: hook plugin (bash-rules, sandbox-config, hub_doctor) chưa đọc settings trong CLAUDE_CONFIG_DIR; ~/.claude/settings.json còn dòng enabledPlugins tên cũ (máy của Hai).
