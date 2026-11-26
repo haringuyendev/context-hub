@@ -2,8 +2,8 @@
 change: 2026-11-16-context-hub-rust
 title: Context Hub bản Rust — phần core và plugin cho agent
 owner: Hai
-stage: build
-next: ai-native-sdlc:worktree → run
+stage: dropped
+next: —
 blocked_by:
 test_lock: false
 approvals:
@@ -39,3 +39,6 @@ Hai trả lời "native em nhé" cho câu hỏi duyệt plan + chọn cách th�
 - Phiên này không làm task nào của change này. Change 2026-11-26-rename-context-hub (đã xong, push `dd89ddd`) đổi tên plugin `medviet-context-hub` thành `context-hub` (0.6.0, tool `mcp__plugin_context-hub_context-hub__*`) và sửa `init` theo CLAUDE_CONFIG_DIR.
 - Ảnh hưởng: khi viết lại bằng Rust, dùng tên plugin và tiền tố tool mới.
 - Giữ nguyên `next` và checkbox của plan.
+
+### 2026-11-26 — Hai + Claude (dropped)
+Hai bỏ change này. Thay bằng 2026-11-26-context-hub-rust-port: viết lại Context Hub hiện tại bằng Rust (SQLite, giữ contract) thay cho sản phẩm mới theo spec v1.1. Chưa có code nào của change này.
