@@ -34,3 +34,8 @@ Viết plan.md bản nháp: 19 task theo 5 mốc (M0: 1–5, M1: 6–7, M2: 8–
 
 ### 2026-11-16 — Hai + Claude (plan accepted)
 Hai trả lời "native em nhé" cho câu hỏi duyệt plan + chọn cách thực thi; Claude hiểu đó là duyệt plan và chọn Native. Tiếp theo: worktree rồi run từ Task 1.
+
+### 2026-11-26 — Hai + Claude (ghi nhận từ change rename-context-hub)
+- Phiên này không làm task nào của change này. Change 2026-11-26-rename-context-hub (đã xong, push `dd89ddd`) đổi tên plugin `medviet-context-hub` thành `context-hub` (0.6.0, tool `mcp__plugin_context-hub_context-hub__*`) và sửa `init` theo CLAUDE_CONFIG_DIR.
+- Ảnh hưởng: khi viết lại bằng Rust, dùng tên plugin và tiền tố tool mới.
+- Giữ nguyên `next` và checkbox của plan.

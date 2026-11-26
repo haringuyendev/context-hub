@@ -585,3 +585,8 @@ Mục "dropped" ngày 2026-11-16 trên master (thay bằng change context-hub-ru
 - Commit: `95101fe` (`feat(antigravity): enable PreToolUse sandbox deny to hub_exec`).
 - Kiểm tra: `bunx tsc --noEmit` đạt; `tests/antigravity-adapter.test.ts` 30/30 đạt; `tests/plugin-sandbox-policy.test.ts` 10/10 đạt; `tests/plugin-sandbox-hook.test.ts` 16/17 đạt (1 ca `a deny and a replace report their sizes, never text` trượt do race `FLUSH_MS = 20` ms).
 - Còn dở / Rủi ro: giữ nguyên `next` của change; phiên Antigravity mới cần khởi động lại để nạp `hooks.json` mới.
+
+### 2026-11-26 — Hai + Claude (ghi nhận từ change rename-context-hub)
+- Phiên này không làm task nào của change này. Change 2026-11-26-rename-context-hub (đã xong, push `dd89ddd`) đổi tên plugin `medviet-context-hub` thành `context-hub` (0.6.0, tool `mcp__plugin_context-hub_context-hub__*`) và sửa `init` theo CLAUDE_CONFIG_DIR.
+- Ảnh hưởng: các bước còn dở (Task 15, cài gói Codex/Antigravity vào cấu hình thật) phải dùng tên plugin và tên tool mới.
+- Giữ nguyên `next` và checkbox của plan.
