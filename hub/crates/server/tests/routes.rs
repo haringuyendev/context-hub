@@ -1,5 +1,5 @@
 //! The HTTP halves that the earlier ports left for the routes: tests/server-fast-search-ingest.test.ts ("POST /api/submit-discovery refuses BA and ingests
-//! Graphify graph.json"), server-hint.test.ts ("GET /api/hint", "GET /api/hint kind=file and kind=error"), server-handoff.test.ts (the statuses of GET /api/handoff,
+//! Graphify graph.json", "hub_submit kind discovery-graph logs payload byte size only and rejects secrets" over /mcp), server-hint.test.ts ("GET /api/hint", "GET /api/hint kind=file and kind=error"), server-handoff.test.ts (the statuses of GET /api/handoff,
 //! max_bytes, self=1, no secret in the packet), server-sessions.test.ts (POST /api/session/records and GET /api/session/<id>: stored, masked, twice, ba, bad
 //! records) and server-read-caps.test.ts ("a small state is byte-for-byte what GET /api/state returns"). The masking and timing cases of server-sessions run on
 //! the store in tests/sessions.rs; here are the ones that need the routes.
@@ -19,6 +19,26 @@ fn pair(status: u16, body: Value) -> (u16, Value) {
 }
 
 // ---- POST /api/submit-discovery ----
+
+// tests/server-fast-search-ingest.test.ts, "hub_submit kind discovery-graph logs payload byte size only and rejects secrets": the MCP half, sent over /mcp.
+#[tokio::test]
+async fn hub_submit_kind_discovery_graph_logs_payload_byte_size_only_and_rejects_secrets() {
+    let h = Http::new();
+    let payload = json!({ "nodes": [{ "id": "go:main", "label": "StartServer", "source_file": "cmd/main.go", "source_location": "L12" }], "links": [] }).to_string();
+    let r = h.mcp_tool(&h.dev, "hub_submit", json!({ "kind": "discovery-graph", "project": "his", "repo": "go-gw", "commit": "g1", "discovery_graph_json": payload })).await;
+    assert!(!r.is_error, "{}", r.text);
+    assert_eq!((r.data["status"].as_str(), r.data["producer"].as_str(), r.data["nodes"].as_i64()), (Some("created"), Some("graphify-v1"), Some(1)));
+
+    let logged: String = h.store.read(|c| Ok(c.query_row("SELECT args_json FROM tool_log WHERE tool = 'hub_submit' ORDER BY id DESC LIMIT 1", [], |r| r.get(0))?)).unwrap();
+    assert!(!logged.contains("StartServer"), "{logged}");
+    assert_eq!(serde_json::from_str::<Value>(&logged).unwrap()["discovery_graph_json"], json!({ "bytes": payload.len() }));
+
+    let secret = format!("AKIA{}", "1234567890ABCDEF");
+    let bad_graph = json!({ "nodes": [{ "id": "x", "label": secret }], "links": [] }).to_string();
+    let bad = h.mcp_tool(&h.dev, "hub_submit", json!({ "kind": "discovery-graph", "project": "his", "repo": "go-gw", "discovery_graph_json": bad_graph })).await;
+    assert!(bad.is_error);
+    assert_eq!((bad.data["error"].as_i64(), bad.data["reason"].as_str()), (Some(422), Some("secret_found")));
+}
 
 #[tokio::test]
 async fn post_api_submit_discovery_refuses_ba_and_ingests_graphify_graph_json_for_a_polyglot_repo() {

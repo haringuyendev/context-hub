@@ -1,6 +1,5 @@
-//! Port of tests/server-memory-http.test.ts. Not here (the /mcp endpoint, Task 17): "tools/list has 15 tools, including hub_state, hub_file, hub_note,
-//! hub, fast_search" and "instructions mention hub_state, hub_file and hub_note". The "memory MCP tools" cases that send `tools/call` run the tool
-//! through `Http::tool_as` (call_tool); Task 17 sends them over /mcp.
+//! Port of tests/server-memory-http.test.ts. The "memory MCP tools" cases that send `tools/call` run the tool through `Http::tool_as` (call_tool);
+//! "tools/list has 15 tools" and "instructions mention hub_state, hub_file and hub_note" go through /mcp.
 mod common;
 
 use common::{gz_json, Http};
@@ -147,6 +146,28 @@ async fn empty_results_map_to_404_with_the_reason_missing_fields_to_422() {
     assert_eq!(h.get("/api/state?project=p", t).await.pair(), pair(422, json!({ "error": 422, "reason": "missing_field:repo" })));
     let rm = h.post("/api/recall", t, &json!({ "project": "p", "repo": "r1" })).await;
     assert_eq!(rm.json(), json!({ "error": 422, "reason": "missing_field:prompt" }));
+}
+
+#[tokio::test]
+async fn tools_list_has_15_tools_including_hub_state_hub_file_hub_note_hub_fast_search() {
+    let h = hub();
+    let tools = h.mcp_tools(&h.dev).await;
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names.len(), 15);
+    for n in ["hub_state", "hub_file", "hub_note", "hub", "fast_search"] {
+        assert!(names.contains(&n), "{n}");
+    }
+    let symbol = tools.iter().find(|t| t["name"] == "hub_symbol").unwrap();
+    assert!(symbol["description"].as_str().unwrap().contains("notes"));
+}
+
+#[tokio::test]
+async fn instructions_mention_hub_state_hub_file_and_hub_note() {
+    let h = hub();
+    let init = h.mcp_result(&h.dev, "initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } })).await;
+    for n in ["hub_state", "hub_file", "hub_note"] {
+        assert!(init["instructions"].as_str().unwrap().contains(n), "{n}");
+    }
 }
 
 #[tokio::test]

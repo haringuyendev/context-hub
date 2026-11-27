@@ -1,7 +1,6 @@
-//! Port of tests/server-hub-tool.test.ts. Not here (they need the /mcp endpoint, Task 17): the tools/list cases of "every more.tool returned
-//! by hub is a registered tool" (the tool names are checked against TOOL_NAMES), "the description holds the trigger sentence" (the
-//! description inside tools/list), "tools/list has the 13 old tools plus hub and fast_search" (TOOL_NAMES), "hub carries readOnlyHint true" and
-//! "the hints cut from tool descriptions live in field descriptions" (input schemas, annotations).
+//! Port of tests/server-hub-tool.test.ts. The tools/list cases ("every more.tool returned by hub is a registered tool", "the description holds the
+//! trigger sentence", "tools/list has the 13 old tools plus hub and fast_search", "hub carries readOnlyHint true", "the hints cut from tool
+//! descriptions live in field descriptions") read the tool table that /mcp serves (`TOOLS`, checked against the Bun answer in mcp_transport.rs).
 mod common;
 
 use common::{bytes, index_as, mini_his, Hub};
@@ -312,6 +311,34 @@ fn the_description_holds_the_trigger_sentence() {
     assert!(HUB_DESCRIPTION.contains("mode feature"));
     assert!(HUB_DESCRIPTION.contains("mode overview"));
     assert!(HUB_DESCRIPTION.find("mode feature").unwrap() < HUB_DESCRIPTION.find("find (q)").unwrap());
+}
+
+fn listed(name: &str) -> Value {
+    ctxhub_server::mcp::tools::tool(name).unwrap_or_else(|| panic!("{name}")).listed()
+}
+
+#[test]
+fn the_tools_list_description_of_hub_holds_the_trigger_sentence_and_hub_carries_read_only_hint_true() {
+    let trigger = "Gọi trước lần sửa đầu tiên, trước khi lập kế hoạch, trước khi nói X không tồn tại, trước khi gỡ lại một lỗi cũ. Không gọi cho câu hỏi lập trình chung.";
+    let tool = listed("hub");
+    let d = tool["description"].as_str().unwrap();
+    assert!(d.contains(trigger) && d.contains("more") && !d.contains("Chỉ mode note ghi"));
+    assert!(d.contains("mode feature") && d.contains("mode overview"));
+    assert!(d.find("mode feature").unwrap() < d.find("find (q)").unwrap());
+    assert!(ctxhub_server::mcp::instructions::INSTRUCTIONS.contains("mode feature"));
+    assert!(ctxhub_server::mcp::instructions::INSTRUCTIONS.contains("mode overview"));
+    assert_eq!(tool["annotations"]["readOnlyHint"], true);
+    assert_eq!(tool["annotations"]["openWorldHint"], false);
+}
+
+#[test]
+fn the_hints_cut_from_tool_descriptions_live_in_field_descriptions() {
+    let props = |n: &str| listed(n)["inputSchema"].to_string();
+    for needle in ["from_candidate", "ứng viên", "key_exists", "convention"] {
+        assert!(props("hub_submit").contains(needle), "{needle}");
+    }
+    assert!(props("hub_search").contains("tối đa 20"));
+    assert!(props("hub_get").contains("đọc từ dòng"));
 }
 
 #[test]

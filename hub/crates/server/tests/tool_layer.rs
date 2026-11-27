@@ -1,7 +1,7 @@
 //! Tool-layer cases the store tests left for this task (their "Task 15" notes): tests/server-ref.test.ts (hub_get refusals, the status of a
 //! knowledge hit), server-knowledge.test.ts (hub_submit kind knowledge, the logs of hub_note and hub_submit), server-candidates.test.ts
 //! (from_candidate, "tránh:" in hub_file) and server-usage.test.ts (usage rows of real tool calls). The HTTP halves (GET /api/handoff,
-//! /api/session, the statuses of the routes) are Task 16; the tools/list count and annotations are Task 17.
+//! /api/session, the statuses of the routes) are Task 16; the tools/list count is checked here through the tool table and over /mcp in mcp_transport.rs.
 mod common;
 
 use common::{synthetic_hub, Hub, HubOptions};
@@ -102,7 +102,8 @@ fn hub_submit_with_kind_knowledge_stores_an_item_and_the_tool_list_has_15_tools(
     let (kind, agent): (String, String) =
         h.store.read(|c| Ok(c.query_row("SELECT kind, agent FROM knowledge WHERE key = 'dat-ten-service'", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap();
     assert_eq!((kind.as_str(), agent.as_str()), ("convention", "codex"));
-    assert_eq!(TOOL_NAMES.len(), 15); // the tools/list of the endpoint itself is Task 17
+    assert_eq!(TOOL_NAMES.len(), 15);
+    assert_eq!(ctxhub_server::mcp::tools::TOOLS.len(), 15);
 
     let bad = h.call("hub_submit", json!({ "kind": "knowledge", "project": "his", "knowledge": { "kind": "fact", "title": "", "body": "x" } }));
     assert!(bad.is_error);

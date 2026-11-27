@@ -1,5 +1,5 @@
-//! Port of tests/server-fast-search.test.ts. The part of the first case that reads tools/list (readOnlyHint annotations) and INSTRUCTIONS
-//! (< 1280 bytes) needs the /mcp endpoint: Task 17.
+//! Port of tests/server-fast-search.test.ts. The part of the first case that reads tools/list (readOnlyHint annotations) reads the tool table that /mcp
+//! serves (`mcp::tools`, checked against the Bun answer in mcp_transport.rs).
 mod common;
 
 use common::{copy_dir, fixtures, index_dir, Hub};
@@ -69,6 +69,11 @@ fn ids(v: &Value) -> Vec<String> {
 #[test]
 fn fast_search_redacts_query_in_tool_log_and_records_usage_mode() {
     let hub = create_fast_search_hub(false);
+    assert!(ctxhub_server::mcp::instructions::INSTRUCTIONS.len() < 1280);
+    assert!(ctxhub_server::mcp::instructions::INSTRUCTIONS.contains("fast_search"));
+    let listed = ctxhub_server::mcp::tools::tool("fast_search").unwrap().listed();
+    assert_eq!(listed["annotations"], json!({ "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false }));
+
     let r = hub.call("fast_search", json!({ "query": "what calls CUPrescription" }));
     assert!(!r.is_error, "{}", r.text);
     assert!(r.text.len() <= FAST_SEARCH_BYTES);

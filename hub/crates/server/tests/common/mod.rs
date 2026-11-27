@@ -429,7 +429,36 @@ impl Http {
         self.store.write(|c| Ok(c.execute_batch(sql)?)).unwrap();
     }
 
-    /// Runs a tool of the hub as a user, as the `tools/call` of /mcp does (the endpoint itself is Task 17).
+    /// One JSON-RPC request to /mcp, as a client of Streamable HTTP sends it.
+    pub async fn mcp(&self, token: Option<&str>, method: &str, params: Value) -> Resp {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let headers = [("content-type", "application/json".to_string()), ("accept", "application/json, text/event-stream".to_string())];
+        self.request("POST", "/mcp", token, &headers, serde_json::to_vec(&body).unwrap()).await
+    }
+
+    /// The `result` of a JSON-RPC request to /mcp that was answered 200.
+    pub async fn mcp_result(&self, token: &str, method: &str, params: Value) -> Value {
+        let res = self.mcp(Some(token), method, params).await;
+        assert_eq!(res.status, 200, "{}", res.text());
+        let mut body = res.json();
+        assert!(body.get("error").is_none(), "{body}");
+        body["result"].take()
+    }
+
+    /// The `tools/list` of /mcp.
+    pub async fn mcp_tools(&self, token: &str) -> Vec<Value> {
+        self.mcp_result(token, "tools/list", json!({})).await["tools"].as_array().unwrap().clone()
+    }
+
+    /// A `tools/call` over /mcp: the answer as [Out], the text of the first content parsed as JSON when it is.
+    pub async fn mcp_tool(&self, token: &str, name: &str, args: Value) -> Out {
+        let result = self.mcp_result(token, "tools/call", json!({ "name": name, "arguments": args })).await;
+        let text = result["content"][0]["text"].as_str().unwrap().to_string();
+        let data = serde_json::from_str(&text).unwrap_or(Value::Null);
+        Out { is_error: result["isError"].as_bool().unwrap_or(false), text, data }
+    }
+
+    /// Runs a tool of the hub as a user without the transport (what `tools/call` of /mcp runs).
     pub fn tool_as(&self, user: &User, name: &str, args: Value) -> Out {
         let r = call_tool(&self.store, self.dir.path(), user, name, &args);
         let data = serde_json::from_str(&r.text).unwrap_or(Value::Null);

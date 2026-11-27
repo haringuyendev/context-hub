@@ -2,6 +2,7 @@
 use crate::api;
 use crate::auth_mw::authenticate;
 use crate::format_route;
+use crate::mcp;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::middleware::from_fn_with_state;
@@ -49,13 +50,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/session/{id}", get(api::session))
         // Unknown /api paths still need a token first, as in Hono.
         .route("/api/{*rest}", any(not_found))
-        // The /mcp endpoint is Task 17; until then it answers 404 behind the same auth layer.
-        .route("/mcp", any(not_found))
         .method_not_allowed_fallback(not_found)
         // The routes size their own bodies (rate.rs); axum's 2 MB default would answer its own 413.
         .layer(DefaultBodyLimit::disable())
         .layer(from_fn_with_state(state.clone(), authenticate));
-    Router::new().route("/health", get(health)).merge(api).fallback(not_found).with_state(state)
+    Router::new().route("/health", get(health)).merge(api).fallback(not_found).with_state(state.clone()).merge(mcp::service(state))
 }
 
 /// Retention also runs while nobody sends or reads anything.

@@ -1,7 +1,7 @@
 //! Port of tests/data-format.test.ts: docs/data-format.md against `ctxhub_core::format::fields()` and the validators, GET /api/format, and the shapes the hub
-//! returns. Not here: "one format for every agent" (it starts the plugin hook harness: Task 27) and, in "document", the removal of `content` (the /mcp input schema refuses it, Task 17; call_tool reads a missing content as empty). The
+//! returns. Not here: "one format for every agent" (it starts the plugin hook harness: Task 27) and, in "document", the removal of `content`, which only the input schema of /mcp refuses (`document_without_content_is_refused_by_the_mcp_input_schema`; call_tool reads a missing content as empty). The
 //! `repo` kind goes through POST /api/repos, because `RepoConfig` is typed; the route reads a missing `exclude` as [] as Bun's route does, so the
-//! removal of `exclude` is checked with a value of the wrong type instead. The tools/call cases run through `call_tool` (Task 17 sends them over /mcp).
+//! removal of `exclude` is checked with a value of the wrong type instead. The tools/call cases run through `call_tool`; the ones that need the input schema and the tools/list go over /mcp.
 mod common;
 
 use common::{gz_json, mini_his_v1_v2, Http};
@@ -256,6 +256,36 @@ fn document_required_fields_accepted_each_one_removed_is_rejected_optional_field
     }
     for r in rows.iter().filter(|r| !r.required) {
         assert!(tool_ok(&h, "hub_submit_document", with(&base, r.name, val(&sample, r.name))), "{}", r.name);
+    }
+}
+
+#[tokio::test]
+async fn document_without_content_is_refused_by_the_mcp_input_schema() {
+    let h = hub_db(true);
+    let sample = json!({ "project": "his", "filename": "spec.md", "content": "# Đặc tả\n\nNội dung.", "encoding": "text", "note": "ghi chú" });
+    let rows = field_rows("document");
+    let base = pick(&sample, &rows, true);
+    assert!(!h.mcp_tool(&h.dev, "hub_submit_document", Value::Object(base.clone())).await.is_error);
+    for r in rows.iter().filter(|r| r.required) {
+        assert!(h.mcp_tool(&h.dev, "hub_submit_document", without(&base, r.name)).await.is_error, "{}", r.name);
+    }
+}
+
+#[tokio::test]
+async fn the_input_schemas_of_hub_submit_document_and_hub_submit_name_the_fields_of_the_format() {
+    let h = hub_db(true);
+    let tools = h.mcp_tools(&h.dev).await;
+    let props = |name: &str| -> Vec<String> {
+        let t = tools.iter().find(|t| t["name"] == name).unwrap();
+        let mut p: Vec<String> = t["inputSchema"]["properties"].as_object().unwrap().keys().cloned().collect();
+        p.sort();
+        p
+    };
+    let mut document: Vec<String> = ["project", "filename", "content", "encoding", "note"].iter().map(|s| s.to_string()).collect();
+    document.sort();
+    assert_eq!(props("hub_submit_document"), document);
+    for n in ["project", "repo", "branch", "commit", "text"] {
+        assert!(props("hub_submit").iter().any(|p| p == n), "{n}");
     }
 }
 

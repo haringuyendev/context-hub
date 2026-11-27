@@ -1,6 +1,6 @@
-//! Port of tests/server-read-caps.test.ts. Not here: "a small state is byte-for-byte what GET /api/state returns" (the HTTP route, Task 16) and, in
-//! "every read tool is still marked read-only", the tools/list annotations (the /mcp endpoint, Task 17): the tool names and the set of
-//! writing tools are checked against TOOL_NAMES and WRITING_TOOLS. The large hubs are shared by the tests that read them, one at a time.
+//! Port of tests/server-read-caps.test.ts. Not here: "a small state is byte-for-byte what GET /api/state returns" (the HTTP route, Task 16). In
+//! "every read tool is still marked read-only" the annotations are read from the tool table that /mcp serves (`mcp::tools`, checked against the Bun
+//! answer in mcp_transport.rs). The large hubs are shared by the tests that read them, one at a time.
 mod common;
 
 use common::{bytes, pages_of, synthetic_graph, synthetic_hub, Hub, HubOptions, SessionOptions};
@@ -493,6 +493,11 @@ fn every_read_tool_is_still_a_known_tool_the_writing_ones_are_the_three_that_wri
     assert_eq!(WRITING_TOOLS, ["hub_note", "hub_submit", "hub_submit_document"]);
     for name in WRITING_TOOLS {
         assert!(OLD_TOOLS.contains(&name));
+    }
+    for name in OLD_TOOLS {
+        let listed = ctxhub_server::mcp::tools::tool(name).unwrap().listed();
+        assert_eq!((name, listed["annotations"]["readOnlyHint"].as_bool()), (name, Some(!WRITING_TOOLS.contains(&name))));
+        assert_eq!(listed["annotations"]["openWorldHint"], false, "{name}");
     }
 }
 

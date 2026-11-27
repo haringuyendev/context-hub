@@ -1,7 +1,6 @@
-//! Port of tests/server-http.test.ts. The cases that need the /mcp endpoint itself are Task 17: "initialize: instructions carry the product rules
-//! and the caller's role", "tools/list has the old hub tools plus hub and fast_search", "/mcp: a body over the ba limit". The cases that send
-//! `tools/call` run the tool through `Http::tool_as` (call_tool) here; Task 17 sends them over /mcp. The three "/mcp ... → 401" cases run
-//! against the placeholder /mcp route, which already sits behind the auth layer.
+//! Port of tests/server-http.test.ts. The cases that send `tools/call` run the tool through `Http::tool_as` (call_tool); the transport itself is
+//! covered by the cases "initialize: instructions carry the product rules and the caller's role", "tools/list has the old hub tools plus hub and
+//! fast_search" and "/mcp: a body over the ba limit" here, and by mcp_transport.rs.
 mod common;
 
 use common::{gz, mini_his_v1_v2, Http, Part};
@@ -48,6 +47,58 @@ async fn mcp_with_an_unknown_or_revoked_token_401() {
     for token in [format!("ch_{}", "x".repeat(32)), h.gone.clone()] {
         let res = h.post("/mcp", Some(&token), &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} })).await;
         assert_eq!(res.pair(), unauthorized());
+    }
+}
+
+#[tokio::test]
+async fn mcp_a_body_over_the_ba_limit_413_for_ba_accepted_for_dev() {
+    let h = Http::new();
+    let ba_limit = (10usize * 1024 * 1024 * 4).div_ceil(3) + 1024 * 1024;
+    assert_eq!(ctxhub_server::rate::mcp_max_bytes(ctxhub_store::auth::Role::Ba), ba_limit);
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }).to_string();
+    let sized = |token: String| {
+        let (h, list) = (&h, list.clone());
+        async move {
+            let headers = [("content-type", "application/json".to_string()), ("content-length", (ba_limit + 1).to_string()), ("accept", "application/json, text/event-stream".to_string())];
+            h.request("POST", "/mcp", Some(&token), &headers, list.into_bytes()).await
+        }
+    };
+    assert_eq!(sized(h.ba.clone()).await.pair(), (413, json!({ "error": 413, "reason": "too_large" })));
+    assert_eq!(sized(h.dev.clone()).await.status, 200);
+}
+
+#[tokio::test]
+async fn initialize_instructions_carry_the_product_rules_and_the_callers_role() {
+    use ctxhub_server::mcp::instructions::INSTRUCTIONS;
+    let h = Http::new();
+    assert_eq!(INSTRUCTIONS.split('\n').count(), 11);
+    for (role, token) in [("ba", &h.ba), ("dev", &h.dev)] {
+        let init = h.mcp_result(token, "initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } })).await;
+        let instructions = init["instructions"].as_str().unwrap();
+        assert_eq!(instructions, format!("{INSTRUCTIONS}\nNgười đang hỏi có vai: {role}."));
+        for phrase in ["hub chưa có thông tin này", "Gợi ý task cho dev", "resolution: by-name", "có thể", "hub_features"] {
+            assert!(instructions.contains(phrase), "{role}: {phrase}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn tools_list_has_the_old_hub_tools_plus_hub_and_fast_search() {
+    use ctxhub_server::mcp::tool_calls::TOOL_NAMES;
+    let h = Http::new();
+    let tools = h.mcp_tools(&h.ba).await;
+    let mut names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    names.sort();
+    let mut want = TOOL_NAMES.to_vec();
+    want.sort();
+    assert_eq!(names, want);
+    let symbol = tools.iter().find(|t| t["name"] == "hub_symbol").unwrap();
+    assert!(symbol["description"].as_str().unwrap().contains("ambiguous"));
+    assert!(symbol["description"].as_str().unwrap().contains("candidates"));
+    let reads: Vec<&Value> = tools.iter().filter(|t| !t["name"].as_str().unwrap().starts_with("hub_submit") && t["name"] != "hub_note" && t["name"] != "hub").collect();
+    assert_eq!(reads.len(), 11);
+    for t in reads {
+        assert!(t["description"].as_str().unwrap().contains("hub chưa có thông tin này"), "{}", t["name"]);
     }
 }
 

@@ -2,7 +2,9 @@
 //! these byte limits; a body over its limit is answered 413 `too_large`.
 use crate::api::{http, ApiError};
 use axum::body::{to_bytes, Body, Bytes};
+use crate::mcp::tool_calls::DOCUMENT_MAX_BYTES;
 use axum::http::{header::CONTENT_LENGTH, HeaderMap};
+use ctxhub_store::auth::Role;
 
 /// The JSON write and recall routes.
 pub const API_JSON_MAX_BYTES: usize = 256 * 1024;
@@ -10,6 +12,13 @@ pub const API_JSON_MAX_BYTES: usize = 256 * 1024;
 pub const SESSION_RECORDS_MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const DISCOVERY_MAX_BYTES: usize = 16 * 1024 * 1024;
 pub const SUBMIT_MAX_BYTES: usize = 50 * 1024 * 1024;
+
+/// The largest /mcp body of a role (src/server.ts `mcpMaxBody`): a JSON-RPC message holding a base64 payload plus 1 MB for the rest of it. A ba
+/// only submits documents (10 MB), a dev or an admin also code indexes (50 MB).
+pub fn mcp_max_bytes(role: Role) -> usize {
+    let payload = if role == Role::Ba { DOCUMENT_MAX_BYTES } else { SUBMIT_MAX_BYTES };
+    (payload * 4).div_ceil(3) + 1024 * 1024
+}
 
 fn too_large() -> ApiError {
     http(413, "too_large")
