@@ -70,15 +70,21 @@ impl Store {
 
 /// A file made before the kind-scoped search tables existed: fills them from the all-kinds tables.
 fn backfill_kind_tables(c: &Connection) -> Result<()> {
-    c.execute_batch(
-        "INSERT INTO symbol_fts(rowid, name, qualified, text) SELECT f.rowid, f.name, f.qualified, f.text FROM node_fts f JOIN node n ON n.id = f.rowid
+    // One transaction: an interrupted open leaves the tables empty (and the next open backfills again), never half filled.
+    let done = c.execute_batch(
+        "BEGIN IMMEDIATE;
+         INSERT INTO symbol_fts(rowid, name, qualified, text) SELECT f.rowid, f.name, f.qualified, f.text FROM node_fts f JOIN node n ON n.id = f.rowid
            WHERE n.kind = 'symbol' AND substr(n.key, 1, 10) <> 'discovery:' AND json_extract(n.attrs, '$.signature') IS NOT NULL;
          INSERT INTO feature_fts(rowid, name, qualified, text) SELECT f.rowid, f.name, f.qualified, f.text FROM node_fts f JOIN node n ON n.id = f.rowid
            WHERE n.kind = 'feature' AND substr(n.key, 1, 10) <> 'discovery:';
          INSERT INTO path_trigram(rowid, text) SELECT n.id, CASE n.kind WHEN 'file' THEN t.file ELSE t.name END FROM node_trigram t JOIN node n ON n.id = t.rowid
-           WHERE substr(n.key, 1, 10) <> 'discovery:' AND (n.kind = 'file' OR (n.kind = 'symbol' AND json_extract(n.attrs, '$.signature') IS NOT NULL));",
-    )?;
-    Ok(())
+           WHERE substr(n.key, 1, 10) <> 'discovery:' AND (n.kind = 'file' OR (n.kind = 'symbol' AND json_extract(n.attrs, '$.signature') IS NOT NULL));
+         COMMIT;",
+    );
+    if done.is_err() {
+        let _ = c.execute_batch("ROLLBACK");
+    }
+    Ok(done?)
 }
 
 fn add_column_if_missing(c: &Connection, table: &str, column: &str, ddl: &str) -> Result<()> {

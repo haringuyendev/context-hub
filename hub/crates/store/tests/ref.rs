@@ -257,7 +257,9 @@ fn a_limit_above_20_is_still_capped_at_20() {
     assert_eq!(r.len(), 20);
 }
 
-// Task 14 switches this to the real put_knowledge (put_knowledge here inserts the rows by hand).
+// Task 14 switches this to the real put_knowledge (put_knowledge here inserts the rows by hand). The TS assertion
+// `Object.keys(byTitle["Mới"]).slice(-1) == ["status"]` (tests/server-ref.test.ts:248) is about the reply of the hub_search tool and moves to
+// the tool layer (Task 15): a plain `with_ref` puts status before ref and at.
 #[test]
 fn a_knowledge_hit_keeps_its_status() {
     let h = hub_with_every_kind();

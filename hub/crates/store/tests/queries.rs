@@ -918,3 +918,19 @@ fn syn_hub_for(project: &str, idx: &IndexJson) -> (Store, tempfile::TempDir) {
     submit(&s, dir.path(), &dev, project, idx, "s").unwrap();
     (s, dir)
 }
+
+#[test]
+fn parse_date_ms_accepts_what_js_date_parse_accepts_for_iso_forms() {
+    use ctxhub_store::queries::history::parse_date_ms;
+    let d = 1_767_225_600_000i64; // 2026-01-01T00:00:00Z
+    assert_eq!(parse_date_ms("2026-01-01"), Some(d));
+    assert_eq!(parse_date_ms("2026-01-01T10:00Z"), Some(d + 10 * 3_600_000), "minutes with Z and no seconds");
+    assert_eq!(parse_date_ms("2026-01-01T10:00:00+07"), Some(d + 3 * 3_600_000), "two-digit offset");
+    assert_eq!(parse_date_ms("2026-01-01T10:00:00.5-0530"), Some(d + 15 * 3_600_000 + 30 * 60_000 + 500));
+    assert_eq!(parse_date_ms("2026-01-01T24:00:00Z"), Some(d + 24 * 3_600_000), "hour 24");
+    assert_eq!(parse_date_ms("2026-01-01 10:00:00+07:00"), Some(d + 3 * 3_600_000));
+    assert_eq!(parse_date_ms("2026-01-01T10:00:00"), Some(d + 10 * 3_600_000), "no zone means UTC");
+    for bad in ["hôm qua", "2026-02-30", "2026-01-01T25:00Z", "2026-01-01T10:60Z", "2026-01-01T10:00:00+7", "2026-01-01T10"] {
+        assert_eq!(parse_date_ms(bad), None, "{bad}");
+    }
+}

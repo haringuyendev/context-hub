@@ -104,24 +104,62 @@ pub struct Timeline {
     pub commits: Vec<TimelineCommit>,
 }
 
-/// An ISO 8601 date or date-time (`YYYY-MM-DD`, `YYYY-MM-DDTHH:MM[:SS[.fff]]` with `Z` or an offset; no zone means UTC) as epoch ms.
+/// An ISO 8601 date or date-time as epoch ms, accepting what JS `Date.parse` does for these forms: `YYYY-MM-DD`, then `T` or a
+/// space, `HH:MM`, optional `:SS` and `.fff`, and a zone of `Z`, `+HH`, `+HHMM` or `+HH:MM` (none means UTC). Hour 24 is allowed.
+/// The calendar date is checked by chrono.
 pub fn parse_date_ms(s: &str) -> Option<i64> {
-    use chrono::{DateTime, NaiveDate, NaiveDateTime};
     let s = s.trim();
-    if let Ok(d) = DateTime::parse_from_rfc3339(s) {
-        return Some(d.timestamp_millis());
+    let date = chrono::NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok()?;
+    let mut ms = date.and_time(chrono::NaiveTime::MIN).and_utc().timestamp_millis();
+    let rest = &s[10..];
+    if rest.is_empty() {
+        return Some(ms);
     }
-    for f in ["%Y-%m-%dT%H:%M:%S%.f%z", "%Y-%m-%dT%H:%M%z", "%Y-%m-%d %H:%M:%S%.f%z"] {
-        if let Ok(d) = DateTime::parse_from_str(s, f) {
-            return Some(d.timestamp_millis());
+    let rest = rest.strip_prefix('T').or_else(|| rest.strip_prefix(' '))?;
+    let b = rest.as_bytes();
+    let two = |at: usize| -> Option<i64> {
+        let d = b.get(at..at + 2)?;
+        d.iter().all(u8::is_ascii_digit).then(|| i64::from(d[0] - b'0') * 10 + i64::from(d[1] - b'0'))
+    };
+    if b.get(2) != Some(&b':') {
+        return None;
+    }
+    let (h, mi) = (two(0)?, two(3)?);
+    if h > 24 || mi > 59 {
+        return None;
+    }
+    ms += h * 3_600_000 + mi * 60_000;
+    let mut i = 5;
+    if b.get(i) == Some(&b':') {
+        let sec = two(i + 1)?;
+        if sec > 59 {
+            return None;
+        }
+        ms += sec * 1000;
+        i += 3;
+        if b.get(i) == Some(&b'.') {
+            let frac: String = rest[i + 1..].chars().take_while(char::is_ascii_digit).collect();
+            if frac.is_empty() {
+                return None;
+            }
+            ms += format!("{:0<3}", &frac[..frac.len().min(3)]).parse::<i64>().ok()?;
+            i += 1 + frac.len();
         }
     }
-    for f in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"] {
-        if let Ok(d) = NaiveDateTime::parse_from_str(s, f) {
-            return Some(d.and_utc().timestamp_millis());
+    match &rest[i..] {
+        "" | "Z" | "z" => Some(ms),
+        tz if tz.starts_with(['+', '-']) => {
+            let sign = if tz.starts_with('-') { -1 } else { 1 };
+            let digits: String = tz[1..].chars().filter(|c| *c != ':').collect();
+            if !matches!(digits.len(), 2 | 4) || !digits.bytes().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            let oh: i64 = digits[..2].parse().ok()?;
+            let om: i64 = if digits.len() == 4 { digits[2..].parse().ok()? } else { 0 };
+            Some(ms - sign * (oh * 3_600_000 + om * 60_000))
         }
+        _ => None,
     }
-    NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp_millis())
 }
 
 /// `YYYY-MM-DDTHH:MM:SS.mmmZ`, like JS `Date.toISOString`.
