@@ -627,3 +627,27 @@ fn the_wrapper_payload_is_what_migrate_reingests() {
     assert_eq!(strings(&s, "SELECT kind || key FROM node ORDER BY 1"), before);
     assert_eq!(count(&s, "SELECT count(*) FROM chunk WHERE origin = 'summary'"), 1);
 }
+
+#[test]
+fn a_sqlite_error_in_the_owner_check_surfaces_as_itself() {
+    let s = store();
+    let id = submission(&s, 1, &make_index("a1"));
+    s.write(|c| Ok(c.execute_batch("DROP TABLE submissions")?)).unwrap();
+    let e = ingest_index(&s, 1, id, &make_index("a1")).unwrap_err();
+    assert!(!e.to_string().contains("is not in project"), "{e}");
+    assert!(e.to_string().contains("submissions"), "{e}");
+}
+
+#[test]
+fn a_prune_failure_after_commit_does_not_fail_the_stored_submission() {
+    let s = store();
+    let dir = tempfile::tempdir().unwrap();
+    let user = new_user(&s, "dev1", Role::Dev);
+    s.write(|c| Ok(c.execute_batch("CREATE TRIGGER no_prune BEFORE UPDATE OF payload_pruned ON submissions BEGIN SELECT RAISE(ABORT, 'boom'); END")?)).unwrap();
+    let mut last = 0;
+    for i in 0..=ctxhub_store::submit::KEEP_PAYLOADS {
+        last = submit(&s, dir.path(), &user, "his", &make_index(&format!("c{i}")), "s").expect("stored, whatever the pruning does").id;
+    }
+    assert_eq!(count(&s, &format!("SELECT count(*) FROM submissions WHERE id = {last}")), 1);
+    assert_eq!(count(&s, "SELECT count(*) FROM submissions WHERE payload_pruned = 1"), 0, "the trigger blocked every prune");
+}

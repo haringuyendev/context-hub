@@ -26,7 +26,7 @@ use crate::Store;
 use anyhow::{bail, Result};
 use ctxhub_core::format::{Graph, IndexJson};
 use ctxhub_core::text::{fold_text, split_identifier};
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hasher};
@@ -64,7 +64,7 @@ pub fn ingest_index(store: &Store, project_id: i64, submission_id: i64, idx: &In
 pub fn ingest_index_with(store: &Store, project_id: i64, submission_id: i64, idx: &IndexJson, opts: IngestOptions) -> Result<IngestReport> {
     store.write(|c| {
         let tx = c.transaction()?;
-        let owner: Option<i64> = tx.query_row("SELECT project_id FROM submissions WHERE id = ?1", [submission_id], |r| r.get(0)).ok();
+        let owner: Option<i64> = tx.query_row("SELECT project_id FROM submissions WHERE id = ?1", [submission_id], |r| r.get(0)).optional()?;
         if owner != Some(project_id) {
             bail!("submission {submission_id} is not in project {project_id}");
         }
@@ -513,7 +513,7 @@ pub(crate) fn ingest_tx(tx: &Transaction, project_id: i64, submission_id: i64, i
 
     let mut existing: HashMap<(String, String), Existing> = HashMap::new();
     {
-        let mut q = tx.prepare("SELECT id, kind, key, file_hash, file FROM node WHERE rsk = ?1 AND substr(key, 1, ?2) <> ?3")?;
+        let mut q = tx.prepare("SELECT id, kind, key, file_hash, file FROM node WHERE rsk = ?1 AND substr(key, 1, ?2) <> ?3 AND kind <> 'community'")?;
         let mut rows = q.query(params![rsk, DISCOVERY_KEY_PREFIX.len() as i64, DISCOVERY_KEY_PREFIX])?;
         while let Some(r) = rows.next()? {
             existing.insert((r.get(1)?, r.get(2)?), Existing { id: r.get(0)?, hash: r.get(3)?, file: r.get(4)? });
@@ -569,10 +569,14 @@ pub(crate) fn ingest_tx(tx: &Transaction, project_id: i64, submission_id: i64, i
     }
 
     replace_chunks(tx, &rsk, submission_id, idx, opts.summary)?;
+    relink_contracts(tx, project_id)?;
+    // Before the discovery graph: its nodes are cleared and written again on every ingest and keep their row ids only while
+    // they are the last rows of the table.
+    crate::community::recompute_in(tx, &rsk)?;
+    crate::summary::recompute_in(tx, &rsk)?;
     if let (false, Some(dg)) = (opts.skip_discovery, &idx.discovery_graph) {
         crate::ingest_discovery::ingest_discovery_tx(tx, &rsk, dg)?;
     }
-    relink_contracts(tx, project_id)?;
     Ok(IngestReport { files_changed: changed_files.len(), nodes: nodes.list.len(), edges: edge_rows, deduped: nodes.deduped, skipped_edges })
 }
 

@@ -142,7 +142,14 @@ pub fn ingest_code_index(store: &Store, data_dir: &Path, sub: &CodeIndexSubmissi
             return Err(e);
         }
     };
-    prune_payloads(store, data_dir, project_id, &idx.repo, &idx.branch)?;
+    // The submission is stored: a failure to prune old payloads must not report it as failed. Only the kind of error is logged.
+    if let Err(e) = prune_payloads(store, data_dir, project_id, &idx.repo, &idx.branch) {
+        let kind = match e.downcast_ref::<std::io::Error>() {
+            Some(io) => format!("io:{:?}", io.kind()),
+            None => if e.downcast_ref::<rusqlite::Error>().is_some() { "sqlite".to_string() } else { "other".to_string() },
+        };
+        eprintln!("ctxhub: prune_payloads failed after submission {id}: {kind}");
+    }
     Ok(IngestResult { id, status, warnings: idx.warnings.iter().map(|w| format!("{}: {}", w.file, w.reason)).collect() })
 }
 
