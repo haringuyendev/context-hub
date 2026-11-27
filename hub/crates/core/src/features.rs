@@ -1,5 +1,5 @@
 //! Feature codes from text and paths. Port of engine/features.ts.
-use ctxhub_core::config::CtxhubConfig;
+use crate::config::CtxhubConfig;
 use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use std::cell::RefCell;

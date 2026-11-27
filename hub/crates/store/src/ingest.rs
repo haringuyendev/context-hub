@@ -68,7 +68,7 @@ pub fn ingest_index_with(store: &Store, project_id: i64, submission_id: i64, idx
         if owner != Some(project_id) {
             bail!("submission {submission_id} is not in project {project_id}");
         }
-        let report = ingest_tx(&tx, project_id, idx, opts)?;
+        let report = ingest_tx(&tx, project_id, submission_id, idx, opts)?;
         tx.commit()?;
         Ok(report)
     })
@@ -505,7 +505,7 @@ struct Existing {
     file: Option<String>,
 }
 
-fn ingest_tx(tx: &Transaction, project_id: i64, idx: &IndexJson, opts: IngestOptions) -> Result<IngestReport> {
+pub(crate) fn ingest_tx(tx: &Transaction, project_id: i64, submission_id: i64, idx: &IndexJson, opts: IngestOptions) -> Result<IngestReport> {
     let rsk = rsk_of(project_id, &idx.repo, &idx.branch);
     let (nodes, edges, skipped_edges) = build_nodes(idx);
     let attrs_json: Vec<String> = nodes.list.iter().map(|s| serde_json::to_string(&s.attrs)).collect::<Result<_, _>>()?;
@@ -568,7 +568,7 @@ fn ingest_tx(tx: &Transaction, project_id: i64, idx: &IndexJson, opts: IngestOpt
         }
     }
 
-    replace_chunks(tx, &rsk, idx, opts.summary)?;
+    replace_chunks(tx, &rsk, submission_id, idx, opts.summary)?;
     if let (false, Some(dg)) = (opts.skip_discovery, &idx.discovery_graph) {
         crate::ingest_discovery::ingest_discovery_tx(tx, &rsk, dg)?;
     }
@@ -576,25 +576,38 @@ fn ingest_tx(tx: &Transaction, project_id: i64, idx: &IndexJson, opts: IngestOpt
     Ok(IngestReport { files_changed: changed_files.len(), nodes: nodes.list.len(), edges: edge_rows, deduped: nodes.deduped, skipped_edges })
 }
 
-/// Repo-doc chunks (and the summary chunk when one is given) of this repo-branch are replaced; note, document and
-/// knowledge chunks of the same rsk stay.
-fn replace_chunks(tx: &Transaction, rsk: &str, idx: &IndexJson, summary: Option<&str>) -> Result<()> {
-    let origins = if summary.is_some() { "('repo-doc', 'summary')" } else { "('repo-doc')" };
-    tx.execute(&format!("DELETE FROM chunk_fts WHERE rowid IN (SELECT id FROM chunk WHERE rsk = ?1 AND origin IN {origins})"), [rsk])?;
-    tx.execute(&format!("DELETE FROM chunk WHERE rsk = ?1 AND origin IN {origins}"), [rsk])?;
-    let add = |file: &str, heading: &str, text: &str, features: &[String], line: i64, origin: &str| -> Result<()> {
-        run(tx, 
-            "INSERT INTO chunk(rsk, file, heading, text, features, line, origin) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![rsk, file, heading, text, json!(features).to_string(), line, origin],
-        )?;
-        run(tx, "INSERT INTO chunk_fts(rowid, text, heading) VALUES (?1, ?2, ?3)", params![tx.last_insert_rowid(), text, heading])?;
-        Ok(())
-    };
+/// One chunk and its FTS row (rowid = chunk id).
+pub(crate) struct NewChunk<'a> {
+    pub file: &'a str,
+    pub heading: &'a str,
+    pub text: &'a str,
+    pub features: &'a [String],
+    pub line: i64,
+}
+
+pub(crate) fn add_chunk(c: &Connection, rsk: &str, submission_id: i64, ch: &NewChunk, origin: &str) -> Result<()> {
+    run(
+        c,
+        "INSERT INTO chunk(rsk, file, heading, text, features, line, origin, submission_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![rsk, ch.file, ch.heading, ch.text, json!(ch.features).to_string(), ch.line, origin, submission_id],
+    )?;
+    run(c, "INSERT INTO chunk_fts(rowid, text, heading) VALUES (?1, ?2, ?3)", params![c.last_insert_rowid(), ch.text, ch.heading])?;
+    Ok(())
+}
+
+/// The repo-doc chunks of this repo-branch are replaced by the index's docs; when a summary is given it is added as a
+/// summary chunk of this submission (older submissions keep theirs; a second ingest of the same submission replaces it).
+/// Note, document and knowledge chunks of the same rsk stay.
+fn replace_chunks(tx: &Transaction, rsk: &str, submission_id: i64, idx: &IndexJson, summary: Option<&str>) -> Result<()> {
+    run(tx, "DELETE FROM chunk_fts WHERE rowid IN (SELECT id FROM chunk WHERE rsk = ?1 AND origin = 'repo-doc')", [rsk])?;
+    run(tx, "DELETE FROM chunk WHERE rsk = ?1 AND origin = 'repo-doc'", [rsk])?;
     for d in &idx.docs {
-        add(&d.file, &d.heading, &d.text, &d.features, d.loc.line as i64, "repo-doc")?;
+        add_chunk(tx, rsk, submission_id, &NewChunk { file: &d.file, heading: &d.heading, text: &d.text, features: &d.features, line: d.loc.line as i64 }, "repo-doc")?;
     }
     if let Some(text) = summary {
-        add("summary.md", "", text, &[], 1, "summary")?;
+        run(tx, "DELETE FROM chunk_fts WHERE rowid IN (SELECT id FROM chunk WHERE rsk = ?1 AND origin = 'summary' AND submission_id = ?2)", params![rsk, submission_id])?;
+        run(tx, "DELETE FROM chunk WHERE rsk = ?1 AND origin = 'summary' AND submission_id = ?2", params![rsk, submission_id])?;
+        add_chunk(tx, rsk, submission_id, &NewChunk { file: "summary.md", heading: "", text, features: &[], line: 1 }, "summary")?;
     }
     Ok(())
 }

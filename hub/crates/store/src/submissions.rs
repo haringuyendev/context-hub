@@ -22,8 +22,10 @@ fn clear_rsk(c: &Connection, rsk: &str) -> Result<()> {
     c.execute("DELETE FROM node WHERE rsk = ?1", [rsk])?;
     c.execute("DELETE FROM community WHERE rsk = ?1", [rsk])?;
     c.execute("DELETE FROM summary WHERE rsk = ?1", [rsk])?;
-    c.execute("DELETE FROM chunk_fts WHERE rowid IN (SELECT id FROM chunk WHERE rsk = ?1)", [rsk])?;
-    c.execute("DELETE FROM chunk WHERE rsk = ?1", [rsk])?;
+    // Chunks that a submission brought (documents, notes, summaries) go with their submission, see delete_submission;
+    // only those the migration copied without a submission go with the repo-branch.
+    c.execute("DELETE FROM chunk_fts WHERE rowid IN (SELECT id FROM chunk WHERE rsk = ?1 AND submission_id IS NULL)", [rsk])?;
+    c.execute("DELETE FROM chunk WHERE rsk = ?1 AND submission_id IS NULL", [rsk])?;
     Ok(())
 }
 
@@ -50,6 +52,8 @@ pub fn delete_submission(store: &Store, data_dir: &Path, id: i64) -> Result<Dele
             clear_rsk(&tx, &format!("{project_id}|{repo}|{branch}"))?;
             tx.execute("DELETE FROM repo_state WHERE submission_id = ?1", [id])?;
         }
+        tx.execute("DELETE FROM chunk_fts WHERE rowid IN (SELECT id FROM chunk WHERE submission_id = ?1)", [id])?;
+        tx.execute("DELETE FROM chunk WHERE submission_id = ?1", [id])?;
         for table in ["work_notes", "knowledge", "note_refs"] {
             tx.execute(&format!("DELETE FROM {table} WHERE submission_id = ?1"), [id])?;
         }

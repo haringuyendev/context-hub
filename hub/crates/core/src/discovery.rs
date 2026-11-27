@@ -2,10 +2,10 @@
 //! Clustering is a deterministic Louvain over the undirected weighted graph; a Graphify `graph.json` is
 //! normalized into the same shape.
 
-use crate::resolve::{dirname, join_posix};
+use crate::posix::{dirname, join_posix};
 use anyhow::{bail, Result};
-use ctxhub_core::format::{DiscoveryCommunity, DiscoveryEdge, DiscoveryGraph, DiscoveryNode, DocChunk, Graph};
-use ctxhub_core::secrets::{redact_lines, scan_secrets};
+use crate::format::{DiscoveryCommunity, DiscoveryEdge, DiscoveryGraph, DiscoveryNode, DocChunk, Graph};
+use crate::secrets::{redact_lines, scan_secrets};
 use regex::Regex;
 use serde_json::{Number, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};

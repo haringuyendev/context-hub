@@ -178,3 +178,30 @@ pub fn make_index(commit: &str) -> IndexJson {
         discovery_graph: None,
     }
 }
+
+/// The index as the engine submits it: JSON, gzipped.
+pub fn gz(idx: &IndexJson) -> Vec<u8> {
+    gz_bytes(&serde_json::to_vec(idx).unwrap())
+}
+
+pub fn gz_bytes(bytes: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    e.write_all(bytes).unwrap();
+    e.finish().unwrap()
+}
+
+pub fn new_user(s: &Store, name: &str, role: ctxhub_store::auth::Role) -> ctxhub_store::auth::User {
+    let token = ctxhub_store::auth::create_user(s, name, role).unwrap();
+    ctxhub_store::auth::user_by_token(s, &token).unwrap().unwrap()
+}
+
+/// Calls ingest_code_index for the index with the summary.
+pub fn submit(s: &Store, dir: &Path, user: &ctxhub_store::auth::User, project: &str, idx: &IndexJson, summary: &str) -> anyhow::Result<ctxhub_store::submit::IngestResult> {
+    ctxhub_store::submit::ingest_code_index(s, dir, &ctxhub_store::submit::CodeIndexSubmission { user_id: user.id, project, index_gz: &gz(idx), summary })
+}
+
+pub fn http_error(e: &anyhow::Error) -> (u16, String) {
+    let h = e.downcast_ref::<ctxhub_store::auth::HttpError>().unwrap_or_else(|| panic!("not an HttpError: {e:?}"));
+    (h.status, h.message.clone())
+}

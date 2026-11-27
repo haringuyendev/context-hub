@@ -46,7 +46,7 @@ fn schema_version_is_2_and_graph_tables_have_the_planned_columns() {
         ("edge", &["src", "dst", "kind", "confidence", "reason", "weight"]),
         ("community", &["id", "rsk", "level", "label", "size", "attrs"]),
         ("summary", &["rsk", "scope_kind", "scope_key", "body"]),
-        ("chunk", &["id", "rsk", "file", "heading", "text", "features", "line", "origin"]),
+        ("chunk", &["id", "rsk", "file", "heading", "text", "features", "line", "origin", "submission_id"]),
     ];
     for (table, expected) in want {
         assert_eq!(cols(&s, table), expected, "{table}");

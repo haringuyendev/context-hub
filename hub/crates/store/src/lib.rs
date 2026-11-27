@@ -8,6 +8,7 @@ pub mod migrate;
 pub mod repos;
 pub mod schema;
 pub mod submissions;
+pub mod submit;
 pub mod toollog;
 pub mod usage;
 

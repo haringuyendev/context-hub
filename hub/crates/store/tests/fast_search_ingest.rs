@@ -2,12 +2,13 @@
 //! (submit-discovery, hub_submit logging) belong to the server crate.
 mod common;
 
-use common::{count, ingest, mini_his, store_with_projects, strings, submission};
+use common::{count, http_error, ingest, mini_his, new_user, store_with_projects, strings, submission};
+use ctxhub_store::auth::Role;
 use ctxhub_core::format::{DiscoveryEdge, DiscoveryNode};
 use ctxhub_index::discovery::normalize_graphify_json;
 use ctxhub_store::auth::HttpError;
 use ctxhub_store::ingest::ingest_index;
-use ctxhub_store::ingest_discovery::ingest_discovery;
+use ctxhub_store::ingest_discovery::{ingest_discovery, ingest_standalone_discovery, DiscoveryStatus, StandaloneDiscoveryInput};
 use ctxhub_store::submissions::delete_submission;
 use ctxhub_store::Store;
 use serde_json::json;
@@ -123,4 +124,48 @@ fn a_graphify_graph_json_is_ingested_replaced_and_leaves_the_index_alone() {
     // A new index without a discovery graph leaves the standalone graph in place.
     ingest(&s, 1, &index);
     assert_eq!(discovery_nodes(&s), 2);
+}
+
+#[test]
+fn standalone_discovery_refuses_ba_and_ingests_graphify_graph_json_for_a_polyglot_repo() {
+    let s = store();
+    let (dev, ba) = (new_user(&s, "dev1", Role::Dev), new_user(&s, "ba1", Role::Ba));
+    let graph = json!({
+        "directed": true,
+        "nodes": [
+            { "id": "py:train", "label": "train_model", "source_file": "ml/train.py", "source_location": "L10", "file_type": "code" },
+            { "id": "py:eval", "label": "evaluate_auc", "source_file": "ml/eval.py", "source_location": "L25", "file_type": "code" },
+        ],
+        "links": [{ "source": "py:train", "target": "py:eval", "relation": "calls", "confidence": "EXTRACTED" }],
+    });
+    let input = |commit: Option<&'static str>, ancestors: Vec<String>| StandaloneDiscoveryInput { project: "his", repo: "py-ml", branch: None, commit, ancestors, graph: &graph };
+    let denied = ingest_standalone_discovery(&s, &ba, &input(None, vec![])).unwrap_err();
+    assert_eq!(http_error(&denied).0, 403);
+
+    let ok = ingest_standalone_discovery(&s, &dev, &input(Some("py1"), vec![])).unwrap();
+    assert_eq!((ok.status, ok.producer.as_str(), ok.nodes), (DiscoveryStatus::Created, "graphify-v1", 2));
+    assert_eq!(strings(&s, "SELECT kind || '|' || \"commit\" || '|' || branch FROM submissions"), ["discovery-graph|py1|main"]);
+    assert_eq!(discovery_nodes(&s), 2);
+
+    let replaced = ingest_standalone_discovery(&s, &dev, &input(Some("py2"), vec!["py1".into()])).unwrap();
+    assert_eq!((replaced.status, replaced.id), (DiscoveryStatus::Replaced, ok.id));
+    assert_eq!(strings(&s, "SELECT \"commit\" FROM repo_state"), ["py2"]);
+    assert_eq!(discovery_nodes(&s), 2);
+
+    // A commit that is an ancestor of the current one must not overwrite it.
+    let stale = ingest_standalone_discovery(&s, &dev, &input(Some("py1"), vec![])).unwrap();
+    assert_eq!(stale.status, DiscoveryStatus::Stale);
+    assert_eq!(strings(&s, "SELECT \"commit\" FROM repo_state"), ["py2"]);
+}
+
+#[test]
+fn standalone_discovery_rejects_secrets_and_unknown_projects_and_bad_graphs() {
+    let s = store();
+    let dev = new_user(&s, "dev1", Role::Dev);
+    let go = |project: &'static str, graph: serde_json::Value| ingest_standalone_discovery(&s, &dev, &StandaloneDiscoveryInput { project, repo: "go-gw", branch: None, commit: None, ancestors: vec![], graph: &graph }).unwrap_err();
+    let secret = json!({ "nodes": [{ "id": "x", "label": fake_aws_key() }], "links": [] });
+    assert_eq!(http_error(&go("his", secret)), (422, "secret_found".to_string()));
+    assert_eq!(http_error(&go("nope", json!({ "nodes": [], "links": [] }))), (404, "project_not_found".to_string()));
+    assert_eq!(http_error(&go("his", json!("not an object"))), (422, "invalid_discovery_graph".to_string()));
+    assert_eq!(count(&s, "SELECT count(*) FROM submissions"), 0);
 }

@@ -1,3 +1,4 @@
+pub use ctxhub_core::{discovery, docs, features};
 pub mod assemble;
 pub mod build;
 pub mod cache;
@@ -5,10 +6,7 @@ pub mod calls;
 pub mod contracts;
 pub mod conventions;
 pub mod csharp;
-pub mod discovery;
-pub mod docs;
 pub mod entities;
-pub mod features;
 pub mod flows;
 pub mod folder;
 pub mod frameworks;

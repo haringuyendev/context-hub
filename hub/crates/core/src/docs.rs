@@ -1,7 +1,7 @@
 //! Markdown chunks, feature-catalog names and C# summary comments. Port of engine/docs.ts.
+use crate::config::CtxhubConfig;
 use crate::features::extract_feature_codes;
-use ctxhub_core::config::CtxhubConfig;
-use ctxhub_core::format::{DocChunk, Loc, Symbol};
+use crate::format::{DocChunk, Loc, Symbol};
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;

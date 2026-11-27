@@ -82,6 +82,8 @@ fn init_schema(c: &Connection) -> Result<()> {
     c.execute_batch(SCHEMA)?;
     // A file whose `chunk` table was created before `origin` existed: CREATE TABLE IF NOT EXISTS left the old shape.
     add_column_if_missing(c, "chunk", "origin", "TEXT NOT NULL DEFAULT 'document'")?;
+    add_column_if_missing(c, "chunk", "submission_id", "INTEGER")?;
+    c.execute_batch("CREATE INDEX IF NOT EXISTS idx_chunk_submission ON chunk(submission_id)")?;
     add_column_if_missing(c, "community", "attrs", "TEXT")?;
     if fresh {
         c.pragma_update(None, "user_version", SCHEMA_VERSION)?;

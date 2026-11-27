@@ -68,28 +68,7 @@ fn file_of(id: &str) -> &str {
     id.find('#').map_or(id, |i| &id[..i])
 }
 
-pub(crate) fn dirname(path: &str) -> &str {
-    path.rfind('/').map_or(".", |i| if i == 0 { "/" } else { &path[..i] })
-}
-
-/// `path.posix.join(dir, spec)` for relative specs: `.` and `..` segments folded.
-pub(crate) fn join_posix(dir: &str, spec: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for seg in dir.split('/').chain(spec.split('/')) {
-        match seg {
-            "" | "." => {}
-            ".." if parts.last().is_some_and(|l| *l != "..") => {
-                parts.pop();
-            }
-            s => parts.push(s),
-        }
-    }
-    if parts.is_empty() {
-        ".".to_string()
-    } else {
-        parts.join("/")
-    }
-}
+pub(crate) use ctxhub_core::posix::{dirname, join_posix};
 
 /// The path without its extension: `.ts`, `.d.ts`, `.mjs`, `.tsx`... and any other single extension.
 fn without_ext(path: &str) -> &str {

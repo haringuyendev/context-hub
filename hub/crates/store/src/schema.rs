@@ -159,7 +159,8 @@ CREATE TABLE IF NOT EXISTS summary (
 -- origin as Bun's chunks.origin: 'summary' | 'repo-doc' | 'document' | 'note'
 CREATE TABLE IF NOT EXISTS chunk (
   id INTEGER PRIMARY KEY, rsk TEXT, file TEXT, heading TEXT, text TEXT, features TEXT, line INTEGER,
-  origin TEXT NOT NULL DEFAULT 'document'
+  origin TEXT NOT NULL DEFAULT 'document',
+  submission_id INTEGER -- the submission that brought the chunk; NULL for chunks the migration copied
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS node_fts USING fts5(name, qualified, text, tokenize="unicode61 remove_diacritics 2");
 CREATE VIRTUAL TABLE IF NOT EXISTS node_trigram USING fts5(name, file, tokenize="trigram");

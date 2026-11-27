@@ -1,8 +1,10 @@
-//! Port of tests/server-submissions.test.ts (deleteSubmission on code indexes; document and session-note deletes need their
-//! ingest wrappers, and the admin CLI case belongs to the server crate; the unknown-id case is in usage_submissions.rs).
+//! Port of tests/server-submissions.test.ts (deleteSubmission; the unknown-id case is in usage_submissions.rs, the admin CLI case
+//! belongs to the admin task).
 mod common;
 
-use common::{count, ingest, make_index, store_with_projects, strings, submission};
+use common::{count, ingest, make_index, new_user, store_with_projects, strings, submission};
+use ctxhub_store::auth::Role;
+use ctxhub_store::submit::{ingest_document, ingest_session_note, DocumentSubmission, SessionNoteSubmission};
 use ctxhub_store::submissions::delete_submission;
 
 fn rows_of(s: &ctxhub_store::Store, rsk: &str) -> i64 {
@@ -80,4 +82,50 @@ fn deleting_a_provider_links_the_consumer_to_the_remaining_provider() {
     assert_eq!(links(&s), ["param/low"]);
     delete_submission(&s, dir.path(), param_id).unwrap();
     assert!(links(&s).is_empty());
+}
+
+#[test]
+fn document_chunks_fts_and_payload_are_gone_tool_log_stays() {
+    let s = store_with_projects(&[(1, "his")]);
+    let dir = tempfile::tempdir().unwrap();
+    let u = new_user(&s, "hai", Role::Dev);
+    let bytes = "# Tiêu đề\n\nxylophonezeta nội dung".as_bytes();
+    let d = ingest_document(&s, dir.path(), &DocumentSubmission { user_id: u.id, project: "his", filename: "spec.md", bytes, note: None }).unwrap();
+    let payload = dir.path().join(strings(&s, &format!("SELECT payload_path FROM submissions WHERE id = {}", d.id)).remove(0));
+    assert!(payload.exists());
+    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'xylophonezeta'"), 1);
+    s.write(|c| Ok(c.execute("INSERT INTO tool_log(user_id, tool) VALUES (?1, 'x')", [u.id]).map(|_| ())?)).unwrap();
+    let r = delete_submission(&s, dir.path(), d.id).unwrap();
+    assert_eq!((r.kind.as_str(), r.project.as_str(), r.cleared_repo_state), ("document", "his", false));
+    assert_eq!(count(&s, "SELECT count(*) FROM submissions"), 0);
+    assert_eq!(count(&s, &format!("SELECT count(*) FROM chunk WHERE submission_id = {}", d.id)), 0);
+    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'xylophonezeta'"), 0);
+    assert!(!payload.exists());
+    assert_eq!(count(&s, "SELECT count(*) FROM tool_log"), 1);
+}
+
+#[test]
+fn session_note_same_checks() {
+    let s = store_with_projects(&[(1, "his")]);
+    let dir = tempfile::tempdir().unwrap();
+    let u = new_user(&s, "hai", Role::Dev);
+    let id = ingest_session_note(&s, dir.path(), &SessionNoteSubmission { user_id: u.id, project: "his", repo: "r", branch: "main", commit: "c1", text: "ghi chú quuxplugh" }).unwrap();
+    let payload = dir.path().join(strings(&s, &format!("SELECT payload_path FROM submissions WHERE id = {id}")).remove(0));
+    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'quuxplugh'"), 1);
+    assert_eq!(delete_submission(&s, dir.path(), id).unwrap().kind, "session-note");
+    assert_eq!(count(&s, &format!("SELECT count(*) FROM chunk WHERE submission_id = {id}")), 0);
+    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'quuxplugh'"), 0);
+    assert!(!payload.exists());
+}
+
+#[test]
+fn deleting_the_current_index_keeps_the_notes_and_documents_of_the_same_repo_branch() {
+    let s = store_with_projects(&[(1, "his")]);
+    let dir = tempfile::tempdir().unwrap();
+    let u = new_user(&s, "hai", Role::Dev);
+    let (idx_id, _) = ingest(&s, 1, &make_index("a1"));
+    let note = ingest_session_note(&s, dir.path(), &SessionNoteSubmission { user_id: u.id, project: "his", repo: "his-server", branch: "main", commit: "a1", text: "ghi chú giữ lại" }).unwrap();
+    delete_submission(&s, dir.path(), idx_id).unwrap();
+    assert_eq!(count(&s, &format!("SELECT count(*) FROM chunk WHERE submission_id = {note}")), 1);
+    assert_eq!(count(&s, "SELECT count(*) FROM node"), 0);
 }
