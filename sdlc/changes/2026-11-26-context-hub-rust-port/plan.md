@@ -699,25 +699,25 @@ Expected: một commit cho task này
 - Consumes: Task 2, 11–15
 - Produces: `server::app::AppState { store: Arc<Store>, data_dir: PathBuf }`, `server::app::router(state: AppState) -> axum::Router`, `server::serve(addr: SocketAddr, state: AppState) -> Result<()>`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/server-http.test.ts`, `tests/server-usage-route.test.ts`, `tests/server-memory-http.test.ts`, `tests/server-repos.test.ts`, `tests/desktop-bridge.test.ts`, `tests/server-tool-annotations.test.ts`, `tests/data-format.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Test gọi `router` qua `tower::ServiceExt::oneshot`. Thêm `wrong_token_body_matches_bun`: thân 401 bằng đúng chuỗi JSON bản Bun trả (lấy từ `src/auth.ts`/`src/server.ts`).
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-server --test http --test usage_route --test memory_http --test repos --test desktop_bridge --test tool_annotations --test data_format`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 16 route của R3, middleware bearer + `devOnly`, bộ giới hạn tần suất cùng số với `src/api.ts`. `GET /api/format` trả `{"format_version":"1","kinds":[…]}`.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-server --test http --test usage_route --test memory_http --test repos --test desktop_bridge --test tool_annotations --test data_format && cargo clippy -p ctxhub-server -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(server): REST routes, auth and rate limits"`
 Expected: một commit cho task này
@@ -731,25 +731,25 @@ Expected: một commit cho task này
 - Consumes: Task 15, 16
 - Produces: `server::mcp::service(state: AppState) -> axum::Router` gắn ở `/mcp`; danh sách tool `server::mcp::tools::TOOLS: [ToolDef; 15]` (tên, mô tả, input schema JSON bằng đúng schema zod hiện tại, annotations)
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/server-instructions.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Thêm trong `mcp_transport.rs`: `initialize_then_list_tools_with_bearer` — `initialize` + `tools/list` qua Streamable HTTP với bearer dev → đúng 15 tên của R4; không bearer → 401; `instructions` của vai `ba` khác vai `dev` đúng như chuỗi trong `src/mcp.ts`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-server --test instructions --test mcp_transport`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Step 3a: thử `rmcp` (Streamable HTTP server + lấy bearer từ request + instructions theo user). Không được thì tự viết JSON-RPC (`initialize`, `tools/list`, `tools/call`, `notifications/initialized`) trên axum; ghi lựa chọn vào Log.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-server --test instructions --test mcp_transport && cargo clippy -p ctxhub-server -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(server): MCP endpoint with 15 tools"`
 Expected: một commit cho task này
