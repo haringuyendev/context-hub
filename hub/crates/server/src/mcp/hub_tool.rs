@@ -402,8 +402,13 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
                 OverviewResult::Empty(e) => {
                     // A feature code names no symbol: its precomputed summary answers (one row read, never the edges).
                     if e.reason == "symbol_not_found" {
-                        if let Some(summary) = feature_summary_overview(c, &project, q, branch)? {
-                            return Ok(plain(marked(summary, staleness)));
+                        if let Some(summary) = feature_summary_overview(c, &project, q, branch, args.repo.as_deref())? {
+                            let base = json!({ "feature": summary["feature"], "size": summary["size"], "staleness": staleness });
+                            let lists: Vec<(String, Vec<Value>)> = ["top_symbols", "routes", "entities", "docs", "notes"]
+                                .iter()
+                                .map(|k| (k.to_string(), summary[*k].as_array().cloned().unwrap_or_default()))
+                                .collect();
+                            return Ok(page_object_sourced(&base, &lists, &call, start, cap));
                         }
                     }
                     Ok(plain(marked(serde_json::to_value(e)?, staleness)))

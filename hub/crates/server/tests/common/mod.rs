@@ -206,28 +206,21 @@ fn synthetic_index(over: &Value) -> Value {
 
 /// A code graph with one target (`Target.Run`) that `callers` symbols call, and `flows` flows through the first callers. Every symbol mentions
 /// "kê đơn thuốc" so a keyword query finds flows and symbols.
-/// Deviation from the TS fixture: the graph symbols carry the ids of the index symbols the tests give them (`Target.cs#Target.Run`,
-/// `Svc<i>.cs#Svc<i>.Call`), where the TS one used `g-target` and `g-c<i>`. The Bun hub kept graph symbols in a table of their own; in the
-/// unified graph a graph symbol and an index symbol are one node only when their ids are equal, as they are in every real index, and two
-/// nodes named Target.Run would make the target ambiguous. For the same reason the graph lists one file with its source hash: a graph made
-/// only of symbols the index lists leaves no trace of itself (see `has_graph`).
 pub fn synthetic_graph(callers: usize, flows: usize) -> Value {
-    let target = "Target.cs#Target.Run".to_string();
-    let caller = |i: usize| format!("Svc{i}.cs#Svc{i}.Call");
-    let sym = |id: String, qualified: String, file: String, line: usize, i: usize| {
+    let sym = |id: String, qualified: String, i: usize| {
         let name = qualified.rsplit('.').next().unwrap().to_string();
-        json!({ "id": id, "kind": "method", "name": name, "qualified": qualified, "file": file, "line": line, "end_line": line + 6,
+        json!({ "id": id, "kind": "method", "name": name, "qualified": qualified, "file": format!("G{i}.cs"), "line": 3, "end_line": 9,
                 "summary": format!("kê đơn thuốc bước {i}"), "module": "M01" })
     };
-    let mut symbols = vec![sym(target.clone(), "Target.Run".into(), "Target.cs".into(), 7, 0)];
-    symbols.extend((0..callers).map(|i| sym(caller(i), format!("Svc{i}.Call"), format!("Svc{i}.cs"), 3, i + 1)));
+    let mut symbols = vec![sym("g-target".into(), "Target.Run".into(), 0)];
+    symbols.extend((0..callers).map(|i| sym(format!("g-c{i}"), format!("Svc{i}.Call"), i + 1)));
     json!({
-        "files": [{ "path": "Target.cs", "language": "csharp", "hash": "h-target" }], "symbols": symbols,
-        "edges": (0..callers).map(|i| json!({ "src": caller(i), "dst": target, "kind": "calls", "confidence": "high", "reason": "declared" })).collect::<Vec<_>>(),
+        "files": [], "symbols": symbols,
+        "edges": (0..callers).map(|i| json!({ "src": format!("g-c{i}"), "dst": "g-target", "kind": "calls", "confidence": "high", "reason": "declared" })).collect::<Vec<_>>(),
         "routes": [], "entities": [], "unresolved": [], "contracts": [],
         "flows": (0..flows).map(|i| json!({
-            "id": format!("flow-{i}"), "label": format!("Luồng kê đơn thuốc {i}"), "entry": caller(i), "terminal": target, "kind": "http",
-            "steps": [caller(i), target],
+            "id": format!("flow-{i}"), "label": format!("Luồng kê đơn thuốc {i}"), "entry": format!("g-c{i}"), "terminal": "g-target", "kind": "http",
+            "steps": [format!("g-c{i}"), "g-target"],
         })).collect::<Vec<_>>(),
     })
 }

@@ -49,7 +49,7 @@ fn last_part(s: &str) -> &str {
 
 /// The precomputed summary of a feature (written at ingest, see summary.rs) merged across the repos in scope: the top symbols, routes,
 /// entities, docs and notes it names and its size. One row read per repo, never the edges. None when no summary names the code.
-pub fn feature_summary_overview(c: &rusqlite::Connection, project: &str, q: &str, branch: Option<&str>) -> Result<Option<Value>> {
+pub fn feature_summary_overview(c: &rusqlite::Connection, project: &str, q: &str, branch: Option<&str>, repo: Option<&str>) -> Result<Option<Value>> {
     let term = q.trim();
     if term.is_empty() || !term.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
         return Ok(None);
@@ -60,13 +60,21 @@ pub fn feature_summary_overview(c: &rusqlite::Connection, project: &str, q: &str
     let (mut routes, mut entities, mut docs, mut notes): (Vec<String>, Vec<String>, Vec<String>, Vec<String>) = Default::default();
     let mut size = 0;
     let mut found = false;
-    for state in &scope.states {
+    for state in scope.states.iter().filter(|s| repo.is_none_or(|r| s.repo == r)) {
         let body: Option<String> = c
             .query_row("SELECT body FROM summary WHERE rsk = ?1 AND scope_kind = 'feature' AND scope_key = ?2", rusqlite::params![state.rsk, code], |r| r.get(0))
             .ok();
         let Some(body) = body.and_then(|b| serde_json::from_str::<Value>(&b).ok()) else { continue };
         found = true;
-        top.extend(body["top_symbols"].as_array().cloned().unwrap_or_default());
+        for mut s in body["top_symbols"].as_array().cloned().unwrap_or_default() {
+            // Cite it: where it is and the ref that opens it.
+            if let Some(file) = s["file"].as_str().filter(|f| !f.is_empty()) {
+                let src = super::common::code_source(state, file, s["line"].as_i64(), None, super::common::SourceKind::Code);
+                s["ref"] = json!(encode_ref(&src));
+                s["at"] = json!(at_of(&src));
+            }
+            top.push(s);
+        }
         for (list, key) in [(&mut routes, "routes"), (&mut entities, "entities"), (&mut docs, "docs"), (&mut notes, "notes")] {
             for v in body[key].as_array().into_iter().flatten().filter_map(Value::as_str) {
                 if !list.iter().any(|x| x == v) {
@@ -88,7 +96,7 @@ pub fn feature_summary_overview(c: &rusqlite::Connection, project: &str, q: &str
     let name: Option<String> = c
         .query_row(
             "SELECT name FROM node n WHERE n.kind = 'feature' AND n.key = ?1 AND n.rsk IN (SELECT value FROM json_each(?2)) AND n.name <> n.key LIMIT 1",
-            rusqlite::params![code, scope.rsks],
+            rusqlite::params![code, serde_json::to_string(&scope.states.iter().filter(|s| repo.is_none_or(|r| s.repo == r)).map(|s| s.rsk.as_str()).collect::<Vec<_>>())?],
             |r| r.get(0),
         )
         .ok();

@@ -530,20 +530,19 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
             if depth > 0 && !rows.is_empty() {
                 let ids = serde_json::to_string(&rows.iter().map(|r| r.id).collect::<Vec<_>>())?;
                 let mut q = c.prepare(
-                    "SELECT DISTINCT e.src, e.dst, e.kind, e.confidence, t.key, coalesce(t.name, ''), coalesce(t.file, ''), coalesce(t.line, 1), s.key
+                    "SELECT DISTINCT e.dst, e.kind, e.confidence, t.key, coalesce(t.name, ''), coalesce(t.file, ''), coalesce(t.line, 1), s.key
                      FROM edge e JOIN node t ON t.id = e.dst JOIN node s ON s.id = e.src
                      WHERE e.src IN (SELECT value FROM json_each(?1)) LIMIT ?2",
                 )?;
                 let by_id: HashMap<i64, &DNode> = rows.iter().map(|r| (r.id, r)).collect();
                 let mut seen_n: HashSet<i64> = by_id.keys().copied().collect();
                 let found = q.query_map(params![ids, limit * 2], |r| {
-                    Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?, r.get::<_, i64>(7)?, r.get::<_, String>(8)?, r.get::<_, String>(4)?))
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, i64>(6)?, r.get::<_, String>(7)?, r.get::<_, String>(3)?))
                 })?;
                 for row in found {
-                    let (src, dst, relation, confidence, label, file, line, src_key, dst_key) = row?;
+                    let (dst, relation, confidence, label, file, line, src_key, dst_key) = row?;
                     let conf = if confidence == "high" { "EXTRACTED" } else { "INFERRED" };
                     edge_items.push(json!({ "repo": state.repo, "src": src_key, "dst": dst_key, "relation": relation, "confidence": conf }));
-                    let _ = src;
                     if !seen_n.contains(&dst) && !file.is_empty() {
                         seen_n.insert(dst);
                         let mut item = Map::new();

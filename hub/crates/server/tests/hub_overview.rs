@@ -484,3 +484,41 @@ fn overview_reads_precomputed_summary() {
     // and deleting the edges changed nothing about the answer
     assert_eq!(r, with_edges);
 }
+
+#[test]
+fn a_feature_summary_with_many_entries_pages_within_4096_bytes_and_more_continues_without_repeats() {
+    let h = ctx();
+    // A feature whose summary lists 20 routes, entities, docs and notes, each long: far past one page.
+    let long = |p: &str, i: usize| format!("{p}-{i}-{}", "x".repeat(150));
+    let body = json!({
+        "top_symbols": (0..10).map(|i| json!({ "name": format!("S{i}"), "file": format!("F{i}.cs"), "line": i + 1, "degree": 10 - i })).collect::<Vec<_>>(),
+        "routes": (0..20).map(|i| long("route", i)).collect::<Vec<_>>(), "entities": (0..20).map(|i| long("entity", i)).collect::<Vec<_>>(),
+        "docs": (0..20).map(|i| long("doc", i)).collect::<Vec<_>>(), "notes": (0..20).map(|i| long("note", i)).collect::<Vec<_>>(), "size": 99,
+    });
+    h.store
+        .write(|c| Ok(c.execute("UPDATE summary SET body = ?1 WHERE scope_kind = 'feature' AND scope_key = 'M02F00720'", [body.to_string()])?))
+        .unwrap();
+    let ps = pages(&h, json!({ "mode": "overview", "q": "M02F00720", "project": "his" }), 50);
+    assert!(ps.len() > 1);
+    for p in &ps {
+        assert!(bytes(p) <= HubMode::Overview.bytes(), "{}", bytes(p));
+        assert_eq!(p["feature"]["code"], "M02F00720");
+    }
+    for list in ["routes", "entities", "docs", "notes"] {
+        let seen = strings(&ps, list, None);
+        assert_eq!(seen.len(), 20, "{list}");
+    }
+    let tops = strings(&ps, "top_symbols", Some("name"));
+    assert_eq!(tops.len(), 10);
+    let first = &ps[0]["top_symbols"][0];
+    assert!(first["ref"].is_string() && first["at"].is_string());
+}
+
+#[test]
+fn a_feature_summary_overview_is_restricted_to_the_repo_asked_for() {
+    let h = ctx();
+    let r = hubq(&h, json!({ "mode": "overview", "q": "M02F00720", "repo": "his-server" }));
+    assert_eq!(r["feature"]["code"], "M02F00720");
+    let none = hubq(&h, json!({ "mode": "overview", "q": "M02F00720", "repo": "no-such-repo" }));
+    assert!(none.get("size").is_none());
+}

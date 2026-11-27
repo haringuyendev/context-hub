@@ -99,6 +99,8 @@ struct Spec {
 struct Nodes {
     list: Vec<Spec>,
     index: HashMap<(&'static str, String), usize>,
+    /// Graph symbol id -> the index symbol node it was merged into (their ids differ; see build_nodes).
+    alias: HashMap<String, usize>,
     deduped: usize,
 }
 
@@ -115,7 +117,8 @@ impl Nodes {
         i
     }
     fn get(&self, kind: &'static str, key: &str) -> Option<usize> {
-        self.index.get(&(kind, key.to_string())).copied()
+        let found = self.index.get(&(kind, key.to_string())).copied();
+        if kind == "symbol" { found.or_else(|| self.alias.get(key).copied()) } else { found }
     }
 }
 
@@ -200,13 +203,31 @@ fn build_nodes(idx: &IndexJson) -> (Nodes, Vec<EdgeSpec>, usize) {
         return finish(n, edges, idx);
     };
     let from_index: HashSet<String> = idx.symbols.iter().map(|s| s.id.clone()).collect();
+    let mut by_qualified: HashMap<String, Vec<String>> = HashMap::new();
+    let mut id_file: HashMap<&str, &str> = HashMap::new();
+    for s in &idx.symbols {
+        let q = s.container.as_ref().map_or_else(|| s.name.clone(), |c| format!("{c}.{}", s.name));
+        by_qualified.entry(q).or_default().push(s.id.clone());
+        id_file.insert(&s.id, &s.loc.file);
+    }
     let mut graph_seen: HashSet<&str> = HashSet::new();
     for s in &g.symbols {
         if !graph_seen.insert(&s.id) {
             n.deduped += 1;
             continue;
         }
-        match n.get("symbol", &s.id).filter(|_| from_index.contains(&s.id)) {
+        // A graph symbol whose id is not an index symbol's still is that symbol when the index lists one of its qualified name: the one
+        // in the same file, else the only one. Its edges, flows and routes then attach to the index node, with no second node of the name.
+        let merged = n.get("symbol", &s.id).filter(|_| from_index.contains(&s.id)).or_else(|| {
+            let ids = by_qualified.get(s.qualified.as_str())?;
+            let at = |id: &String| n.get("symbol", id);
+            let same_file = ids.iter().filter(|id| id_file.get(id.as_str()) == Some(&s.file.as_str())).collect::<Vec<_>>();
+            let pick = if same_file.len() == 1 { same_file[0] } else if ids.len() == 1 { &ids[0] } else { return None };
+            let i = at(pick)?;
+            n.alias.insert(s.id.clone(), i);
+            Some(i)
+        });
+        match merged {
             Some(i) => {
                 // The index row has the signature and body, the graph row the qualified name and summary.
                 let spec = &mut n.list[i];

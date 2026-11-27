@@ -203,7 +203,7 @@ fn rebuild(c: &Connection, project_id: i64, codes: Option<&[String]>) -> Result<
 /// without taking a write transaction.
 pub fn ensure_feature_search(c: &mut Connection) -> Result<()> {
     const GAP: &str = "SELECT DISTINCT CAST(substr(n.rsk, 1, instr(n.rsk, '|') - 1) AS INTEGER), n.key FROM node n
-       WHERE n.kind = 'feature' AND n.key IS NOT NULL AND substr(n.key, 1, 10) <> 'discovery:' AND n.kind <> 'community'
+       WHERE n.kind = 'feature' AND substr(n.key, 1, 10) <> 'discovery:'
          AND NOT EXISTS (SELECT 1 FROM feature_text s WHERE s.project_id = CAST(substr(n.rsk, 1, instr(n.rsk, '|') - 1) AS INTEGER) AND s.code = n.key)";
     let gaps = |c: &Connection| -> Result<Vec<(i64, String)>> {
         let mut q = c.prepare(GAP)?;

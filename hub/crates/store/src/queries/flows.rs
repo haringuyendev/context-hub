@@ -53,12 +53,15 @@ struct EntityRow {
 const MATCH_LIMIT: usize = 200;
 
 /// Does the repo-branch carry graph nodes? (An index from an older engine has none.) The graph leaves these traces: route
-/// and contract nodes, files with a source hash, and symbols the index does not list (they have no signature).
+/// and contract nodes, files with a source hash, flows, edges that carry a reason (the index's calls have none) and symbols the index
+/// does not list (they have no signature).
 pub fn has_graph(c: &Connection, rsk: &str) -> Result<bool> {
     Ok(c.prepare_cached(
         "SELECT 1 FROM node WHERE rsk = ?1 AND substr(key, 1, 10) <> 'discovery:' AND (kind IN ('route', 'contract')
             OR (kind = 'file' AND json_extract(attrs, '$.source_hash') IS NOT NULL)
-            OR (kind = 'symbol' AND json_extract(attrs, '$.signature') IS NULL)) LIMIT 1",
+            OR kind = 'flow'
+            OR (kind = 'symbol' AND json_extract(attrs, '$.signature') IS NULL)
+            OR EXISTS (SELECT 1 FROM edge e WHERE e.src = node.id AND e.reason IS NOT NULL)) LIMIT 1",
     )?
     .exists([rsk])?)
 }
