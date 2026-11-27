@@ -44,6 +44,7 @@ fn cluster_louvain_separates_dense_communities_deterministically_regardless_of_i
 }
 
 fn opts(repo: &std::path::Path, graph_json: Option<std::path::PathBuf>) -> BuildOptions {
+    common::clear_workdir();
     BuildOptions { repo: repo.to_path_buf(), full: true, graph_json }
 }
 

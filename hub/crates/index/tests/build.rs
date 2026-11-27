@@ -1,7 +1,7 @@
 //! Port of tests/engine-build.test.ts, plus the cache, mixed-language, secret and roundtrip cases of Task 10.
 mod common;
 
-use common::{commit_all, copy_dir, fixture_repo, fixtures, git, init_repo};
+use common::{clear_workdir, commit_all, copy_dir, fixture_repo, fixtures, git, init_repo};
 use ctxhub_core::config::workdir_of;
 use ctxhub_core::format::{is_valid_index, IndexJson, Warning};
 use ctxhub_index::assemble::{throw_if_secrets, SecretFoundError, SecretLocation};
@@ -14,6 +14,7 @@ use std::path::Path;
 const CONTROLLER: &str = "HIS.API/Controllers/M02/M02F00720Controller.cs";
 
 fn opts(dir: &Path) -> BuildOptions {
+    common::clear_workdir();
     BuildOptions { repo: dir.to_path_buf(), full: false, graph_json: None }
 }
 
@@ -25,6 +26,7 @@ fn build(dir: &Path) -> (IndexJson, BuildStats, ParseCache) {
 }
 
 fn build_in(dir: &Path, workdir: &Path, full: bool) -> (IndexJson, BuildStats, ParseCache) {
+    clear_workdir();
     let cache = ParseCache::open(workdir, ENGINE_VERSION, full).unwrap();
     let (index, stats) = build_with_cache(&BuildOptions { full, ..opts(dir) }, &cache).unwrap();
     (index, stats, cache)
@@ -96,7 +98,8 @@ fn fixture_repo_features_endpoints_commits_ancestors_no_warnings() {
     assert_eq!(index.symbols.iter().find(|s| s.id == id).and_then(|s| s.feature.as_deref()), Some("M02F00720"));
 
     assert_eq!(stats.files, 11);
-    // the six C# files, plus scripts/run-tests.ts: every indexable language is parsed now
+    assert_eq!(cache.csharp_parsed(), 6);
+    // plus scripts/run-tests.ts: every indexable language is parsed now
     assert_eq!(cache.misses(), 7);
     assert_eq!(cache.hits(), 0);
     assert!(dir.path().join(".ctxhub/cache").exists());
@@ -335,4 +338,34 @@ fn build_index_roundtrips_through_the_core_format() {
     assert_eq!(serde_json::to_value(&back).unwrap(), value);
     assert_eq!(back, index);
     assert!(index.graph.is_some());
+}
+
+#[test]
+fn a_moved_csharp_file_hits_the_cache_and_matches_a_direct_parse() {
+    clear_workdir();
+    let work = tempfile::tempdir().unwrap();
+    let cache = ParseCache::open(work.path(), ENGINE_VERSION, false).unwrap();
+    let src = std::fs::read_to_string(fixtures().join("mini-his").join(CONTROLLER)).unwrap();
+    let first = cache.csharp(CONTROLLER, &src);
+    assert_eq!((cache.csharp_parsed(), cache.hits()), (1, 0));
+    assert_eq!(first, ctxhub_index::csharp::parse_csharp(CONTROLLER, &src));
+    let moved = cache.csharp("Elsewhere/Moved.cs", &src);
+    assert_eq!((cache.csharp_parsed(), cache.hits()), (1, 1));
+    assert_eq!(moved, ctxhub_index::csharp::parse_csharp("Elsewhere/Moved.cs", &src));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_file_becomes_a_warning() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    let locked = dir.path().join("src/Locked.cs");
+    std::fs::write(&locked, "public class Locked { }").unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&locked).is_ok() {
+        return; // running as root: the file stays readable
+    }
+    let index = build_index(&opts(dir.path())).unwrap();
+    assert_eq!(index.warnings, vec![warn("src/Locked.cs", "unreadable")]);
 }

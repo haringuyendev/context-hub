@@ -9,6 +9,7 @@ use ctxhub_index::walk::walk;
 use std::path::Path;
 
 fn opts(dir: &Path) -> BuildOptions {
+    common::clear_workdir();
     BuildOptions { repo: dir.to_path_buf(), full: false, graph_json: None }
 }
 
@@ -18,6 +19,7 @@ fn write_repo_json(root: &Path, body: &str) {
 }
 
 fn mini_his() -> (std::path::PathBuf, CtxhubConfig) {
+    common::clear_workdir();
     let root = fixtures().join("mini-his");
     let cfg = load_repo_config(&root).unwrap();
     (root, cfg)

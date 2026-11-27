@@ -77,7 +77,7 @@ fn by_loc<T>(loc: impl Fn(&T) -> (&str, u32)) -> impl Fn(&T, &T) -> std::cmp::Or
 }
 
 /// Cross-file steps: features, source retention, stable ordering, secret redaction.
-pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, meta: Meta) -> Result<IndexJson, SecretFoundError> {
+pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, meta: Meta) -> anyhow::Result<IndexJson> {
     c.calls.sort_by(|a, b| a.from.cmp(&b.from).then_with(|| a.to.cmp(&b.to)));
     for s in c.symbols.iter_mut().filter(|s| !KEEP_BODY.is_match(&s.loc.file)) {
         s.body = None;
@@ -127,7 +127,7 @@ pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, meta: Meta) -> Result<Inde
         discovery_graph: meta.discovery_graph,
     };
 
-    let redacted = redact_secrets(&mut index, &c.sql_sources);
+    let redacted = redact_secrets(&mut index, &c.sql_sources)?;
     index.warnings.extend(redacted);
     index.warnings.sort_by(|a, b| (&a.file, &a.reason).cmp(&(&b.file, &b.reason)));
     throw_if_secrets(&index, &c.sql_sources)?;
@@ -238,9 +238,9 @@ fn map_strings(value: &mut Value, f: &mut dyn FnMut(&str) -> String) {
 
 /// Visits every string leaf of the index except `warnings`, storing what `visit` returns.
 /// Bodies, statements and doc texts get their real file line; any other string starts at its row's line.
-fn each_string(index: &mut IndexJson, sql_sources: &HashMap<String, String>, visit: &mut TextVisitor, write_back: bool) {
+fn each_string(index: &mut IndexJson, sql_sources: &HashMap<String, String>, visit: &mut TextVisitor, write_back: bool) -> Result<(), serde_json::Error> {
     each_line_mapped(index, sql_sources, visit);
-    let Ok(Value::Object(mut tables)) = serde_json::to_value(&*index) else { return };
+    let Value::Object(mut tables) = serde_json::to_value(&*index)? else { return Ok(()) };
     for (table, value) in tables.iter_mut() {
         if table == "warnings" {
             continue;
@@ -260,10 +260,9 @@ fn each_string(index: &mut IndexJson, sql_sources: &HashMap<String, String>, vis
         }
     }
     if write_back {
-        if let Ok(back) = serde_json::from_value(Value::Object(tables)) {
-            *index = back;
-        }
+        *index = serde_json::from_value(Value::Object(tables))?;
     }
+    Ok(())
 }
 
 /// Bodies, migration statements and doc chunk texts, each with the file line it starts on.
@@ -312,7 +311,7 @@ fn each_line_mapped(index: &mut IndexJson, sql_sources: &HashMap<String, String>
 }
 
 /// Replaces each secret line of every string in place; one `redacted:<rule>:<line>` warning per file line.
-fn redact_secrets(index: &mut IndexJson, sql_sources: &HashMap<String, String>) -> Vec<Warning> {
+fn redact_secrets(index: &mut IndexJson, sql_sources: &HashMap<String, String>) -> Result<Vec<Warning>, serde_json::Error> {
     let mut warnings: BTreeMap<(String, String), Warning> = BTreeMap::new();
     each_string(
         index,
@@ -327,8 +326,8 @@ fn redact_secrets(index: &mut IndexJson, sql_sources: &HashMap<String, String>) 
             out.text
         },
         true,
-    );
-    warnings.into_values().collect()
+    )?;
+    Ok(warnings.into_values().collect())
 }
 
 /// Defensive check after redaction: fails with `SecretFoundError` listing every hit still present.
@@ -345,7 +344,8 @@ pub fn throw_if_secrets(index: &IndexJson, sql_sources: &HashMap<String, String>
             text.to_string()
         },
         false,
-    );
+    )
+    .expect("a plain-data index always converts to JSON"); // no write-back: only to_value runs
     if found.is_empty() {
         return Ok(());
     }

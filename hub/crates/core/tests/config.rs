@@ -1,6 +1,17 @@
 //! Port of tests/engine-config.test.ts (the loadConfig case; walk and feature cases belong to the index crate)
 use ctxhub_core::config::{config_dir, load_client_config, load_client_config_with, load_repo_config, Conventions};
 use std::fs;
+use std::path::Path;
+
+/// The TS tests reset `CTXHUB_WORKDIR` per case; here no test sets it, so unsetting pins `<root>/.ctxhub`.
+fn pin_workdir() {
+    std::env::remove_var("CTXHUB_WORKDIR");
+}
+
+fn write_repo_json(root: &Path, body: &str) {
+    fs::create_dir_all(root.join(".ctxhub")).unwrap();
+    fs::write(root.join(".ctxhub/repo.json"), body).unwrap();
+}
 
 #[test]
 fn load_config_without_a_file_returns_defaults() {
@@ -80,4 +91,59 @@ fn default_feature_regex_compiles_and_matches_whole_codes_only() {
     assert!(!re.is_match("m02f00720").unwrap());
     fs::write(dir.path().join("ctxhub.json"), r#"{"feature_regex":"("}"#).unwrap();
     assert!(load_repo_config(dir.path()).unwrap().feature_regex_compiled().is_err());
+}
+
+// Port of the loadConfig cases of tests/engine-generic.test.ts
+
+#[test]
+fn repo_json_supplies_the_config_when_ctxhub_json_is_absent() {
+    pin_workdir();
+    let root = tempfile::tempdir().unwrap();
+    write_repo_json(root.path(), r#"{"project":"medviet","repo":"mini-web","conventions":"generic","default_branch":"main"}"#);
+    let cfg = load_repo_config(root.path()).unwrap();
+    assert_eq!(cfg.conventions, Conventions::Generic);
+    assert_eq!(cfg.project, "medviet");
+    assert!(cfg.exclude.contains(&"dist/**".to_string()));
+}
+
+#[test]
+fn repo_json_supplies_server_url() {
+    pin_workdir();
+    let root = tempfile::tempdir().unwrap();
+    write_repo_json(root.path(), r#"{"server_url":"http://hub.example:8080"}"#);
+    assert_eq!(load_repo_config(root.path()).unwrap().server_url.as_deref(), Some("http://hub.example:8080"));
+    fs::write(root.path().join("ctxhub.json"), r#"{"server_url":"http://own.example"}"#).unwrap();
+    assert_eq!(load_repo_config(root.path()).unwrap().server_url.as_deref(), Some("http://own.example"));
+}
+
+#[test]
+fn ctxhub_json_wins_over_repo_json() {
+    pin_workdir();
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("ctxhub.json"), r#"{"project":"mine","conventions":"his-server"}"#).unwrap();
+    write_repo_json(root.path(), r#"{"project":"theirs","repo":"from-cache","conventions":"generic"}"#);
+    let cfg = load_repo_config(root.path()).unwrap();
+    assert_eq!(cfg.project, "mine");
+    assert_eq!(cfg.conventions, Conventions::HisServer);
+    assert_eq!(cfg.repo, "from-cache");
+}
+
+#[test]
+fn malformed_repo_json_is_ignored() {
+    pin_workdir();
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join(".ctxhub")).unwrap();
+    fs::write(root.path().join(".ctxhub/repo.json"), "{ not json").unwrap();
+    assert_eq!(load_repo_config(root.path()).unwrap().conventions, Conventions::HisServer);
+    write_repo_json(root.path(), r#"{"conventions":"rails","project":3}"#);
+    assert_eq!(load_repo_config(root.path()).unwrap().conventions, Conventions::HisServer);
+}
+
+#[test]
+fn unsupported_conventions_still_throws() {
+    pin_workdir();
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("ctxhub.json"), r#"{"conventions":"rails"}"#).unwrap();
+    let err = load_repo_config(root.path()).unwrap_err().to_string();
+    assert!(err.contains(r#"unsupported conventions "rails""#), "{err}");
 }

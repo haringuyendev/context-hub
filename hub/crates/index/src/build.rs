@@ -97,6 +97,8 @@ struct Parsed {
     hash: String,
     /// Source text of C# and TS/JS files; empty for the other languages.
     text: String,
+    /// Set when the file could not be read (it is then parsed as empty).
+    unreadable: bool,
     facts: Facts,
 }
 
@@ -105,23 +107,25 @@ fn sha16(bytes: &[u8]) -> String {
 }
 
 fn parse_file(root: &Path, cache: &ParseCache, path: &str, kind: Kind) -> Parsed {
-    let bytes = std::fs::read(root.join(path)).unwrap_or_default();
+    let read = std::fs::read(root.join(path));
+    let unreadable = read.is_err();
+    let bytes = read.unwrap_or_default();
     let hash = sha16(&bytes);
     let source = || String::from_utf8_lossy(&bytes).into_owned();
     match kind {
         Kind::Cs => {
             let text = source();
             let facts = Facts::Cs(cache.csharp(path, &text));
-            Parsed { path: path.into(), language: "csharp", hash, text, facts }
+            Parsed { path: path.into(), language: "csharp", hash, text, unreadable, facts }
         }
         Kind::Ts => {
             let text = source();
             let facts = Facts::Ts(cache.typescript(path, &text));
-            Parsed { path: path.into(), language: "typescript", hash, text, facts }
+            Parsed { path: path.into(), language: "typescript", hash, text, unreadable, facts }
         }
         Kind::Other(lang) => {
             let facts = Facts::Other(cache.generic(lang, path, &bytes));
-            Parsed { path: path.into(), language: lang.id, hash, text: String::new(), facts }
+            Parsed { path: path.into(), language: lang.id, hash, text: String::new(), unreadable, facts }
         }
     }
 }
@@ -198,6 +202,9 @@ pub fn build_with_cache(opts: &BuildOptions, cache: &ParseCache) -> Result<(Inde
         let todo: Vec<(&String, Kind)> = listed.iter().filter_map(|f| kind_of(f).map(|k| (f, k))).collect();
         let parsed: Vec<Parsed> = todo.par_iter().map(|(f, k)| parse_file(&root, cache, f, *k)).collect();
         for p in parsed {
+            if p.unreadable {
+                c.warnings.push(Warning { file: p.path.clone(), reason: "unreadable".into() });
+            }
             let mut warn = |w: &Option<Warning>| c.warnings.extend(w.clone());
             graph_files.push(GFile { path: p.path.clone(), language: p.language.into(), hash: p.hash });
             match p.facts {
@@ -265,7 +272,6 @@ pub fn build_with_cache(opts: &BuildOptions, cache: &ParseCache) -> Result<(Inde
         discovery_graph,
     };
     let index = assemble(c, &cfg, meta)?;
-    cache.prune();
     Ok((index, BuildStats { files: stats_files, ms: started.elapsed().as_millis() }))
 }
 

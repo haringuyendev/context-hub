@@ -94,3 +94,8 @@ pub fn fixture_repo(name: &str) -> tempfile::TempDir {
     commit_all(dir.path(), "chore: import");
     dir
 }
+
+/// The TS tests reset `CTXHUB_WORKDIR` before each case; no test here sets it, so unsetting pins the default (`<repo>/.ctxhub`).
+pub fn clear_workdir() {
+    std::env::remove_var("CTXHUB_WORKDIR");
+}
