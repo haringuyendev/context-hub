@@ -23,9 +23,9 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 hmac = "0.12"
 base64 = { version = "0.22", features = ["std"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+tempfile.workspace = true
 
 [dev-dependencies]
 # trace: knowledge.rs counts the statements a recall runs (the staleness scan only for the items returned).
 rusqlite = { version = "0.37", features = ["bundled", "trace"] }
 ctxhub-index.workspace = true
-tempfile.workspace = true

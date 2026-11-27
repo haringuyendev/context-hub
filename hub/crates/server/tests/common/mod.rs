@@ -493,3 +493,77 @@ pub fn mini_his_v1_v2() -> (IndexJson, IndexJson) {
     })
     .clone()
 }
+
+// ---- the real binary: ctxhub admin … run as a child process ----
+
+/// The ctxhub binary of the profile these tests were built with, built first when this package's tests ran alone (cargo only builds the
+/// binary of the package under test).
+pub fn ctxhub_bin() -> &'static Path {
+    static BIN: OnceLock<PathBuf> = OnceLock::new();
+    BIN.get_or_init(|| {
+        let exe = std::env::current_exe().unwrap();
+        let profile_dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
+        let mut build = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+        build.args(["build", "-q", "-p", "ctxhub"]).current_dir(env!("CARGO_MANIFEST_DIR"));
+        if profile_dir.file_name().is_some_and(|n| n == "release") {
+            build.arg("--release");
+        }
+        assert!(build.status().unwrap().success(), "cargo build -p ctxhub");
+        profile_dir.join("ctxhub")
+    })
+}
+
+pub struct CliOut {
+    pub code: i32,
+    pub out: String,
+    pub err: String,
+}
+
+impl CliOut {
+    pub fn both(&self) -> String {
+        format!("{}{}", self.out, self.err)
+    }
+}
+
+/// A sandbox for the command line: HOME, the config dir and the Claude settings all live under one temp dir, so no run touches the real ones.
+pub struct Cli {
+    pub root: tempfile::TempDir,
+}
+
+impl Cli {
+    pub fn new() -> Cli {
+        Cli { root: tempfile::tempdir().unwrap() }
+    }
+
+    pub fn config_dir(&self) -> PathBuf {
+        self.root.path().join("cfg")
+    }
+
+    pub fn settings(&self) -> PathBuf {
+        self.root.path().join("claude").join("settings.json")
+    }
+
+    /// `ctxhub admin <args>` with CTXHUB_DATA = `data` and the extra environment `env` on top of the sandbox.
+    pub fn admin_env(&self, data: &Path, env: &[(&str, &str)], args: &[&str]) -> CliOut {
+        let mut cmd = std::process::Command::new(ctxhub_bin());
+        cmd.arg("admin").args(args).current_dir(self.root.path()).env_clear();
+        for k in ["PATH", "TMPDIR"] {
+            if let Some(v) = std::env::var_os(k) {
+                cmd.env(k, v);
+            }
+        }
+        cmd.env("HOME", self.root.path().join("home"))
+            .env("CTXHUB_CONFIG_DIR", self.config_dir())
+            .env("CLAUDE_SETTINGS_PATH", self.settings())
+            .env("CTXHUB_DATA", data);
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        let out = cmd.output().unwrap();
+        CliOut { code: out.status.code().unwrap_or(-1), out: String::from_utf8_lossy(&out.stdout).into_owned(), err: String::from_utf8_lossy(&out.stderr).into_owned() }
+    }
+
+    pub fn admin(&self, data: &Path, args: &[&str]) -> CliOut {
+        self.admin_env(data, &[], args)
+    }
+}

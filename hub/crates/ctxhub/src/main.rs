@@ -12,7 +12,12 @@ enum Command {
     /// Run the hub server
     Serve,
     /// Manage users and hub setup
-    Admin,
+    #[command(disable_help_flag = true)]
+    Admin {
+        /// Words of the admin command, e.g. user add <name> --role dev
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Index a repository
     Index,
     /// Claude Code hook entry
@@ -38,10 +43,11 @@ fn serve() -> anyhow::Result<()> {
     runtime.block_on(ctxhub_server::serve(addr, ctxhub_server::AppState { store, data_dir }))
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<std::process::ExitCode> {
     // The other subcommands are filled in by later tasks.
     match Cli::parse().command {
-        Command::Serve => serve(),
-        Command::Admin | Command::Index | Command::Hook | Command::Stop | Command::Bridge | Command::Install => Ok(()),
+        Command::Serve => serve().map(|()| std::process::ExitCode::SUCCESS),
+        Command::Admin { args } => ctxhub_server::admin::run(ctxhub_server::admin::AdminArgs { args }),
+        Command::Index | Command::Hook | Command::Stop | Command::Bridge | Command::Install => Ok(std::process::ExitCode::SUCCESS),
     }
 }
