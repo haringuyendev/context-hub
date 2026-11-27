@@ -257,3 +257,45 @@ fn init_local_config_json_a_wrong_typed_or_unreadable_fetch_allow_is_not_carried
     init(&opts(&dir.path().join("data3"), &cfg3, None)).unwrap();
     assert!(read_json(&cfg3.join("config.json")).get("fetch_allow").is_none());
 }
+
+#[test]
+fn an_existing_0600_settings_file_stays_0600_and_a_0644_one_is_not_widened() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    for mode in [0o600, 0o640] {
+        let p = dir.path().join(format!("m{mode:o}.json"));
+        write_json(&p, &json!({ "a": 1 }));
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+        assert_eq!(allow_run_tool(&p).unwrap(), Allowed::Added);
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, mode);
+    }
+}
+
+#[test]
+fn rewriting_keeps_non_alphabetical_keys_in_their_order_and_the_rest_byte_for_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("order.json");
+    std::fs::write(&p, r#"{"z":{"y":1,"b":[3,1,2]},"a":"é","permissions":{"deny":["x"],"allow":["Bash(git:*)"]},"m":null}"#).unwrap();
+    assert_eq!(allow_run_tool(&p).unwrap(), Allowed::Added);
+    let mut allow = vec!["Bash(git:*)".to_string()];
+    allow.extend(preallowed_tools());
+    let want = serde_json::to_string_pretty(&json!({
+        "z": { "y": 1, "b": [3, 1, 2] }, "a": "é", "permissions": { "deny": ["x"], "allow": allow }, "m": null
+    }))
+    .unwrap()
+        + "\n";
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), want);
+}
+
+#[test]
+fn a_pre_existing_0644_token_file_ends_0600() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("cfg");
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::fs::write(cfg.join("token"), "old-token\n").unwrap();
+    std::fs::set_permissions(cfg.join("token"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    let report = init(&opts(&dir.path().join("data"), &cfg, None)).unwrap();
+    assert_eq!(std::fs::metadata(cfg.join("token")).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(std::fs::read_to_string(cfg.join("token")).unwrap(), format!("{}\n", report.token));
+}

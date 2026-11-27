@@ -1,6 +1,8 @@
 //! Pre-approves five read-style plugin tools (never hub_exec, hub_batch, hub_fetch, hub_purge) in the Claude Code user settings (src/allow-run-tool.ts).
 use anyhow::Result;
 use serde_json::{json, Value};
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub const EXEC_TOOL: &str = "mcp__plugin_context-hub_context-hub__hub_exec";
@@ -86,7 +88,19 @@ pub fn allow_run_tool(settings_path: &Path) -> Result<Allowed> {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = PathBuf::from(format!("{shown}.tmp-ctxhub"));
-    std::fs::write(&tmp, serde_json::to_string_pretty(&settings)? + "\n")?;
+    // the new file never gets a wider mode than the old one: created with it, and set exactly before the rename
+    let old_mode = if exists { Some(std::fs::metadata(settings_path)?.permissions().mode() & 0o7777) } else { None };
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create(true).truncate(true);
+    if let Some(m) = old_mode {
+        open.mode(m);
+    }
+    let mut out = open.open(&tmp)?;
+    if let Some(m) = old_mode {
+        out.set_permissions(std::fs::Permissions::from_mode(m))?;
+    }
+    out.write_all((serde_json::to_string_pretty(&settings)? + "\n").as_bytes())?;
+    drop(out);
     std::fs::rename(&tmp, settings_path)?;
     Ok(Allowed::Added)
 }

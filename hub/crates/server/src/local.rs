@@ -73,9 +73,10 @@ fn save_local_access(config_dir: &Path, data_dir: &Path, port: Option<u16>, inst
     };
     std::fs::write(config_dir.join("config.json"), serde_json::to_string_pretty(&config)? + "\n")?;
     let token_file = config_dir.join("token");
-    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&token_file)?;
-    std::fs::write(&token_file, format!("{token}\n"))?;
-    std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o600))?;
+    // 0600 on the open file before the token goes in, so an existing 0644 file is never readable with the new content
+    let mut out = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&token_file)?;
+    out.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    std::io::Write::write_all(&mut out, format!("{token}\n").as_bytes())?;
     Ok(())
 }
 
