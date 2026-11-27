@@ -18,6 +18,9 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 sha2 = "0.10"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+hmac = "0.12"
+base64 = { version = "0.22", features = ["std"] }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 ctxhub-index.workspace = true

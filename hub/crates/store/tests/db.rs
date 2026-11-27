@@ -29,7 +29,7 @@ fn all_tables_exist() {
     for n in [
         "users", "projects", "submissions", "repo_state", "knowledge", "work_notes", "note_refs", "session", "session_record",
         "session_record_fts", "usage", "tool_log", "candidate", "repos", "node", "edge", "community", "summary", "node_fts",
-        "node_trigram", "chunk", "chunk_fts", "commit_fts",
+        "node_trigram", "chunk", "chunk_fts", "commit_fts", "symbol_fts", "feature_fts", "path_trigram",
     ] {
         assert!(t.iter().any(|x| x == n), "missing table {n}");
     }
@@ -175,4 +175,32 @@ fn db_created_before_community_attrs_existed_gains_the_column_on_open_keeping_ro
     assert_eq!(row, ("old".to_string(), None));
     drop(db);
     Store::open(&p).unwrap();
+}
+/// A file made before the kind-scoped search tables existed gets them filled from node_fts and node_trigram when it is opened.
+#[test]
+fn opening_an_older_file_backfills_the_kind_scoped_search_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hub.sqlite");
+    {
+        let s = Store::open(&path).unwrap();
+        s.write(|c| {
+            c.execute_batch(
+                "INSERT INTO node(id, rsk, kind, key, name, qualified, file, attrs) VALUES
+                   (1,'1|r|main','symbol','a.cs#K.Run','Run','K.Run','a.cs','{\"signature\":\"void Run()\"}'),
+                   (2,'1|r|main','symbol','g1','GraphOnly','GraphOnly','a.cs','{}'),
+                   (3,'1|r|main','feature','F01','Khám','F01',NULL,'{}'),
+                   (4,'1|r|main','file','a.cs','a.cs',NULL,'a.cs','{}');
+                 INSERT INTO node_fts(rowid, name, qualified, text) VALUES (1,'run','k run','x'),(2,'graphonly','graphonly',''),(3,'kham','f01','');
+                 INSERT INTO node_trigram(rowid, name, file) VALUES (1,'run','a.cs'),(2,'graphonly','a.cs'),(4,'a.cs','a.cs');
+                 DROP TABLE symbol_fts; DROP TABLE feature_fts; DROP TABLE path_trigram;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    let n = |sql: &str| s.read(|c| Ok(c.query_row(sql, [], |r| r.get::<_, i64>(0))?)).unwrap();
+    assert_eq!(n("SELECT count(*) FROM symbol_fts"), 1);
+    assert_eq!(n("SELECT count(*) FROM feature_fts"), 1);
+    assert_eq!(n("SELECT count(*) FROM path_trigram"), 2);
 }

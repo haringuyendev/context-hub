@@ -889,3 +889,32 @@ mod erased {
         }
     }
 }
+
+/// A symbol only the graph lists has no signature and no body: get_source cannot open it, so the search must not offer it.
+#[test]
+fn a_graph_only_symbol_is_not_returned_by_search() {
+    let mut idx = INDEXES.v1.clone();
+    let g = idx.graph.as_mut().expect("mini-his has a graph");
+    let base = g.symbols[0].clone();
+    g.symbols.push(ctxhub_core::format::GSymbol { id: "loose-1".into(), name: "ZebraLoneHelper".into(), qualified: "His.ZebraLoneHelper".into(), summary: None, module: "x".into(), ..base });
+    let (s, _dir) = syn_hub_for("his", &idx);
+    assert_eq!(common::count(&s, "SELECT count(*) FROM node WHERE kind = 'symbol' AND name = 'ZebraLoneHelper'"), 1, "the graph-only symbol is a node");
+    for q in ["ZebraLoneHelper", "ZebraLone", "zebra"] {
+        let r = hits(&s, q, &SearchOptions { project: Some("his"), ..SearchOptions::default() }).found().unwrap_or_default();
+        assert!(!r.iter().any(|h| h.title.contains("Zebra")), "{q}: {:?}", r.iter().map(|h| &h.title).collect::<Vec<_>>());
+    }
+    // every symbol the search does return opens in get_source
+    let found = hits(&s, "CUPrescri", &SearchOptions { project: Some("his"), kinds: vec![SearchKind::Symbol], ..SearchOptions::default() }).found().unwrap();
+    assert!(!found.is_empty());
+    for h in &found {
+        assert!(s.read(|c| get_source(c, _dir.path(), &h.source)).unwrap().found().is_some(), "{}", h.title);
+    }
+}
+
+fn syn_hub_for(project: &str, idx: &IndexJson) -> (Store, tempfile::TempDir) {
+    let s = store_with_projects(&[(1, project)]);
+    let dir = tempfile::tempdir().unwrap();
+    let dev = new_user(&s, "dev1", Role::Dev);
+    submit(&s, dir.path(), &dev, project, idx, "s").unwrap();
+    (s, dir)
+}

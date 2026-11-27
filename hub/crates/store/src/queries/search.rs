@@ -1,9 +1,9 @@
-//! Full-text search over docs, notes, knowledge items, features, symbols and commits (src/queries/search.ts), on the node
-//! FTS tables. Ranking: `-bm25` (+10 for a feature code of the query), then the number of incoming edges of the node as a
+//! Full-text search over docs, notes, knowledge items, features, symbols and commits (src/queries/search.ts), on the kind-scoped FTS tables (symbol_fts, feature_fts, commit_fts, chunk_fts, path_trigram: one corpus per category, as in the
+//! Bun hub). Ranking: `-bm25` (+10 for a feature code of the query), then the number of incoming edges of the node as a
 //! tie-breaker only (a more central node never outranks a better text match).
 use super::common::{
     all_projects, code_source, config, find_project, json_list, select_states, Answer, Project, RepoState, Source, SourceKind,
-    INDEX_NODE,
+    INDEX_NODE, INDEX_SYMBOL,
 };
 use anyhow::Result;
 use ctxhub_core::features::extract_feature_codes;
@@ -46,16 +46,6 @@ pub struct SearchOptions<'a> {
 
 const ALL_KINDS: [SearchKind; 7] =
     [SearchKind::Doc, SearchKind::Feature, SearchKind::Symbol, SearchKind::Commit, SearchKind::Note, SearchKind::File, SearchKind::Knowledge];
-/// Features and commits sit in node_fts/commit_fts beside every other node, so their idf comes from a corpus of hundreds of rows. In
-/// the Bun hub each had a table of its own (3 features and 2 commits in the mini-his hub): their bm25 was about 0 (2.7e-6 and 0 for
-/// "chỉ định thuốc"), so a text match in a document or note always outranked them, except through the feature-code bonus (a test
-/// asserts the document comes first). Their scores are scaled down to keep that order. Symbols and files keep their score: the Bun
-/// symbols table was large, and its scores (1-14 for "Save", "prescription", "M02F00720Service") sit among those of notes and docs.
-const SMALL_TABLE_SCALE: f64 = 0.01;
-/// A trigram hit (any part of a name or path) is the fallback for what the word search missed. In the Bun hub the path table scored
-/// below the symbol table ("prescription": files 0.54 and 0.41, symbols 3.7 down to 0.68); one trigram corpus over every node scores
-/// files above symbols (1.48 against 0.50 on the same hub), so these scores are scaled down.
-const PATH_MATCH_SCALE: f64 = 0.1;
 /// Bonus for a hit whose feature codes include one named in the query.
 const CODE_BOOST: f64 = 10.0;
 
@@ -145,10 +135,6 @@ pub fn search(c: &Connection, query: &str, opts: &SearchOptions) -> Result<Answe
     Ok(if top.is_empty() { Answer::empty("no_match") } else { Answer::Found(top) })
 }
 
-fn incoming(c: &Connection, id: i64) -> Result<i64> {
-    Ok(c.prepare_cached("SELECT COUNT(*) FROM edge WHERE dst = ?1")?.query_row([id], |r| r.get(0))?)
-}
-
 fn search_project(c: &Connection, project: &Project, q: &Query, kinds: &HashSet<SearchKind>, branch: Option<&str>) -> Result<Vec<Hit>> {
     let states = select_states(c, project, branch)?;
     let by_rsk: HashMap<&str, &RepoState> = states.iter().map(|s| (s.rsk.as_str(), s)).collect();
@@ -214,9 +200,10 @@ fn search_project(c: &Connection, project: &Project, q: &Query, kinds: &HashSet<
         format!(
             "SELECT n.id, n.rsk, n.name, n.key, n.file, n.line, n.end_line, n.feature, json_extract(n.attrs, '$.container'),
                json_extract(n.attrs, '$.files'), json_extract(n.attrs, '$.message'), json_extract(n.attrs, '$.features'),
-               -bm25({fts}), snippet({fts}, {column}, '', '', '…', 16)
+               -bm25({fts}), snippet({fts}, {column}, '', '', '…', 16), (SELECT COUNT(*) FROM edge e WHERE e.dst = n.id)
              FROM {fts} JOIN node n ON n.id = {fts}.rowid
-             WHERE {fts} MATCH ?1 AND n.kind = '{kind}' AND n.rsk IN (SELECT value FROM json_each(?2)) AND {INDEX_NODE}"
+             WHERE {fts} MATCH ?1 AND n.kind = '{kind}' AND n.rsk IN (SELECT value FROM json_each(?2)) AND {}",
+            if kind == "symbol" { INDEX_SYMBOL } else { INDEX_NODE }
         )
     };
     let push_nodes = |fts: &str, kind: &str, column: i32, m: &str, hits: &mut Vec<Hit>| -> Result<()> {
@@ -228,9 +215,8 @@ fn search_project(c: &Connection, project: &Project, q: &Query, kinds: &HashSet<
             let state = state_of(&rsk);
             let (name, key, file): (String, String, Option<String>) = (r.get(2)?, r.get(3)?, r.get(4)?);
             let (line, end_line, feature, container): (Option<i64>, Option<i64>, Option<String>, Option<String>) = (r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?);
-            let scale = if kind == "symbol" { 1.0 } else { SMALL_TABLE_SCALE };
-            let (score, snippet): (f64, String) = (r.get::<_, f64>(12)? * scale, r.get::<_, Option<String>>(13)?.unwrap_or_default());
-            let central = incoming(c, id)?;
+            let (score, snippet): (f64, String) = (r.get(12)?, r.get::<_, Option<String>>(13)?.unwrap_or_default());
+            let central: i64 = r.get(14)?;
             let (kind_enum, title, source, features) = match kind {
                 "feature" => {
                     let files = json_vec(r.get(9)?);
@@ -256,10 +242,10 @@ fn search_project(c: &Connection, project: &Project, q: &Query, kinds: &HashSet<
         Ok(())
     };
     if kinds.contains(&SearchKind::Feature) {
-        push_nodes("node_fts", "feature", -1, &q.folded, &mut hits)?;
+        push_nodes("feature_fts", "feature", -1, &q.folded, &mut hits)?;
     }
     if kinds.contains(&SearchKind::Symbol) {
-        push_nodes("node_fts", "symbol", -1, &q.folded, &mut hits)?;
+        push_nodes("symbol_fts", "symbol", -1, &q.folded, &mut hits)?;
     }
     if kinds.contains(&SearchKind::Commit) {
         push_nodes("commit_fts", "commit", 0, &q.folded, &mut hits)?;
@@ -278,13 +264,15 @@ fn search_project(c: &Connection, project: &Project, q: &Query, kinds: &HashSet<
 /// File and symbol hits from the trigram table: any part of a path or a name matches.
 fn path_hits(c: &Connection, m: &str, rsks: &str, by_rsk: &HashMap<&str, &RepoState>) -> Result<Vec<Hit>> {
     let mut out = Vec::new();
-    for (kind, column) in [("file", "file"), ("symbol", "name")] {
+    for kind in ["file", "symbol"] {
         let mut stmt = c.prepare(&format!(
-            "SELECT n.id, n.rsk, n.name, n.file, n.line, n.end_line, n.feature, json_extract(n.attrs, '$.container'), -bm25(node_trigram)
-             FROM node_trigram JOIN node n ON n.id = node_trigram.rowid
-             WHERE node_trigram MATCH ?1 AND n.kind = '{kind}' AND n.rsk IN (SELECT value FROM json_each(?2)) AND {INDEX_NODE}"
+            "SELECT n.id, n.rsk, n.name, n.file, n.line, n.end_line, n.feature, json_extract(n.attrs, '$.container'), -bm25(path_trigram),
+               (SELECT COUNT(*) FROM edge e WHERE e.dst = n.id)
+             FROM path_trigram JOIN node n ON n.id = path_trigram.rowid
+             WHERE path_trigram MATCH ?1 AND n.kind = '{kind}' AND n.rsk IN (SELECT value FROM json_each(?2)) AND {}",
+            if kind == "symbol" { INDEX_SYMBOL } else { INDEX_NODE }
         ))?;
-        let mut rows = stmt.query(params![format!("{column} : ({m})"), rsks])?;
+        let mut rows = stmt.query(params![m, rsks])?;
         while let Some(r) = rows.next()? {
             let id: i64 = r.get(0)?;
             let rsk: String = r.get(1)?;
@@ -292,8 +280,8 @@ fn path_hits(c: &Connection, m: &str, rsks: &str, by_rsk: &HashMap<&str, &RepoSt
             let (name, file): (String, Option<String>) = (r.get(2)?, r.get(3)?);
             let file = file.unwrap_or_default();
             let (line, end_line, feature, container): (Option<i64>, Option<i64>, Option<String>, Option<String>) = (r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?);
-            let score: f64 = r.get::<_, f64>(8)? * PATH_MATCH_SCALE;
-            let central = incoming(c, id)?;
+            let score: f64 = r.get(8)?;
+            let central: i64 = r.get(9)?;
             let key = format!("{kind}:{}", pad(id));
             out.push(if kind == "file" {
                 Hit {

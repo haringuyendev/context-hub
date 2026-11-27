@@ -15,7 +15,7 @@ pub struct DeletedSubmission {
 /// Drops the whole graph of one repo-branch (nodes, edges, communities, summaries, chunks and their FTS rows).
 fn clear_rsk(c: &Connection, rsk: &str) -> Result<()> {
     let ids = "SELECT id FROM node WHERE rsk = ?1";
-    for fts in ["node_fts", "node_trigram", "commit_fts"] {
+    for fts in ["node_fts", "node_trigram", "commit_fts", "symbol_fts", "feature_fts", "path_trigram"] {
         c.execute(&format!("DELETE FROM {fts} WHERE rowid IN ({ids})"), [rsk])?;
     }
     c.execute(&format!("DELETE FROM edge WHERE src IN ({ids}) OR dst IN ({ids})"), [rsk])?;

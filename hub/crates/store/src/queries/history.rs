@@ -104,95 +104,29 @@ pub struct Timeline {
     pub commits: Vec<TimelineCommit>,
 }
 
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe - 719468
-}
-
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
-    let z = z + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(m <= 2), m, d)
-}
-
 /// An ISO 8601 date or date-time (`YYYY-MM-DD`, `YYYY-MM-DDTHH:MM[:SS[.fff]]` with `Z` or an offset; no zone means UTC) as epoch ms.
 pub fn parse_date_ms(s: &str) -> Option<i64> {
+    use chrono::{DateTime, NaiveDate, NaiveDateTime};
     let s = s.trim();
-    let b = s.as_bytes();
-    let num = |from: usize, len: usize| -> Option<i64> {
-        let part = s.get(from..from + len)?;
-        part.bytes().all(|c| c.is_ascii_digit()).then(|| part.parse().ok()).flatten()
-    };
-    if b.len() < 10 || b[4] != b'-' || b[7] != b'-' {
-        return None;
+    if let Ok(d) = DateTime::parse_from_rfc3339(s) {
+        return Some(d.timestamp_millis());
     }
-    let (y, mo, d) = (num(0, 4)?, num(5, 2)?, num(8, 2)?);
-    if !(1..=12).contains(&mo) || d < 1 || d > days_from_civil(y + i64::from(mo == 12), mo % 12 + 1, 1) - days_from_civil(y, mo, 1) {
-        return None;
-    }
-    let mut ms = days_from_civil(y, mo, d) * 86_400_000;
-    let rest = &s[10..];
-    if rest.is_empty() {
-        return Some(ms);
-    }
-    let rest = rest.strip_prefix('T').or_else(|| rest.strip_prefix(' '))?;
-    let rb = rest.as_bytes();
-    if rb.len() < 5 || rb[2] != b':' {
-        return None;
-    }
-    let (h, mi) = (num(11, 2)?, num(14, 2)?);
-    if h > 24 || mi > 59 {
-        return None;
-    }
-    ms += h * 3_600_000 + mi * 60_000;
-    let mut i = 5;
-    if rb.get(i) == Some(&b':') {
-        let sec = num(17, 2)?;
-        if sec > 59 {
-            return None;
-        }
-        ms += sec * 1000;
-        i += 3;
-        if rb.get(i) == Some(&b'.') {
-            let frac: String = rest[i + 1..].chars().take_while(char::is_ascii_digit).collect();
-            if frac.is_empty() {
-                return None;
-            }
-            let padded = format!("{:0<3}", &frac[..frac.len().min(3)]);
-            ms += padded.parse::<i64>().ok()?;
-            i += 1 + frac.len();
+    for f in ["%Y-%m-%dT%H:%M:%S%.f%z", "%Y-%m-%dT%H:%M%z", "%Y-%m-%d %H:%M:%S%.f%z"] {
+        if let Ok(d) = DateTime::parse_from_str(s, f) {
+            return Some(d.timestamp_millis());
         }
     }
-    match &rest[i..] {
-        "" | "Z" | "z" => Some(ms),
-        tz if (tz.starts_with('+') || tz.starts_with('-')) && tz.len() >= 3 => {
-            let sign = if tz.starts_with('-') { -1 } else { 1 };
-            let digits: String = tz[1..].chars().filter(|c| *c != ':').collect();
-            if digits.len() != 2 && digits.len() != 4 || !digits.bytes().all(|c| c.is_ascii_digit()) {
-                return None;
-            }
-            let (oh, om): (i64, i64) = (digits[..2].parse().ok()?, if digits.len() == 4 { digits[2..].parse().ok()? } else { 0 });
-            Some(ms - sign * (oh * 3_600_000 + om * 60_000))
+    for f in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"] {
+        if let Ok(d) = NaiveDateTime::parse_from_str(s, f) {
+            return Some(d.and_utc().timestamp_millis());
         }
-        _ => None,
     }
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().map(|d| d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp_millis())
 }
 
 /// `YYYY-MM-DDTHH:MM:SS.mmmZ`, like JS `Date.toISOString`.
 fn iso_of(ms: i64) -> String {
-    let (days, rem) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
-    let (y, m, d) = civil_from_days(days);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z", rem / 3_600_000, rem / 60_000 % 60, rem / 1000 % 60, rem % 1000)
+    chrono::DateTime::from_timestamp_millis(ms).map(|d| d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()).unwrap_or_default()
 }
 
 fn since_ms(since: Option<&str>) -> Result<Option<i64>> {

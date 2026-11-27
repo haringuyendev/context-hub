@@ -243,6 +243,9 @@ fn read_payload(data_dir: &Path, sub: &Sub) -> Option<IndexJson> {
 /// A source read from `from` (a line, counted from 1): whole lines that fit the reply cap, and `more` when lines are left.
 /// The answer is the JSON of a `SourceLines`: `text`, `meta`, `range` and, when they apply, the knowledge parts, `more`, `truncated`.
 pub fn get_source_lines(c: &Connection, data_dir: &Path, src: &Source, from: usize, call: &Call, cap: usize) -> Result<Answer<Value>> {
+    if from == 0 {
+        return Err(crate::auth::HttpError::new(422, "invalid_field:from_line").into());
+    }
     let found = match get_source(c, data_dir, src)? {
         Answer::Found(f) => f,
         Answer::Empty(e) => return Ok(Answer::Empty(e)),

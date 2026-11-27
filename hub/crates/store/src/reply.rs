@@ -6,7 +6,8 @@ use crate::auth::HttpError;
 use crate::queries::r#ref::{base64url_decode, base64url_encode};
 use anyhow::Result;
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 use std::sync::OnceLock;
 
 pub const MAX_REPLY_BYTES: usize = 4096;
@@ -44,21 +45,10 @@ fn secret() -> &'static [u8; 32] {
     })
 }
 
-fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
-    let mut k = [0u8; 64];
-    k[..key.len().min(64)].copy_from_slice(&key[..key.len().min(64)]);
-    let pad = |x: u8| k.iter().map(|b| b ^ x).collect::<Vec<u8>>();
-    let mut inner = Sha256::new();
-    inner.update(pad(0x36));
-    inner.update(msg);
-    let mut outer = Sha256::new();
-    outer.update(pad(0x5c));
-    outer.update(inner.finalize());
-    outer.finalize().into()
-}
-
 fn mac(tool: &str, start: usize) -> String {
-    base64url_encode(&hmac_sha256(secret(), format!("{tool}\n{start}").as_bytes())).chars().take(16).collect()
+    let mut m = Hmac::<Sha256>::new_from_slice(secret()).expect("any key length");
+    m.update(format!("{tool}\n{start}").as_bytes());
+    base64url_encode(&m.finalize().into_bytes()).chars().take(16).collect()
 }
 
 /// An opaque position in `tool`'s result: bound to the tool and tamper-evident (valid for this process only).

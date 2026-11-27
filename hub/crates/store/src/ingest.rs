@@ -489,11 +489,22 @@ fn write_fts(tx: &Transaction, id: i64, s: &Spec) -> Result<()> {
         run(tx, "INSERT INTO node_fts(rowid, name, qualified, text) VALUES (?1, ?2, ?3, ?4)", params![id, words(&s.name), qualified, fold_text(&s.text)])?;
     }
     run(tx, "INSERT INTO node_trigram(rowid, name, file) VALUES (?1, ?2, ?3)", params![id, fold_text(&s.name), fold_text(s.file.as_deref().unwrap_or(""))])?;
+    // The kind-scoped tables the search reads (see schema.rs): a symbol the index lists carries a signature.
+    let indexed_symbol = s.kind == "symbol" && s.attrs.contains_key("signature");
+    if indexed_symbol || s.kind == "feature" {
+        let table = if s.kind == "feature" { "feature_fts" } else { "symbol_fts" };
+        let qualified = s.qualified.as_deref().map(words).unwrap_or_default();
+        run(tx, &format!("INSERT INTO {table}(rowid, name, qualified, text) VALUES (?1, ?2, ?3, ?4)"), params![id, words(&s.name), qualified, fold_text(&s.text)])?;
+    }
+    if indexed_symbol || s.kind == "file" {
+        let text = if s.kind == "file" { s.file.as_deref().unwrap_or("") } else { &s.name };
+        run(tx, "INSERT INTO path_trigram(rowid, text) VALUES (?1, ?2)", params![id, fold_text(text)])?;
+    }
     Ok(())
 }
 
 pub(crate) fn delete_fts(tx: &Transaction, id: i64) -> Result<()> {
-    for t in ["node_fts", "node_trigram", "commit_fts"] {
+    for t in ["node_fts", "node_trigram", "commit_fts", "symbol_fts", "feature_fts", "path_trigram"] {
         run(tx, &format!("DELETE FROM {t} WHERE rowid = ?1"), [id])?;
     }
     Ok(())

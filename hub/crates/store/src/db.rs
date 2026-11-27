@@ -68,6 +68,19 @@ impl Store {
     }
 }
 
+/// A file made before the kind-scoped search tables existed: fills them from the all-kinds tables.
+fn backfill_kind_tables(c: &Connection) -> Result<()> {
+    c.execute_batch(
+        "INSERT INTO symbol_fts(rowid, name, qualified, text) SELECT f.rowid, f.name, f.qualified, f.text FROM node_fts f JOIN node n ON n.id = f.rowid
+           WHERE n.kind = 'symbol' AND substr(n.key, 1, 10) <> 'discovery:' AND json_extract(n.attrs, '$.signature') IS NOT NULL;
+         INSERT INTO feature_fts(rowid, name, qualified, text) SELECT f.rowid, f.name, f.qualified, f.text FROM node_fts f JOIN node n ON n.id = f.rowid
+           WHERE n.kind = 'feature' AND substr(n.key, 1, 10) <> 'discovery:';
+         INSERT INTO path_trigram(rowid, text) SELECT n.id, CASE n.kind WHEN 'file' THEN t.file ELSE t.name END FROM node_trigram t JOIN node n ON n.id = t.rowid
+           WHERE substr(n.key, 1, 10) <> 'discovery:' AND (n.kind = 'file' OR (n.kind = 'symbol' AND json_extract(n.attrs, '$.signature') IS NOT NULL));",
+    )?;
+    Ok(())
+}
+
 fn add_column_if_missing(c: &Connection, table: &str, column: &str, ddl: &str) -> Result<()> {
     let has: bool = c.query_row(&format!("SELECT count(*) > 0 FROM pragma_table_info('{table}') WHERE name = ?1"), [column], |r| r.get(0))?;
     if !has {
@@ -79,7 +92,11 @@ fn add_column_if_missing(c: &Connection, table: &str, column: &str, ddl: &str) -
 /// A file that already has tables (a Bun hub) keeps its `user_version`: migrating its data is the migration's job, which then sets it.
 fn init_schema(c: &Connection) -> Result<()> {
     let fresh: bool = c.query_row("SELECT count(*) = 0 FROM sqlite_master", [], |r| r.get(0))?;
+    let had_kind_tables: bool = c.query_row("SELECT count(*) > 0 FROM sqlite_master WHERE name = 'symbol_fts'", [], |r| r.get(0))?;
     c.execute_batch(SCHEMA)?;
+    if !had_kind_tables && !fresh {
+        backfill_kind_tables(c)?;
+    }
     // A file whose `chunk` table was created before `origin` existed: CREATE TABLE IF NOT EXISTS left the old shape.
     add_column_if_missing(c, "chunk", "origin", "TEXT NOT NULL DEFAULT 'document'")?;
     add_column_if_missing(c, "chunk", "submission_id", "INTEGER")?;

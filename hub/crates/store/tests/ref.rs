@@ -127,6 +127,8 @@ fn a_ref_to_a_deleted_submission_gives_an_empty_answer_with_a_reason() {
     assert_eq!(serde_json::to_value(&r).unwrap(), json!({ "items": [], "reason": "no_match" }));
 }
 
+// Moved to Task 15 (tool layer, tests/server-ref.test.ts:79): "hub_get with both or neither is refused naming the field", and the
+// `hub_get { ref: "nonsense" }` half of "a malformed ref is refused naming the field" (the tool answers invalid_field:ref).
 #[test]
 fn a_malformed_ref_is_refused_naming_the_field() {
     for bad in ["", "x.1.0.a", "k.1.0", "k.-1.0.YQ", "k.1.x.YQ", "k.1.0.***", "k.1.0.YQ.extra", "k.9007199254740993.0.YQ"] {
@@ -255,6 +257,7 @@ fn a_limit_above_20_is_still_capped_at_20() {
     assert_eq!(r.len(), 20);
 }
 
+// Task 14 switches this to the real put_knowledge (put_knowledge here inserts the rows by hand).
 #[test]
 fn a_knowledge_hit_keeps_its_status() {
     let h = hub_with_every_kind();
@@ -307,6 +310,14 @@ mod line_ranges {
             from = decode_cursor("hub_get", more["args"]["cursor"].as_str()).unwrap();
             assert!(pages.len() < 100);
         }
+    }
+
+    #[test]
+    fn from_line_0_is_refused_naming_the_field() {
+        let (h, s) = hub_with_body("một\nhai");
+        let e = h.store.read(|c| get_source_lines(c, h.dir.path(), &s, 0, &call(&s), MAX_REPLY_BYTES)).unwrap_err();
+        let http = e.downcast_ref::<ctxhub_store::auth::HttpError>().unwrap();
+        assert_eq!((http.status, http.message.as_str()), (422, "invalid_field:from_line"));
     }
 
     #[test]

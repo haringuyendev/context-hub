@@ -164,6 +164,12 @@ CREATE TABLE IF NOT EXISTS chunk (
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS node_fts USING fts5(name, qualified, text, tokenize="unicode61 remove_diacritics 2");
 CREATE VIRTUAL TABLE IF NOT EXISTS node_trigram USING fts5(name, file, tokenize="trigram");
+-- Kind-scoped search tables, as the Bun hub had one FTS table per category (bm25 is computed over the category, not over every
+-- node): symbol_fts = symbols the index lists, feature_fts = features, path_trigram = file paths and symbol names (one text
+-- column, the kind is in node). node_fts and node_trigram stay the all-kinds tables (flows, discovery).
+CREATE VIRTUAL TABLE IF NOT EXISTS symbol_fts USING fts5(name, qualified, text, tokenize="unicode61 remove_diacritics 2");
+CREATE VIRTUAL TABLE IF NOT EXISTS feature_fts USING fts5(name, qualified, text, tokenize="unicode61 remove_diacritics 2");
+CREATE VIRTUAL TABLE IF NOT EXISTS path_trigram USING fts5(text, tokenize="trigram");
 CREATE VIRTUAL TABLE IF NOT EXISTS chunk_fts USING fts5(text, heading, tokenize="unicode61 remove_diacritics 2");
 CREATE VIRTUAL TABLE IF NOT EXISTS commit_fts USING fts5(message, tokenize="unicode61 remove_diacritics 2");
 "#;
