@@ -1,10 +1,14 @@
 pub mod calls;
+pub mod contracts;
 pub mod conventions;
 pub mod csharp;
 pub mod docs;
+pub mod entities;
 pub mod features;
+pub mod frameworks;
 pub mod lang;
 pub mod resolve;
+pub mod route_path;
 pub mod tags;
 pub mod typescript;
 pub mod walk;

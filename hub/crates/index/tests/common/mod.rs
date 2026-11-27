@@ -1,0 +1,50 @@
+//! Shared by the graph tests: parse sources the way the indexer will and read the fixture repos.
+#![allow(dead_code)]
+
+use ctxhub_index::csharp::parse_csharp;
+use ctxhub_index::resolve::ParsedFiles;
+use ctxhub_index::typescript::parse_ts;
+use std::path::{Path, PathBuf};
+
+pub fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures")
+}
+
+fn list_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            list_files(root, &path, out);
+        } else {
+            out.push(path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"));
+        }
+    }
+}
+
+/// Every file of a fixture repo as (path, text), sorted by path.
+pub fn files_of(root: &Path) -> Vec<(String, String)> {
+    let mut names = Vec::new();
+    list_files(root, root, &mut names);
+    names.sort();
+    names.into_iter().map(|f| (String::from_utf8_lossy(&std::fs::read(root.join(&f)).unwrap()).into_owned(), f)).map(|(t, f)| (f, t)).collect()
+}
+
+/// A fixture repo without its `docs/` folder.
+pub fn fixture(root: &Path) -> Vec<(String, String)> {
+    files_of(root).into_iter().filter(|(f, _)| !f.starts_with("docs/")).collect()
+}
+
+/// Parse every .cs/.ts/.tsx source and keep all the texts.
+pub fn context_of<A: AsRef<str>, B: AsRef<str>>(sources: &[(A, B)]) -> ParsedFiles {
+    let mut files = ParsedFiles::default();
+    for (path, text) in sources {
+        let (path, text) = (path.as_ref(), text.as_ref());
+        if path.ends_with(".cs") {
+            files.cs.push(parse_csharp(path, text));
+        } else if path.ends_with(".ts") || path.ends_with(".tsx") {
+            files.ts.push(parse_ts(path, text));
+        }
+        files.sources.insert(path.to_string(), text.to_string());
+    }
+    files
+}

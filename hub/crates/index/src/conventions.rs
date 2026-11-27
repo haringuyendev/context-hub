@@ -34,7 +34,7 @@ static BASE_SEP: LazyLock<Regex> = LazyLock::new(|| re("\\s:\\s"));
 static PUBLIC: LazyLock<Regex> = LazyLock::new(|| re("^public(?-u:\\b)"));
 
 /// `Microsoft.AspNetCore.Mvc.HttpGetAttribute` -> `HttpGet`.
-fn normalize_attr(name: &str) -> &str {
+pub(crate) fn normalize_attr(name: &str) -> &str {
     let last = name.rsplit('.').next().unwrap_or(name);
     match last.strip_suffix("Attribute") {
         Some(stem) if !stem.is_empty() => stem,
@@ -43,7 +43,7 @@ fn normalize_attr(name: &str) -> &str {
 }
 
 /// Find an attribute by normalised name; the second item is its first string argument.
-fn find_attr(sym: &Symbol, matcher: &Regex) -> Option<(String, Option<String>)> {
+pub(crate) fn find_attr(sym: &Symbol, matcher: &Regex) -> Option<(String, Option<String>)> {
     sym.attributes.iter().find_map(|raw| {
         let name = normalize_attr(raw);
         matcher
@@ -53,7 +53,7 @@ fn find_attr(sym: &Symbol, matcher: &Regex) -> Option<(String, Option<String>)> 
 }
 
 /// Split on commas that are not inside `<>`, `()` or `[]`.
-fn split_top_level(text: &str) -> Vec<String> {
+pub(crate) fn split_top_level(text: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut depth = 0i32;
     let mut cur = String::new();
@@ -77,7 +77,7 @@ fn split_top_level(text: &str) -> Vec<String> {
 }
 
 /// Parameter type texts of a method/ctor signature, as written.
-fn param_types(signature: &str) -> Vec<String> {
+pub(crate) fn param_types(signature: &str) -> Vec<String> {
     let (Some(open), Some(close)) = (signature.find('('), signature.rfind(')')) else { return Vec::new() };
     if close < open {
         return Vec::new();
@@ -93,7 +93,7 @@ fn param_types(signature: &str) -> Vec<String> {
 }
 
 /// Entries of the base list in a class signature (`class A : B, IC` -> `["B", "IC"]`).
-fn base_list(signature: &str) -> Vec<String> {
+pub(crate) fn base_list(signature: &str) -> Vec<String> {
     BASE_SEP.find(signature).map_or_else(Vec::new, |m| split_top_level(&signature[m.end()..]))
 }
 

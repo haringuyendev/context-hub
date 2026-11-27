@@ -9,7 +9,7 @@ use crate::tags::FileFacts;
 use crate::typescript::{TsFile, TsImport};
 use ctxhub_core::format::{GEdge, GSymbol, GUnresolved, Loc};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
@@ -37,6 +37,9 @@ pub struct ParsedFiles {
     pub cs: Vec<CsFile>,
     pub ts: Vec<TsFile>,
     pub generic: Vec<(String, FileFacts)>,
+    /// Source text per repo path (every file, not only the parsed ones). The framework layer scans it
+    /// with patterns; it never parses it again. Empty when the caller has nothing to scan.
+    pub sources: BTreeMap<String, String>,
 }
 
 fn is_type(kind: &str) -> bool {
@@ -65,12 +68,12 @@ fn file_of(id: &str) -> &str {
     id.find('#').map_or(id, |i| &id[..i])
 }
 
-fn dirname(path: &str) -> &str {
+pub(crate) fn dirname(path: &str) -> &str {
     path.rfind('/').map_or(".", |i| if i == 0 { "/" } else { &path[..i] })
 }
 
 /// `path.posix.join(dir, spec)` for relative specs: `.` and `..` segments folded.
-fn join_posix(dir: &str, spec: &str) -> String {
+pub(crate) fn join_posix(dir: &str, spec: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for seg in dir.split('/').chain(spec.split('/')) {
         match seg {
@@ -255,9 +258,23 @@ fn input_of(files: &ParsedFiles) -> ResolveInput {
     input
 }
 
-fn add_symbol(input: &mut ResolveInput, s: &ctxhub_core::format::Symbol, module: String, csharp: bool) {
+/// The graph symbols of every C# and TS/JS file (C# module: its namespace, else its folder; TS: its folder).
+pub fn graph_symbols(files: &ParsedFiles) -> Vec<GSymbol> {
+    let mut out = Vec::new();
+    for cs in &files.cs {
+        for s in &cs.symbols {
+            out.push(gsymbol(s, cs.namespace.clone().unwrap_or_else(|| dirname(&s.loc.file).to_string())));
+        }
+    }
+    for ts in &files.ts {
+        out.extend(ts.symbols.iter().map(|s| gsymbol(s, dirname(&s.loc.file).to_string())));
+    }
+    out
+}
+
+fn gsymbol(s: &ctxhub_core::format::Symbol, module: String) -> GSymbol {
     let qualified = s.container.as_ref().map_or_else(|| s.name.clone(), |c| format!("{c}.{}", s.name));
-    input.symbols.push(GSymbol {
+    GSymbol {
         id: s.id.clone(),
         kind: s.kind.clone(),
         name: s.name.clone(),
@@ -267,7 +284,11 @@ fn add_symbol(input: &mut ResolveInput, s: &ctxhub_core::format::Symbol, module:
         end_line: s.loc.end_line.unwrap_or(s.loc.line),
         summary: None,
         module,
-    });
+    }
+}
+
+fn add_symbol(input: &mut ResolveInput, s: &ctxhub_core::format::Symbol, module: String, csharp: bool) {
+    input.symbols.push(gsymbol(s, module));
     if is_type(&s.kind) {
         let supers = supertypes_of(&s.signature, csharp);
         if !supers.is_empty() {
