@@ -1,11 +1,14 @@
 //! One-time migration of a Bun hub (user_version 1 or unset) to the unified schema: back up, keep the user tables,
 //! move the discovery graph (fs_*) into node/edge/community, drop every other derived table, then re-ingest the
-//! current code-index submission of each repo_state through [Reingest] (the real ingest plugs in with Task 11).
+//! current code-index submission of each repo_state through [Reingest] ([IngestReingest] is the real one).
 use crate::db::Store;
+use crate::ingest::{ingest_index_with, IngestOptions};
 use crate::schema::SCHEMA_VERSION;
 use anyhow::{bail, Context, Result};
+use ctxhub_core::format::IndexJson;
 use rusqlite::{Connection, ErrorCode, Transaction};
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -32,6 +35,23 @@ pub trait Reingest {
     /// into node/edge/community; the implementation must then not ingest the payload's `discovery_graph` again.
     /// Everything else in the payload is ingested as usual.
     fn reingest(&self, store: &Store, submission_id: i64, payload: &Path, skip_discovery: bool) -> Result<()>;
+}
+
+/// Reads "index.json.gz" and "summary.md" of a stored payload folder and ingests them (see [crate::ingest]). Rows of the
+/// repo-branch are replaced, so a second run changes nothing; with `skip_discovery` the converted discovery nodes stay.
+pub struct IngestReingest;
+
+impl Reingest for IngestReingest {
+    fn reingest(&self, store: &Store, submission_id: i64, payload: &Path, skip_discovery: bool) -> Result<()> {
+        let gz = std::fs::read(payload.join("index.json.gz")).with_context(|| format!("read {}", payload.join("index.json.gz").display()))?;
+        let mut json = Vec::new();
+        flate2::read::GzDecoder::new(gz.as_slice()).read_to_end(&mut json).context("gunzip index.json.gz")?;
+        let idx: IndexJson = serde_json::from_slice(&json).context("parse index.json")?;
+        let summary = std::fs::read_to_string(payload.join("summary.md")).ok();
+        let project_id: i64 = store.read(|c| Ok(c.query_row("SELECT project_id FROM submissions WHERE id = ?1", [submission_id], |r| r.get(0))?))?;
+        ingest_index_with(store, project_id, submission_id, &idx, IngestOptions { skip_discovery, summary: summary.as_deref() })?;
+        Ok(())
+    }
 }
 
 /// What a run did; the default (empty) value means there was nothing to migrate.

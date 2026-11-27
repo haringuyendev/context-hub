@@ -1,0 +1,180 @@
+//! Shared by the ingest tests: a store with a project, submissions, the fixture repos indexed by the real indexer.
+#![allow(dead_code)]
+
+use ctxhub_core::format::{Call, Commit, DocChunk, Endpoint, Entity, Feature, Handler, IndexJson, Loc, Migration, Prop, Report, Service, Symbol, TestFile, Warning};
+use ctxhub_index::build::{build_index, BuildOptions};
+use ctxhub_store::Store;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
+pub fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures")
+}
+
+pub fn copy_dir(src: &Path, dst: &Path) {
+    std::fs::create_dir_all(dst).unwrap();
+    for entry in std::fs::read_dir(src).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_name() == ".ctxhub" {
+            continue;
+        }
+        let to = dst.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_dir(&entry.path(), &to);
+        } else {
+            std::fs::copy(entry.path(), &to).unwrap();
+        }
+    }
+}
+
+pub fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git").args(args).current_dir(dir).output().unwrap();
+    assert!(out.status.success(), "git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr));
+}
+
+/// A git repo on branch main with an origin named after the repo; the untracked path stays out of the file list.
+pub fn init_repo(dir: &Path, repo: &str, message: &str, untracked: Option<&str>) {
+    git(dir, &["init", "-q", "-b", "main"]);
+    if let Some(u) = untracked {
+        let exclude = dir.join(".git/info/exclude");
+        let old = std::fs::read_to_string(&exclude).unwrap_or_default();
+        std::fs::write(exclude, format!("{old}{u}\n")).unwrap();
+    }
+    git(dir, &["config", "user.name", "Tester"]);
+    git(dir, &["config", "user.email", "t@example.com"]);
+    git(dir, &["config", "commit.gpgsign", "false"]);
+    git(dir, &["remote", "add", "origin", &format!("https://example.com/{repo}.git")]);
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", message]);
+}
+
+pub fn index_dir(dir: &Path) -> IndexJson {
+    build_index(&BuildOptions { repo: dir.to_path_buf(), full: true, graph_json: None }).unwrap()
+}
+
+/// A fixture repo copied to a temp dir and indexed with the real indexer.
+pub fn index_fixture(name: &str) -> IndexJson {
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&fixtures().join(name), dir.path());
+    index_dir(dir.path())
+}
+
+pub fn mini_his() -> IndexJson {
+    static IDX: OnceLock<IndexJson> = OnceLock::new();
+    IDX.get_or_init(|| index_fixture("mini-his")).clone()
+}
+
+pub fn mini_ts() -> IndexJson {
+    static IDX: OnceLock<IndexJson> = OnceLock::new();
+    IDX.get_or_init(|| index_fixture("mini-ts")).clone()
+}
+
+/// A store with the given projects (id, slug).
+pub fn store_with_projects(projects: &[(i64, &str)]) -> Store {
+    let s = Store::open_memory().unwrap();
+    s.write(|c| {
+        for (id, slug) in projects {
+            c.execute("INSERT INTO projects(id, slug, name, default_branch) VALUES (?1, ?2, ?2, 'main')", rusqlite::params![id, slug])?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// Inserts a code-index submission of the project for the index and returns its id.
+pub fn submission(s: &Store, project_id: i64, idx: &IndexJson) -> i64 {
+    s.write(|c| {
+        c.execute(
+            "INSERT INTO submissions(project_id, kind, repo, branch, \"commit\") VALUES (?1, 'code-index', ?2, ?3, ?4)",
+            rusqlite::params![project_id, idx.repo, idx.branch, idx.commit],
+        )?;
+        Ok(c.last_insert_rowid())
+    })
+    .unwrap()
+}
+
+/// Points repo_state at the submission (the caller of ingest_index does this in the server).
+pub fn set_repo_state(s: &Store, project_id: i64, idx: &IndexJson, submission_id: i64) {
+    s.write(|c| {
+        c.execute(
+            "INSERT INTO repo_state(project_id, repo, branch, submission_id, \"commit\") VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(project_id, repo, branch) DO UPDATE SET submission_id = excluded.submission_id, \"commit\" = excluded.\"commit\"",
+            rusqlite::params![project_id, idx.repo, idx.branch, submission_id, idx.commit],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// Records the submission, ingests the index and points repo_state at it.
+pub fn ingest(s: &Store, project_id: i64, idx: &IndexJson) -> (i64, ctxhub_store::ingest::IngestReport) {
+    let id = submission(s, project_id, idx);
+    let report = ctxhub_store::ingest::ingest_index(s, project_id, id, idx).unwrap();
+    set_repo_state(s, project_id, idx, id);
+    (id, report)
+}
+
+pub fn count(s: &Store, sql: &str) -> i64 {
+    s.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?)).unwrap()
+}
+
+pub fn strings(s: &Store, sql: &str) -> Vec<String> {
+    s.read(|c| {
+        let mut q = c.prepare(sql)?;
+        let rows = q.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    })
+    .unwrap()
+}
+
+fn loc(file: &str, line: u32, end: Option<u32>) -> Loc {
+    Loc { file: file.into(), line, end_line: end }
+}
+
+/// The index of tests/server-ingest.test.ts (makeIndex): one row of every list, routes and call targets named after the commit.
+pub fn make_index(commit: &str) -> IndexJson {
+    let sym_id = format!("a.cs#Kham.Get_{commit}");
+    IndexJson {
+        engine_version: "rust-0.1.0".into(),
+        repo: "his-server".into(),
+        branch: "main".into(),
+        commit: commit.into(),
+        ancestors: vec![],
+        indexed_at: "2026-10-27T00:00:00Z".into(),
+        conventions: "Dùng MediatR".into(),
+        files: vec![],
+        features: vec![Feature { code: "KB01".into(), module: "KB".into(), name: Some("Khám bệnh".into()), files: vec!["a.cs".into()] }],
+        endpoints: vec![Endpoint {
+            verb: "GET".into(), route: format!("/api/{commit}"), controller: "KhamController".into(), method: "Get".into(), sends: None,
+            feature: "KB01".into(), loc: loc("a.cs", 3, None),
+        }],
+        handlers: vec![Handler {
+            request: "GetKham".into(), handler: "GetKhamHandler".into(), kind: "query".into(), feature: "KB01".into(), loc: loc("h.cs", 1, Some(9)),
+            body: Some("return 1;".into()),
+        }],
+        services: vec![Service { interface: None, class: "KhamService".into(), deps: vec!["IRepo".into()], methods: vec!["Get".into()], module: "KB".into(), feature: None, loc: loc("s.cs", 1, None) }],
+        entities: vec![Entity { table: "kham".into(), module: "KB".into(), props: vec![Prop { name: "Id".into(), ty: "int".into() }], loc: loc("e.cs", 1, None) }],
+        migrations: vec![Migration {
+            date: "2026-01-01".into(), feature: None, module: None, name: "init".into(), statements: vec!["CREATE TABLE kham(id int)".into()], loc: loc("m.sql", 1, None),
+        }],
+        reports: vec![Report { code: "R01".into(), file: "r.frx".into() }],
+        tests: vec![TestFile { file: "t.cs".into(), module: "KB".into(), feature: None }],
+        symbols: vec![Symbol {
+            id: sym_id.clone(), kind: "method".into(), name: format!("Get_{commit}"), container: Some("Kham".into()), signature: "int Get()".into(),
+            body: Some("{ return 1; }".into()), attributes: vec![], attr_args: None, feature: None, module: None, loc: loc("a.cs", 3, Some(5)),
+        }],
+        calls: vec![Call { from: sym_id, to: "s.cs#KhamService.Get".into(), resolution: "by-name".into() }],
+        commits: vec![Commit {
+            hash: commit.into(), date: "2026-10-27".into(), author: "dev".into(), message: format!("commit {commit}"), features: vec!["KB01".into()], jira: vec![],
+            files: vec!["a.cs".into()],
+        }],
+        docs: vec![DocChunk {
+            file: "docs/kham.md".into(), heading: "Khám".into(), text: format!("tài liệu {commit}"), features: vec!["KB01".into()], loc: loc("docs/kham.md", 1, None),
+        }],
+        warnings: vec![Warning { file: "x.cs".into(), reason: "parse_error".into() }],
+        graph: None,
+        discovery_graph: None,
+    }
+}

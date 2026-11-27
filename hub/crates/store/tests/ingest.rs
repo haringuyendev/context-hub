@@ -1,0 +1,332 @@
+//! Port of tests/server-ingest.test.ts: the cases that read the data an ingest leaves (ancestry, payload files, pruning, secret and
+//! engine-version rejection belong to the submit wrapper of the server crate), plus the incremental and Bun-payload cases of Task 11.
+mod common;
+
+use common::{count, ingest, make_index, store_with_projects, strings, submission};
+use ctxhub_core::format::{IndexJson, Symbol};
+use ctxhub_store::ingest::{ingest_index, ingest_index_with, IngestOptions};
+use ctxhub_store::migrate::{migrate_from_bun, IngestReingest, Reingest};
+use ctxhub_store::Store;
+use rusqlite::Connection;
+use std::io::Write;
+
+fn store() -> Store {
+    store_with_projects(&[(1, "his")])
+}
+
+fn routes(s: &Store) -> Vec<String> {
+    strings(s, "SELECT name FROM node WHERE kind = 'endpoint' ORDER BY name")
+}
+
+fn kind_count(s: &Store, kind: &str) -> i64 {
+    count(s, &format!("SELECT count(*) FROM node WHERE kind = '{kind}'"))
+}
+
+#[test]
+fn first_submission_stores_rows_and_fts() {
+    let s = store();
+    let (_, report) = ingest(&s, 1, &make_index("a1"));
+    assert_eq!(routes(&s), ["GET /api/a1"]);
+    let rsk = strings(&s, "SELECT DISTINCT rsk FROM node").join(",");
+    assert_eq!(rsk, "1|his-server|main");
+    for kind in ["feature", "endpoint", "handler", "service", "entity", "migration", "report", "test", "symbol", "commit"] {
+        assert_eq!(kind_count(&s, kind), 1, "{kind}");
+    }
+    assert_eq!(report.nodes, 10);
+    assert_eq!(report.deduped, 0);
+    // The call targets s.cs#KhamService.Get, which no list of the index defines: the edge is dropped and counted.
+    assert_eq!((report.edges, report.skipped_edges), (0, 1));
+    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"), 1);
+    assert_eq!(count(&s, "SELECT count(*) FROM node_fts f JOIN node n ON n.id = f.rowid WHERE node_fts MATCH 'kham' AND n.kind = 'feature'"), 1);
+    assert_eq!(count(&s, "SELECT count(*) FROM commit_fts WHERE commit_fts MATCH 'a1'"), 1);
+    assert_eq!(count(&s, "SELECT count(*) FROM node_trigram WHERE node_trigram MATCH 'get_a1'"), 1);
+    // Fields without a column of their own are kept in attrs.
+    let attrs = strings(&s, "SELECT attrs FROM node WHERE kind = 'handler'").remove(0);
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&attrs).unwrap(), serde_json::json!({ "kind": "query", "body": "return 1;" }));
+}
+
+#[test]
+fn descendant_replaces_data() {
+    let s = store();
+    ingest(&s, 1, &make_index("a1"));
+    let mut b = make_index("b1");
+    b.ancestors = vec!["a1".into()];
+    ingest(&s, 1, &b);
+    assert_eq!(routes(&s), ["GET /api/b1"]);
+    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"), 0);
+    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_b1'"), 1);
+    assert_eq!(count(&s, "SELECT count(*) FROM commit_fts"), 1);
+    assert_eq!(kind_count(&s, "symbol"), 1);
+}
+
+#[test]
+fn same_commit_resubmitted_replaces() {
+    let s = store();
+    ingest(&s, 1, &make_index("a1"));
+    let mut again = make_index("a1");
+    again.endpoints.clear();
+    ingest(&s, 1, &again);
+    assert!(routes(&s).is_empty());
+    assert_eq!(count(&s, "SELECT count(*) FROM node_fts f WHERE NOT EXISTS (SELECT 1 FROM node n WHERE n.id = f.rowid)"), 0);
+}
+
+#[test]
+fn another_branch_keeps_its_own_data() {
+    let s = store();
+    ingest(&s, 1, &make_index("a1"));
+    let mut dev = make_index("d1");
+    dev.branch = "dev".into();
+    ingest(&s, 1, &dev);
+    assert_eq!(routes(&s), ["GET /api/a1", "GET /api/d1"]);
+    assert_eq!(strings(&s, "SELECT DISTINCT rsk FROM node ORDER BY 1"), ["1|his-server|dev", "1|his-server|main"]);
+}
+
+#[test]
+fn repo_docs_are_replaced_and_the_summary_chunk_follows_the_latest_summary() {
+    let s = store();
+    let a = make_index("a1");
+    let id = submission(&s, 1, &a);
+    ingest_index_with(&s, 1, id, &a, IngestOptions { summary: Some("tóm tắt một"), ..IngestOptions::default() }).unwrap();
+    let mut b = make_index("b1");
+    b.ancestors = vec!["a1".into()];
+    ingest_index_with(&s, 1, id, &b, IngestOptions { summary: Some("tóm tắt hai"), ..IngestOptions::default() }).unwrap();
+    assert_eq!(
+        strings(&s, "SELECT origin || '|' || file || '|' || heading || '|' || line || '|' || text FROM chunk ORDER BY id"),
+        ["repo-doc|docs/kham.md|Khám|1|tài liệu b1", "summary|summary.md||1|tóm tắt hai"]
+    );
+    assert_eq!(strings(&s, "SELECT features FROM chunk WHERE origin = 'repo-doc'"), ["[\"KB01\"]"]);
+    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'a1'"), 0);
+    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'b1'"), 1);
+    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts"), 2);
+    // Without a summary the summary chunk is left as it is.
+    ingest_index(&s, 1, id, &b).unwrap();
+    assert_eq!(count(&s, "SELECT count(*) FROM chunk WHERE origin = 'summary'"), 1);
+}
+
+#[test]
+fn note_and_document_chunks_of_the_same_repo_branch_survive() {
+    let s = store();
+    s.write(|c| {
+        c.execute_batch(
+            "INSERT INTO chunk(id, rsk, file, text, origin) VALUES (1, '1|his-server|main', 'note.md', 'ghi chú', 'note'), (2, '1|his-server|main', 'spec.md', 'đặc tả', 'document');
+             INSERT INTO chunk_fts(rowid, text, heading) VALUES (1, 'ghi chu', ''), (2, 'dac ta', '');",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    ingest(&s, 1, &make_index("a1"));
+    ingest(&s, 1, &make_index("a1"));
+    assert_eq!(strings(&s, "SELECT origin FROM chunk ORDER BY origin"), ["document", "note", "repo-doc"]);
+    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts"), 3);
+}
+
+#[test]
+fn resubmit_replaces_only_changed_files() {
+    let s = store();
+    let mut a = make_index("a1");
+    a.files = vec!["a.cs".into(), "h.cs".into(), "s.cs".into()];
+    let (_, first) = ingest(&s, 1, &a);
+    assert_eq!(first.files_changed, 7); // a.cs h.cs s.cs e.cs m.sql t.cs r.frx
+    let ids = |s: &Store| strings(s, "SELECT file || '=' || group_concat(id) FROM node WHERE file IS NOT NULL GROUP BY file ORDER BY file");
+    let before = ids(&s);
+
+    let mut a2 = a.clone();
+    a2.handlers[0].body = Some("return 2;".into()); // h.cs changes, nothing else
+    let (_, report) = ingest(&s, 1, &a2);
+    assert_eq!(report.files_changed, 1);
+    let after = ids(&s);
+    let (b, f): (Vec<_>, Vec<_>) = (before.iter().filter(|r| !r.starts_with("h.cs=")).collect(), after.iter().filter(|r| !r.starts_with("h.cs=")).collect());
+    assert_eq!(b, f, "nodes of the other files keep their id");
+    assert_eq!(before.iter().find(|r| r.starts_with("h.cs=")), after.iter().find(|r| r.starts_with("h.cs=")), "a changed node keeps its id too");
+    let body = strings(&s, "SELECT json_extract(attrs, '$.body') FROM node WHERE kind = 'handler'");
+    assert_eq!(body, ["return 2;"]);
+
+    // Nothing changed: no file counts.
+    assert_eq!(ingest(&s, 1, &a2).1.files_changed, 0);
+    // A file that disappears counts as changed and its rows are gone.
+    a2.handlers.clear();
+    let (_, gone) = ingest(&s, 1, &a2);
+    assert_eq!(gone.files_changed, 1);
+    assert_eq!(kind_count(&s, "handler"), 0);
+}
+
+#[test]
+fn accepts_v1_submission_from_bun() {
+    // A payload written by the Bun engine: no graph, no discovery_graph, no files, and only the fields of engine/types.ts.
+    let v1 = r#"{
+        "engine_version": "0.9.0", "repo": "his-server", "branch": "main", "commit": "a1", "ancestors": [],
+        "features": [{"code": "KB01", "module": "KB", "files": ["a.cs"]}],
+        "endpoints": [{"verb": "GET", "route": "/api/a1", "controller": "K", "method": "Get", "feature": "KB01", "loc": {"file": "a.cs", "line": 3}}],
+        "symbols": [{"id": "a.cs#K.Get", "kind": "method", "name": "Get", "signature": "int Get()", "loc": {"file": "a.cs", "line": 3, "end_line": 5}}],
+        "calls": [{"from": "a.cs#K.Get", "to": "a.cs#K.Get", "resolution": "by-name"}],
+        "commits": [{"hash": "a1", "date": "2026-10-27", "author": "dev", "message": "m"}]
+    }"#;
+    let idx: IndexJson = serde_json::from_str(v1).unwrap();
+    let s = store();
+    let (_, report) = ingest(&s, 1, &idx);
+    assert_eq!((report.nodes, report.edges), (4, 1));
+    assert_eq!(routes(&s), ["GET /api/a1"]);
+    assert_eq!(kind_count(&s, "file"), 0);
+}
+
+#[test]
+fn duplicate_keys_are_dropped_and_counted() {
+    let s = store();
+    let mut a = make_index("a1");
+    let overload = Symbol { signature: "int Get(int x)".into(), ..a.symbols[0].clone() };
+    a.symbols.push(overload); // same id twice: the first is kept
+    a.endpoints.push(a.endpoints[0].clone());
+    let (_, report) = ingest(&s, 1, &a);
+    assert_eq!(report.deduped, 2);
+    assert_eq!(kind_count(&s, "symbol"), 1);
+    assert_eq!(strings(&s, "SELECT json_extract(attrs, '$.signature') FROM node WHERE kind = 'symbol'"), ["int Get()"]);
+}
+
+#[test]
+fn calls_between_known_symbols_become_edges() {
+    let s = store();
+    let mut a = make_index("a1");
+    let mut callee = a.symbols[0].clone();
+    callee.id = "a.cs#Kham.Other".into();
+    callee.name = "Other".into();
+    a.calls[0].to = callee.id.clone();
+    a.symbols.push(callee);
+    a.files = vec!["a.cs".into()];
+    let (_, report) = ingest(&s, 1, &a);
+    assert_eq!(report.skipped_edges, 0);
+    assert_eq!(
+        strings(&s, "SELECT x.name || ' ' || e.kind || ' ' || e.confidence || ' ' || y.name FROM edge e JOIN node x ON x.id = e.src JOIN node y ON y.id = e.dst ORDER BY 1"),
+        ["Get_a1 calls by-name Other", "a.cs contains high Get_a1", "a.cs contains high Other"]
+    );
+}
+
+#[test]
+fn submission_of_another_project_is_refused_and_nothing_is_stored() {
+    let s = store_with_projects(&[(1, "his"), (2, "other")]);
+    let a = make_index("a1");
+    let id = submission(&s, 1, &a);
+    assert!(ingest_index(&s, 2, id, &a).unwrap_err().to_string().contains("not in project 2"));
+    assert!(ingest_index(&s, 1, 999, &a).is_err());
+    assert_eq!(count(&s, "SELECT count(*) FROM node"), 0);
+}
+
+#[test]
+fn a_failure_midway_rolls_everything_back() {
+    let s = store();
+    ingest(&s, 1, &make_index("a1"));
+    s.write(|c| Ok(c.execute_batch("CREATE TRIGGER boom BEFORE INSERT ON chunk BEGIN SELECT RAISE(ABORT, 'boom'); END")?)).unwrap();
+    let mut b = make_index("b1");
+    b.ancestors = vec!["a1".into()];
+    let id = submission(&s, 1, &b);
+    let err = ingest_index(&s, 1, id, &b).unwrap_err();
+    assert!(err.to_string().contains("boom"), "{err}");
+    assert_eq!(routes(&s), ["GET /api/a1"]);
+    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_b1'"), 0);
+    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"), 1);
+}
+
+#[test]
+fn twenty_thousand_symbols_and_calls_ingest_under_5000_ms() {
+    let s = store();
+    let mut idx = make_index("a1");
+    let template = idx.symbols[0].clone();
+    idx.symbols = (0..20000)
+        .map(|i| Symbol {
+            id: format!("f{}.cs#C.M{i}", i % 690), kind: "method".into(), name: format!("M{i}"), container: Some("C".into()), signature: format!("int M{i}(int a)"),
+            body: Some(format!("{{ return a + {i}; }}")), attributes: vec!["HttpGet".into()], feature: Some("KB01".into()), module: Some("KB".into()),
+            loc: ctxhub_core::format::Loc { file: format!("f{}.cs", i % 690), line: i, end_line: Some(i + 2) }, ..template.clone()
+        })
+        .collect();
+    idx.calls = (0..20000)
+        .map(|i| ctxhub_core::format::Call { from: idx.symbols[i].id.clone(), to: idx.symbols[(i + 1) % 20000].id.clone(), resolution: "by-name".into() })
+        .collect();
+    let t0 = std::time::Instant::now();
+    ingest(&s, 1, &idx);
+    let mut b = idx.clone();
+    b.commit = "b1".into();
+    b.ancestors = vec!["a1".into()];
+    ingest(&s, 1, &b);
+    let ms = t0.elapsed().as_millis();
+    eprintln!("perf: two ingests of 20k symbols + 20k calls took {ms} ms");
+    assert!(ms < 5000, "{ms} ms");
+    assert_eq!(kind_count(&s, "symbol"), 20000);
+    assert_eq!(count(&s, "SELECT count(*) FROM edge WHERE kind = 'calls'"), 20000);
+}
+
+const BUN_SCHEMA: &str = include_str!("fixtures/bun-schema.sql");
+
+fn discovery_payload(ids: &[&str]) -> serde_json::Value {
+    serde_json::json!({
+        "version": 1, "producer": "ctxhub-louvain", "hub_threshold": 1,
+        "nodes": ids.iter().map(|id| serde_json::json!({ "id": id, "label": id, "community": 0 })).collect::<Vec<_>>(),
+        "edges": [], "communities": [{ "id": 0, "label": "all", "cohesion": 0.5, "node_count": ids.len(), "top_nodes": [] }],
+    })
+}
+
+/// A Bun hub with one code-index submission (payload on disk, discovery graph in fs_*), one note chunk and one repo-doc/summary chunk.
+fn bun_hub_with_payload() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let mut idx = make_index("a1");
+    idx.repo = "api".into();
+    idx.discovery_graph = Some(serde_json::from_value(discovery_payload(&["p1", "p2"])).unwrap());
+    let payload = dir.path().join("submissions/1");
+    std::fs::create_dir_all(&payload).unwrap();
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&serde_json::to_vec(&idx).unwrap()).unwrap();
+    std::fs::write(payload.join("index.json.gz"), gz.finish().unwrap()).unwrap();
+    std::fs::write(payload.join("summary.md"), "tóm tắt repo").unwrap();
+
+    let c = Connection::open(dir.path().join("hub.sqlite")).unwrap();
+    c.execute_batch(BUN_SCHEMA).unwrap();
+    c.execute_batch(
+        "INSERT INTO projects(id, slug, name, default_branch) VALUES (1, 'his', 'HIS', 'main');
+         INSERT INTO submissions(id, project_id, kind, repo, branch, \"commit\", payload_path) VALUES
+           (1, 1, 'code-index', 'api', 'main', 'a1', 'submissions/1'), (2, 1, 'session-note', 'api', 'main', 'a1', NULL);
+         INSERT INTO repo_state(project_id, repo, branch, submission_id, \"commit\") VALUES (1, 'api', 'main', 1, 'a1');
+         INSERT INTO chunks(submission_id, project_id, file, heading, text, features_json, line, origin) VALUES
+           (1, 1, 'docs/old.md', 'Cũ', 'old repo doc', '[]', 1, 'repo-doc'), (1, 1, 'summary.md', '', 'old summary', '[]', 1, 'summary'),
+           (2, 1, 'note.md', '', 'lam do dang', '[]', 1, 'note');
+         INSERT INTO fs_community(submission_id, project_id, community_id, label, cohesion, node_count, top_nodes_json) VALUES (1, 1, 0, 'Billing', 0.5, 3, '[]');
+         INSERT INTO fs_node(submission_id, project_id, node_id, label, file, line, kind, community_id, degree, search_text) VALUES
+           (1, 1, 'n1', 'InvoiceService', 'a.cs', 1, 'code', 0, 1, 'invoice service'), (1, 1, 'n2', 'PayInvoice', 'a.cs', 2, 'code', 0, 1, 'pay invoice'),
+           (1, 1, 'n3', 'Receipt', 'b.cs', 1, 'code', 0, 1, 'receipt');",
+    )
+    .unwrap();
+    dir
+}
+
+fn dump(s: &Store) -> Vec<String> {
+    strings(
+        s,
+        "SELECT 'node ' || kind || ' ' || key FROM node UNION ALL SELECT 'chunk ' || origin || ' ' || file || ' ' || text FROM chunk
+         UNION ALL SELECT 'edge ' || kind || ' ' || count(*) FROM edge GROUP BY kind ORDER BY 1",
+    )
+}
+
+#[test]
+fn migrate_brings_back_repo_doc_and_summary_chunks_and_keeps_the_converted_discovery_graph() {
+    let dir = bun_hub_with_payload();
+    let report = migrate_from_bun(dir.path(), &IngestReingest).unwrap();
+    assert_eq!((report.discovery_nodes, report.reingested), (3, 1));
+    let s = Store::open(&dir.path().join("hub.sqlite")).unwrap();
+    // The index came back from the payload: its repo-doc chunk and the summary from summary.md, not the stale Bun rows.
+    assert_eq!(
+        strings(&s, "SELECT origin || '|' || file || '|' || text FROM chunk ORDER BY origin"),
+        ["note|note.md|lam do dang", "repo-doc|docs/kham.md|tài liệu a1", "summary|summary.md|tóm tắt repo"]
+    );
+    assert_eq!(kind_count(&s, "endpoint"), 1);
+    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"), 1);
+    // The discovery graph is the converted fs_* one, not the payload's (p1, p2).
+    assert_eq!(strings(&s, "SELECT key FROM node WHERE key LIKE 'discovery:%' ORDER BY key"), ["discovery:n1", "discovery:n2", "discovery:n3"]);
+    assert_eq!(count(&s, "SELECT count(*) FROM community"), 1);
+    assert_eq!(count(&s, "SELECT user_version FROM pragma_user_version"), 2);
+
+    // Reingesting again (a migration that failed half way is run again) changes nothing.
+    let before = dump(&s);
+    IngestReingest.reingest(&s, 1, &dir.path().join("submissions/1"), true).unwrap();
+    assert_eq!(dump(&s), before);
+    // Without skip_discovery the payload's own graph replaces the converted one.
+    IngestReingest.reingest(&s, 1, &dir.path().join("submissions/1"), false).unwrap();
+    assert_eq!(strings(&s, "SELECT key FROM node WHERE key LIKE 'discovery:%' ORDER BY key"), ["discovery:p1", "discovery:p2"]);
+    assert_eq!(count(&s, "SELECT count(*) FROM chunk"), 3);
+}

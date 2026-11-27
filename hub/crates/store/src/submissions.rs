@@ -54,6 +54,8 @@ pub fn delete_submission(store: &Store, data_dir: &Path, id: i64) -> Result<Dele
             tx.execute(&format!("DELETE FROM {table} WHERE submission_id = ?1"), [id])?;
         }
         tx.execute("DELETE FROM submissions WHERE id = ?1", [id])?;
+        // A consumer that matched the cleared repo by "{}" segments may now match another provider exactly.
+        crate::ingest::relink_contracts(&tx, project_id)?;
         tx.commit()?;
         Ok((DeletedSubmission { kind, project, cleared_repo_state: current }, payload))
     })?;

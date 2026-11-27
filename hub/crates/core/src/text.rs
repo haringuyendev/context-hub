@@ -8,7 +8,8 @@ fn is_word_char(c: char) -> bool {
 
 /// Words of an identifier, lower-case: `AddPrescription` -> add, prescription; `_` and `-` separate too.
 pub fn split_identifier(s: &str) -> Vec<String> {
-    let nfc: String = s.nfc().collect();
+    // ASCII is its own NFC form: skip the normalisation pass (the hot path of an ingest).
+    let nfc: String = if s.is_ascii() { s.to_string() } else { s.nfc().collect() };
     let mut words = vec![];
     for part in nfc.split(|c: char| !is_word_char(c)).filter(|p| !p.is_empty()) {
         let chars: Vec<char> = part.chars().collect();
@@ -29,6 +30,9 @@ pub fn split_identifier(s: &str) -> Vec<String> {
 
 /// Lower-case without Vietnamese diacritics (đ included).
 pub fn fold_text(s: &str) -> String {
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
     s.nfd().filter(|c| !is_combining_mark(*c)).map(|c| if c == 'đ' || c == 'Đ' { 'd' } else { c }).collect::<String>().to_lowercase()
 }
 

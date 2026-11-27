@@ -6,14 +6,19 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+flate2 = "1"
 ctxhub-core.workspace = true
 getrandom = "0.3"
+pdf-extract = "0.9"
+quick-xml = "0.37"
 regex.workspace = true
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde.workspace = true
 # preserve_order keeps the key order of tool_log args as written (the TS scrub compares the re-serialised text).
 serde_json = { workspace = true, features = ["preserve_order"] }
 sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+ctxhub-index.workspace = true
 tempfile.workspace = true
