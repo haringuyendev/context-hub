@@ -42,7 +42,13 @@ pub static REVERSAL_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
 /// True when `text` says an approach was undone. Curly apostrophes and composed/decomposed marks do not matter.
 pub fn detect_reversal(text: &str) -> bool {
     let t: String = text.nfc().map(|c| if matches!(c, '\u{2018}' | '\u{2019}' | '\u{02bc}') { '\'' } else { c }).collect();
-    REVERSAL_PATTERNS.iter().any(|p| p.is_match(&t).unwrap_or(false))
+    REVERSAL_PATTERNS.iter().any(|p| match p.is_match(&t) {
+        Ok(hit) => hit,
+        Err(e) => {
+            debug_assert!(false, "reversal pattern failed: {e}"); // the kind of error only, never the text
+            false
+        }
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,7 +214,7 @@ pub fn accept_candidate(store: &Store, data_dir: &Path, user: &User, project: &s
         });
         let known = repo_enrolled(&tx, project, &cand.repo)?;
         let o = input.as_object_mut().unwrap();
-        for (k, v) in [("repo", known.then(|| cand.repo.clone())), ("key", extra.key.clone()), ("status", extra.status.clone()), ("agent", extra.agent.clone())] {
+        for (k, v) in [("repo", known.then(|| cand.repo.clone())), ("key", extra.key.clone().filter(|k| !k.is_empty())), ("status", extra.status.clone()), ("agent", extra.agent.clone())] {
             if let Some(v) = v {
                 o.insert(k.into(), Value::String(v));
             }

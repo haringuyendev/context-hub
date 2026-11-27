@@ -220,3 +220,13 @@ fn a_refused_knowledge_write_leaves_the_candidate_pending() {
     assert_eq!(accept(&h, &h.dev, "syn", c.id, "fact", "Ngắn").unwrap(), "ngan");
     assert!(common::payload_dirs(h.dir.path()).len() == 1); // the refused write left no payload directory
 }
+
+#[test]
+fn an_empty_key_from_the_reviewer_is_ignored_like_an_absent_one() {
+    let h = setup();
+    put(&h, vec![rec(json!({ "text": "rollback" }))]);
+    let c = list(&h, None).remove(0);
+    let extra = AcceptExtra { key: Some(String::new()), ..AcceptExtra::default() };
+    let key = accept_candidate(&h.store, h.dir.path(), &h.dev, "syn", c.id, "fact", "Ngắn", &extra).unwrap();
+    assert_eq!(key, "ngan");
+}

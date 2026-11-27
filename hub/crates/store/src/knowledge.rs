@@ -363,13 +363,14 @@ pub fn put_knowledge_in(
 }
 
 /// Newest versions with no search chunk; `?1` is a project id, `?2` a scope and `?3` a key, all NULL for every item. An item's chunk is
-/// the `knowledge` chunk of its scope (`rsk` = `<project>|<scope>|`) named by its key, whichever submission brought it: the migration of a
-/// Bun hub copies the chunks without a submission. The lookup carries `origin = 'knowledge'` so it can use the partial index
+/// the `knowledge` chunk of its scope (`rsk` = `<project>|<scope>|`) named by its key, brought by the submission of the version. The migration of a
+/// Bun hub copies the chunks without a submission; those orphans do not count (search joins on the submission), so the backfill replaces
+/// them (see `add_missing`). The lookup carries `origin = 'knowledge'` so it can use the partial index
 /// `idx_chunk_knowledge` (see `init_schema`): a scan of `chunk` per item would cost items x chunks on every open.
 pub const KNOWLEDGE_GAP_SQL: &str = "SELECT k.submission_id, k.project_id, k.repo, k.key, k.title, k.body FROM knowledge k
   WHERE (?1 IS NULL OR (k.project_id = ?1 AND k.repo = ?2 AND k.key = ?3))
     AND k.version = (SELECT max(m.version) FROM knowledge m WHERE m.project_id = k.project_id AND m.repo = k.repo AND m.key = k.key)
-    AND NOT EXISTS (SELECT 1 FROM chunk c WHERE c.origin = 'knowledge' AND c.rsk = k.project_id || '|' || k.repo || '|' AND c.file = k.key)";
+    AND NOT EXISTS (SELECT 1 FROM chunk c WHERE c.origin = 'knowledge' AND c.rsk = k.project_id || '|' || k.repo || '|' AND c.file = k.key AND c.submission_id = k.submission_id)";
 
 /// One item (project id, scope, key) whose search chunk is checked.
 pub struct OneItem<'a> {
@@ -391,6 +392,7 @@ fn gaps(c: &Connection, only: Option<&OneItem>) -> Result<Vec<Gap>> {
 fn add_missing(c: &Connection, only: Option<&OneItem>) -> Result<()> {
     for (submission_id, project_id, repo, key, title, body) in gaps(c, only)? {
         let rsk = rsk_of(project_id, &repo, "");
+        drop_item_chunks(c, project_id, &repo, &key, Some(submission_id))?; // an orphan without a submission goes: no duplicate
         add_chunk(c, &rsk, submission_id, &NewChunk { file: &key, heading: &title, text: &body, features: &[], line: 1 }, "knowledge")?;
     }
     Ok(())
@@ -427,8 +429,8 @@ pub fn latest_feature_refs(c: &Connection, project_id: i64, scope: &str, key: &s
     Ok(row.and_then(|j| serde_json::from_str::<KnowledgeRefs>(&j).ok()).map(|r| r.features).unwrap_or_default())
 }
 
-/// Removes the search chunks of an item (¦rsk¦ of its scope, ¦file¦ its key), so only the version about to be written can match.
-/// except the one that submission ¦keep¦ brought.
+/// Removes the search chunks of an item (`rsk` of its scope, `file` its key), except the one that submission `keep` brought, so only
+/// the version about to be written can match.
 pub fn drop_item_chunks(c: &Connection, project_id: i64, scope: &str, key: &str, keep: Option<i64>) -> Result<()> {
     let ours = "SELECT id FROM chunk WHERE origin = 'knowledge' AND rsk = ?1 AND file = ?2 AND (?3 IS NULL OR submission_id IS NOT ?3)";
     let rsk = rsk_of(project_id, scope, "");

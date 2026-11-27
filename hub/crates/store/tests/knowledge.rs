@@ -759,6 +759,20 @@ mod reading_knowledge {
     }
 
     /// The migration of a Bun hub copies the knowledge chunks without a submission; the item is still found by its scope and key.
+    /// A migrated chunk has no submission, so search and recall (which join on it) cannot return it: the backfill replaces it.
+    #[test]
+    fn a_migrated_knowledge_chunk_without_a_submission_is_searchable_after_the_backfill() {
+        let h = hub();
+        put(&h, json!({ "key": "k", "title": "Bản một", "body": "nội dung zebra báo cáo" }));
+        h.store.write(|c| Ok(c.execute("UPDATE chunk SET submission_id = NULL WHERE origin = 'knowledge'", []).map(|_| ())?)).unwrap();
+        assert_eq!(search_hits(&h, "zebra", vec![]).reason(), Some("no_match"));
+        h.store.write(|c| ensure_knowledge_chunks(c, None)).unwrap();
+        assert_eq!(search_hits(&h, "zebra", vec![]).found().unwrap().len(), 1);
+        assert_eq!(count(&h.store, "SELECT COUNT(*) FROM chunk WHERE origin = 'knowledge'"), 1);
+        assert_eq!(count(&h.store, "SELECT COUNT(*) FROM chunk_fts"), 1);
+        assert_eq!(keys(&ask(&h, "nội dung zebra báo cáo", &[], "his-server")), ["knowledge:his-server:k"]);
+    }
+
     #[test]
     fn a_migrated_knowledge_chunk_without_a_submission_is_replaced_not_duplicated() {
         let h = hub();

@@ -117,7 +117,13 @@ static DECISION_RE: LazyLock<Fancy> = LazyLock::new(|| word_regex(&DECISION_WORD
 
 /// Whole-word match (a Unicode letter on either side breaks it); curly apostrophes read as straight ones.
 fn has_any(s: &str, re: &Fancy) -> bool {
-    re.is_match(&s.replace(['\u{2018}', '\u{2019}'], "'")).unwrap_or(false)
+    match re.is_match(&s.replace(['\u{2018}', '\u{2019}'], "'")) {
+        Ok(hit) => hit,
+        Err(e) => {
+            debug_assert!(false, "keyword pattern failed: {e}"); // the kind of error only, never the text
+            false
+        }
+    }
 }
 
 fn is_decision(s: &str) -> bool {
