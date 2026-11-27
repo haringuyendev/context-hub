@@ -205,6 +205,8 @@ name = "ctxhub-index"
 version = "0.1.0"
 dependencies = [
  "ctxhub-core",
+ "fancy-regex",
+ "regex",
  "streaming-iterator",
  "tempfile",
  "tree-sitter",

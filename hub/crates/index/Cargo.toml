@@ -6,6 +6,8 @@ publish.workspace = true
 
 [dependencies]
 ctxhub-core.workspace = true
+fancy-regex.workspace = true
+regex.workspace = true
 streaming-iterator = "0.1"
 tree-sitter = "=0.25.10"
 tree-sitter-bash = "0.25.1"

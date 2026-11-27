@@ -1,5 +1,8 @@
 pub mod calls;
+pub mod conventions;
 pub mod csharp;
+pub mod docs;
+pub mod features;
 pub mod lang;
 pub mod resolve;
 pub mod tags;
