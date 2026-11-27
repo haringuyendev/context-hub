@@ -764,25 +764,25 @@ Expected: một commit cho task này
 - Consumes: Task 2, 3, 16
 - Produces: `server::admin::run(args: AdminArgs) -> Result<ExitCode>` với mọi lệnh con của `src/admin.ts` + `migrate`; `server::local::{init(dir: &Path) -> Result<InitReport>, update_permissions(settings: &Path) -> Result<()>}`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/server-admin-init.test.ts`, `tests/local-backup.test.ts`, `tests/bench-seed.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Test chạy binary bằng `assert_cmd`; mã thoát và stdout như bản TS.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-server --test admin_init --test local_backup --test bench_seed`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Theo `src/admin.ts`, `src/local.ts`, `src/allow-run-tool.ts`; thứ tự tìm settings như R5.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-server --test admin_init --test local_backup --test bench_seed && cargo clippy -p ctxhub-server -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(server): admin commands, init and backup"`
 Expected: một commit cho task này

@@ -3,7 +3,7 @@ change: 2026-11-26-context-hub-rust-port
 title: Context Hub hiện tại viết lại bằng Rust
 owner: Hai
 stage: build
-next: ai-native-sdlc:worktree → build
+next: build tiếp Task 19 (WIP 603c0ad, chưa review) rồi Task 20–33 — ai-native-sdlc:build
 blocked_by:
 test_lock: false
 approvals:
@@ -46,3 +46,10 @@ links: {}
 - Task 14 complete (9ad5bbd..3c85db2): knowledge, notes, sessions, handoff, candidates, memory. Review Opus bắt lỗi tri thức migrate không tìm được; đã sửa và có test.
 - Đang dở: Task 15 đang chạy; còn Task 16–33 (19 task tính cả 15).
 - Rủi ro: như mục trước (tải máy, thứ hạng cần kiểm trên his-server).
+
+### 2026-11-27 — Hai + Claude (build, Task 15–18, tạm dừng ở Task 19)
+- Task 15–18 complete, review clean sau fix round: tool hub/fast_search/feature search/hint (51dcfec..2540cd7), REST + auth + body limits (7e0f1a7..f762804), /mcp viết tay trên axum với 15 tool khớp tools/list của Bun (1396d1b), admin/init/backup (7f0b208..baabb26).
+- Ruling chính: thứ hạng search khớp Bun (FTS symbol chỉ name+text); synthetic fixture giữ dữ liệu TS, ingest gộp symbol đồ thị vào symbol index; mode feature vẫn tính từ đồ thị (test thắng R26); FORMAT_VERSION giữ "1"; giữ quyền file settings/token.
+- Hai yêu cầu tạm dừng khi Task 19 (CLI indexer, post-commit) đang làm: đã dừng implementer, lưu phần dở vào commit WIP 603c0ad (chưa review, chưa chạy test).
+- Còn lại: Task 19 (tiếp từ WIP), 20–33. Ledger: .ai-sdlc/sdd/2026-11-26-context-hub-rust-port/ledger.md.
+- Rủi ro: máy tải rất cao; test giới hạn thời gian cần chạy lại --release lúc máy rảnh.
