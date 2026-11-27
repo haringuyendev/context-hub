@@ -8,7 +8,7 @@ use base64::Engine;
 use ctxhub_store::auth::{require_role, HttpError, Role, User};
 use ctxhub_store::candidates::{accept_candidate, AcceptExtra};
 use ctxhub_store::feature_search::{capped_query, feature_names};
-use ctxhub_store::ingest_discovery::{ingest_standalone_discovery, DiscoveryStatus, StandaloneDiscoveryInput};
+use ctxhub_store::ingest_discovery::{ingest_standalone_discovery, DiscoveryStatus, StandaloneDiscoveryInput, StandaloneDiscoveryResult};
 use ctxhub_store::knowledge::put_knowledge;
 use ctxhub_store::notes::ingest_work_note;
 use ctxhub_store::queries::code::{feature_section, feature_summary, is_feature_section, list_features};
@@ -63,6 +63,16 @@ pub fn error_body(e: &anyhow::Error) -> Value {
             json!({ "error": 500, "reason": "internal" })
         }
     }
+}
+
+/// The reply of a standalone discovery graph submission (the MCP tool and POST /api/submit-discovery answer the same JSON).
+pub fn discovery_result_json(r: &StandaloneDiscoveryResult) -> Value {
+    let status = match r.status {
+        DiscoveryStatus::Created => "created",
+        DiscoveryStatus::Replaced => "replaced",
+        DiscoveryStatus::Stale => "stale",
+    };
+    json!({ "id": r.id, "status": status, "producer": r.producer, "nodes": r.nodes, "edges": r.edges, "communities": r.communities })
 }
 
 /// How many items a reply holds: a list's length, a page's items, else 1.
@@ -476,12 +486,7 @@ fn hub_submit(store: &Store, data_dir: &Path, user: &User, args: &Value) -> Resu
                 user,
                 &StandaloneDiscoveryInput { project: &project, repo: &repo, branch: branch.as_deref(), commit: commit.as_deref(), ancestors, graph: &graph },
             )?;
-            let status = match r.status {
-                DiscoveryStatus::Created => "created",
-                DiscoveryStatus::Replaced => "replaced",
-                DiscoveryStatus::Stale => "stale",
-            };
-            Ok(plain(json!({ "id": r.id, "status": status, "producer": r.producer, "nodes": r.nodes, "edges": r.edges, "communities": r.communities })))
+            Ok(plain(discovery_result_json(&r)))
         }
         Some("knowledge") => {
             let item = args.get("knowledge").filter(|k| k.is_object()).ok_or_else(|| refuse(422, "missing_field:knowledge"))?;

@@ -25,9 +25,23 @@ enum Command {
     Install,
 }
 
+/// `ctxhub serve`: the data under CTXHUB_DATA (default ./data), listening on HOST (default 0.0.0.0) and PORT (default 7777; 0 picks a free one).
+/// The runtime is built here and only here: the hook and the bridge never start one.
+fn serve() -> anyhow::Result<()> {
+    use std::net::ToSocketAddrs;
+    let data_dir = std::path::PathBuf::from(std::env::var("CTXHUB_DATA").unwrap_or_else(|_| "./data".into()));
+    let host = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".into());
+    let port: u16 = std::env::var("PORT").ok().map(|p| p.parse()).transpose()?.unwrap_or(7777);
+    let addr = (host.as_str(), port).to_socket_addrs()?.next().ok_or_else(|| anyhow::anyhow!("no address for {host}:{port}"))?;
+    let store = std::sync::Arc::new(ctxhub_store::Store::open(&data_dir.join("hub.sqlite"))?);
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    runtime.block_on(ctxhub_server::serve(addr, ctxhub_server::AppState { store, data_dir }))
+}
+
 fn main() -> anyhow::Result<()> {
-    // Subcommands are filled in by later tasks.
+    // The other subcommands are filled in by later tasks.
     match Cli::parse().command {
-        Command::Serve | Command::Admin | Command::Index | Command::Hook | Command::Stop | Command::Bridge | Command::Install => Ok(()),
+        Command::Serve => serve(),
+        Command::Admin | Command::Index | Command::Hook | Command::Stop | Command::Bridge | Command::Install => Ok(()),
     }
 }

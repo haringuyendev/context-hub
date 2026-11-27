@@ -9,13 +9,18 @@ anyhow.workspace = true
 base64 = { version = "0.22", features = ["std"] }
 ctxhub-core.workspace = true
 ctxhub-store.workspace = true
+axum = { version = "0.8", features = ["multipart"] }
 regex.workspace = true
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde.workspace = true
+serde_urlencoded = "0.7"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time"] }
 # preserve_order keeps the key order of the replies, as JSON.stringify does in the Bun hub.
 serde_json = { workspace = true, features = ["preserve_order"] }
 
 [dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+tokio = { version = "1", features = ["io-util"] }
 ctxhub-index.workspace = true
 flate2 = "1"
 tempfile.workspace = true

@@ -291,3 +291,176 @@ pub fn pages_of(hub: &Hub, name: &str, args: Value) -> Vec<Out> {
 pub fn budget_ms(release_ms: u128) -> u128 {
     if cfg!(debug_assertions) { release_ms * 10 } else { release_ms }
 }
+
+// ---- HTTP: the router called through tower's oneshot (no port) ----
+
+pub struct Resp {
+    pub status: u16,
+    pub bytes: Vec<u8>,
+}
+
+impl Resp {
+    pub fn json(&self) -> Value {
+        serde_json::from_slice(&self.bytes).unwrap_or_else(|e| panic!("not JSON ({e}): {}", self.text()))
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.bytes).into_owned()
+    }
+
+    /// The status and the JSON body, for one assert_eq.
+    pub fn pair(&self) -> (u16, Value) {
+        (self.status, self.json())
+    }
+}
+
+/// A multipart form field: text, or a file (it has a filename).
+pub enum Part<'a> {
+    Text(&'a str),
+    File(&'a [u8]),
+}
+
+pub const BOUNDARY: &str = "ctxhubTestBoundary";
+
+pub fn multipart_body(fields: &[(&str, Part)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (name, part) in fields {
+        out.extend(format!("--{BOUNDARY}\r\n").bytes());
+        match part {
+            Part::Text(t) => out.extend(format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n{t}\r\n").bytes()),
+            Part::File(b) => {
+                out.extend(format!("Content-Disposition: form-data; name=\"{name}\"; filename=\"{name}.json.gz\"\r\nContent-Type: application/octet-stream\r\n\r\n").bytes());
+                out.extend(*b);
+                out.extend(b"\r\n");
+            }
+        }
+    }
+    out.extend(format!("--{BOUNDARY}--\r\n").bytes());
+    out
+}
+
+/// A hub behind the router: an in-memory store, a data dir and a ba, a dev and a revoked dev user.
+pub struct Http {
+    pub store: std::sync::Arc<Store>,
+    pub app: axum::Router,
+    pub dir: tempfile::TempDir,
+    pub ba: String,
+    pub dev: String,
+    pub gone: String,
+}
+
+impl Http {
+    /// A hub with project "his" (default branch main).
+    pub fn new() -> Http {
+        Http::with_projects(&[("his", "HIS")])
+    }
+
+    pub fn with_projects(projects: &[(&str, &str)]) -> Http {
+        let store = std::sync::Arc::new(Store::open_memory().unwrap());
+        store
+            .write(|c| {
+                for (slug, name) in projects {
+                    c.execute("INSERT INTO projects(slug, name, default_branch) VALUES (?1, ?2, 'main')", rusqlite::params![slug, name])?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let ba = create_user(&store, "ba1", Role::Ba).unwrap();
+        let dev = create_user(&store, "dev1", Role::Dev).unwrap();
+        let gone = create_user(&store, "gone", Role::Dev).unwrap();
+        ctxhub_store::auth::revoke_user(&store, "gone").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let app = ctxhub_server::router(ctxhub_server::AppState { store: store.clone(), data_dir: dir.path().to_path_buf() });
+        Http { store, app, dir, ba, dev, gone }
+    }
+
+    pub fn dev_user(&self) -> User {
+        user_by_token(&self.store, &self.dev).unwrap().unwrap()
+    }
+
+    /// One request with the given headers and raw body.
+    pub async fn request(&self, method: &str, path: &str, token: Option<&str>, headers: &[(&str, String)], body: Vec<u8>) -> Resp {
+        use tower::ServiceExt;
+        let mut req = axum::http::Request::builder().method(method).uri(format!("http://hub{path}"));
+        if let Some(t) = token {
+            req = req.header("authorization", format!("Bearer {t}"));
+        }
+        for (k, v) in headers {
+            req = req.header(*k, v);
+        }
+        let res = self.app.clone().oneshot(req.body(axum::body::Body::from(body)).unwrap()).await.unwrap();
+        let status = res.status().as_u16();
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap().to_vec();
+        Resp { status, bytes }
+    }
+
+    pub async fn get(&self, path: &str, token: Option<&str>) -> Resp {
+        self.request("GET", path, token, &[], Vec::new()).await
+    }
+
+    /// A request whose body is `body` as JSON (none: no body).
+    pub async fn json(&self, method: &str, path: &str, token: Option<&str>, body: Option<&Value>) -> Resp {
+        match body {
+            Some(b) => self.request(method, path, token, &[("content-type", "application/json".into())], serde_json::to_vec(b).unwrap()).await,
+            None => self.request(method, path, token, &[], Vec::new()).await,
+        }
+    }
+
+    /// A request whose body is the raw text `raw`, declared as JSON.
+    pub async fn raw_json(&self, method: &str, path: &str, token: Option<&str>, raw: &str) -> Resp {
+        self.request(method, path, token, &[("content-type", "application/json".into())], raw.as_bytes().to_vec()).await
+    }
+
+    pub async fn post(&self, path: &str, token: Option<&str>, body: &Value) -> Resp {
+        self.json("POST", path, token, Some(body)).await
+    }
+
+    /// POST /api/submit with the given form fields.
+    pub async fn submit(&self, token: Option<&str>, fields: &[(&str, Part<'_>)]) -> Resp {
+        let ct = format!("multipart/form-data; boundary={BOUNDARY}");
+        self.request("POST", "/api/submit", token, &[("content-type", ct)], multipart_body(fields)).await
+    }
+
+    pub fn count(&self, sql: &str) -> i64 {
+        self.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?)).unwrap()
+    }
+
+    pub fn exec(&self, sql: &str) {
+        self.store.write(|c| Ok(c.execute_batch(sql)?)).unwrap();
+    }
+
+    /// Runs a tool of the hub as a user, as the `tools/call` of /mcp does (the endpoint itself is Task 17).
+    pub fn tool_as(&self, user: &User, name: &str, args: Value) -> Out {
+        let r = call_tool(&self.store, self.dir.path(), user, name, &args);
+        let data = serde_json::from_str(&r.text).unwrap_or(Value::Null);
+        Out { is_error: r.is_error, text: r.text, data }
+    }
+}
+
+/// The fixture as two git commits on one branch, as tests/server-http.test.ts builds them: `.0` the first commit, `.1` the next.
+pub fn mini_his_v1_v2() -> (IndexJson, IndexJson) {
+    use std::process::Command;
+    static IDX: OnceLock<(IndexJson, IndexJson)> = OnceLock::new();
+    IDX.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        copy_dir(&fixtures().join("mini-his"), dir.path());
+        let git = |args: &[&str]| {
+            let out = Command::new("git").args(args).current_dir(dir.path()).output().unwrap();
+            assert!(out.status.success(), "git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr));
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.name", "Tester"]);
+        git(&["config", "user.email", "t@example.com"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        git(&["remote", "add", "origin", "https://example.com/his-server.git"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "feat(M02F00720): kê đơn"]);
+        let v1 = index_dir(dir.path());
+        let service = dir.path().join("HIS.Server/Service/M02/M02F00720Service.cs");
+        let text = std::fs::read_to_string(&service).unwrap();
+        std::fs::write(&service, text.replace("_db.Add(entity);", "_db.Add(entity); // v2")).unwrap();
+        git(&["commit", "-q", "-am", "fix(M02F00720): v2"]);
+        (v1, index_dir(dir.path()))
+    })
+    .clone()
+}
