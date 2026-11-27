@@ -204,6 +204,8 @@ fn flow_ids_are_stable_across_two_runs() {
     let second = flows(&reversed);
     let ids = |f: &[ctxhub_core::format::GFlow]| f.iter().map(|x| x.id.clone()).collect::<Vec<_>>();
     assert_eq!(ids(&first), ids(&second));
+    // the id the Bun indexer gives the chain a, b, c from entry a
+    assert_eq!(first.iter().find(|f| names(&f.steps) == v(&["a", "b", "c"])).unwrap().id, "6518c705370c");
     assert_eq!(first.iter().map(|f| f.id.clone()).collect::<std::collections::HashSet<_>>().len(), first.len());
     assert!(first[0].id.len() == 12 && first[0].id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
 }
