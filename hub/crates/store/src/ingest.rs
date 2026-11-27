@@ -565,6 +565,7 @@ pub(crate) fn ingest_tx(tx: &Transaction, project_id: i64, submission_id: i64, i
             }
         }
     }
+    let old_features: Vec<String> = existing.keys().filter(|(kind, _)| kind == "feature").map(|(_, key)| key.clone()).collect();
     for e in existing.into_values() {
         delete_fts(tx, e.id)?;
         run(tx, "DELETE FROM node WHERE id = ?1", [e.id])?;
@@ -587,6 +588,15 @@ pub(crate) fn ingest_tx(tx: &Transaction, project_id: i64, submission_id: i64, i
     crate::summary::recompute_in(tx, &rsk)?;
     if let (false, Some(dg)) = (opts.skip_discovery, &idx.discovery_graph) {
         crate::ingest_discovery::ingest_discovery_tx(tx, &rsk, dg)?;
+    }
+    // The features this index brings, the ones it replaces and the ones its documents name: their search text is written again.
+    let mut codes: Vec<String> = old_features;
+    codes.extend(idx.features.iter().map(|f| f.code.clone()));
+    codes.extend(idx.docs.iter().flat_map(|d| d.features.iter().cloned()));
+    codes.sort();
+    codes.dedup();
+    if !codes.is_empty() {
+        crate::feature_search::rebuild_feature_search(tx, project_id, Some(&codes))?;
     }
     Ok(IngestReport { files_changed: changed_files.len(), nodes: nodes.list.len(), edges: edge_rows, deduped: nodes.deduped, skipped_edges })
 }

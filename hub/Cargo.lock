@@ -383,6 +383,19 @@ version = "0.1.0"
 [[package]]
 name = "ctxhub-server"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "ctxhub-core",
+ "ctxhub-index",
+ "ctxhub-store",
+ "flate2",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "ctxhub-store"

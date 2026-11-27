@@ -118,6 +118,23 @@ pub fn staleness(c: &Connection, project_id: i64, state: &RepoState, head: Optio
     Ok(if known.iter().any(holds) { "behind" } else { "diverged" })
 }
 
+/// How current the index behind a code answer is against `head`; "unknown" without a head, without an index, or when repos disagree
+/// (src/hub-tool.ts stalenessFor).
+pub fn staleness_for(c: &Connection, project: &str, repo: Option<&str>, branch: Option<&str>, head: Option<&str>) -> Result<&'static str> {
+    if head.is_none_or(str::is_empty) {
+        return Ok("unknown");
+    }
+    let Some(p) = super::common::find_project(c, project)? else { return Ok("unknown") };
+    let mut values: Vec<&'static str> = Vec::new();
+    for s in super::common::select_states(c, &p, branch)?.iter().filter(|s| repo.is_none_or(|r| s.repo == r)) {
+        let v = staleness(c, p.id, s, head)?;
+        if !values.contains(&v) {
+            values.push(v);
+        }
+    }
+    Ok(if values.len() == 1 { values[0] } else { "unknown" })
+}
+
 #[derive(Default)]
 pub struct ImpactOptions<'a> {
     pub branch: Option<&'a str>,

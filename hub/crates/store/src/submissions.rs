@@ -48,8 +48,22 @@ pub fn delete_submission(store: &Store, data_dir: &Path, id: i64) -> Result<Dele
         let Some((kind, project_id, repo, branch, payload, project)) = sub else {
             return Err(HttpError::new(404, "submission_not_found").into());
         };
+        // Features that lose a heading, a name or their own row with this submission.
+        let mut affected: Vec<String> = Vec::new();
+        {
+            let mut q = tx.prepare("SELECT j.value FROM chunk ch, json_each(ch.features) j WHERE ch.submission_id = ?1")?;
+            affected.extend(q.query_map([id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
+            let refs: Option<String> = tx.query_row("SELECT refs_json FROM knowledge WHERE submission_id = ?1", [id], |r| r.get(0)).optional()?;
+            if let Some(refs) = refs.and_then(|j| serde_json::from_str::<crate::knowledge::KnowledgeRefs>(&j).ok()) {
+                affected.extend(refs.features);
+            }
+        }
         let current = tx.query_row("SELECT count(*) FROM repo_state WHERE submission_id = ?1", [id], |r| r.get::<_, i64>(0))? > 0;
         if current {
+            let rsk = format!("{project_id}|{repo}|{branch}");
+            let mut q = tx.prepare("SELECT key FROM node WHERE rsk = ?1 AND kind = 'feature' AND substr(key, 1, 10) <> 'discovery:'")?;
+            affected.extend(q.query_map([&rsk], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
+            drop(q);
             clear_rsk(&tx, &format!("{project_id}|{repo}|{branch}"))?;
             tx.execute("DELETE FROM repo_state WHERE submission_id = ?1", [id])?;
         }
@@ -62,11 +76,16 @@ pub fn delete_submission(store: &Store, data_dir: &Path, id: i64) -> Result<Dele
         tx.execute("DELETE FROM submissions WHERE id = ?1", [id])?;
         // A consumer that matched the cleared repo by "{}" segments may now match another provider exactly.
         crate::ingest::relink_contracts(&tx, project_id)?;
-        // The version that is newest now may have lost its search text when the deleted one was written. (The feature search that
-        // names the item's features is rebuilt here once it exists, Task 15.)
+        // The version that is newest now may have lost its search text when the deleted one was written; it names its own features.
         if let Some(key) = item {
             drop_item_chunks(&tx, project_id, &repo, &key, None)?;
             ensure_knowledge_chunks_in(&tx, &OneItem { project_id, scope: &repo, key: &key })?;
+            affected.extend(crate::knowledge::latest_feature_refs(&tx, project_id, &repo, &key)?);
+        }
+        affected.sort();
+        affected.dedup();
+        if !affected.is_empty() {
+            crate::feature_search::rebuild_feature_search(&tx, project_id, Some(&affected))?;
         }
         tx.commit()?;
         Ok((DeletedSubmission { kind, project, cleared_repo_state: current }, payload))

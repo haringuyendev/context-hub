@@ -326,10 +326,15 @@ pub fn ingest_document(store: &Store, data_dir: &Path, sub: &DocumentSubmission)
         meta["note"] = json!(note);
     }
     let count = chunks.len();
-    let id = store_submission(
+    let mut codes: Vec<String> = chunks.iter().flat_map(|c| c.features.iter().cloned()).collect();
+    codes.sort();
+    codes.dedup();
+    let id = store_submission_with(
         store,
         data_dir,
         NewSubmission { project_id, kind: "document", user_id: sub.user_id, repo: "", branch: "", commit: "", meta: Some(meta), files: vec![(filename, sub.bytes)], chunks, origin: "document" },
+        // A heading of the document now names the features it carries.
+        |tx, _| if codes.is_empty() { Ok(()) } else { crate::feature_search::rebuild_feature_search(tx, project_id, Some(&codes)) },
     )?;
     Ok(DocumentResult { id, chunks: count, reason: extracted.reason })
 }

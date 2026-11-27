@@ -1,0 +1,206 @@
+//! The `hub` mode `feature`: one feature in one answer, built from the queries behind hub_feature, hub_symbol and the flow search. Tables are the
+//! by-name guess of get_feature (`resolution: "by-name"` = "maybe"), never graph edges (src/queries/feature-overview.ts).
+use super::code::{get_feature, list_features};
+use super::common::{empty, Answer, Empty, Source};
+use super::flows::{find_flows, FlowOptions};
+use super::r#ref::{at_of, encode_ref};
+use super::symbols::{callees_of_named, NamedTarget};
+use anyhow::Result;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+
+/// Every list is paged by the caller (`more`); only `files` is cut, to FILE_LIMIT.
+const FILE_LIMIT: usize = 5;
+
+#[derive(Debug, Clone)]
+pub struct FeatureView {
+    pub code: String,
+    pub name: Option<String>,
+    pub endpoints: Vec<Value>,
+    pub callees: Vec<Value>,
+    pub flows: Vec<Value>,
+    /// Handler or controller targets whose symbol could not be chosen among several; callees are then incomplete.
+    pub callees_skipped: usize,
+    pub graph_absent: bool,
+    pub tables: Vec<Value>,
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FeatureCandidate {
+    pub code: String,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum FeatureViewResult {
+    View(Box<FeatureView>),
+    Ambiguous(Vec<FeatureCandidate>),
+    Empty(Empty),
+}
+
+fn cite(s: &Source) -> (String, String) {
+    (at_of(s), encode_ref(s))
+}
+
+fn last_part(s: &str) -> &str {
+    s.rsplit('.').next().unwrap_or(s)
+}
+
+/// The precomputed summary of a feature (written at ingest, see summary.rs) merged across the repos in scope: the top symbols, routes,
+/// entities, docs and notes it names and its size. One row read per repo, never the edges. None when no summary names the code.
+pub fn feature_summary_overview(c: &rusqlite::Connection, project: &str, q: &str, branch: Option<&str>) -> Result<Option<Value>> {
+    let term = q.trim();
+    if term.is_empty() || !term.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+        return Ok(None);
+    }
+    let code = term.to_uppercase();
+    let Answer::Found(scope) = super::common::code_scope(c, project, branch)? else { return Ok(None) };
+    let mut top: Vec<Value> = Vec::new();
+    let (mut routes, mut entities, mut docs, mut notes): (Vec<String>, Vec<String>, Vec<String>, Vec<String>) = Default::default();
+    let mut size = 0;
+    let mut found = false;
+    for state in &scope.states {
+        let body: Option<String> = c
+            .query_row("SELECT body FROM summary WHERE rsk = ?1 AND scope_kind = 'feature' AND scope_key = ?2", rusqlite::params![state.rsk, code], |r| r.get(0))
+            .ok();
+        let Some(body) = body.and_then(|b| serde_json::from_str::<Value>(&b).ok()) else { continue };
+        found = true;
+        top.extend(body["top_symbols"].as_array().cloned().unwrap_or_default());
+        for (list, key) in [(&mut routes, "routes"), (&mut entities, "entities"), (&mut docs, "docs"), (&mut notes, "notes")] {
+            for v in body[key].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                if !list.iter().any(|x| x == v) {
+                    list.push(v.to_string());
+                }
+            }
+        }
+        size += body["size"].as_i64().unwrap_or(0);
+    }
+    if !found {
+        return Ok(None);
+    }
+    top.sort_by_key(|s| std::cmp::Reverse(s["degree"].as_i64().unwrap_or(0)));
+    top.truncate(10);
+    for list in [&mut routes, &mut entities, &mut docs, &mut notes] {
+        list.sort();
+        list.truncate(20);
+    }
+    let name: Option<String> = c
+        .query_row(
+            "SELECT name FROM node n WHERE n.kind = 'feature' AND n.key = ?1 AND n.rsk IN (SELECT value FROM json_each(?2)) AND n.name <> n.key LIMIT 1",
+            rusqlite::params![code, scope.rsks],
+            |r| r.get(0),
+        )
+        .ok();
+    let mut feature = json!({ "code": code });
+    if let Some(n) = name {
+        feature["name"] = json!(n);
+    }
+    Ok(Some(json!({ "feature": feature, "top_symbols": top, "routes": routes, "entities": entities, "docs": docs, "notes": notes, "size": size })))
+}
+
+pub fn feature_view(c: &rusqlite::Connection, project: &str, q: &str, branch: Option<&str>, repo: Option<&str>) -> Result<FeatureViewResult> {
+    let term = q.trim();
+    let mut code = if !term.is_empty() && term.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') { term.to_uppercase() } else { String::new() };
+    let mut found = if code.is_empty() { Answer::empty("feature_not_found") } else { get_feature(c, project, &code, branch)? };
+    if let Answer::Empty(e) = &found {
+        if e.reason != "feature_not_found" {
+            return Ok(FeatureViewResult::Empty(e.clone()));
+        }
+    }
+    if let Answer::Empty(_) = found {
+        let listed = match list_features(c, project, None, Some(term), branch)? {
+            Answer::Found(l) => l,
+            Answer::Empty(e) => return Ok(FeatureViewResult::Empty(e)),
+        };
+        if listed.len() > 1 {
+            return Ok(FeatureViewResult::Ambiguous(listed.into_iter().map(|f| FeatureCandidate { code: f.code, name: f.name }).collect()));
+        }
+        code = listed[0].code.clone();
+        found = get_feature(c, project, &code, branch)?;
+        if let Answer::Empty(e) = &found {
+            return Ok(FeatureViewResult::Empty(e.clone()));
+        }
+    }
+    let Answer::Found(full) = found else { return Ok(FeatureViewResult::Empty(empty("feature_not_found"))) };
+    let in_repo = |r: &Option<String>| repo.is_none_or(|want| r.as_deref() == Some(want));
+    let endpoints: Vec<_> = full.endpoints.iter().filter(|e| in_repo(&e.source.repo)).collect();
+    let entities: Vec<_> = full.entities.iter().filter(|e| in_repo(&e.source.repo)).collect();
+
+    let handler_of = |request: Option<&str>| -> Option<&str> {
+        let request = request.filter(|r| !r.is_empty())?;
+        full.handlers.iter().find(|h| h.request == request || last_part(&h.request) == last_part(request)).map(|h| h.handler.as_str())
+    };
+    let controller_method = |e: &super::code::EndpointRow| (!e.controller.is_empty() && !e.method.is_empty()).then(|| format!("{}.{}", e.controller, e.method));
+    let eps: Vec<Value> = endpoints
+        .iter()
+        .map(|e| {
+            let handler = handler_of(e.sends.as_deref()).map(str::to_string).or_else(|| controller_method(e));
+            let (at, r) = cite(&e.source);
+            let mut o = json!({ "method": e.verb, "path": e.route });
+            if let Some(h) = handler {
+                o["handler"] = json!(h);
+            }
+            o["source"] = json!(at);
+            o["ref"] = json!(r);
+            o
+        })
+        .collect();
+
+    // One level below the Handle method of each distinct handler (or the controller method when there is none), per repo of the endpoint.
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut targets: Vec<(String, String, String)> = Vec::new();
+    for e in &endpoints {
+        let name = match handler_of(e.sends.as_deref()) {
+            Some(h) => Some(format!("{h}.Handle")),
+            None => controller_method(e),
+        };
+        let Some(name) = name else { continue };
+        let key = format!("{}\n{}", e.source.repo.as_deref().unwrap_or(""), name);
+        if seen.insert(key) {
+            targets.push((name, e.source.repo.clone().unwrap_or_default(), e.source.file.clone()));
+        }
+    }
+    let named: Vec<NamedTarget> = targets.iter().map(|(n, r, f)| NamedTarget { name: n, repo: r, file: f }).collect();
+    let (light, skipped) = callees_of_named(c, project, &named, branch)?;
+    let mut callee_names: HashSet<String> = HashSet::new();
+    let mut callees: Vec<Value> = Vec::new();
+    for s in light {
+        if repo.is_some_and(|r| s.repo != r) {
+            continue;
+        }
+        let name = match &s.container {
+            Some(cn) if !cn.is_empty() => format!("{cn}.{}", s.name),
+            _ => s.name.clone(),
+        };
+        if callee_names.insert(name.clone()) {
+            callees.push(json!({ "name": name, "source": at_of(&s.source), "ref": encode_ref(&s.source) }));
+        }
+    }
+
+    let flow_answer = find_flows(c, project, &code, &FlowOptions { branch, repo, max_bytes: Some(usize::MAX), ..Default::default() })?;
+    let (flows, absent) = match flow_answer {
+        Answer::Found(v) => (v.get("flows").and_then(Value::as_array).cloned().unwrap_or_default(), v.get("graph").and_then(Value::as_str) == Some("absent")),
+        Answer::Empty(_) => (Vec::new(), false),
+    };
+
+    let mut table_names: HashSet<String> = HashSet::new();
+    let mut tables: Vec<Value> = Vec::new();
+    for e in entities {
+        if table_names.insert(e.table.clone()) {
+            tables.push(json!({ "name": e.table, "resolution": "by-name", "source": at_of(&e.source), "ref": encode_ref(&e.source) }));
+        }
+    }
+
+    Ok(FeatureViewResult::View(Box::new(FeatureView {
+        code,
+        name: full.feature.name.clone(),
+        endpoints: eps,
+        callees,
+        flows,
+        callees_skipped: skipped,
+        graph_absent: absent,
+        tables,
+        files: full.feature.files.iter().take(FILE_LIMIT).cloned().collect(),
+    })))
+}

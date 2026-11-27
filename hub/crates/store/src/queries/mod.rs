@@ -2,6 +2,8 @@
 //! (`Store::read(|c| ...)`) and answers like its TS twin: the data, or an [common::Empty] saying why there is none.
 pub mod code;
 pub mod common;
+pub mod fast_search;
+pub mod feature_overview;
 pub mod flows;
 pub mod graph_impact;
 pub mod history;

@@ -3,3 +3,19 @@ name = "ctxhub-server"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64 = { version = "0.22", features = ["std"] }
+ctxhub-core.workspace = true
+ctxhub-store.workspace = true
+regex.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde.workspace = true
+# preserve_order keeps the key order of the replies, as JSON.stringify does in the Bun hub.
+serde_json = { workspace = true, features = ["preserve_order"] }
+
+[dev-dependencies]
+ctxhub-index.workspace = true
+flate2 = "1"
+tempfile.workspace = true

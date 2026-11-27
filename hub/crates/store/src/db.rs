@@ -38,6 +38,7 @@ impl Store {
         let version: i64 = writer.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version == SCHEMA_VERSION {
             crate::knowledge::ensure_knowledge_chunks(&mut writer, None)?;
+            crate::feature_search::ensure_feature_search(&mut writer)?;
             crate::sessions::on_open(&mut writer)?;
         }
         let mut readers = Vec::with_capacity(READ_POOL);

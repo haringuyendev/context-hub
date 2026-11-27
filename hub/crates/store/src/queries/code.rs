@@ -1,9 +1,10 @@
 //! Features of a project: the list, one feature with everything linked to it, its summary and its sections
-//! (src/queries/code.ts). The keyword ranking of a `query` (feature_search, Task 15) is not here: a query keeps the features
-//! whose code or name contains it.
+//! (src/queries/code.ts). A `query` ranks by the keyword search of the features (feature_search), then keeps the features whose
+//! code or name contains it.
 use super::common::{at, code_scope, code_source, fold, json_list, Answer, RepoState, Scope, Source, SourceKind, INDEX_NODE, IN_JSON};
 use super::links::{doc_counts, docs_of, table_links};
 use super::r#ref::{at_of, encode_ref};
+use crate::feature_search::{capped_query, feature_names, search_feature_codes};
 use crate::reply::cut_text;
 use anyhow::Result;
 use rusqlite::{params, Connection};
@@ -85,8 +86,8 @@ fn name_of(n: &NodeRow) -> Option<String> {
     (n.name != n.key).then(|| n.name.clone())
 }
 
-/// Features of the project, merged across repos, optionally filtered by module and a query: a query keeps every feature
-/// whose code or name contains it.
+/// Features of the project, merged across repos, optionally filtered by module and a query. A query keeps every feature whose
+/// code or name contains it and adds those the keyword search finds (best score first, ahead of the rest).
 pub fn list_features(c: &Connection, project: &str, module: Option<&str>, query: Option<&str>, branch: Option<&str>) -> Result<Answer<Vec<FeatureSummaryRow>>> {
     let scope = match code_scope(c, project, branch)? {
         Answer::Found(s) => s,
@@ -110,8 +111,23 @@ pub fn list_features(c: &Connection, project: &str, module: Option<&str>, query:
         .iter()
         .filter(|code| module.is_none_or(|m| defs[*code].0.module.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(m))))
         .collect();
-    if let Some(q) = &q {
-        picked.retain(|code| fold(code).contains(q.as_str()) || fold(&name_of(&defs[*code].0).unwrap_or_default()).contains(q.as_str()));
+    if let (Some(q), Some(raw)) = (&q, query.filter(|q| !q.is_empty())) {
+        // Stale search rows can outlive their feature (a deleted code index), so only codes still in `defs` count.
+        let upper: HashMap<String, &String> = defs.keys().map(|c| (c.to_uppercase(), c)).collect();
+        let mut ranked: HashMap<&String, usize> = HashMap::new();
+        for hit in search_feature_codes(c, scope.project.id, &capped_query(raw))? {
+            if let Some(code) = upper.get(&hit.code.to_uppercase()) {
+                let next = ranked.len();
+                ranked.entry(code).or_insert(next);
+            }
+        }
+        let textual = |code: &String| fold(code).contains(q.as_str()) || fold(&name_of(&defs[code].0).unwrap_or_default()).contains(q.as_str());
+        // The keyword hits come first, best score first; then the codes and names that merely contain the query.
+        let mut by_score: Vec<&String> = picked.iter().copied().filter(|code| ranked.contains_key(code)).collect();
+        by_score.sort_by_key(|code| ranked[code]);
+        let rest: Vec<&String> = picked.iter().copied().filter(|code| !ranked.contains_key(code) && textual(code)).collect();
+        picked = by_score;
+        picked.extend(rest);
     }
     if picked.is_empty() {
         return Ok(Answer::empty("no_match"));
@@ -320,6 +336,11 @@ pub struct SummaryFeature {
     pub module: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The titles knowledge items give the feature: the newest five.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub names_total: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -368,8 +389,7 @@ fn other_branches(c: &Connection, scope: &Scope, code: &str, repo: &str, branch:
 }
 
 /// What a reader needs first about a feature: its names, the branch each repo was read from, every endpoint as verb and
-/// route, and how many rows each other section holds. The rows come from `feature_section`. (The names the keyword search
-/// has seen for the code come with feature_search, Task 15.)
+/// route, and how many rows each other section holds. The rows come from `feature_section`.
 pub fn feature_summary(c: &Connection, project: &str, raw_code: &str, branch: Option<&str>) -> Result<Answer<FeatureSummary>> {
     let scope = match code_scope(c, project, branch)? {
         Answer::Found(s) => s,
@@ -388,6 +408,14 @@ pub fn feature_summary(c: &Connection, project: &str, raw_code: &str, branch: Op
             other_branches_total: (other.len() > SUMMARY_LIST_MAX).then_some(other.len()),
         });
     }
+    let mut names: Vec<String> = Vec::new();
+    for n in feature_names(c, scope.project.id, &f.code)? {
+        if !names.contains(&n.title) {
+            names.push(n.title);
+        }
+    }
+    let names_total = (names.len() > SUMMARY_LIST_MAX).then_some(names.len());
+    let names: Vec<String> = names.split_off(names.len().saturating_sub(SUMMARY_LIST_MAX));
     let sections = FEATURE_SECTIONS
         .iter()
         .copied()
@@ -404,7 +432,7 @@ pub fn feature_summary(c: &Connection, project: &str, raw_code: &str, branch: Op
         })
         .collect();
     Ok(Answer::Found(FeatureSummary {
-        feature: SummaryFeature { code: f.code.clone(), module: f.module.clone(), name: f.name.clone() },
+        feature: SummaryFeature { code: f.code.clone(), module: f.module.clone(), name: f.name.clone(), names, names_total },
         repos,
         endpoints: full.endpoints.iter().map(|e| VerbRoute { verb: e.verb.clone(), route: e.route.clone() }).collect(),
         counts: SummaryCounts {

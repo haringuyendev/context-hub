@@ -172,4 +172,11 @@ CREATE VIRTUAL TABLE IF NOT EXISTS feature_fts USING fts5(name, qualified, text,
 CREATE VIRTUAL TABLE IF NOT EXISTS path_trigram USING fts5(text, tokenize="trigram");
 CREATE VIRTUAL TABLE IF NOT EXISTS chunk_fts USING fts5(text, heading, tokenize="unicode61 remove_diacritics 2");
 CREATE VIRTUAL TABLE IF NOT EXISTS commit_fts USING fts5(message, tokenize="unicode61 remove_diacritics 2");
+-- Search text of a feature code across the whole project (src/feature-search.ts): code, module, endpoint and handler words,
+-- tables, document headings and the titles of active knowledge items that name the feature. rowid of feature_text_fts = feature_text.id.
+CREATE TABLE IF NOT EXISTS feature_text (
+  id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, code TEXT NOT NULL, text TEXT NOT NULL,
+  UNIQUE (project_id, code)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS feature_text_fts USING fts5(text, tokenize="unicode61 remove_diacritics 2");
 "#;

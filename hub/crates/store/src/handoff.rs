@@ -155,7 +155,7 @@ pub fn more_call(session_id: i64) -> String {
 /// The error line stored is cut here (bytes).
 const ERROR_LINE_BYTES: usize = 300;
 
-fn is_generic_line(line: &str) -> bool {
+pub(crate) fn is_generic_line(line: &str) -> bool {
     static GENERIC: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         [
             r"(?i)^exit code:?\s*-?[0-9]+\.?$",
@@ -187,7 +187,7 @@ fn cut_bytes(s: &str, max: usize) -> String {
 
 /// The last line of a failed command's output that reads like an error, else the last line that is not generic; never a stack
 /// frame; None when nothing specific is left.
-fn error_line_of(output: &str) -> Option<String> {
+pub(crate) fn error_line_of(output: &str) -> Option<String> {
     static ERRORISH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)error|lỗi|fail|exception|fatal|cannot|not found|denied|refused").unwrap());
     let lines: Vec<&str> = output.split('\n').map(|l| l.trim_end_matches('\r').trim()).filter(|l| !is_generic_line(l)).collect();
     let line = lines.iter().rev().find(|l| ERRORISH.is_match(l)).or(lines.last())?;

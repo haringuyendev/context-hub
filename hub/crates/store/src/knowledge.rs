@@ -341,6 +341,12 @@ pub fn put_knowledge_in(
             if k.supersedes.is_some() { "active".into() } else { latest.as_ref().map_or("active".into(), |l| l.status.clone()) }
         });
         let superseded_by = if status == "superseded" { latest.as_ref().and_then(|l| l.superseded_by.clone()) } else { None };
+        // Features whose name changes: those the item named before, those the replaced item named, and those it names now.
+        let mut affected = latest_feature_refs(tx, project.id, &scope, &key)?;
+        if let Some(old) = &k.supersedes {
+            affected.extend(latest_feature_refs(tx, project.id, &scope, old)?);
+        }
+        affected.extend(refs.features.iter().cloned());
         drop_item_chunks(tx, project.id, &scope, &key, Some(submission_id))?;
         if let Some(old) = &k.supersedes {
             supersede(tx, project.id, &scope, old, &key)?;
@@ -356,7 +362,11 @@ pub fn put_knowledge_in(
                 add.execute(params![submission_id, scope, kind, value])?;
             }
         }
-        // (The feature search that names these features is rebuilt here once it exists, Task 15.)
+        affected.sort();
+        affected.dedup();
+        if !affected.is_empty() {
+            crate::feature_search::rebuild_feature_search(tx, project.id, Some(&affected))?;
+        }
         Ok(())
     })?;
     Ok(Put { key, version, created: version == 1 })

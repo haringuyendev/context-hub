@@ -72,6 +72,11 @@ pub fn purge_if_due(c: &mut Connection, clock: &AtomicI64, now: i64) -> Result<(
     Ok(())
 }
 
+/// `purge_if_due` for a store: the server's read paths that do not otherwise write call it so an idle hub still forgets.
+pub fn purge_store_if_due(store: &Store, now: i64) -> Result<()> {
+    store.write(|c| purge_if_due(c, &store.last_purge, now))
+}
+
 /// What `Store::open` does for the session log: records past the retention window go.
 pub(crate) fn on_open(c: &mut Connection) -> Result<()> {
     purge_expired(c, now_ms(), session_days())?;

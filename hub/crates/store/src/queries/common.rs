@@ -178,6 +178,30 @@ pub fn select_states(c: &Connection, project: &Project, branch: Option<&str>) ->
         .collect())
 }
 
+/// The project a call is about: as named, else the one that holds `repo`, else the hub's only project; 422 missing_field:project when
+/// that leaves none or several.
+pub fn project_of(c: &Connection, project: Option<&str>, repo: Option<&str>) -> Result<String> {
+    if let Some(p) = project.filter(|p| !p.is_empty()) {
+        return Ok(p.to_string());
+    }
+    let slugs: Vec<String> = match repo.filter(|r| !r.is_empty()) {
+        Some(r) => {
+            let mut q = c.prepare("SELECT DISTINCT p.slug FROM projects p JOIN submissions s ON s.project_id = p.id WHERE s.repo = ?1 ORDER BY p.slug")?;
+            let rows = q.query_map([r], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        }
+        None => {
+            let mut q = c.prepare("SELECT slug FROM projects ORDER BY slug")?;
+            let rows = q.query_map([], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        }
+    };
+    match <[String; 1]>::try_from(slugs) {
+        Ok([only]) => Ok(only),
+        Err(_) => Err(crate::auth::HttpError::new(422, "missing_field:project").into()),
+    }
+}
+
 /// Scope for code queries, or why there is none.
 pub fn code_scope(c: &Connection, slug: &str, branch: Option<&str>) -> Result<Answer<Scope>> {
     let Some(project) = find_project(c, slug)? else { return Ok(Answer::empty("project_not_found")) };
