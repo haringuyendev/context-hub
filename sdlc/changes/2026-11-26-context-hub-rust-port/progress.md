@@ -2,13 +2,14 @@
 change: 2026-11-26-context-hub-rust-port
 title: Context Hub hiện tại viết lại bằng Rust
 owner: Hai
-stage: plan
-next: ai-native-sdlc:plan → plan.md
+stage: build
+next: ai-native-sdlc:worktree → build
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-26 }
   spec: { by: Hai, at: 2026-11-27 }
+  plan: { by: Hai, at: 2026-11-27, method: subagent-driven }
 links: {}
 ---
 ## Log
@@ -24,3 +25,9 @@ links: {}
 - Hai: đồng ý viết lại 96 test hộp trắng thành cargo test, giữ ca và dữ liệu vào/ra, có bảng ánh xạ, xóa bản TS ở M5. Hiệu năng (R29) đo và báo cáo sau khi xong, không phải điều kiện chuyển; điều kiện chuyển chỉ còn R22.
 - Hai duyệt spec. Tiếp theo: plan.
 - Rủi ro: phạm vi lớn; rmcp HTTP + bearer, crate PDF, grammar tree-sitter chưa kiểm chứng.
+
+### 2026-11-27 — Hai + Claude (plan accepted)
+- Viết plan.md: 33 task theo M0–M5, bảng ánh xạ test (nhóm A giữ TS chạy với CTXHUB_BIN; nhóm B chuyển sang cargo test), Proof cho R1–R35, Review Focus 5 mục kèm test ghim.
+- Đổi so với spec: giữ FORMAT_VERSION "1" (tests/data-format.test.ts khẳng định "1", test thắng); trường mới là tùy chọn. Hai không phản đối khi duyệt plan.
+- Hai trả lời "subagents em nhé" cho câu hỏi duyệt plan + chọn cách thực thi; Claude hiểu là duyệt plan, cách thực thi Subagent-driven (implementer Sonnet như các change trước).
+- Tiếp theo: worktree rồi build từ Task 1.
