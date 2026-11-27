@@ -49,6 +49,40 @@ pub fn init_repo(dir: &Path, repo: &str, message: &str, untracked: Option<&str>)
     git(dir, &["commit", "-q", "-m", message]);
 }
 
+/// Like init_repo, on the given branch.
+pub fn init_repo_on(dir: &Path, repo: &str, branch: &str, message: &str) {
+    git(dir, &["init", "-q", "-b", branch]);
+    git(dir, &["config", "user.name", "Tester"]);
+    git(dir, &["config", "user.email", "t@example.com"]);
+    git(dir, &["config", "commit.gpgsign", "false"]);
+    git(dir, &["remote", "add", "origin", &format!("https://example.com/{repo}.git")]);
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", message]);
+}
+
+/// The index of tests/server-queries.test.ts (syntheticIndex): every list empty.
+pub fn synthetic_index() -> IndexJson {
+    let mut idx = make_index("c1");
+    idx.engine_version = ctxhub_store::submit::SERVER_VERSION.into();
+    idx.repo = "synthetic".into();
+    idx.branch = "main".into();
+    idx.conventions = "his-server".into();
+    idx.features.clear();
+    idx.endpoints.clear();
+    idx.handlers.clear();
+    idx.services.clear();
+    idx.entities.clear();
+    idx.migrations.clear();
+    idx.reports.clear();
+    idx.tests.clear();
+    idx.symbols.clear();
+    idx.calls.clear();
+    idx.commits.clear();
+    idx.docs.clear();
+    idx.warnings.clear();
+    idx
+}
+
 pub fn index_dir(dir: &Path) -> IndexJson {
     build_index(&BuildOptions { repo: dir.to_path_buf(), full: true, graph_json: None }).unwrap()
 }
