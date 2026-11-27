@@ -220,14 +220,22 @@ fn keeps_knowledge_and_note_chunks() {
     migrate_from_bun(dir.path(), &FakeReingest::default()).unwrap();
 
     let c = reopen(dir.path());
+    let mut q = c.prepare("SELECT rsk, file, heading, text, features, line, origin FROM chunk ORDER BY id").unwrap();
+    let rows: Vec<String> = q
+        .query_map([], |r| Ok((0..7).map(|i| format!("{:?}", r.get::<_, Value>(i).unwrap())).collect::<Vec<_>>().join("|")))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
     assert_eq!(
-        dump(&c, "chunk").into_iter().map(|r| r.split_once('|').unwrap().1.to_string()).collect::<Vec<_>>(),
+        rows,
         [
             "Text(\"1||main\")|Text(\"k1\")|Text(\"Quy tac\")|Text(\"dung SQL Server\")|Text(\"[\\\"F1\\\"]\")|Integer(1)|Text(\"knowledge\")",
             "Text(\"1|api|main\")|Text(\"note.md\")|Text(\"\")|Text(\"lam do dang\")|Text(\"[]\")|Integer(1)|Text(\"note\")",
             "Text(\"1|api|main\")|Text(\"spec.docx\")|Text(\"Dac ta\")|Text(\"tai lieu dac ta\")|Text(\"[]\")|Integer(7)|Text(\"document\")",
         ]
     );
+    // Migrated knowledge and note chunks belong to no submission of the new hub.
+    assert_eq!(count(&c, "SELECT count(*) FROM chunk WHERE origin IN ('knowledge', 'note') AND submission_id IS NULL"), 2);
     assert_eq!(count(&c, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'sql'"), 1);
     assert_eq!(count(&c, "SELECT count(*) FROM chunk c JOIN chunk_fts f ON f.rowid = c.id"), 3);
 }
