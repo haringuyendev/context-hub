@@ -495,28 +495,28 @@ Expected: một commit cho task này
 - Consumes: Task 4–9
 - Produces: `index::build::BuildOptions { repo: PathBuf, full: bool, graph_json: Option<PathBuf> }`, `index::build::build_index(opts: &BuildOptions) -> Result<IndexJson>` (song song bằng rayon; `engine_version` = `"rust-" + CARGO_PKG_VERSION`); `index::cache::ParseCache` (cùng vị trí file với `engine/cache.ts`, khóa theo hash nội dung); `index::discovery::{normalize_graphify_json(v: &Value) -> Result<DiscoveryGraph>, discovery_from_graph(g: &Graph, docs: &[DocChunk]) -> DiscoveryGraph}`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/engine-build.test.ts`, `tests/engine-generic.test.ts`, `tests/engine-git.test.ts`, `tests/engine-discovery.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Thêm:
 - `unchanged_files_are_not_reparsed`: build hai lần trên repo tạm; lần hai bộ đếm `ParseCache::misses()` = 0; sửa 1 file → `misses()` = 1.
 - `indexes_mixed_language_repo`: repo tạm chép `tests/fixtures/langs/*` → `IndexJson.symbols` có symbol của cả 16 ngôn ngữ, `warnings` rỗng.
 - `secret_in_source_is_redacted`: file có `password = "hunter2hunter2"` → không chuỗi nào trong JSON đầu ra chứa `hunter2hunter2`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-index --test build --test generic --test git --test discovery`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Theo `engine/build.ts`, `assemble.ts`, `git.ts`, `cache.ts`, `generic.ts`, `folder.ts`, `graph/build.ts`, `graph/discovery.ts`. Phân cụm phía engine giữ cùng kết quả mà test discovery khẳng định.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-index --test build --test generic --test git --test discovery && cargo clippy -p ctxhub-index -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(index): full build with incremental cache and discovery"`
 Expected: một commit cho task này
@@ -531,27 +531,27 @@ Expected: một commit cho task này
 - Consumes: `IndexJson` (Task 1), `Store` (Task 2), `migrate` (Task 3), `build_index` (Task 10, dev-dependency cho test)
 - Produces: `store::ingest::ingest_index(store: &Store, project_id: i64, submission_id: i64, idx: &IndexJson) -> Result<IngestReport { files_changed: usize, nodes: usize, edges: usize }>`; `store::ingest_discovery::ingest_discovery(store, project_id, repo, branch, graph: &Value) -> Result<usize>`; `store::documents::extract_text(filename: &str, bytes: &[u8]) -> Result<String>`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/server-ingest.test.ts`, `tests/server-submissions.test.ts`, `tests/server-graph-ingest.test.ts`, `tests/server-documents.test.ts`, `tests/server-memory-ingest.test.ts`, `tests/server-fast-search-ingest.test.ts`, `tests/engine-graph-build.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Thêm:
 - `resubmit_replaces_only_changed_files`: ingest index A rồi A' (đổi 1 file) → `files_changed` = 1; node của file khác giữ nguyên `id`.
 - `accepts_v1_submission_from_bun`: payload `IndexJson` không có trường mới → ingest ok.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-store --test ingest --test submissions --test graph_ingest --test documents --test memory_ingest --test fast_search_ingest --test graph_build`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Mỗi mục `IndexJson` thành node `kind` tương ứng (bảng ở Task 2), trường không có cột riêng vào `attrs`. So `file_hash` để biết file nào đổi. Trích `.docx` bằng zip + quick-xml, `.pdf` bằng crate PDF (Risks).
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-store --test ingest --test submissions --test graph_ingest --test documents --test memory_ingest --test fast_search_ingest --test graph_build && cargo clippy -p ctxhub-store -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(store): ingest into unified graph"`
 Expected: một commit cho task này
@@ -566,7 +566,7 @@ Expected: một commit cho task này
 - Consumes: Task 11
 - Produces: `store::community::leiden(nodes: usize, edges: &[(u32, u32, f32)], seed: u64) -> Vec<u32 /*community*/>`, `store::community::recompute(store: &Store, rsk: &str) -> Result<usize>`; `store::summary::recompute(store: &Store, rsk: &str) -> Result<()>`, `store::summary::get(store, rsk, scope_kind: &str, scope_key: &str) -> Result<Option<Value>>` (`body` gồm `top_symbols`, `routes`, `entities`, `docs`, `notes`, `size`)
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Viết:
 - `two_cliques_split`: hai clique 5 nút nối nhau bằng 1 cạnh → 2 cụm.
@@ -574,21 +574,21 @@ Viết:
 - `summary_lists_feature_routes`: ingest fixture `mini-his` → `summary::get(rsk, "feature", <mã tính năng của fixture>)` có `routes` không rỗng.
 - `ingest_recomputes_summary`: ingest lần 2 có thêm route → summary có route mới.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-store --test community --test summary`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Leiden: pha local moving + refinement + aggregate, tự viết (không chép Graphify). Seed cố định `0x5eed`.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-store --test community --test summary && cargo clippy -p ctxhub-store -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(store): Leiden communities and precomputed summaries"`
 Expected: một commit cho task này
