@@ -634,25 +634,25 @@ Expected: một commit cho task này
 - Consumes: Task 2, 13
 - Produces: hàm public của `src/knowledge.ts`, `src/notes.ts`, `src/sessions.ts`, `src/session-mask.ts`, `src/handoff.ts`, `src/candidates.ts`, `src/queries/memory.ts` cùng tên snake_case
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/server-knowledge.test.ts`, `tests/server-notes.test.ts`, `tests/server-memory-queries.test.ts`, `tests/server-candidates.test.ts`, `tests/server-sessions.test.ts`, `tests/server-handoff.test.ts`, `tests/server-usage.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-store --test knowledge --test notes --test memory_queries --test candidates --test sessions --test handoff --test usage`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Theo các file TS cùng tên.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-store --test knowledge --test notes --test memory_queries --test candidates --test sessions --test handoff --test usage && cargo clippy -p ctxhub-store -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(store): knowledge, notes, sessions and handoff"`
 Expected: một commit cho task này

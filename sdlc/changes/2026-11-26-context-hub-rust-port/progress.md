@@ -41,3 +41,8 @@ links: {}
 - Ruling chính (đầy đủ trong ledger): test TS thắng; chunk thêm origin + submission_id; community thêm attrs; discovery key "discovery:"; Reingest có skip_discovery; code community là node kind community; FTS theo loại thay hệ số scale; helper thuần chuyển sang core; dùng crate cho sha1/hmac/base64/chrono; test giới hạn thời gian giữ ngưỡng TS ở --release.
 - Đang dở: Task 14 đang chạy; còn Task 15–33.
 - Rủi ro: máy tải rất cao (load avg ~400) làm test thời gian đỏ; thứ hạng search cần kiểm trên his-server (R22/R35).
+
+### 2026-11-27 — Hai + Claude (build, Task 14)
+- Task 14 complete (9ad5bbd..3c85db2): knowledge, notes, sessions, handoff, candidates, memory. Review Opus bắt lỗi tri thức migrate không tìm được; đã sửa và có test.
+- Đang dở: Task 15 đang chạy; còn Task 16–33 (19 task tính cả 15).
+- Rủi ro: như mục trước (tải máy, thứ hạng cần kiểm trên his-server).
