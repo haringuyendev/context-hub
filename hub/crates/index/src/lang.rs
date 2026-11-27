@@ -1,0 +1,53 @@
+//! Language registry: one tree-sitter grammar and one `tags.scm` query per language.
+
+use tree_sitter::Language;
+
+pub struct LangSpec {
+    pub id: &'static str,
+    pub exts: &'static [&'static str],
+    pub language: fn() -> Language,
+    pub tags_query: &'static str,
+}
+
+macro_rules! spec {
+    ($id:literal, [$($ext:literal),+], $lang:expr) => {
+        LangSpec {
+            id: $id,
+            exts: &[$($ext),+],
+            language: || $lang.into(),
+            tags_query: include_str!(concat!("../queries/", $id, "/tags.scm")),
+        }
+    };
+}
+
+static LANGS: [LangSpec; 16] = [
+    spec!("csharp", [".cs"], tree_sitter_c_sharp::LANGUAGE),
+    spec!("typescript", [".ts", ".mts", ".cts"], tree_sitter_typescript::LANGUAGE_TYPESCRIPT),
+    spec!("tsx", [".tsx"], tree_sitter_typescript::LANGUAGE_TSX),
+    spec!("javascript", [".js", ".mjs", ".cjs", ".jsx"], tree_sitter_javascript::LANGUAGE),
+    spec!("python", [".py"], tree_sitter_python::LANGUAGE),
+    spec!("java", [".java"], tree_sitter_java::LANGUAGE),
+    spec!("rust", [".rs"], tree_sitter_rust::LANGUAGE),
+    spec!("go", [".go"], tree_sitter_go::LANGUAGE),
+    spec!("kotlin", [".kt", ".kts"], tree_sitter_kotlin_ng::LANGUAGE),
+    spec!("php", [".php"], tree_sitter_php::LANGUAGE_PHP),
+    spec!("ruby", [".rb"], tree_sitter_ruby::LANGUAGE),
+    spec!("c", [".c", ".h"], tree_sitter_c::LANGUAGE),
+    spec!("cpp", [".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"], tree_sitter_cpp::LANGUAGE),
+    spec!("swift", [".swift"], tree_sitter_swift::LANGUAGE),
+    spec!("scala", [".scala"], tree_sitter_scala::LANGUAGE),
+    spec!("bash", [".sh", ".bash"], tree_sitter_bash::LANGUAGE),
+];
+
+pub fn all() -> &'static [LangSpec] {
+    &LANGS
+}
+
+/// Language of a source path by extension. Declaration files (`.d.ts`, `.d.mts`, `.d.cts`) are never source.
+pub fn for_path(path: &str) -> Option<&'static LangSpec> {
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(".d.ts") || lower.ends_with(".d.mts") || lower.ends_with(".d.cts") {
+        return None;
+    }
+    LANGS.iter().find(|l| l.exts.iter().any(|e| lower.ends_with(e)))
+}

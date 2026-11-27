@@ -1,0 +1,214 @@
+//! Generic fact extraction from a tree-sitter parse, driven by each language's `tags.scm`.
+//!
+//! Capture convention: `@definition.<kind>` (whole node) with `@name`; `@reference.call` with `@name`
+//! and optional `@receiver`; `@reference.<other>` with `@name`; `@import` (module) with optional
+//! `@import.name` (imported names).
+
+use crate::lang::LangSpec;
+use ctxhub_core::format::{Loc, Symbol};
+use streaming_iterator::StreamingIterator;
+use tree_sitter::{Parser, Query, QueryCursor};
+
+const MAX_FILE_BYTES: usize = 1 << 20;
+const MAX_SIGNATURE: usize = 200;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SkipReason {
+    TooLarge,
+    NotUtf8,
+    ParseFailed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Import {
+    pub module: String,
+    pub names: Vec<String>,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawCall {
+    /// Id of the enclosing function or method; the file path for top-level calls.
+    pub from: String,
+    pub callee: String,
+    pub receiver: Option<String>,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ref {
+    pub name: String,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FileFacts {
+    pub symbols: Vec<Symbol>,
+    pub imports: Vec<Import>,
+    pub calls: Vec<RawCall>,
+    pub refs: Vec<Ref>,
+}
+
+struct Def {
+    kind: String,
+    name: String,
+    start: usize,
+    end: usize,
+    line: u32,
+    end_line: u32,
+    signature: String,
+}
+
+struct PendingCall {
+    at: usize,
+    callee: String,
+    receiver: Option<String>,
+    line: u32,
+}
+
+fn is_callable(kind: &str) -> bool {
+    kind == "function" || kind == "method"
+}
+
+fn first_line(text: &str) -> String {
+    let line = text.lines().next().unwrap_or("").trim();
+    line.chars().take(MAX_SIGNATURE).collect()
+}
+
+/// Module text without quotes, `<>` around system includes, or a leading `import` keyword.
+fn normalize_import(raw: &str) -> String {
+    let s = raw.trim();
+    let s = s.strip_prefix("import ").unwrap_or(s);
+    s.trim().trim_matches(|c| matches!(c, '"' | '\'' | '`' | '<' | '>' | ';')).to_string()
+}
+
+pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, SkipReason> {
+    if src.len() > MAX_FILE_BYTES {
+        return Err(SkipReason::TooLarge);
+    }
+    let text = std::str::from_utf8(src).map_err(|_| SkipReason::NotUtf8)?;
+    let language = (lang.language)();
+    let mut parser = Parser::new();
+    parser.set_language(&language).map_err(|_| SkipReason::ParseFailed)?;
+    let tree = parser.parse(text, None).ok_or(SkipReason::ParseFailed)?;
+    let query = Query::new(&language, lang.tags_query).map_err(|_| SkipReason::ParseFailed)?;
+    let names = query.capture_names();
+
+    let mut defs: Vec<Def> = Vec::new();
+    let mut imports: Vec<Import> = Vec::new();
+    let mut pending: Vec<PendingCall> = Vec::new();
+    let mut refs: Vec<Ref> = Vec::new();
+
+    let mut cursor = QueryCursor::new();
+    let mut matches = cursor.matches(&query, tree.root_node(), src);
+    while let Some(m) = matches.next() {
+        let mut name = None;
+        let mut receiver = None;
+        let mut import = None;
+        let mut import_names: Vec<String> = Vec::new();
+        let mut def = None;
+        let mut call = None;
+        let mut other_ref = false;
+        let mut ref_line = 1;
+        for c in m.captures {
+            let text_of = || c.node.utf8_text(src).unwrap_or("").to_string();
+            match names[c.index as usize] {
+                "name" => {
+                    name = Some(text_of());
+                    ref_line = c.node.start_position().row as u32 + 1;
+                }
+                "receiver" => receiver = Some(text_of()),
+                "import" => import = Some((normalize_import(&text_of()), c.node.start_position().row as u32 + 1)),
+                "import.name" => import_names.push(text_of()),
+                "reference.call" => call = Some(c.node),
+                n if n.starts_with("definition.") => def = Some((n["definition.".len()..].to_string(), c.node)),
+                n if n.starts_with("reference.") => other_ref = true,
+                _ => {}
+            }
+        }
+        if let Some((module, line)) = import {
+            match imports.iter_mut().find(|i| i.module == module && i.line == line) {
+                Some(existing) => {
+                    for n in import_names {
+                        if !existing.names.contains(&n) {
+                            existing.names.push(n);
+                        }
+                    }
+                }
+                None => imports.push(Import { module, names: import_names, line }),
+            }
+        }
+        if let (Some((kind, node)), Some(name)) = (def, name.clone()) {
+            let start = node.start_byte();
+            if !defs.iter().any(|d| d.start == start && d.name == name) {
+                defs.push(Def {
+                    kind,
+                    name,
+                    start,
+                    end: node.end_byte(),
+                    line: node.start_position().row as u32 + 1,
+                    end_line: node.end_position().row as u32 + 1,
+                    signature: first_line(node.utf8_text(src).unwrap_or("")),
+                });
+            }
+        } else if let (Some(node), Some(callee)) = (call, name.clone()) {
+            pending.push(PendingCall {
+                at: node.start_byte(),
+                callee,
+                receiver,
+                line: node.start_position().row as u32 + 1,
+            });
+        } else if let (true, Some(name)) = (other_ref, name) {
+            refs.push(Ref { name, line: ref_line });
+        }
+    }
+    defs.sort_by_key(|d| (d.start, std::cmp::Reverse(d.end)));
+
+    // innermost enclosing type-like definition is the container; callables nested in it are methods
+    let enclosing = |at: usize, end: usize, skip: Option<usize>, pred: &dyn Fn(&Def) -> bool| {
+        defs.iter()
+            .enumerate()
+            .filter(|(i, d)| Some(*i) != skip && d.start <= at && end <= d.end && pred(d))
+            .min_by_key(|(_, d)| d.end - d.start)
+            .map(|(i, _)| i)
+    };
+    let containers: Vec<Option<usize>> = defs
+        .iter()
+        .enumerate()
+        .map(|(i, d)| enclosing(d.start, d.end, Some(i), &|o| !is_callable(&o.kind)))
+        .collect();
+
+    let symbols: Vec<Symbol> = defs
+        .iter()
+        .zip(&containers)
+        .map(|(d, c)| {
+            let container = c.map(|i| defs[i].name.clone());
+            let kind = if d.kind == "function" && container.is_some() { "method" } else { d.kind.as_str() };
+            Symbol {
+                id: format!("{path}#{}{}", container.as_ref().map(|c| format!("{c}.")).unwrap_or_default(), d.name),
+                kind: kind.to_string(),
+                name: d.name.clone(),
+                container,
+                signature: d.signature.clone(),
+                body: None,
+                attributes: Vec::new(),
+                attr_args: None,
+                feature: None,
+                module: None,
+                loc: Loc { file: path.to_string(), line: d.line, end_line: Some(d.end_line) },
+            }
+        })
+        .collect();
+
+    let calls = pending
+        .into_iter()
+        .map(|p| {
+            let from = enclosing(p.at, p.at, None, &|d| is_callable(&d.kind))
+                .map(|i| symbols[i].id.clone())
+                .unwrap_or_else(|| path.to_string());
+            RawCall { from, callee: p.callee, receiver: p.receiver, line: p.line }
+        })
+        .collect();
+
+    Ok(FileFacts { symbols, imports, calls, refs })
+}
