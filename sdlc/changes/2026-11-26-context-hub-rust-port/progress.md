@@ -2,12 +2,13 @@
 change: 2026-11-26-context-hub-rust-port
 title: Context Hub hiện tại viết lại bằng Rust
 owner: Hai
-stage: spec
-next: ai-native-sdlc:spec → spec.md
+stage: plan
+next: ai-native-sdlc:plan → plan.md
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-26 }
+  spec: { by: Hai, at: 2026-11-27 }
 links: {}
 ---
 ## Log
@@ -17,3 +18,9 @@ links: {}
 - Viết intent: port 1:1 sang Rust và giữ nguyên contract; index mọi ngôn ngữ qua tree-sitter, bộ trích framework chạy chồng lên; một đồ thị chung; index tăng dần; vẫn nhận graph.json của Graphify. Dùng cho cá nhân; tham khảo Graphify/GitNexus, không chép mã.
 - Hai duyệt intent. Change 2026-11-16-context-hub-rust chuyển sang dropped.
 - Giả định mang sang spec: giữ SQLite; macOS trước; hub_exec vẫn gọi bun/node; bench giữ TS; desktop không port. Còn mở: cách phân phối binary, ngôn ngữ ưu tiên, thứ tự các mốc.
+
+### 2026-11-27 — Hai + Claude (spec accepted)
+- Viết spec.md: R1–R35, mốc M0–M5. Builder check một vòng, 5 câu hỏi. Claude tự trả lời 3 câu (đường dẫn his-server; chuyển thẳng bảng fs_* khi migrate; test cũ thắng khi kết quả khác thiết kế mới) và hỏi Hai 2 câu.
+- Hai: đồng ý viết lại 96 test hộp trắng thành cargo test, giữ ca và dữ liệu vào/ra, có bảng ánh xạ, xóa bản TS ở M5. Hiệu năng (R29) đo và báo cáo sau khi xong, không phải điều kiện chuyển; điều kiện chuyển chỉ còn R22.
+- Hai duyệt spec. Tiếp theo: plan.
+- Rủi ro: phạm vi lớn; rmcp HTTP + bearer, crate PDF, grammar tree-sitter chưa kiểm chứng.
