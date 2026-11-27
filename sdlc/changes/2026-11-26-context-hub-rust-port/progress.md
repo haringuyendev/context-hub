@@ -35,3 +35,9 @@ links: {}
 ### 2026-11-27 — Hai + Claude (worktree)
 - Worktree: `.claude/worktrees/context-hub-rust-port`, nhánh `change/2026-11-26-context-hub-rust-port` (tách từ `53dfe84`, master local đang đi trước origin 4 commit).
 - Baseline `bun test`: 1484 pass, 15 fail / 1504 test, 111 file (661 s). 15 ca đỏ gần hết là ca giới hạn thời gian (p95 hook, latency, "dưới 2 s", resolve nhanh), lúc máy đang có tải khác; còn `a deny and a replace report their sizes` và `admin candidate CLI` chưa rõ có do thời gian không. Chờ Hai quyết đi tiếp hay xem trước.
+
+### 2026-11-27 — Hai + Claude (build, Task 1–13)
+- Subagent-driven (implementer Sonnet, reviewer Sonnet/Opus). Task 1–13 complete, review clean sau fix round; commit từ 171048e tới 9e3d557 trên nhánh change/2026-11-26-context-hub-rust-port.
+- Ruling chính (đầy đủ trong ledger): test TS thắng; chunk thêm origin + submission_id; community thêm attrs; discovery key "discovery:"; Reingest có skip_discovery; code community là node kind community; FTS theo loại thay hệ số scale; helper thuần chuyển sang core; dùng crate cho sha1/hmac/base64/chrono; test giới hạn thời gian giữ ngưỡng TS ở --release.
+- Đang dở: Task 14 đang chạy; còn Task 15–33.
+- Rủi ro: máy tải rất cao (load avg ~400) làm test thời gian đỏ; thứ hạng search cần kiểm trên his-server (R22/R35).
