@@ -1,12 +1,21 @@
 //! Language registry: one tree-sitter grammar and one `tags.scm` query per language.
 
-use tree_sitter::Language;
+use std::sync::OnceLock;
+use tree_sitter::{Language, Query};
 
 pub struct LangSpec {
     pub id: &'static str,
     pub exts: &'static [&'static str],
     pub language: fn() -> Language,
     pub tags_query: &'static str,
+    compiled: OnceLock<Option<Query>>,
+}
+
+impl LangSpec {
+    /// The compiled `tags_query`, built once per language; `None` when the query does not compile.
+    pub fn query(&self) -> Option<&Query> {
+        self.compiled.get_or_init(|| Query::new(&(self.language)(), self.tags_query).ok()).as_ref()
+    }
 }
 
 macro_rules! spec {
@@ -16,6 +25,7 @@ macro_rules! spec {
             exts: &[$($ext),+],
             language: || $lang.into(),
             tags_query: include_str!(concat!("../queries/", $id, "/tags.scm")),
+            compiled: OnceLock::new(),
         }
     };
 }

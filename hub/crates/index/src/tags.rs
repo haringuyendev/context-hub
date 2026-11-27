@@ -7,7 +7,7 @@
 use crate::lang::LangSpec;
 use ctxhub_core::format::{Loc, Symbol};
 use streaming_iterator::StreamingIterator;
-use tree_sitter::{Parser, Query, QueryCursor};
+use tree_sitter::{Parser, QueryCursor};
 
 const MAX_FILE_BYTES: usize = 1 << 20;
 const MAX_SIGNATURE: usize = 200;
@@ -91,7 +91,7 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
     let mut parser = Parser::new();
     parser.set_language(&language).map_err(|_| SkipReason::ParseFailed)?;
     let tree = parser.parse(text, None).ok_or(SkipReason::ParseFailed)?;
-    let query = Query::new(&language, lang.tags_query).map_err(|_| SkipReason::ParseFailed)?;
+    let query = lang.query().ok_or(SkipReason::ParseFailed)?;
     let names = query.capture_names();
 
     let mut defs: Vec<Def> = Vec::new();
@@ -100,7 +100,7 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
     let mut refs: Vec<Ref> = Vec::new();
 
     let mut cursor = QueryCursor::new();
-    let mut matches = cursor.matches(&query, tree.root_node(), src);
+    let mut matches = cursor.matches(query, tree.root_node(), src);
     while let Some(m) = matches.next() {
         let mut name = None;
         let mut receiver = None;
