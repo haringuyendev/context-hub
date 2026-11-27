@@ -602,25 +602,25 @@ Expected: một commit cho task này
 - Consumes: Task 11, 12
 - Produces: mỗi hàm public của `src/queries/*.ts` và `src/ref.ts` có bản Rust cùng tên snake_case, cùng tham số, trả struct serde khớp JSON của bản TS
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/server-queries.test.ts`, `tests/server-ref.test.ts`, `tests/server-flows.test.ts`, `tests/server-graph-impact.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Thêm `centrality_only_breaks_ties`: hai node cùng điểm FTS, node nhiều cạnh vào hơn đứng trước; node điểm FTS cao hơn vẫn đứng trước node trung tâm hơn.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-store --test queries --test ref --test flows --test graph_impact`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Viết SQL trên `node`/`edge`/`*_fts`. Thứ hạng: điểm bm25 như bản TS, rồi độ trung tâm (số cạnh vào) khi bằng điểm.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-store --test queries --test ref --test flows --test graph_impact && cargo clippy -p ctxhub-store -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(store): code queries on unified graph"`
 Expected: một commit cho task này
