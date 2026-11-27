@@ -14,6 +14,7 @@ pub mod aspnet;
 pub mod di;
 pub mod express;
 pub mod hisserver;
+pub mod mediatr;
 pub mod nest;
 pub mod next;
 
