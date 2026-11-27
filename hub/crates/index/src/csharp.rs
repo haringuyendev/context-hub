@@ -2,6 +2,7 @@
 //! Port of engine/csharp.ts; the generic extractor in tags.rs does not carry these details.
 
 use ctxhub_core::format::{Loc, Symbol, Warning};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use tree_sitter::{Node, Parser};
 
@@ -22,7 +23,7 @@ const SIGNATURE_END: [&str; 8] = [
 
 /// A call seen in a method body, before it is linked to a symbol.
 /// `receiver`: text before the last `.` of the callee; `receiver_type`: its declared type when the file shows it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RawCall {
     pub from: String,
     pub callee: String,
@@ -33,7 +34,7 @@ pub struct RawCall {
     pub loc: Loc,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CsFile {
     pub symbols: Vec<Symbol>,
     pub raw_calls: Vec<RawCall>,

@@ -123,6 +123,15 @@ pub fn workdir_of(repo_root: &Path) -> PathBuf {
     }
 }
 
+/// The repo name the user or the enrollment chose: `ctxhub.json` first, then `<workdir>/repo.json`.
+pub fn configured_repo_name(root: &Path) -> Result<Option<String>> {
+    let user = read_fields(&root.join("ctxhub.json"), "ctxhub.json", true)?;
+    if user.repo.is_some() {
+        return Ok(user.repo);
+    }
+    Ok(read_fields(&workdir_of(root).join("repo.json"), "repo.json", false)?.repo)
+}
+
 /// Layers `ctxhub.json` in `root` over `<workdir>/repo.json` over the defaults.
 /// Without either file the conventions are `his-server`.
 pub fn load_repo_config(root: &Path) -> Result<CtxhubConfig> {

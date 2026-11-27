@@ -3,6 +3,7 @@
 
 use crate::csharp::RawCall;
 use ctxhub_core::format::{Loc, Symbol, Warning};
+use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -14,7 +15,7 @@ const MODULE: &str = "<module>";
 const ROUTE_VERBS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
 
 /// `aliases` (re-exports only): exported name -> source name, for `export { b as c } from`.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TsImport {
     pub file: String,
     pub spec: String,
@@ -23,7 +24,7 @@ pub struct TsImport {
     pub aliases: Option<BTreeMap<String, String>>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TsFile {
     pub symbols: Vec<Symbol>,
     pub raw_calls: Vec<RawCall>,

@@ -6,27 +6,28 @@
 
 use crate::lang::LangSpec;
 use ctxhub_core::format::{Loc, Symbol};
+use serde::{Deserialize, Serialize};
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{Parser, QueryCursor};
 
 const MAX_FILE_BYTES: usize = 1 << 20;
 const MAX_SIGNATURE: usize = 200;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SkipReason {
     TooLarge,
     NotUtf8,
     ParseFailed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Import {
     pub module: String,
     pub names: Vec<String>,
     pub line: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawCall {
     /// Id of the enclosing function or method; the file path for top-level calls.
     pub from: String,
@@ -35,13 +36,13 @@ pub struct RawCall {
     pub line: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ref {
     pub name: String,
     pub line: u32,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FileFacts {
     pub symbols: Vec<Symbol>,
     pub imports: Vec<Import>,

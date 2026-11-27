@@ -5,10 +5,15 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+anyhow.workspace = true
 ctxhub-core.workspace = true
 fancy-regex.workspace = true
+rayon = "1"
 regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sha1.workspace = true
+sha2 = "0.10"
 streaming-iterator = "0.1"
 tree-sitter = "=0.25.10"
 tree-sitter-bash = "0.25.1"
@@ -26,6 +31,7 @@ tree-sitter-rust = "0.24.2"
 tree-sitter-scala = "0.26.14"
 tree-sitter-swift = "0.7.4"
 tree-sitter-typescript = "0.23.2"
+unicode-normalization.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
