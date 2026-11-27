@@ -24,6 +24,13 @@ pub struct CtxhubConfig {
     pub server_url: Option<String>,
 }
 
+impl CtxhubConfig {
+    /// `feature_regex` compiled with `fancy-regex` (the default uses look-around, which `regex` cannot compile).
+    pub fn feature_regex_compiled(&self) -> Result<fancy_regex::Regex> {
+        fancy_regex::Regex::new(&self.feature_regex).with_context(|| format!("invalid feature_regex {:?}", self.feature_regex))
+    }
+}
+
 pub const DEFAULT_FEATURE_REGEX: &str = "(?<![A-Za-z0-9])([A-Z][A-Z0-9]{1,2})F([0-9]{5})(?![0-9])";
 
 const DEFAULT_EXCLUDE: [&str; 10] =
@@ -157,18 +164,32 @@ fn normalize_fetch_allow(list: &[Value]) -> Vec<String> {
         .collect()
 }
 
-/// Reads `<dir>/config.json` (`server_url`, optional `fetch_allow`, `sandbox`) and `<dir>/token`.
+/// Reads `<dir>/config.json` (`server_url`, optional `fetch_allow`), the token and `CTXHUB_SANDBOX`.
 pub fn load_client_config(dir: &Path) -> Result<ClientConfig> {
+    load_client_config_with(dir, &|k| std::env::var(k).ok())
+}
+
+/// `env` lookup is injected so tests need not touch the process environment.
+/// Token precedence as plugin/core/config.ts: `CTXHUB_TOKEN` (trimmed, non-empty), else the `token` file.
+pub fn load_client_config_with(dir: &Path, env: &dyn Fn(&str) -> Option<String>) -> Result<ClientConfig> {
     let file = dir.join("config.json");
     let raw: Value = serde_json::from_str(&std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?)
         .with_context(|| format!("parsing {}", file.display()))?;
     let server = raw.get("server_url").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("{}: missing server_url", file.display()))?;
-    let token = std::fs::read_to_string(dir.join("token")).map(|t| t.trim().to_string()).unwrap_or_default();
+    let token = match env("CTXHUB_TOKEN").map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+        Some(t) => t,
+        None => std::fs::read_to_string(dir.join("token")).map(|t| t.trim().to_string()).unwrap_or_default(),
+    };
     Ok(ClientConfig {
         server: server.to_string(),
         token,
         fetch_allow: raw.get("fetch_allow").and_then(Value::as_array).map(|a| normalize_fetch_allow(a)).unwrap_or_default(),
-        sandbox: raw.get("sandbox").and_then(Value::as_bool),
+        // an explicit `CTXHUB_SANDBOX` setting; the full decision, with the repo's files, is `sandbox_on`
+        sandbox: match env("CTXHUB_SANDBOX").as_deref() {
+            Some("0") => Some(false),
+            Some("force") => Some(true),
+            _ => None,
+        },
     })
 }
 
@@ -178,4 +199,51 @@ pub fn config_dir() -> PathBuf {
         Some(v) if !v.is_empty() => PathBuf::from(v),
         _ => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".config").join("ctxhub"),
     }
+}
+
+fn read_json(file: &Path) -> Option<Value> {
+    serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
+}
+
+/// True when `file` (a Claude settings.json) enables a plugin whose key starts with `context-mode@`.
+fn context_mode_on(file: &Path) -> bool {
+    read_json(file)
+        .and_then(|v| v.get("enabledPlugins").and_then(Value::as_object).cloned())
+        .is_some_and(|p| p.iter().any(|(k, v)| k.starts_with("context-mode@") && v == &Value::Bool(true)))
+}
+
+/// The nearest directory at or above `dir` with a `.git` entry or a `.ctxhub/repo.json`.
+pub fn root_of_dir(dir: &Path) -> Option<PathBuf> {
+    let start = std::path::absolute(dir).ok()?;
+    let mut d = start.canonicalize().unwrap_or(start);
+    loop {
+        if d.join(".git").exists() || d.join(".ctxhub").join("repo.json").exists() {
+            return Some(d);
+        }
+        if !d.pop() {
+            return None;
+        }
+    }
+}
+
+/// Whether the output sandbox is on; same order as plugin/core/sandbox-config.ts: env `CTXHUB_SANDBOX=0` off,
+/// `force` on, repo `ctxhub.json` `"sandbox": false` off, context-mode enabled in a settings file off, else on.
+pub fn sandbox_on(cwd: &Path, env: &dyn Fn(&str) -> Option<String>, home: &Path) -> bool {
+    match env("CTXHUB_SANDBOX").as_deref() {
+        Some("0") => return false,
+        Some("force") => return true,
+        _ => {}
+    }
+    let root = root_of_dir(cwd);
+    if let Some(r) = &root {
+        if read_json(&r.join("ctxhub.json")).and_then(|v| v.get("sandbox").cloned()) == Some(Value::Bool(false)) {
+            return false;
+        }
+    }
+    let mut files = vec![home.join(".claude").join("settings.json")];
+    if let Some(r) = &root {
+        files.push(r.join(".claude").join("settings.json"));
+        files.push(r.join(".claude").join("settings.local.json"));
+    }
+    !files.iter().any(|f| context_mode_on(f))
 }
