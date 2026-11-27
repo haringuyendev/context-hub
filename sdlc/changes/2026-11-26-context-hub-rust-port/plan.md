@@ -300,28 +300,28 @@ Expected: một commit cho task này
   - `index::tags::extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, SkipReason>`, `SkipReason { TooLarge, NotUtf8, ParseFailed }`
   - `index::walk::EXTENSIONS` mở rộng = mọi `exts` của `all()` + `.sql`, `.md`, `.repx`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Viết trong `langs.rs`:
 - `registry_lists_query_dir_for_every_language`: `all()` có đúng 16 id của R18; mỗi id có file `queries/<id>/tags.scm` biên dịch được (`Query::new` ok).
 - Mỗi ngôn ngữ một ca `extracts_<lang>`: `extract` trên `tests/fixtures/langs/<lang>/` cho đúng tên class/struct, 2 hàm (kèm `loc.line`), 1 import, 1 lời gọi `from` → `callee`.
 - `skips_file_over_1mb`, `skips_non_utf8`, `broken_syntax_still_returns_partial_facts_or_skip`: không panic; file > 1 MB → `TooLarge`; byte không hợp lệ UTF-8 → `NotUtf8`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-index --test langs`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Step 3a: chốt phiên bản `tree-sitter` mà cả 16 crate grammar dùng được (ghi vào Log; grammar không khớp thì đưa ngôn ngữ đó về generic và ghi vào Risks của progress). Step 3b: viết query `tags.scm` theo quy ước capture `@definition.<kind>`, `@name`, `@reference.call`, `@import`. `for_path` theo đuôi file, `.tsx` → `tsx`, `.d.ts` bỏ qua như `engine/walk.ts`.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-index --test langs && cargo clippy -p ctxhub-index -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(index): language registry and generic tree-sitter tags"`
 Expected: một commit cho task này
@@ -335,25 +335,25 @@ Expected: một commit cho task này
 - Consumes: `index::tags::extract`, `LangSpec` `csharp` (Task 4)
 - Produces: `index::csharp::parse_csharp(path: &str, src: &str) -> CsFile { symbols: Vec<Symbol>, raw_calls: Vec<RawCall>, usings: Vec<String>, namespace: Option<String> }` (trường `signature`, `body`, `attributes`, `attr_args` như `engine/csharp.ts`); `index::calls::resolve_calls(files: &[CsFile]) -> Vec<Call>`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/engine-csharp.test.ts`, `tests/engine-csharp-init.test.ts`, `tests/engine-calls.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-index --test csharp --test csharp_init --test calls`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Dùng cây của Task 4, bổ sung phần riêng C# (thuộc tính, chữ ký, body, container) đúng như `engine/csharp.ts`.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-index --test csharp --test csharp_init --test calls && cargo clippy -p ctxhub-index -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(index): C# symbols and calls"`
 Expected: một commit cho task này
@@ -367,25 +367,25 @@ Expected: một commit cho task này
 - Consumes: Task 4, Task 5 (`CsFile`)
 - Produces: `index::typescript::parse_ts(path: &str, src: &str) -> TsFile { symbols, raw_calls, imports }`; `index::resolve::resolve(files: &ParsedFiles) -> (Vec<GEdge>, Vec<GUnresolved>)` với `ParsedFiles { cs: Vec<CsFile>, ts: Vec<TsFile>, generic: Vec<(String, FileFacts)> }` — ngôn ngữ khác đi qua `generic` với các `EdgeReason` sẵn có (`same-file`, `import-resolved`, `name-unique-guess`)
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/engine-typescript.test.ts`, `tests/engine-graph-resolve.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Thêm `resolve_python_import_and_call`: hai file Python, một import hàm của file kia và gọi nó → một `GEdge { kind: calls, reason: import-resolved, confidence: high }`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-index --test typescript --test graph_resolve`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Theo `engine/typescript.ts` và `engine/graph/resolve.ts`; ngôn ngữ của R18 ngoài C#/TS dùng `FileFacts` của Task 4.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-index --test typescript --test graph_resolve && cargo clippy -p ctxhub-index -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(index): TypeScript parsing and call resolution"`
 Expected: một commit cho task này
@@ -399,25 +399,25 @@ Expected: một commit cho task này
 - Consumes: `CsFile` (Task 5), `CtxhubConfig` (Task 1)
 - Produces: `index::conventions::{extract_endpoints, extract_handlers, extract_services, extract_entities, extract_migration, extract_report, extract_test}` (cùng đầu vào/ra như `engine/extract/*`); `index::docs::{chunk_markdown(file: &str, text: &str, cfg: &CtxhubConfig) -> Vec<DocChunk>, feature_names_from_catalog, first_summary_comment}`; `index::features::feature_of_path`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/engine-extract.test.ts`, `tests/engine-docs.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-index --test extract --test docs`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Theo `engine/extract/*.ts`, `engine/docs.ts`, `engine/features.ts`.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-index --test extract --test docs && cargo clippy -p ctxhub-index -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(index): his-server conventions and docs"`
 Expected: một commit cho task này
@@ -431,25 +431,25 @@ Expected: một commit cho task này
 - Consumes: Task 5, 6, 7
 - Produces: `trait Framework { fn id(&self) -> &'static str; fn detect(&self, files: &ParsedFiles) -> bool; fn routes(&self, files: &ParsedFiles) -> Vec<GRoute>; fn edges(&self, files: &ParsedFiles) -> Vec<GEdge>; }`, `index::frameworks::all() -> Vec<Box<dyn Framework>>`; `index::route_path::normalize(path: &str) -> String`; `index::contracts::contracts(files, routes) -> Vec<GContract>`; `index::entities::entities(files) -> Vec<GEntity>`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/engine-graph-entry.test.ts`, `tests/engine-graph-contracts.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-index --test graph_entry --test graph_contracts`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Mỗi framework một file theo `engine/graph/entry-*.ts`, `di.ts`, `entities.ts`, `route-path.ts`, `contracts.ts`. Tầng framework chỉ đọc `ParsedFiles`, không parse lại.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-index --test graph_entry --test graph_contracts && cargo clippy -p ctxhub-index -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(index): framework layer for C# and TS"`
 Expected: một commit cho task này
@@ -463,25 +463,25 @@ Expected: một commit cho task này
 - Consumes: Task 8
 - Produces: `index::flows::flows(graph: &Graph) -> Vec<GFlow>`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/engine-graph-flows.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-index --test graph_flows`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Theo `engine/graph/flows.ts`, `engine/graph/mediatr.ts`.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-index --test graph_flows && cargo clippy -p ctxhub-index -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(index): flows and MediatR"`
 Expected: một commit cho task này
