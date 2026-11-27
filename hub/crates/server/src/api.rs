@@ -331,6 +331,7 @@ pub async fn submit_discovery(State(st): State<AppState>, Extension(user): Exten
         Some(g) if !g.is_null() => g.clone(),
         _ => body.get("discovery_graph").cloned().ok_or_else(|| http(422, "missing_field:graph"))?,
     };
+    // Deliberately stricter than Bun: an ancestors array with a non-string in it is a 422 here, where Bun's route passed it on unchecked.
     if body.get("ancestors").is_some_and(|a| !a.is_array()) {
         return Err(http(422, "invalid_field:ancestors"));
     }

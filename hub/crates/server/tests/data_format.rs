@@ -1,7 +1,5 @@
 //! Port of tests/data-format.test.ts: docs/data-format.md against `ctxhub_core::format::fields()` and the validators, GET /api/format, and the shapes the hub
-//! returns. Not here: "field lists of the validators" (two cases: they compare the `*_FIELD_NAMES` arrays and the keys a JavaScript Proxy sees a validator
-//! read; Rust has `fields()` as the one list and no proxy), "one format for every agent" (it starts the plugin hook harness, the plugin crate's tests),
-//! and, in "document", the removal of `content` (the /mcp input schema refuses it, Task 17; call_tool reads a missing content as empty). The
+//! returns. Not here: "one format for every agent" (it starts the plugin hook harness: Task 27) and, in "document", the removal of `content` (the /mcp input schema refuses it, Task 17; call_tool reads a missing content as empty). The
 //! `repo` kind goes through POST /api/repos, because `RepoConfig` is typed; the route reads a missing `exclude` as [] as Bun's route does, so the
 //! removal of `exclude` is checked with a value of the wrong type instead. The tools/call cases run through `call_tool` (Task 17 sends them over /mcp).
 mod common;
@@ -340,6 +338,113 @@ fn a_note_and_a_knowledge_item_built_from_required_fields_are_accepted_and_an_un
         assert!(!everything_stored(&g).contains(MARKER), "{kind}");
     }
 }
+
+/// One sample payload per kind with a value for every field of `fields()`.
+fn full_sample(kind: &str) -> Value {
+    match kind {
+        "index" => {
+            let mut s = json!({ "engine_version": "1", "repo": "his-server", "branch": "main", "commit": "abc123", "ancestors": [], "indexed_at": "2026-01-01T00:00:00Z", "conventions": "generic" });
+            for l in ["files", "features", "endpoints", "handlers", "services", "entities", "migrations", "reports", "tests", "symbols", "calls", "commits", "docs", "warnings"] {
+                s[l] = json!([]);
+            }
+            s
+        }
+        "work-note" => json!({
+            "project": "his", "repo": "his-server", "branch": "main", "commit": "abc123", "session_id": "s-1", "auto": true, "dirty": false,
+            "refs": { "files": ["a.cs"], "symbols": ["A.B"], "features": ["M02F00720"], "tickets": ["HIS-1"] },
+            "sections": { "doing": "d", "done": "d", "decisions": "d", "abandoned": "d", "pointers": "d", "next": "d" }, "agent": "codex",
+        }),
+        // `supersedes` names an item the test writes first
+        "knowledge" => json!({
+            "project": "his", "kind": "fact", "title": "Một sự thật", "body": "Nội dung.", "repo": "his-server", "key": "mot-su-that",
+            "refs": { "files": ["a.cs"], "features": ["M02F00720"], "tickets": ["HIS-1"] }, "supersedes": "old-item", "status": "active", "agent": "codex",
+        }),
+        "repo" => json!({
+            "project": "his", "repo": "his-web", "conventions": "generic", "default_branch": "main", "exclude": ["bin/"],
+            "origin": "git@example.com:org/his-web.git", "local_path": "/tmp/his-web", "feature_regex": "[A-Z]{3}\\d+", "move": true,
+        }),
+        "document" => json!({ "project": "his", "filename": "spec.md", "content": "# Đặc tả\n\nNội dung.", "encoding": "text", "note": "ghi chú" }),
+        "session-note" => json!({ "project": "his", "repo": "his-server", "branch": "main", "commit": "abc123", "text": "Ghi chú cuối phiên." }),
+        _ => panic!("no sample for {kind}"),
+    }
+}
+
+/// The payload of `kind` with exactly the keys of `fields()` (a repo has one identity, so the origin goes and local_path stays out), minus `skip`.
+fn payload_of(kind: &str, skip: &[&str]) -> Map<String, Value> {
+    let sample = full_sample(kind);
+    field_rows(kind).iter().filter(|f| !(skip.contains(&f.name) || kind == "repo" && f.name == "local_path")).map(|f| (f.name.to_string(), val(&sample, f.name))).collect()
+}
+
+fn reason_of(e: &anyhow::Error) -> String {
+    e.downcast_ref::<HttpError>().map_or_else(|| format!("{e:#}"), |h| h.message.clone())
+}
+
+/// Offers `payload` to the validator of `kind` in hub `h`: Ok when it is accepted, else the reason given.
+async fn offer(h: &Http, kind: &str, payload: Value) -> Result<(), String> {
+    let dev = h.dev_user();
+    match kind {
+        "index" => is_valid_index(&payload).then_some(()).ok_or_else(|| "invalid_index".to_string()),
+        "work-note" => ingest_work_note(&h.store, h.dir.path(), &dev, &payload).map(|_| ()).map_err(|e| reason_of(&e)),
+        "knowledge" => put_knowledge(&h.store, h.dir.path(), &dev, &payload, None).map(|_| ()).map_err(|e| reason_of(&e)),
+        "repo" => {
+            let res = h.post("/api/repos", Some(&h.dev), &payload).await;
+            if res.status == 200 { Ok(()) } else { Err(res.json()["reason"].as_str().unwrap_or("").to_string()) }
+        }
+        "document" => {
+            let r = h.tool_as(&dev, "hub_submit_document", payload);
+            if r.is_error { Err(r.data["reason"].as_str().unwrap_or("").to_string()) } else { Ok(()) }
+        }
+        _ => {
+            let mut p = payload;
+            p["kind"] = json!("session-note");
+            let r = h.tool_as(&dev, "hub_submit", p);
+            if r.is_error { Err(r.data["reason"].as_str().unwrap_or("").to_string()) } else { Ok(()) }
+        }
+    }
+}
+
+const KINDS: [&str; 6] = ["index", "work-note", "knowledge", "repo", "document", "session-note"];
+
+// Maps "each validator's exported list and FIELDS name the same fields" of the TS file: there the exported `*_FIELD_NAMES` arrays are compared with FIELDS. Rust has
+// `fields()` as its one list, so each validator is given exactly the keys of `fields()` plus one key it does not know: accepted, and the unknown key is not stored.
+#[tokio::test]
+async fn each_validators_exported_list_and_fields_name_the_same_fields() {
+    const MARKER: &str = "zz-unknown-marker-5521";
+    for kind in KINDS {
+        let h = hub_db(true);
+        if kind == "knowledge" {
+            put_knowledge(&h.store, h.dir.path(), &h.dev_user(), &json!({ "project": "his", "kind": "fact", "title": "Old", "body": "B", "key": "old-item", "repo": "his-server" }), None).unwrap();
+        }
+        let mut payload = payload_of(kind, &[]);
+        payload.insert("zz_unknown".into(), json!(MARKER));
+        offer(&h, kind, Value::Object(payload)).await.unwrap_or_else(|e| panic!("{kind}: refused with {e}"));
+        assert!(!everything_stored(&h).contains(MARKER), "{kind}");
+    }
+}
+
+// Maps "the exported lists are what the validators read" of the TS file: a Proxy there records which keys a validator reads. Without one, the same fact is shown from
+// the other side: leave out each required field of `fields()` and the validator refuses the payload, naming that field. Not checked: `content` of a document (the /mcp
+// input schema refuses it, Task 17), `exclude` of a repo (the route reads it as []), and the index, whose validator answers only valid or not.
+#[tokio::test]
+async fn the_exported_lists_are_what_the_validators_read() {
+    for kind in KINDS {
+        for f in field_rows(kind).iter().filter(|f| f.required) {
+            // a repo without origin is judged by local_path, which the repo case above checks
+            if (kind == "document" && f.name == "content") || (kind == "repo" && (f.name == "exclude" || f.name == "origin")) {
+                continue;
+            }
+            let h = hub_db(true);
+            let payload = Value::Object(payload_of(kind, &[f.name]));
+            let reason = offer(&h, kind, payload).await.expect_err(&format!("{kind} without {} was accepted", f.name));
+            if kind != "index" {
+                assert!(reason.contains(f.name), "{kind} without {}: reason {reason:?}", f.name);
+            }
+        }
+    }
+}
+
+// "one format for every agent" of the TS file (a note written with agent codex shows in a claude-code session's state block) starts the plugin hook harness and moves to
+// Task 27, with the plugin hook tests.
 
 #[tokio::test]
 async fn get_api_format_reports_format_version_1() {

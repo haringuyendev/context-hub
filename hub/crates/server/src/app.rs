@@ -75,7 +75,8 @@ fn spawn_purge(store: Arc<Store>) {
     });
 }
 
-/// Serves `state` on an open listener until the process ends.
+/// Serves `state` on an open listener until the process ends. Bun's `idleTimeout: 120` has no counterpart: `axum::serve` has no idle or keep-alive setting, and
+/// a timeout layer would cap whole requests (a 50 MB upload) rather than idle connections, so connections are left to hyper's defaults.
 pub async fn serve_on(listener: TcpListener, state: AppState) -> anyhow::Result<()> {
     spawn_purge(state.store.clone());
     axum::serve(listener, router(state)).await?;

@@ -165,6 +165,19 @@ mod search_cases {
         assert_eq!(feature.source.kind, SourceKind::Code);
     }
 
+    /// Regression: the symbol match reads name and text only (as Bun's symbols_fts: name, signature, body), so a member of a class named after a feature
+    /// code does not match that code through its qualified name.
+    #[test]
+    fn a_member_of_a_class_named_after_a_feature_code_does_not_match_the_code_through_its_qualified_name() {
+        let o = SearchOptions { kinds: vec![SearchKind::Symbol], ..opts("his") };
+        let r = expect_hits(hits(&HUB.store, "M02F00720", &o));
+        let titles: Vec<&str> = r.iter().map(|x| x.title.as_str()).collect();
+        assert!(titles.contains(&"M02F00720Commands"), "{titles:?}");
+        for member in ["M02F00720Commands.CUPrescription", "M02F00720Commands.GetPrescription", "M02F00720Controller.CUPrescription"] {
+            assert!(!titles.contains(&member), "{member} in {titles:?}");
+        }
+    }
+
     #[test]
     fn no_match_no_usable_tokens_unknown_project() {
         expect_empty(hits(&HUB.store, "zzzz", &SearchOptions::default()), "no_match");
