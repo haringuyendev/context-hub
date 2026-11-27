@@ -1,9 +1,45 @@
 //! Usage measures: one row per read-tool reply, sizes only. Never a query, an argument or any answer text, so the
 //! table can be read by an admin without exposing what anybody asked.
+use crate::reply::{bytes_of, page_items, page_object, Call};
 use crate::Store;
 use anyhow::Result;
 use serde::Serialize;
 use serde_json::{Map, Value};
+
+/// A reply and the size it had before paging (src/usage.ts noteSource / sourceBytesOf). The TS side remembers the size in a weak map
+/// keyed by the reply object; a JSON value cannot carry it, so the two travel together. Counted once, on the first page: later
+/// pages say 0, so reading every page of an answer nets out to no saving.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sourced {
+    pub reply: Value,
+    pub source_bytes: Option<usize>,
+}
+
+/// Remembers (when given) the size of `reply` before paging cut it; returns the pair.
+pub fn note_source(reply: Value, full_bytes: Option<usize>) -> Sourced {
+    Sourced { reply, source_bytes: full_bytes }
+}
+
+/// The size a reply had before paging; None when the helpers did not page it.
+pub fn source_bytes_of(reply: &Sourced) -> Option<usize> {
+    reply.source_bytes
+}
+
+/// `page_items` with the size credit of the page: the full size on the first page, 0 on later ones.
+pub fn page_items_sourced(items: &[Value], call: &Call, start: usize, cap: usize) -> Sourced {
+    let credit = if start == 0 { bytes_of(&Value::Array(items.to_vec())) } else { 0 };
+    note_source(page_items(items, call, start, cap), Some(credit))
+}
+
+/// `page_object` with the size credit of the page: the full size on the first page, 0 on later ones.
+pub fn page_object_sourced(base: &Value, lists: &[(String, Vec<Value>)], call: &Call, start: usize, cap: usize) -> Sourced {
+    let mut full = base.as_object().cloned().unwrap_or_default();
+    for (k, l) in lists {
+        full.insert(k.clone(), Value::Array(l.clone()));
+    }
+    let credit = if start == 0 { bytes_of(&Value::Object(full)) } else { 0 };
+    note_source(page_object(base, lists, call, start, cap), Some(credit))
+}
 
 pub struct UsageRecord<'a> {
     pub user: i64,

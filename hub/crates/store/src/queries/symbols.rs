@@ -1,6 +1,7 @@
 //! Symbol lookups by name: one symbol with its callers and callees, the blast radius by name, and the MediatR dispatch
 //! edges that `calls` hides (src/queries/symbols.ts). Reads the index symbols (nodes that carry a signature) and the
 //! `calls` edges between them; the graph-based answer is `graph_impact`.
+use super::memory::{notes_for_symbol, NoteView};
 use super::common::{
     at, code_scope, config, empty, qualified_of, sym_row, to_symbol, Answer, Empty, RepoState, Scope, Source, SourceKind, SymRow,
     SymbolInfo, INDEX_NODE, INDEX_SYMBOL, SYM_COLUMNS,
@@ -9,7 +10,6 @@ use anyhow::Result;
 use ctxhub_core::features::feature_of_path;
 use rusqlite::{params, Connection};
 use serde::Serialize;
-use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 /// A symbol row with the repo_state it was read through.
@@ -76,8 +76,8 @@ pub struct SymbolAnswer {
     pub symbol: SymbolInfo,
     pub callers: Vec<SymbolInfo>,
     pub callees: Vec<SymbolInfo>,
-    /// Notes that reference the symbol (queries::memory, Task 14); empty until that module fills them.
-    pub notes: Vec<Value>,
+    /// Notes that reference the symbol, by its name or its qualified name.
+    pub notes: Vec<NoteView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub feature: Option<String>,
     pub source: Source,
@@ -116,7 +116,7 @@ pub fn get_symbol(c: &Connection, project: &str, name: &str, branch: Option<&str
     Ok(SymbolResult::One(Box::new(SymbolAnswer {
         callers: infos(Dir::Callers)?,
         callees: infos(Dir::Callees)?,
-        notes: Vec::new(),
+        notes: notes_for_symbol(c, &scope.project, &state.repo, &state.branch, &row.name, &qualified_of(&row.name, row.container.as_deref()))?,
         feature: feature_of(row),
         source: symbol.source.clone(),
         symbol,

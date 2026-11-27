@@ -1,10 +1,10 @@
 //! The `hub` mode `overview`: what to read before editing one symbol or one file, in one answer. Built from the raw queries
 //! behind symbol, impact and file history (never from their paged replies): callers and callees, the blast radius one level
 //! out, the last changes, notes and knowledge. `q` is a symbol name, a repo file path or `path:line`
-//! (src/queries/symbol-overview.ts). Notes and knowledge come with queries::memory (Task 14); the file view here carries the
-//! commits, features and symbols the index holds.
-use super::common::{code_scope, qualified_of, sym_row, Answer, Scope, Source, SymbolInfo, INDEX_NODE, INDEX_SYMBOL, SYM_COLUMNS};
+//! (src/queries/symbol-overview.ts). The file view, with its notes and knowledge, is queries::memory::file_history.
+use super::common::{code_scope, qualified_of, sym_row, Answer, Scope, SymbolInfo, INDEX_SYMBOL, SYM_COLUMNS};
 use super::graph_impact::{graph_impact, no_graph_marks, CrossRepo, Epistemic, GraphImpact, GraphImpactResult, ImpactOptions, Risk, RouteRef};
+use super::memory::{file_history, FileView, NoteView};
 use super::r#ref::{at_of, encode_ref};
 use super::symbols::{get_symbol, SymbolResult};
 use crate::reply::cut_text;
@@ -20,7 +20,6 @@ const FILE_IMPACT_LIMIT: usize = 3;
 /// Symbols of a file whose impact is computed to pick the top ones.
 const FILE_CANDIDATES: i64 = 15;
 const MESSAGE_CHARS: usize = 200;
-const MAX_FILE_COMMITS: i64 = 10;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Ref {
@@ -162,52 +161,6 @@ fn looks_like_path(q: &str) -> bool {
     known || (q.contains('/') && ext.is_some_and(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric())))
 }
 
-struct FileChange {
-    hash: String,
-    date: String,
-    message: String,
-    source: Source,
-}
-
-struct FileView {
-    path: String,
-    commits: Vec<FileChange>,
-    features: Vec<String>,
-}
-
-/// What the index holds on one file of a repo: its commits, features and symbols; None when it holds nothing.
-fn file_view(c: &Connection, scope: &Scope, repo: &str, path: &str) -> Result<Option<FileView>> {
-    let Some(state) = scope.states.iter().find(|s| s.repo == repo) else { return Ok(None) };
-    let mut q = c.prepare(&format!(
-        "SELECT n.key, json_extract(n.attrs, '$.date'), json_extract(n.attrs, '$.message') FROM node n
-         WHERE n.kind = 'commit' AND {INDEX_NODE} AND n.rsk = ?1 AND ?2 IN (SELECT value FROM json_each(json_extract(n.attrs, '$.files'))) ORDER BY n.id LIMIT ?3"
-    ))?;
-    let commits: Vec<FileChange> = q
-        .query_map(params![state.rsk, path, MAX_FILE_COMMITS], |r| {
-            let hash: String = r.get(0)?;
-            Ok(FileChange {
-                date: r.get::<_, Option<String>>(1)?.unwrap_or_default(), message: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
-                source: super::common::code_source(state, &hash, None, None, super::common::SourceKind::Commit), hash,
-            })
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut sq = c.prepare(&format!("SELECT n.feature FROM node n WHERE {INDEX_SYMBOL} AND n.rsk = ?1 AND n.file = ?2 ORDER BY n.line, n.id"))?;
-    let syms: Vec<Option<String>> = sq.query_map(params![state.rsk, path], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let mut fq = c.prepare(&format!(
-        "SELECT n.key FROM node n WHERE n.kind = 'feature' AND {INDEX_NODE} AND n.rsk = ?1 AND ?2 IN (SELECT value FROM json_each(json_extract(n.attrs, '$.files'))) ORDER BY n.id"
-    ))?;
-    let mut features: Vec<String> = fq.query_map(params![state.rsk, path], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    for f in syms.iter().flatten() {
-        if !features.contains(f) {
-            features.push(f.clone());
-        }
-    }
-    if commits.is_empty() && features.is_empty() && syms.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(FileView { path: path.to_string(), commits, features }))
-}
-
 /// The file view in the named repo, else in the first repo of the scope that knows it.
 fn file_in(c: &Connection, scope: &Scope, repo: Option<&str>, path: &str) -> Result<Option<(String, Option<String>, FileView)>> {
     let clean = path.trim().trim_start_matches("./");
@@ -216,12 +169,23 @@ fn file_in(c: &Connection, scope: &Scope, repo: Option<&str>, path: &str) -> Res
         None => scope.states.iter().map(|s| s.repo.clone()).collect(),
     };
     for r in repos {
-        if let Some(view) = file_view(c, scope, &r, clean)? {
+        if let Answer::Found(view) = file_history(c, &scope.project.slug, &r, clean)? {
             let rsk = scope.states.iter().find(|s| s.repo == r).map(|s| s.rsk.clone());
             return Ok(Some((r, rsk, view)));
         }
     }
     Ok(None)
+}
+
+/// A note as the overview lists it: its own fields and, in place of `source`, the short citation (`at`) and the ref.
+fn note_ref(n: &NoteView) -> Value {
+    let mut v = serde_json::to_value(n).unwrap_or(Value::Null);
+    if let Value::Object(m) = &mut v {
+        m.remove("source");
+        m.insert("at".into(), Value::String(at_of(&n.source)));
+        m.insert("ref".into(), Value::String(encode_ref(&n.source)));
+    }
+    v
 }
 
 fn changes_of(view: Option<&FileView>) -> Vec<Change> {
@@ -358,7 +322,15 @@ fn symbol_view(c: &Connection, project: &str, name: &str, scope: &OverviewScope,
         callees: one.callees.iter().map(ref_of).collect(),
         impact, impacts: Vec::new(),
         changes: changes_of(hist.as_ref().map(|h| &h.2)),
-        notes: Vec::new(), knowledge: Vec::new(), features,
+        notes: {
+            let mut all: Vec<&NoteView> = one.notes.iter().collect();
+            if let Some(h) = &hist {
+                all.extend(h.2.notes.iter().filter(|n| !one.notes.iter().any(|o| o.id == n.id)));
+            }
+            all.into_iter().map(note_ref).collect()
+        },
+        knowledge: hist.iter().flat_map(|h| h.2.knowledge.iter()).filter_map(|k| serde_json::to_value(k).ok()).collect(),
+        features,
     })))
 }
 
@@ -414,7 +386,10 @@ fn file_overview(c: &Connection, project: &str, file: (String, Option<String>, F
     Ok(SymbolOverview {
         target: Target { kind: "file", name: None, at: None, reference: None, container: None, file: view.path.clone(), line: None, repo },
         callers: Vec::new(), callees: Vec::new(), impact, impacts,
-        changes: changes_of(Some(&view)), notes: Vec::new(), knowledge: Vec::new(), features: view.features,
+        changes: changes_of(Some(&view)),
+        notes: view.notes.iter().map(note_ref).collect(),
+        knowledge: view.knowledge.iter().filter_map(|k| serde_json::to_value(k).ok()).collect(),
+        features: view.features,
     })
 }
 

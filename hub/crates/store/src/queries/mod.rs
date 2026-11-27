@@ -7,6 +7,7 @@ pub mod graph_impact;
 pub mod history;
 pub mod impact_reply;
 pub mod links;
+pub mod memory;
 pub mod search;
 pub mod source;
 pub mod symbol_overview;

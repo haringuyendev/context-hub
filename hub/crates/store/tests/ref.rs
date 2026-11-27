@@ -3,7 +3,7 @@
 //! by ref, search hits with their ref and at, paging of hits and of long sources by line range.
 mod common;
 
-use common::{new_user, store_with_projects, submit, synthetic_index};
+use common::{enroll, new_user, store_with_projects, submit, synthetic_index};
 use ctxhub_core::format::{Commit, Endpoint, Feature, Loc, Symbol};
 use ctxhub_store::auth::{Role, User};
 use ctxhub_store::queries::common::{Answer, Source, SourceKind};
@@ -257,14 +257,21 @@ fn a_limit_above_20_is_still_capped_at_20() {
     assert_eq!(r.len(), 20);
 }
 
-// Task 14 switches this to the real put_knowledge (put_knowledge here inserts the rows by hand). The TS assertion
-// `Object.keys(byTitle["Mới"]).slice(-1) == ["status"]` (tests/server-ref.test.ts:248) is about the reply of the hub_search tool and moves to
-// the tool layer (Task 15): a plain `with_ref` puts status before ref and at.
+// The TS assertion `Object.keys(byTitle["Mới"]).slice(-1) == ["status"]` (tests/server-ref.test.ts:248) is about the reply of the
+// hub_search tool and moves to the tool layer (Task 15): a plain `with_ref` puts status before ref and at.
 #[test]
 fn a_knowledge_hit_keeps_its_status() {
     let h = hub_with_every_kind();
-    put_knowledge(&h, "cu", "Cũ", "trangthaiphu cũ", "superseded", Some("moi"));
-    put_knowledge(&h, "moi", "Mới", "trangthaiphu mới", "active", None);
+    enroll(&h.store, &h.dev, "syn", "synthetic");
+    let put = |key: &str, title: &str, body: &str, supersedes: Option<&str>| {
+        let mut v = json!({ "project": "syn", "repo": "synthetic", "kind": "decision", "title": title, "body": body, "key": key, "refs": {} });
+        if let Some(s) = supersedes {
+            v["supersedes"] = json!(s);
+        }
+        ctxhub_store::knowledge::put_knowledge(&h.store, h.dir.path(), &h.dev, &v, None).unwrap();
+    };
+    put("cu", "Cũ", "trangthaiphu cũ", None);
+    put("moi", "Mới", "trangthaiphu mới", Some("cu"));
     let hits = find(&h, "trangthaiphu", &kinds(SearchKind::Knowledge));
     let status = |t: &str| hits.iter().find(|x| x["title"] == t).map(|x| x["status"].clone());
     assert_eq!(status("Cũ"), Some(json!("superseded")));

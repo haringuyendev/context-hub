@@ -163,7 +163,7 @@ pub fn parse_date_ms(s: &str) -> Option<i64> {
 }
 
 /// `YYYY-MM-DDTHH:MM:SS.mmmZ`, like JS `Date.toISOString`.
-fn iso_of(ms: i64) -> String {
+pub fn iso_of(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms).map(|d| d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()).unwrap_or_default()
 }
 

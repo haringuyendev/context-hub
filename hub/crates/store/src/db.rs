@@ -3,6 +3,7 @@ use crate::schema::{SCHEMA, SCHEMA_VERSION};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
+use std::sync::atomic::AtomicI64;
 use std::sync::Mutex;
 
 const READ_POOL: usize = 4;
@@ -12,6 +13,8 @@ pub struct Store {
     writer: Mutex<Connection>,
     /// Empty for an in-memory store (each connection would be its own database): reads then use the writer.
     readers: Vec<Mutex<Connection>>,
+    /// When the session log was last purged on a read or a write (epoch ms): the purge runs at most once an hour per store.
+    pub(crate) last_purge: AtomicI64,
 }
 
 fn configure(c: &Connection) -> Result<()> {
@@ -26,24 +29,31 @@ impl Store {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
         }
-        let writer = Connection::open(path).with_context(|| format!("open {}", path.display()))?;
+        let mut writer = Connection::open(path).with_context(|| format!("open {}", path.display()))?;
         configure(&writer)?;
         writer.pragma_update(None, "journal_mode", "WAL")?;
         init_schema(&writer)?;
+        // Items stored before their search text was written become searchable; records past the retention window go. A Bun file not
+        // migrated yet is left alone: the migration copies its chunks and the session log as they are.
+        let version: i64 = writer.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version == SCHEMA_VERSION {
+            crate::knowledge::ensure_knowledge_chunks(&mut writer, None)?;
+            crate::sessions::on_open(&mut writer)?;
+        }
         let mut readers = Vec::with_capacity(READ_POOL);
         for _ in 0..READ_POOL {
             let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
             configure(&c)?;
             readers.push(Mutex::new(c));
         }
-        Ok(Store { writer: Mutex::new(writer), readers })
+        Ok(Store { writer: Mutex::new(writer), readers, last_purge: AtomicI64::new(0) })
     }
 
     pub fn open_memory() -> Result<Store> {
         let writer = Connection::open_in_memory()?;
         configure(&writer)?;
         init_schema(&writer)?;
-        Ok(Store { writer: Mutex::new(writer), readers: Vec::new() })
+        Ok(Store { writer: Mutex::new(writer), readers: Vec::new(), last_purge: AtomicI64::new(0) })
     }
 
     /// Runs `f` on the single writer connection.
@@ -107,6 +117,8 @@ fn init_schema(c: &Connection) -> Result<()> {
     add_column_if_missing(c, "chunk", "origin", "TEXT NOT NULL DEFAULT 'document'")?;
     add_column_if_missing(c, "chunk", "submission_id", "INTEGER")?;
     c.execute_batch("CREATE INDEX IF NOT EXISTS idx_chunk_submission ON chunk(submission_id)")?;
+    // Only knowledge chunks are indexed, so the index stays small; see knowledge::KNOWLEDGE_GAP_SQL.
+    c.execute_batch("CREATE INDEX IF NOT EXISTS idx_chunk_knowledge ON chunk(rsk, file) WHERE origin = 'knowledge'")?;
     add_column_if_missing(c, "community", "attrs", "TEXT")?;
     if fresh {
         c.pragma_update(None, "user_version", SCHEMA_VERSION)?;

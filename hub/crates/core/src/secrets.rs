@@ -14,11 +14,11 @@ pub struct Redacted {
     pub count: usize,
 }
 
-struct Rule {
-    name: &'static str,
-    re: Regex,
+pub struct Rule {
+    pub name: &'static str,
+    pub re: Regex,
     /// A match counts only when this returns true.
-    accept: Option<fn(&str) -> bool>,
+    pub accept: Option<fn(&str) -> bool>,
 }
 
 /// C# literal keywords assigned as defaults (`CancellationToken cancellationToken = default`), not secrets.
@@ -38,7 +38,8 @@ fn not_literal_assignment(m: &str) -> bool {
     !starts_with_literal_keyword(value)
 }
 
-static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
+/// The rules of the code-index scan, in order; the session masker of the store reuses them as they are.
+pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     let rule = |name, re: &str, accept| Rule { name, re: Regex::new(re).unwrap(), accept };
     vec![
         rule("aws_key", r"AKIA[0-9A-Z]{16}", None),

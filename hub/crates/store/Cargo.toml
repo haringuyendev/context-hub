@@ -12,6 +12,8 @@ getrandom = "0.3"
 pdf-extract = "0.9"
 quick-xml = "0.37"
 regex.workspace = true
+fancy-regex.workspace = true
+unicode-normalization.workspace = true
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde.workspace = true
 # preserve_order keeps the key order of tool_log args as written (the TS scrub compares the re-serialised text).
@@ -23,5 +25,7 @@ base64 = { version = "0.22", features = ["std"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+# trace: knowledge.rs counts the statements a recall runs (the staleness scan only for the items returned).
+rusqlite = { version = "0.37", features = ["bundled", "trace"] }
 ctxhub-index.workspace = true
 tempfile.workspace = true

@@ -1,5 +1,6 @@
 //! Admin removal of a submission.
 use crate::auth::HttpError;
+use crate::knowledge::{drop_item_chunks, ensure_knowledge_chunks_in, OneItem};
 use crate::Store;
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension};
@@ -52,6 +53,7 @@ pub fn delete_submission(store: &Store, data_dir: &Path, id: i64) -> Result<Dele
             clear_rsk(&tx, &format!("{project_id}|{repo}|{branch}"))?;
             tx.execute("DELETE FROM repo_state WHERE submission_id = ?1", [id])?;
         }
+        let item: Option<String> = tx.query_row("SELECT key FROM knowledge WHERE submission_id = ?1", [id], |r| r.get(0)).optional()?;
         tx.execute("DELETE FROM chunk_fts WHERE rowid IN (SELECT id FROM chunk WHERE submission_id = ?1)", [id])?;
         tx.execute("DELETE FROM chunk WHERE submission_id = ?1", [id])?;
         for table in ["work_notes", "knowledge", "note_refs"] {
@@ -60,6 +62,12 @@ pub fn delete_submission(store: &Store, data_dir: &Path, id: i64) -> Result<Dele
         tx.execute("DELETE FROM submissions WHERE id = ?1", [id])?;
         // A consumer that matched the cleared repo by "{}" segments may now match another provider exactly.
         crate::ingest::relink_contracts(&tx, project_id)?;
+        // The version that is newest now may have lost its search text when the deleted one was written. (The feature search that
+        // names the item's features is rebuilt here once it exists, Task 15.)
+        if let Some(key) = item {
+            drop_item_chunks(&tx, project_id, &repo, &key, None)?;
+            ensure_knowledge_chunks_in(&tx, &OneItem { project_id, scope: &repo, key: &key })?;
+        }
         tx.commit()?;
         Ok((DeletedSubmission { kind, project, cleared_repo_state: current }, payload))
     })?;

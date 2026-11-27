@@ -239,3 +239,45 @@ pub fn http_error(e: &anyhow::Error) -> (u16, String) {
     let h = e.downcast_ref::<ctxhub_store::auth::HttpError>().unwrap_or_else(|| panic!("not an HttpError: {e:?}"));
     (h.status, h.message.clone())
 }
+/// Enrols `repo` of `project` (origin git@example.com:org/<repo>.git, conventions generic).
+pub fn enroll(s: &Store, user: &ctxhub_store::auth::User, project: &str, repo: &str) {
+    ctxhub_store::repos::enroll_repo(
+        s,
+        user,
+        &ctxhub_store::repos::RepoConfig {
+            project: project.into(),
+            repo: repo.into(),
+            origin: format!("git@example.com:org/{repo}.git"),
+            local_path: None,
+            conventions: ctxhub_core::config::Conventions::Generic,
+            default_branch: "main".into(),
+            exclude: vec![],
+            feature_regex: String::new(),
+        },
+        false,
+    )
+    .unwrap();
+}
+
+/// The names under <data_dir>/submissions (the payload directories), sorted.
+pub fn payload_dirs(data_dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(data_dir.join("submissions"))
+        .map(|d| d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// `base` with the keys of `over` set; a key whose value in `over` is null is removed (the TS tests pass `undefined`).
+pub fn merge(mut base: serde_json::Value, over: serde_json::Value) -> serde_json::Value {
+    if let (Some(b), Some(o)) = (base.as_object_mut(), over.as_object()) {
+        for (k, v) in o {
+            if v.is_null() {
+                b.remove(k);
+            } else {
+                b.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    base
+}

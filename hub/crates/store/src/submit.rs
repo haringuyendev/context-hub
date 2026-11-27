@@ -228,53 +228,77 @@ pub struct DocumentResult {
 /// Chunking needs only the feature regex, so the defaults (no ctxhub.json) are enough.
 static DOC_CONFIG: LazyLock<CtxhubConfig> = LazyLock::new(|| load_repo_config(Path::new("/nonexistent")).expect("default config"));
 
-struct PendingChunk {
-    file: String,
-    heading: String,
-    text: String,
-    features: Vec<String>,
-    line: i64,
+pub(crate) struct PendingChunk {
+    pub file: String,
+    pub heading: String,
+    pub text: String,
+    pub features: Vec<String>,
+    pub line: i64,
 }
 
-struct NewSubmission<'a> {
-    project_id: i64,
-    kind: &'a str,
-    user_id: i64,
-    repo: &'a str,
-    branch: &'a str,
-    commit: &'a str,
-    meta: Option<Value>,
-    files: Vec<(&'a str, &'a [u8])>,
-    chunks: Vec<PendingChunk>,
-    origin: &'a str,
+pub(crate) struct NewSubmission<'a> {
+    pub project_id: i64,
+    pub kind: &'a str,
+    pub user_id: i64,
+    pub repo: &'a str,
+    pub branch: &'a str,
+    pub commit: &'a str,
+    pub meta: Option<Value>,
+    pub files: Vec<(&'a str, &'a [u8])>,
+    pub chunks: Vec<PendingChunk>,
+    pub origin: &'a str,
 }
 
-/// Submission row, payload files and chunks in one transaction; files are removed if it fails.
-fn store_submission(store: &Store, data_dir: &Path, n: NewSubmission) -> Result<i64> {
+/// Submission row, payload files and chunks inside the caller's transaction, then `extra` (the rows of a note or an item, which
+/// need the submission id and run after the chunks). The payload directory made is left in `created` for the caller to remove
+/// when the transaction does not commit.
+pub(crate) fn store_submission_in(
+    tx: &Transaction,
+    data_dir: &Path,
+    n: &NewSubmission,
+    created: &mut Option<PathBuf>,
+    extra: impl FnOnce(&Transaction, i64) -> Result<()>,
+) -> Result<i64> {
+    run(
+        tx,
+        "INSERT INTO submissions(project_id, kind, submitter_id, repo, branch, \"commit\", meta_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![n.project_id, n.kind, n.user_id, n.repo, n.branch, n.commit, n.meta.as_ref().map(Value::to_string)],
+    )?;
+    let id = tx.last_insert_rowid();
+    let path = write_payload(data_dir, id, &n.files, created)?;
+    tx.execute("UPDATE submissions SET payload_path = ?1 WHERE id = ?2", params![path, id])?;
+    let rsk = rsk_of(n.project_id, n.repo, n.branch);
+    for ch in &n.chunks {
+        add_chunk(tx, &rsk, id, &NewChunk { file: &ch.file, heading: &ch.heading, text: &ch.text, features: &ch.features, line: ch.line }, n.origin)?;
+    }
+    extra(tx, id)?;
+    Ok(id)
+}
+
+/// Removes a payload directory left by a transaction that did not commit.
+pub(crate) fn discard_payload(created: Option<PathBuf>) {
+    if let Some(dir) = created {
+        remove_quietly(&dir);
+    }
+}
+
+/// Submission row, payload files and chunks in one transaction; files are removed if it fails. `extra` runs inside it.
+pub(crate) fn store_submission_with(store: &Store, data_dir: &Path, n: NewSubmission, extra: impl FnOnce(&Transaction, i64) -> Result<()>) -> Result<i64> {
     let mut created: Option<PathBuf> = None;
     let result = store.write(|c| {
         let tx = c.transaction()?;
-        run(
-            &tx,
-            "INSERT INTO submissions(project_id, kind, submitter_id, repo, branch, \"commit\", meta_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![n.project_id, n.kind, n.user_id, n.repo, n.branch, n.commit, n.meta.as_ref().map(Value::to_string)],
-        )?;
-        let id = tx.last_insert_rowid();
-        let path = write_payload(data_dir, id, &n.files, &mut created)?;
-        tx.execute("UPDATE submissions SET payload_path = ?1 WHERE id = ?2", params![path, id])?;
-        let rsk = rsk_of(n.project_id, n.repo, n.branch);
-        for ch in &n.chunks {
-            add_chunk(&tx, &rsk, id, &NewChunk { file: &ch.file, heading: &ch.heading, text: &ch.text, features: &ch.features, line: ch.line }, n.origin)?;
-        }
+        let id = store_submission_in(&tx, data_dir, &n, &mut created, extra)?;
         tx.commit()?;
         Ok(id)
     });
     if result.is_err() {
-        if let Some(dir) = created {
-            remove_quietly(&dir);
-        }
+        discard_payload(created);
     }
     result
+}
+
+fn store_submission(store: &Store, data_dir: &Path, n: NewSubmission) -> Result<i64> {
+    store_submission_with(store, data_dir, n, |_, _| Ok(()))
 }
 
 /// Stores a spec file dropped into chat. Text is extracted and checked for secrets before anything is written; a file with no

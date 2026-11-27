@@ -1,6 +1,7 @@
 //! Text behind a source (src/queries/source.ts). The current submission of a repo-branch is read from the graph; an older one
 //! from its stored `index.json.gz` (`source_pruned` once that file is gone).
 use super::common::{Answer, Source, SourceKind, INDEX_NODE};
+use crate::knowledge::{read_knowledge, KnowledgeItem, KnowledgeVersion};
 use crate::reply::{bytes_of, cut_text, more_for, shrink, Call, MAX_REPLY_BYTES};
 use anyhow::Result;
 use ctxhub_core::format::IndexJson;
@@ -18,16 +19,6 @@ pub struct SourceMeta {
     pub current: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub row: Option<Value>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct KnowledgeVersion {
-    pub version: i64,
-    pub updated_at: String,
-    pub title: String,
-    pub body: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub agent: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -125,25 +116,15 @@ fn knowledge_text(c: &Connection, sub: &Sub, src: &Source) -> Result<Answer<Sour
     if sub.kind != "knowledge" {
         return Ok(Answer::empty("no_match"));
     }
-    let mut q = c.prepare(
-        "SELECT k.submission_id, k.version, k.title, k.body, k.status, k.superseded_by, k.agent, s.created_at
-         FROM knowledge k JOIN submissions s ON s.id = k.submission_id WHERE k.project_id = ?1 AND k.repo = ?2 AND k.key = ?3 ORDER BY k.version",
-    )?;
-    type V = (i64, KnowledgeVersion, String, Option<String>);
-    let rows: Vec<V> = q
-        .query_map(params![sub.project_id, sub.repo, src.file], |r| {
-            Ok((r.get(0)?, KnowledgeVersion { version: r.get(1)?, updated_at: r.get(7)?, title: r.get(2)?, body: r.get(3)?, agent: r.get(6)? }, r.get(4)?, r.get(5)?))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
-    let Some(latest) = rows.last() else { return Ok(Answer::empty("no_match")) };
-    let versions: Vec<KnowledgeVersion> = rows.iter().map(|v| v.1.clone()).collect();
+    let Some(KnowledgeItem { view, mut versions }) = read_knowledge(c, sub.project_id, &sub.repo, &src.file)? else { return Ok(Answer::empty("no_match")) };
     let total = versions.len();
+    versions.drain(..total.saturating_sub(VERSIONS_MAX));
     Ok(Answer::Found(SourceText {
-        text: format!("# {}\n\n{}", latest.1.title, latest.1.body),
-        meta: SourceMeta { source: src.clone(), current: latest.0 == sub.id, row: None },
-        status: Some(latest.2.clone()),
-        superseded_by: latest.3.clone().filter(|s| !s.is_empty()),
-        versions: Some(versions[total.saturating_sub(VERSIONS_MAX)..].to_vec()),
+        text: format!("# {}\n\n{}", view.title, view.body),
+        meta: SourceMeta { source: src.clone(), current: view.source.submission_id == sub.id, row: None },
+        status: Some(view.status),
+        superseded_by: view.superseded_by,
+        versions: Some(versions),
         versions_total: (total > VERSIONS_MAX).then_some(total),
     }))
 }
