@@ -31,3 +31,7 @@ links: {}
 - Đổi so với spec: giữ FORMAT_VERSION "1" (tests/data-format.test.ts khẳng định "1", test thắng); trường mới là tùy chọn. Hai không phản đối khi duyệt plan.
 - Hai trả lời "subagents em nhé" cho câu hỏi duyệt plan + chọn cách thực thi; Claude hiểu là duyệt plan, cách thực thi Subagent-driven (implementer Sonnet như các change trước).
 - Tiếp theo: worktree rồi build từ Task 1.
+
+### 2026-11-27 — Hai + Claude (worktree)
+- Worktree: `.claude/worktrees/context-hub-rust-port`, nhánh `change/2026-11-26-context-hub-rust-port` (tách từ `53dfe84`, master local đang đi trước origin 4 commit).
+- Baseline `bun test`: 1484 pass, 15 fail / 1504 test, 111 file (661 s). 15 ca đỏ gần hết là ca giới hạn thời gian (p95 hook, latency, "dưới 2 s", resolve nhanh), lúc máy đang có tải khác; còn `a deny and a replace report their sizes` và `admin candidate CLI` chưa rõ có do thời gian không. Chờ Hai quyết đi tiếp hay xem trước.
