@@ -1,6 +1,7 @@
 //! SQLite store of the hub: schema, connection handling, users and tokens, and the small user-data modules.
 pub mod auth;
 pub mod db;
+pub mod migrate;
 pub mod repos;
 pub mod schema;
 pub mod submissions;
