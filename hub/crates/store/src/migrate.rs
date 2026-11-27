@@ -23,6 +23,9 @@ const DERIVED_TABLES: [&str; 37] = [
     "fs_community", "fs_node", "fs_edge", "fs_node_fts", "fs_node_trigram",
 ];
 
+/// Key prefix of nodes made from discovery (fs_node) rows: "discovery:<original node id>". Keeps them apart from ingested nodes in UNIQUE(rsk, kind, key).
+pub const DISCOVERY_KEY_PREFIX: &str = "discovery:";
+
 /// Re-reads one stored payload into the new graph tables.
 pub trait Reingest {
     fn reingest(&self, store: &Store, submission_id: i64, payload: &Path) -> Result<()>;
@@ -61,6 +64,7 @@ pub fn migrate_from_bun(data_dir: &Path, reingest: &dyn Reingest) -> Result<Migr
     let (kept_tables, discovery_nodes) = store.write(|c| {
         let tx = c.transaction()?;
         let nodes = convert_discovery(&tx)?;
+        convert_chunks(&tx)?;
         for t in DERIVED_TABLES {
             tx.execute_batch(&format!("DROP TABLE IF EXISTS {t}"))?;
         }
@@ -116,7 +120,8 @@ fn kept_user_tables(tx: &Transaction) -> Result<Vec<String>> {
 }
 
 /// Moves the newest fs_* graph of each repo state into node/edge/community. node.attrs carries
-/// {"origin":"discovery","community":<community.id>,"degree":n}; the FTS rows are written with rowid = node.id.
+/// {"origin":"discovery","community":<community.id>,"degree":n}, its key is DISCOVERY_KEY_PREFIX + the fs node id, and
+/// community.attrs carries {"cohesion":x,"top_nodes":[..]}; the FTS rows are written with rowid = node.id.
 fn convert_discovery(tx: &Transaction) -> Result<usize> {
     if !table_exists(tx, "fs_node")? {
         return Ok(0);
@@ -133,13 +138,18 @@ fn convert_discovery(tx: &Transaction) -> Result<usize> {
     let mut total = 0;
     for (rsk, sub) in newest {
         let mut community_ids: HashMap<i64, i64> = HashMap::new();
-        let communities: Vec<(i64, String, i64)> = {
-            let mut q = tx.prepare("SELECT community_id, label, node_count FROM fs_community WHERE submission_id = ?1 ORDER BY community_id")?;
-            let rows = q.query_map([sub], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let communities: Vec<(i64, String, i64, f64, String)> = {
+            let mut q = tx.prepare("SELECT community_id, label, node_count, cohesion, top_nodes_json FROM fs_community WHERE submission_id = ?1 ORDER BY community_id")?;
+            let rows = q.query_map([sub], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
-        for (old, label, size) in communities {
-            tx.execute("INSERT INTO community(rsk, level, label, size) VALUES (?1, 0, ?2, ?3)", rusqlite::params![rsk, label, size])?;
+        for (old, label, size, cohesion, top_nodes) in communities {
+            let top_nodes: serde_json::Value = serde_json::from_str(&top_nodes).unwrap_or(serde_json::Value::Null);
+            let attrs = serde_json::json!({ "cohesion": cohesion, "top_nodes": top_nodes });
+            tx.execute(
+                "INSERT INTO community(rsk, level, label, size, attrs) VALUES (?1, 0, ?2, ?3, ?4)",
+                rusqlite::params![rsk, label, size, attrs.to_string()],
+            )?;
             community_ids.insert(old, tx.last_insert_rowid());
         }
 
@@ -156,7 +166,7 @@ fn convert_discovery(tx: &Transaction) -> Result<usize> {
             });
             tx.execute(
                 "INSERT INTO node(rsk, kind, key, name, file, line, attrs) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                rusqlite::params![rsk, kind, key, label, file, line, attrs.to_string()],
+                rusqlite::params![rsk, kind, format!("{DISCOVERY_KEY_PREFIX}{key}"), label, file, line, attrs.to_string()],
             )?;
             let id = tx.last_insert_rowid();
             tx.execute("INSERT INTO node_fts(rowid, name, qualified, text) VALUES (?1, ?2, '', ?3)", rusqlite::params![id, label, search_text])?;
@@ -177,6 +187,23 @@ fn convert_discovery(tx: &Transaction) -> Result<usize> {
         }
     }
     Ok(total)
+}
+
+/// Copies the chunks no re-ingest brings back (knowledge, note, submitted documents) into chunk/chunk_fts.
+/// rsk comes from the chunk's submission ("<project>|<repo>|<branch>"); without one it is "<project>||".
+fn convert_chunks(tx: &Transaction) -> Result<()> {
+    if !table_exists(tx, "chunks")? {
+        return Ok(());
+    }
+    tx.execute(
+        "INSERT INTO chunk(rsk, file, heading, text, features, line, origin)
+         SELECT c.project_id || '|' || coalesce(s.repo, '') || '|' || coalesce(s.branch, ''), c.file, c.heading, c.text, c.features_json, c.line, c.origin
+         FROM chunks c LEFT JOIN submissions s ON s.id = c.submission_id
+         WHERE c.origin NOT IN ('summary', 'repo-doc') ORDER BY c.id",
+        [],
+    )?;
+    tx.execute("INSERT INTO chunk_fts(rowid, text, heading) SELECT id, text, heading FROM chunk WHERE origin NOT IN ('summary', 'repo-doc')", [])?;
+    Ok(())
 }
 
 /// The submission each repo_state points at, with its payload folder relative to the data dir.

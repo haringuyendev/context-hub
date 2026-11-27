@@ -68,15 +68,21 @@ impl Store {
     }
 }
 
+fn add_column_if_missing(c: &Connection, table: &str, column: &str, ddl: &str) -> Result<()> {
+    let has: bool = c.query_row(&format!("SELECT count(*) > 0 FROM pragma_table_info('{table}') WHERE name = ?1"), [column], |r| r.get(0))?;
+    if !has {
+        c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {ddl}"))?;
+    }
+    Ok(())
+}
+
 /// A file that already has tables (a Bun hub) keeps its `user_version`: migrating its data is the migration's job, which then sets it.
 fn init_schema(c: &Connection) -> Result<()> {
     let fresh: bool = c.query_row("SELECT count(*) = 0 FROM sqlite_master", [], |r| r.get(0))?;
     c.execute_batch(SCHEMA)?;
     // A file whose `chunk` table was created before `origin` existed: CREATE TABLE IF NOT EXISTS left the old shape.
-    let has_origin: bool = c.query_row("SELECT count(*) > 0 FROM pragma_table_info('chunk') WHERE name = 'origin'", [], |r| r.get(0))?;
-    if !has_origin {
-        c.execute_batch("ALTER TABLE chunk ADD COLUMN origin TEXT NOT NULL DEFAULT 'document'")?;
-    }
+    add_column_if_missing(c, "chunk", "origin", "TEXT NOT NULL DEFAULT 'document'")?;
+    add_column_if_missing(c, "community", "attrs", "TEXT")?;
     if fresh {
         c.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }

@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS edge (
   PRIMARY KEY (src, dst, kind)
 );
 CREATE INDEX IF NOT EXISTS idx_edge_dst ON edge(dst, kind);
-CREATE TABLE IF NOT EXISTS community (id INTEGER PRIMARY KEY, rsk TEXT, level INTEGER, label TEXT, size INTEGER);
+CREATE TABLE IF NOT EXISTS community (id INTEGER PRIMARY KEY, rsk TEXT, level INTEGER, label TEXT, size INTEGER, attrs TEXT);
 CREATE TABLE IF NOT EXISTS summary (
   rsk TEXT, scope_kind TEXT, scope_key TEXT, body TEXT,
   PRIMARY KEY (rsk, scope_kind, scope_key)

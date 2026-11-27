@@ -44,7 +44,7 @@ fn schema_version_is_2_and_graph_tables_have_the_planned_columns() {
     let want: [(&str, &[&str]); 5] = [
         ("node", &["id", "rsk", "kind", "key", "name", "qualified", "file", "line", "end_line", "lang", "feature", "module", "attrs", "file_hash"]),
         ("edge", &["src", "dst", "kind", "confidence", "reason", "weight"]),
-        ("community", &["id", "rsk", "level", "label", "size"]),
+        ("community", &["id", "rsk", "level", "label", "size", "attrs"]),
         ("summary", &["rsk", "scope_kind", "scope_key", "body"]),
         ("chunk", &["id", "rsk", "file", "heading", "text", "features", "line", "origin"]),
     ];
@@ -156,4 +156,23 @@ fn db_created_before_origin_existed_gains_the_column_on_open_keeping_rows() {
     assert_eq!(read(&db), [("old".to_string(), "document".to_string())]);
     drop(db);
     Store::open(&p).unwrap(); // second open: the guard skips the ALTER
+}
+
+#[test]
+fn db_created_before_community_attrs_existed_gains_the_column_on_open_keeping_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("hub.sqlite");
+    {
+        let old = Connection::open(&p).unwrap();
+        old.execute_batch(
+            "CREATE TABLE community (id INTEGER PRIMARY KEY, rsk TEXT, level INTEGER, label TEXT, size INTEGER);
+             INSERT INTO community(rsk, level, label, size) VALUES ('1|r|main', 0, 'old', 3);",
+        )
+        .unwrap();
+    }
+    let db = Store::open(&p).unwrap();
+    let row: (String, Option<String>) = db.write(|c| Ok(c.query_row("SELECT label, attrs FROM community", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap();
+    assert_eq!(row, ("old".to_string(), None));
+    drop(db);
+    Store::open(&p).unwrap();
 }

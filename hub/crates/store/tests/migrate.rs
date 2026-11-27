@@ -146,7 +146,7 @@ fn converts_fs_rows_directly() {
     add_submission(&c, 10, "discovery", "api", None);
     c.execute_batch(
         "INSERT INTO fs_community(submission_id, project_id, community_id, label, cohesion, node_count, top_nodes_json) VALUES
-           (10, 1, 0, 'Billing', 0.5, 3, '[]'), (10, 1, 1, 'Auth', 0.7, 2, '[]');
+           (10, 1, 0, 'Billing', 0.5, 3, '[\"n1\",\"n2\"]'), (10, 1, 1, 'Auth', 0.7, 2, '[]');
          INSERT INTO fs_node(submission_id, project_id, node_id, label, file, line, kind, community_id, degree, search_text) VALUES
            (10, 1, 'n1', 'InvoiceService', 'src/Invoice.cs', 12, 'class', 0, 2, 'invoice service'),
            (10, 1, 'n2', 'PayInvoice', 'src/Invoice.cs', 30, 'method', 0, 2, 'pay invoice'),
@@ -173,18 +173,61 @@ fn converts_fs_rows_directly() {
     assert_eq!(count(&c, "SELECT count(*) FROM node_trigram"), 5);
     // label kept as name, community kept as the id of the community row with the same label
     let (name, file, line, rsk): (String, String, i64, String) =
-        c.query_row("SELECT name, file, line, rsk FROM node WHERE key = 'n4'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
+        c.query_row("SELECT name, file, line, rsk FROM node WHERE key = 'discovery:n4'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
     assert_eq!((name.as_str(), file.as_str(), line, rsk.as_str()), ("LoginController", "src/Login.cs", 5, "1|api|main"));
     let label: String = c
-        .query_row("SELECT c.label FROM node n JOIN community c ON c.id = json_extract(n.attrs, '$.community') WHERE n.key = 'n4'", [], |r| r.get(0))
+        .query_row("SELECT c.label FROM node n JOIN community c ON c.id = json_extract(n.attrs, '$.community') WHERE n.key = 'discovery:n4'", [], |r| r.get(0))
         .unwrap();
     assert_eq!(label, "Auth");
     assert_eq!(count(&c, "SELECT size FROM community WHERE label = 'Billing'"), 3);
+    assert_eq!(count(&c, "SELECT count(*) FROM node WHERE key NOT LIKE 'discovery:%'"), 0);
+    assert_eq!(ctxhub_store::migrate::DISCOVERY_KEY_PREFIX, "discovery:");
+    let (cohesion, top): (f64, String) = c
+        .query_row(
+            "SELECT json_extract(attrs, '$.cohesion'), json_extract(attrs, '$.top_nodes') FROM community WHERE label = 'Billing'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((cohesion, top.as_str()), (0.5, "[\"n1\",\"n2\"]"));
     let calls: String = c
         .query_row("SELECT a.name || '>' || b.name FROM edge e JOIN node a ON a.id = e.src JOIN node b ON b.id = e.dst WHERE e.kind = 'calls' AND e.weight = 0.5", [], |r| r.get(0))
         .unwrap();
     assert_eq!(calls, "PayInvoice>Receipt");
     assert_eq!(count(&c, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'invoice'"), 2);
+}
+
+#[test]
+fn keeps_knowledge_and_note_chunks() {
+    let (dir, c) = bun_hub();
+    add_submission(&c, 1, "code-index", "api", Some("submissions/1"));
+    add_submission(&c, 2, "knowledge", "", None);
+    add_submission(&c, 3, "work-note", "api", None);
+    add_submission(&c, 4, "document", "api", None);
+    c.execute_batch(
+        "INSERT INTO chunks(submission_id, project_id, file, heading, text, features_json, line, origin) VALUES
+           (1, 1, 'README.md', 'Intro', 'from the index', '[]', 1, 'repo-doc'),
+           (1, 1, 'summary', '', 'index summary', '[]', NULL, 'summary'),
+           (2, 1, 'k1', 'Quy tac', 'dung SQL Server', '[\"F1\"]', 1, 'knowledge'),
+           (3, 1, 'note.md', '', 'lam do dang', '[]', 1, 'note'),
+           (4, 1, 'spec.docx', 'Dac ta', 'tai lieu dac ta', '[]', 7, 'document');",
+    )
+    .unwrap();
+    drop(c);
+
+    migrate_from_bun(dir.path(), &FakeReingest::default()).unwrap();
+
+    let c = reopen(dir.path());
+    assert_eq!(
+        dump(&c, "chunk").into_iter().map(|r| r.split_once('|').unwrap().1.to_string()).collect::<Vec<_>>(),
+        [
+            "Text(\"1||main\")|Text(\"k1\")|Text(\"Quy tac\")|Text(\"dung SQL Server\")|Text(\"[\\\"F1\\\"]\")|Integer(1)|Text(\"knowledge\")",
+            "Text(\"1|api|main\")|Text(\"note.md\")|Text(\"\")|Text(\"lam do dang\")|Text(\"[]\")|Integer(1)|Text(\"note\")",
+            "Text(\"1|api|main\")|Text(\"spec.docx\")|Text(\"Dac ta\")|Text(\"tai lieu dac ta\")|Text(\"[]\")|Integer(7)|Text(\"document\")",
+        ]
+    );
+    assert_eq!(count(&c, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'sql'"), 1);
+    assert_eq!(count(&c, "SELECT count(*) FROM chunk c JOIN chunk_fts f ON f.rowid = c.id"), 3);
 }
 
 #[test]
