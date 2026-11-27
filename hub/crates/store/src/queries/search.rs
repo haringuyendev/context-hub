@@ -245,7 +245,9 @@ fn search_project(c: &Connection, project: &Project, q: &Query, kinds: &HashSet<
         push_nodes("feature_fts", "feature", -1, &q.folded, &mut hits)?;
     }
     if kinds.contains(&SearchKind::Symbol) {
-        push_nodes("symbol_fts", "symbol", -1, &q.folded, &mut hits)?;
+        // Bun's symbols_fts holds name, signature and body: the qualified name (its container, split into words) is left out of the
+        // match, or every member of a class named after a feature code would be a hit for that code. It stays in the table for `words()`.
+        push_nodes("symbol_fts", "symbol", -1, &format!("{{name text}} : ({})", q.folded), &mut hits)?;
     }
     if kinds.contains(&SearchKind::Commit) {
         push_nodes("commit_fts", "commit", 0, &q.folded, &mut hits)?;

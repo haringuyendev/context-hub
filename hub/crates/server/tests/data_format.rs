@@ -447,22 +447,17 @@ async fn the_documents_tables_list_every_key_the_hub_returns_and_the_keys_it_say
     let file_via_mcp = h.tool_as(&dev, "hub_file", json!({ "project": "his", "repo": repo, "path": SERVICE })).data;
     // twenty hits are over 4096 bytes, so they come in pages: follow `more` to get them all
     let mut hits: Vec<Value> = Vec::new();
-    // The Rust ranking puts the twenty code hits of this query before any knowledge item (Bun's had knowledge among them), so the knowledge
-    // hits, the superseded one included, are asked for as a second search.
-    for first in [json!({ "project": "his", "query": "PostgreSQL M02F00720" }), json!({ "project": "his", "query": "PostgreSQL", "kinds": ["knowledge"] })] {
-        let mut args = Some(first);
-        while let Some(a) = args {
-            let page = h.tool_as(&dev, "hub_search", a).data;
-            hits.extend(page.as_array().cloned().unwrap_or_else(|| page["items"].as_array().cloned().unwrap_or_default()));
-            args = page.get("more").map(|m| m["args"].clone());
-        }
+    let mut args = Some(json!({ "project": "his", "query": "PostgreSQL M02F00720" }));
+    while let Some(a) = args {
+        let page = h.tool_as(&dev, "hub_search", a).data;
+        hits.extend(page.as_array().cloned().unwrap_or_else(|| page["items"].as_array().cloned().unwrap_or_default()));
+        args = page.get("more").map(|m| m["args"].clone());
     }
-
     let notes = |v: &Value| v["notes"].as_array().unwrap().clone();
     assert!(notes(&state).iter().any(|n| n["agent"] == "codex"));
     assert!(notes(&state).iter().any(|n| n.get("agent").is_none())); // an entry without agent has no agent field
     assert!(!state["unwritten"].as_array().unwrap().is_empty());
-    assert!(hits.iter().any(|x| x["status"] == "superseded"), "{} hits: {:?}", hits.len(), hits.iter().map(|x| (x["kind"].clone(), x["title"].clone(), x["status"].clone())).collect::<Vec<_>>());
+    assert!(hits.iter().any(|x| x["status"] == "superseded"));
 
     matches("state", &[&state, &via_mcp]);
     matches("file", &[&file, &file_via_mcp]);
