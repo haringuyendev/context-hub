@@ -89,18 +89,22 @@ fn rotate_token_replaces_the_old_one() {
     assert!(rotate_token(&s, "ghost").is_err());
 }
 
+/// A token of the shape src/auth.ts generates: "ch_" + 32 alphanumerics.
+const BUN_TOKEN: &str = "ch_Zk3Qp9aVx2Lm7RtYb4NcHd8WsEf6UgJ1";
+
 #[test]
 fn bun_token_still_authenticates() {
+    assert_eq!(BUN_TOKEN.len(), 35);
     let s = Store::open_memory().unwrap();
     s.write(|c| {
         c.execute(
             "INSERT INTO users(name, role, token_hash) VALUES ('old', 'dev', ?1)",
-            [hash_token("tok-from-bun")],
+            [hash_token(BUN_TOKEN)],
         )?;
         Ok(())
     })
     .unwrap();
-    let u = user_by_token(&s, "tok-from-bun").unwrap().unwrap();
+    let u = user_by_token(&s, BUN_TOKEN).unwrap().unwrap();
     assert_eq!((u.name.as_str(), u.role), ("old", Role::Dev));
 }
 

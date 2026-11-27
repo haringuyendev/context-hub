@@ -156,7 +156,11 @@ CREATE TABLE IF NOT EXISTS summary (
   rsk TEXT, scope_kind TEXT, scope_key TEXT, body TEXT,
   PRIMARY KEY (rsk, scope_kind, scope_key)
 );
-CREATE TABLE IF NOT EXISTS chunk (id INTEGER PRIMARY KEY, rsk TEXT, file TEXT, heading TEXT, text TEXT, features TEXT, line INTEGER);
+-- origin as Bun's chunks.origin: 'summary' | 'repo-doc' | 'document' | 'note'
+CREATE TABLE IF NOT EXISTS chunk (
+  id INTEGER PRIMARY KEY, rsk TEXT, file TEXT, heading TEXT, text TEXT, features TEXT, line INTEGER,
+  origin TEXT NOT NULL DEFAULT 'document'
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS node_fts USING fts5(name, qualified, text, tokenize="unicode61 remove_diacritics 2");
 CREATE VIRTUAL TABLE IF NOT EXISTS node_trigram USING fts5(name, file, tokenize="trigram");
 CREATE VIRTUAL TABLE IF NOT EXISTS chunk_fts USING fts5(text, heading, tokenize="unicode61 remove_diacritics 2");

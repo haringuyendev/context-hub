@@ -130,11 +130,15 @@ pub fn revoke_user(store: &Store, name: &str) -> Result<bool> {
     Ok(changed > 0)
 }
 
-/// The active user a token (or a `Bearer <token>` header value) belongs to. The token's shape is not checked: a hash that
-/// matches is enough, so tokens issued by the Bun hub keep working.
+fn token_shape() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"^ch_[A-Za-z0-9]{32}$").unwrap())
+}
+
+/// The active user a token (or a `Bearer <token>` header value) belongs to; a token not shaped `ch_` + 32 alphanumerics is none.
 pub fn user_by_token(store: &Store, token: &str) -> Result<Option<User>> {
     let raw = token.strip_prefix("Bearer ").unwrap_or(token).trim();
-    if raw.is_empty() {
+    if !token_shape().is_match(raw) {
         return Ok(None);
     }
     let row = store.read(|c| {

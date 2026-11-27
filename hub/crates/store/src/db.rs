@@ -72,6 +72,11 @@ impl Store {
 fn init_schema(c: &Connection) -> Result<()> {
     let fresh: bool = c.query_row("SELECT count(*) = 0 FROM sqlite_master", [], |r| r.get(0))?;
     c.execute_batch(SCHEMA)?;
+    // A file whose `chunk` table was created before `origin` existed: CREATE TABLE IF NOT EXISTS left the old shape.
+    let has_origin: bool = c.query_row("SELECT count(*) > 0 FROM pragma_table_info('chunk') WHERE name = 'origin'", [], |r| r.get(0))?;
+    if !has_origin {
+        c.execute_batch("ALTER TABLE chunk ADD COLUMN origin TEXT NOT NULL DEFAULT 'document'")?;
+    }
     if fresh {
         c.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }

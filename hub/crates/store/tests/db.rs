@@ -1,4 +1,4 @@
-//! Port of tests/server-db.test.ts (the chunks.origin cases do not port: `chunk` is a new table, Task 3 migrates old files).
+//! Port of tests/server-db.test.ts (`chunks` is `chunk` here, keyed by rsk instead of project_id).
 use ctxhub_store::schema::SCHEMA_VERSION;
 use ctxhub_store::Store;
 use rusqlite::Connection;
@@ -46,7 +46,7 @@ fn schema_version_is_2_and_graph_tables_have_the_planned_columns() {
         ("edge", &["src", "dst", "kind", "confidence", "reason", "weight"]),
         ("community", &["id", "rsk", "level", "label", "size"]),
         ("summary", &["rsk", "scope_kind", "scope_key", "body"]),
-        ("chunk", &["id", "rsk", "file", "heading", "text", "features", "line"]),
+        ("chunk", &["id", "rsk", "file", "heading", "text", "features", "line", "origin"]),
     ];
     for (table, expected) in want {
         assert_eq!(cols(&s, table), expected, "{table}");
@@ -115,4 +115,45 @@ fn reopening_an_existing_file_db_is_idempotent_keeps_data_uses_wal_creates_paren
     let raw = Connection::open(&p).unwrap();
     let v: i64 = raw.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
     assert_eq!(v, 2);
+}
+
+// describe("chunks.origin")
+
+#[test]
+fn new_db_has_chunks_origin_defaulting_to_document() {
+    let s = Store::open_memory().unwrap();
+    s.write(|c| {
+        c.execute("INSERT INTO projects(slug,name,default_branch) VALUES ('s','S','main')", [])?;
+        c.execute("INSERT INTO chunk(rsk, text) VALUES ('1|r|main', 't')", [])?;
+        let origin: String = c.query_row("SELECT origin FROM chunk", [], |r| r.get(0))?;
+        assert_eq!(origin, "document");
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn db_created_before_origin_existed_gains_the_column_on_open_keeping_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("hub.sqlite");
+    {
+        let old = Connection::open(&p).unwrap();
+        old.execute_batch(
+            "CREATE TABLE chunk (id INTEGER PRIMARY KEY, rsk TEXT, file TEXT, heading TEXT, text TEXT, features TEXT, line INTEGER);
+             INSERT INTO chunk(rsk, text) VALUES ('1|r|main', 'old');",
+        )
+        .unwrap();
+    }
+    let read = |s: &Store| -> Vec<(String, String)> {
+        s.write(|c| {
+            let mut st = c.prepare("SELECT text, origin FROM chunk")?;
+            let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+            Ok(v)
+        })
+        .unwrap()
+    };
+    let db = Store::open(&p).unwrap();
+    assert_eq!(read(&db), [("old".to_string(), "document".to_string())]);
+    drop(db);
+    Store::open(&p).unwrap(); // second open: the guard skips the ALTER
 }
