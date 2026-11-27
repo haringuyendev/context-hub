@@ -5,6 +5,8 @@ node_modules/
 .claude/worktrees/
 data/
 .ctxhub/
+hub/target/
+plugin/bin/ctxhub
 .ai-sdlc/
 desktop/node_modules/
 desktop/package-lock.json
