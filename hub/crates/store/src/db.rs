@@ -1,0 +1,79 @@
+//! `Store`: one writer connection behind a mutex plus a small pool of read connections (WAL lets them run beside the writer).
+use crate::schema::{SCHEMA, SCHEMA_VERSION};
+use anyhow::{Context, Result};
+use rusqlite::{Connection, OpenFlags};
+use std::path::Path;
+use std::sync::Mutex;
+
+const READ_POOL: usize = 4;
+const BUSY_TIMEOUT_MS: u32 = 5000;
+
+pub struct Store {
+    writer: Mutex<Connection>,
+    /// Empty for an in-memory store (each connection would be its own database): reads then use the writer.
+    readers: Vec<Mutex<Connection>>,
+}
+
+fn configure(c: &Connection) -> Result<()> {
+    c.pragma_update(None, "foreign_keys", "ON")?;
+    c.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS as u64))?;
+    Ok(())
+}
+
+impl Store {
+    /// Opens (creating the file, its parent directories and the schema when missing); safe on an existing file.
+    pub fn open(path: &Path) -> Result<Store> {
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+        }
+        let writer = Connection::open(path).with_context(|| format!("open {}", path.display()))?;
+        configure(&writer)?;
+        writer.pragma_update(None, "journal_mode", "WAL")?;
+        init_schema(&writer)?;
+        let mut readers = Vec::with_capacity(READ_POOL);
+        for _ in 0..READ_POOL {
+            let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+            configure(&c)?;
+            readers.push(Mutex::new(c));
+        }
+        Ok(Store { writer: Mutex::new(writer), readers })
+    }
+
+    pub fn open_memory() -> Result<Store> {
+        let writer = Connection::open_in_memory()?;
+        configure(&writer)?;
+        init_schema(&writer)?;
+        Ok(Store { writer: Mutex::new(writer), readers: Vec::new() })
+    }
+
+    /// Runs `f` on the single writer connection.
+    pub fn write<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
+        let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut c)
+    }
+
+    /// Runs `f` on a pooled read connection (the first one free, else waits on the first).
+    pub fn read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        if self.readers.is_empty() {
+            let c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+            return f(&c);
+        }
+        for r in &self.readers {
+            if let Ok(c) = r.try_lock() {
+                return f(&c);
+            }
+        }
+        let c = self.readers[0].lock().unwrap_or_else(|e| e.into_inner());
+        f(&c)
+    }
+}
+
+/// A file that already has tables (a Bun hub) keeps its `user_version`: migrating its data is the migration's job, which then sets it.
+fn init_schema(c: &Connection) -> Result<()> {
+    let fresh: bool = c.query_row("SELECT count(*) = 0 FROM sqlite_master", [], |r| r.get(0))?;
+    c.execute_batch(SCHEMA)?;
+    if fresh {
+        c.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+    Ok(())
+}
