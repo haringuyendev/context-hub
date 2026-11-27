@@ -666,25 +666,25 @@ Expected: một commit cho task này
 - Consumes: Task 12–14
 - Produces: `server::mcp::hub_tool::run(store: &Store, user: &User, args: HubArgs) -> Reply` (8 mode), `store::queries::fast_search::fast_search(store, args: FastSearchArgs) -> String` (trần 6144 byte, depth 0..2), `server::mcp::reply::{Reply, cap(text: String, max: usize) -> (String, Option<Cursor>)}`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/server-hub-tool.test.ts`, `tests/server-hub-overview.test.ts`, `tests/server-fast-search.test.ts`, `tests/server-feature-search.test.ts`, `tests/server-features-tool.test.ts`, `tests/server-read-caps.test.ts`, `tests/server-reply.test.ts`, `tests/server-hint.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Thêm `overview_reads_precomputed_summary`: xóa `edge` sau ingest → `overview` vẫn trả thành phần chính từ `summary`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-server --test hub_tool --test hub_overview --test fast_search --test feature_search --test features_tool --test read_caps --test reply --test hint`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Theo `src/hub-tool.ts`, `src/reply.ts`, `src/queries/fast-search.ts`, `src/feature-search.ts`, `src/hint.ts`; `overview`/`feature` đọc `summary`.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-server --test hub_tool --test hub_overview --test fast_search --test feature_search --test features_tool --test read_caps --test reply --test hint && cargo clippy -p ctxhub-server -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(server): hub tool, fast_search and reply caps"`
 Expected: một commit cho task này
