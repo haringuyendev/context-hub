@@ -12,12 +12,12 @@ const BUN_SCHEMA: &str = include_str!("fixtures/bun-schema.sql");
 /// Records the calls instead of ingesting anything.
 #[derive(Default)]
 struct FakeReingest {
-    calls: Mutex<Vec<(i64, PathBuf)>>,
+    calls: Mutex<Vec<(i64, PathBuf, bool)>>,
 }
 
 impl Reingest for FakeReingest {
-    fn reingest(&self, _store: &Store, submission_id: i64, payload: &Path) -> Result<()> {
-        self.calls.lock().unwrap().push((submission_id, payload.to_path_buf()));
+    fn reingest(&self, _store: &Store, submission_id: i64, payload: &Path, skip_discovery: bool) -> Result<()> {
+        self.calls.lock().unwrap().push((submission_id, payload.to_path_buf(), skip_discovery));
         Ok(())
     }
 }
@@ -143,7 +143,9 @@ fn drops_derived_tables() {
 #[test]
 fn converts_fs_rows_directly() {
     let (dir, c) = bun_hub();
-    add_submission(&c, 10, "discovery", "api", None);
+    // Bun files a discovery graph under kind 'discovery-graph' and always points a repo_state at it.
+    add_submission(&c, 10, "discovery-graph", "api", None);
+    c.execute("INSERT INTO repo_state(project_id, repo, branch, submission_id, \"commit\") VALUES (1, 'api', 'main', 10, 'c')", []).unwrap();
     c.execute_batch(
         "INSERT INTO fs_community(submission_id, project_id, community_id, label, cohesion, node_count, top_nodes_json) VALUES
            (10, 1, 0, 'Billing', 0.5, 3, '[\"n1\",\"n2\"]'), (10, 1, 1, 'Auth', 0.7, 2, '[]');
@@ -247,7 +249,31 @@ fn reingests_latest_submission_per_repo_state() {
 
     assert_eq!(report.reingested, 2);
     let calls = fake.calls.lock().unwrap().clone();
-    assert_eq!(calls, vec![(2, dir.path().join("submissions/2")), (4, dir.path().join("submissions/4"))]);
+    assert_eq!(calls, vec![(2, dir.path().join("submissions/2"), false), (4, dir.path().join("submissions/4"), false)]);
+}
+
+#[test]
+fn skips_discovery_only_for_repo_states_whose_graph_was_converted() {
+    let (dir, c) = bun_hub();
+    add_submission(&c, 1, "code-index", "api", Some("submissions/1"));
+    add_submission(&c, 2, "code-index", "web", Some("submissions/2"));
+    c.execute_batch(
+        "INSERT INTO repo_state(project_id, repo, branch, submission_id, \"commit\") VALUES (1, 'api', 'main', 1, 'c'), (1, 'web', 'main', 2, 'c');
+         INSERT INTO fs_community(submission_id, project_id, community_id, label, cohesion, node_count, top_nodes_json) VALUES (1, 1, 0, 'Billing', 0.5, 1, '[]');
+         INSERT INTO fs_node(submission_id, project_id, node_id, label, file, line, kind, community_id, degree, search_text)
+           VALUES (1, 1, 'n1', 'Invoice', 'a.cs', 1, 'class', 0, 0, 'invoice');",
+    )
+    .unwrap();
+    drop(c);
+
+    let fake = FakeReingest::default();
+    let report = migrate_from_bun(dir.path(), &fake).unwrap();
+
+    assert_eq!(report.discovery_nodes, 1);
+    assert_eq!(
+        fake.calls.lock().unwrap().clone(),
+        vec![(1, dir.path().join("submissions/1"), true), (2, dir.path().join("submissions/2"), false)]
+    );
 }
 
 #[test]

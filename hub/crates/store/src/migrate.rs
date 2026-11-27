@@ -5,7 +5,7 @@ use crate::db::Store;
 use crate::schema::SCHEMA_VERSION;
 use anyhow::{bail, Context, Result};
 use rusqlite::{Connection, ErrorCode, Transaction};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -28,7 +28,10 @@ pub const DISCOVERY_KEY_PREFIX: &str = "discovery:";
 
 /// Re-reads one stored payload into the new graph tables.
 pub trait Reingest {
-    fn reingest(&self, store: &Store, submission_id: i64, payload: &Path) -> Result<()>;
+    /// `skip_discovery` is true when the migration already converted the fs_* discovery graph of this submission's repo state
+    /// into node/edge/community; the implementation must then not ingest the payload's `discovery_graph` again.
+    /// Everything else in the payload is ingested as usual.
+    fn reingest(&self, store: &Store, submission_id: i64, payload: &Path, skip_discovery: bool) -> Result<()>;
 }
 
 /// What a run did; the default (empty) value means there was nothing to migrate.
@@ -57,25 +60,25 @@ pub fn migrate_from_bun(data_dir: &Path, reingest: &dyn Reingest) -> Result<Migr
     if version >= SCHEMA_VERSION {
         return Ok(MigrateReport::default());
     }
+    let kept_tables = present_user_tables(&probe)?;
     let backup = back_up(&probe, data_dir)?;
     drop(probe);
 
     let store = Store::open(&db_path)?;
-    let (kept_tables, discovery_nodes) = store.write(|c| {
+    let (discovery_nodes, discovery_rsks) = store.write(|c| {
         let tx = c.transaction()?;
-        let nodes = convert_discovery(&tx)?;
+        let converted = convert_discovery(&tx)?;
         convert_chunks(&tx)?;
         for t in DERIVED_TABLES {
             tx.execute_batch(&format!("DROP TABLE IF EXISTS {t}"))?;
         }
-        let kept = kept_user_tables(&tx)?;
         tx.commit()?;
-        Ok((kept, nodes))
+        Ok(converted)
     })?;
 
     let mut reingested = 0;
-    for (id, payload) in current_payloads(&store)? {
-        reingest.reingest(&store, id, &data_dir.join(payload)).with_context(|| format!("re-ingest submission {id}"))?;
+    for (id, payload, rsk) in current_payloads(&store)? {
+        reingest.reingest(&store, id, &data_dir.join(payload), discovery_rsks.contains(&rsk)).with_context(|| format!("re-ingest submission {id}"))?;
         reingested += 1;
     }
     // Last, so a failed re-ingest leaves the file at its old version and the migration can be run again.
@@ -83,7 +86,8 @@ pub fn migrate_from_bun(data_dir: &Path, reingest: &dyn Reingest) -> Result<Migr
     Ok(MigrateReport { kept_tables, discovery_nodes, reingested, backup })
 }
 
-/// A Bun server holds write locks while it works; taking (and at once releasing) the write lock with no wait shows it.
+/// Best effort: the operator stops the Bun server first (runbook). A server that is mid-write holds the write lock, and
+/// taking (then at once releasing) it with no wait shows that; an idle server is not detected.
 fn ensure_not_in_use(c: &Connection) -> Result<()> {
     c.busy_timeout(Duration::ZERO)?;
     match c.execute_batch("BEGIN IMMEDIATE; ROLLBACK;") {
@@ -97,8 +101,9 @@ fn ensure_not_in_use(c: &Connection) -> Result<()> {
 
 /// Copies the database to "<data>/backup-<timestamp>/hub.sqlite" with VACUUM INTO; returns the directory.
 fn back_up(c: &Connection, data_dir: &Path) -> Result<PathBuf> {
-    let stamp: String = c.query_row("SELECT strftime('%Y%m%dT%H%M%SZ','now')", [], |r| r.get(0))?;
-    let dir = data_dir.join(format!("backup-{stamp}"));
+    let stamp: String = c.query_row("SELECT strftime('%Y%m%dT%H%M%S','now')", [], |r| r.get(0))?;
+    let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_millis()).unwrap_or(0);
+    let dir = data_dir.join(format!("backup-{stamp}{millis:03}Z"));
     std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
     let file = dir.join("hub.sqlite");
     c.execute("VACUUM INTO ?1", [file.to_string_lossy().as_ref()]).with_context(|| format!("back up to {}", file.display()))?;
@@ -109,10 +114,11 @@ fn table_exists(tx: &Transaction, name: &str) -> Result<bool> {
     Ok(tx.query_row("SELECT count(*) > 0 FROM sqlite_master WHERE name = ?1", [name], |r| r.get(0))?)
 }
 
-fn kept_user_tables(tx: &Transaction) -> Result<Vec<String>> {
+/// The user tables that exist in the file as it came, before the new schema is added to it.
+fn present_user_tables(c: &Connection) -> Result<Vec<String>> {
     let mut kept = Vec::new();
     for t in USER_TABLES {
-        if table_exists(tx, t)? {
+        if c.query_row("SELECT count(*) > 0 FROM sqlite_master WHERE name = ?1", [t], |r| r.get::<_, bool>(0))? {
             kept.push(t.to_string());
         }
     }
@@ -122,9 +128,10 @@ fn kept_user_tables(tx: &Transaction) -> Result<Vec<String>> {
 /// Moves the newest fs_* graph of each repo state into node/edge/community. node.attrs carries
 /// {"origin":"discovery","community":<community.id>,"degree":n}, its key is DISCOVERY_KEY_PREFIX + the fs node id, and
 /// community.attrs carries {"cohesion":x,"top_nodes":[..]}; the FTS rows are written with rowid = node.id.
-fn convert_discovery(tx: &Transaction) -> Result<usize> {
+/// Returns the node count and the rsk of every repo state that had a graph converted.
+fn convert_discovery(tx: &Transaction) -> Result<(usize, HashSet<String>)> {
     if !table_exists(tx, "fs_node")? {
-        return Ok(0);
+        return Ok((0, HashSet::new()));
     }
     let newest: Vec<(String, i64)> = {
         let mut q = tx.prepare(
@@ -136,6 +143,7 @@ fn convert_discovery(tx: &Transaction) -> Result<usize> {
         rows.collect::<rusqlite::Result<_>>()?
     };
     let mut total = 0;
+    let converted: HashSet<String> = newest.iter().map(|(rsk, _)| rsk.clone()).collect();
     for (rsk, sub) in newest {
         let mut community_ids: HashMap<i64, i64> = HashMap::new();
         let communities: Vec<(i64, String, i64, f64, String)> = {
@@ -186,7 +194,7 @@ fn convert_discovery(tx: &Transaction) -> Result<usize> {
             )?;
         }
     }
-    Ok(total)
+    Ok((total, converted))
 }
 
 /// Copies the chunks no re-ingest brings back (knowledge, note, submitted documents) into chunk/chunk_fts.
@@ -208,13 +216,13 @@ fn convert_chunks(tx: &Transaction) -> Result<()> {
 
 /// The submission each repo_state points at, with its payload folder relative to the data dir.
 /// Discovery submissions have no payload file (their graph came from fs_*), so they do not appear.
-fn current_payloads(store: &Store) -> Result<Vec<(i64, String)>> {
+fn current_payloads(store: &Store) -> Result<Vec<(i64, String, String)>> {
     store.read(|c| {
         let mut q = c.prepare(
-            "SELECT s.id, s.payload_path FROM repo_state rs JOIN submissions s ON s.id = rs.submission_id
+            "SELECT s.id, s.payload_path, rs.project_id || '|' || rs.repo || '|' || rs.branch FROM repo_state rs JOIN submissions s ON s.id = rs.submission_id
              WHERE s.kind = 'code-index' AND s.payload_path IS NOT NULL ORDER BY rs.project_id, rs.repo, rs.branch",
         )?;
-        let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     })
 }
