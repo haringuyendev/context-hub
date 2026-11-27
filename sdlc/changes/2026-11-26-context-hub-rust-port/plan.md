@@ -183,27 +183,27 @@ Task 1–3 (M0) → 4–10 (M1) → 11–19 (M2) → 20–28 (M3) → 29–31 (M
   - `core::format::{IndexJson, Graph, DiscoveryGraph, Symbol, Loc, …}` (serde, tên trường JSON y hệt TS; trường tùy chọn `#[serde(default, skip_serializing_if)]`), `FORMAT_VERSION: &str = "1"`, `fields() -> &'static [(&'static str, &'static [Field])]`, `is_valid_index(v: &serde_json::Value) -> bool`
   - binary `ctxhub` với lệnh con rỗng `serve|admin|index|hook|stop|bridge|install`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/engine-secrets.test.ts`, `tests/engine-config.test.ts`, `tests/server-text.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Thêm:
 - `format.rs`: `index_json_roundtrips_fixture`: đọc mọi `tests/fixtures/**/index*.json*` có sẵn (nếu có) hoặc một `IndexJson` dựng tay đủ mọi trường, serialize rồi deserialize, so bằng `serde_json::Value`.
 - `cli.rs`: `help_lists_subcommands`: `ctxhub --help` chứa đủ `serve`, `admin`, `index`, `hook`, `stop`, `bridge`, `install`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-core -p ctxhub `
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Viết các kiểu và hàm ở Produces. Bộ regex của `redact` chép đúng mẫu từ `engine/secrets.ts` (cùng thứ tự). Dependency của workspace khai báo một lần ở `[workspace.dependencies]`.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-core -p ctxhub  && cargo clippy -p ctxhub-core -p ctxhub -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub .gitignore && git commit -m "feat(hub): workspace, core types and ctxhub skeleton"`
 Expected: một commit cho task này
@@ -226,25 +226,25 @@ Expected: một commit cho task này
     - `rsk` = `"<project_id>|<repo>|<branch>"` như `repo_state_key` hiện tại
   - `store::auth::{hash_token(token: &str) -> String /*sha256 hex*/, create_user(&Store, name: &str, role: Role) -> Result<String /*token*/>, user_by_token(&Store, token: &str) -> Result<Option<User>>, revoke_user(&Store, name: &str) -> Result<bool>}`, `Role { Ba, Dev, Admin }`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/server-db.test.ts`, `tests/server-auth.test.ts`, `tests/server-log-scrub.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Thêm vào `auth.rs`: `bun_token_still_authenticates` — chèn thẳng một dòng `users` với `token_hash` = sha256 hex của `"tok-from-bun"` rồi `user_by_token("tok-from-bun")` trả user đó; `revoked_or_wrong_token_is_none`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-store `
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Viết `Store` và `auth.rs`, `repos.rs`, `submissions.rs`, `toollog.rs`, `usage.rs` theo hành vi của file `src/` cùng tên (hàm cùng tên, snake_case). `tool_log` chỉ có cột kích thước, không có cột nội dung.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-store  && cargo clippy -p ctxhub-store -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(store): unified schema, users and tokens"`
 Expected: một commit cho task này
@@ -258,7 +258,7 @@ Expected: một commit cho task này
 - Consumes: `Store`, schema (Task 2); `store::ingest::ingest_index` (Task 11) — task này viết bước ingest lại sau cùng, sau Task 11, nên Step 3 chia hai phần: phần chuyển bảng làm ngay, phần ingest lại gọi qua trait `Reingest` để Task 11 cắm vào
 - Produces: `store::migrate::migrate_from_bun(data_dir: &Path, reingest: &dyn Reingest) -> Result<MigrateReport { kept_tables: Vec<String>, discovery_nodes: usize, reingested: usize, backup: PathBuf }>`, `trait Reingest { fn reingest(&self, store: &Store, submission_id: i64, payload: &Path) -> Result<()>; }`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Viết trong `migrate.rs`:
 - `refuses_while_bun_server_holds_db`: mở DB bằng một kết nối khác giữ `BEGIN EXCLUSIVE` → `migrate_from_bun` trả lỗi chứa `"dừng server"`.
@@ -268,21 +268,21 @@ Viết trong `migrate.rs`:
 - `reingests_latest_submission_per_repo_state`: 2 repo_state, mỗi cái 2 submission → `Reingest` giả được gọi đúng 2 lần với submission mới nhất.
 - `second_run_is_noop`: chạy lại khi `user_version` = 2 → `MigrateReport` rỗng, không tạo backup mới.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-store --test migrate`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Kiểm khóa bằng `BEGIN IMMEDIATE` có `busy_timeout` 0. Sao lưu bằng `VACUUM INTO`. Chuyển `fs_*` sang `node`/`edge`/`community` trong một transaction, rồi xóa bảng dẫn xuất cũ (danh sách ở spec › Schema).
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-store --test migrate && cargo clippy -p ctxhub-store -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(store): migrate Bun hub to unified schema"`
 Expected: một commit cho task này
