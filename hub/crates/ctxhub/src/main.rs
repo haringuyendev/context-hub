@@ -18,8 +18,13 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Index a repository
-    Index,
+    /// Index a repository, submit it, set up the hook, enroll repos
+    #[command(disable_help_flag = true)]
+    Index {
+        /// Words of the index command, e.g. run --repo <path>
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Claude Code hook entry
     Hook,
     /// Claude Code Stop hook entry
@@ -48,6 +53,7 @@ fn main() -> anyhow::Result<std::process::ExitCode> {
     match Cli::parse().command {
         Command::Serve => serve().map(|()| std::process::ExitCode::SUCCESS),
         Command::Admin { args } => ctxhub_server::admin::run(ctxhub_server::admin::AdminArgs { args }),
-        Command::Index | Command::Hook | Command::Stop | Command::Bridge | Command::Install => Ok(std::process::ExitCode::SUCCESS),
+        Command::Index { args } => ctxhub_index::cli::run(ctxhub_index::cli::IndexArgs { args }),
+        Command::Hook | Command::Stop | Command::Bridge | Command::Install => Ok(std::process::ExitCode::SUCCESS),
     }
 }

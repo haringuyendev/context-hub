@@ -12,6 +12,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 clap.workspace = true
 ctxhub-core.workspace = true
+ctxhub-index.workspace = true
 ctxhub-server.workspace = true
 ctxhub-store.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }

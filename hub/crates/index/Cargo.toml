@@ -8,6 +8,7 @@ publish.workspace = true
 anyhow.workspace = true
 ctxhub-core.workspace = true
 fancy-regex.workspace = true
+flate2 = "1"
 rayon = "1"
 regex.workspace = true
 serde.workspace = true
@@ -31,7 +32,11 @@ tree-sitter-rust = "0.24.2"
 tree-sitter-scala = "0.26.14"
 tree-sitter-swift = "0.7.4"
 tree-sitter-typescript = "0.23.2"
+ureq = "3"
 unicode-normalization.workspace = true
 
 [dev-dependencies]
+ctxhub-server.workspace = true
+ctxhub-store.workspace = true
 tempfile.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "net"] }

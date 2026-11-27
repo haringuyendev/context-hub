@@ -1,9 +1,16 @@
 #!/bin/sh
 # context-hub: sau mỗi commit, index repo rồi nộp lên hub, chạy nền nên commit không phải chờ.
-# Do "ctxhub-index setup" sinh ra từ plugin/bin/post-commit; kết quả ghi vào file LOG.
+# Do "ctxhub index setup" (hoặc "ctxhub-index setup" của bản Bun) sinh ra từ plugin/bin/post-commit; kết quả ghi vào file LOG.
+# Bản Rust điền BUN=<đường dẫn ctxhub> và CLI=index. Hook của bản Bun (BUN=bun, CLI=engine/cli.ts) đổi sang ctxhub khi
+# có plugin/bin/ctxhub cạnh engine hoặc ctxhub trên PATH; không có thì vẫn chạy đường Bun.
 BUN=@BUN@
 CLI=@CLI@
 REPO=@REPO@
 LOG=@LOG@
+if [ "$CLI" != index ]; then
+  C=$(dirname "$CLI")/../plugin/bin/ctxhub
+  [ -x "$C" ] || C=$(command -v ctxhub)
+  if [ -n "$C" ] && [ -x "$C" ]; then BUN=$C; CLI=index; fi
+fi
 nohup sh -c '"$0" "$1" run --repo "$2" && "$0" "$1" submit --repo "$2"' "$BUN" "$CLI" "$REPO" >>"$LOG" 2>&1 </dev/null &
 exit 0

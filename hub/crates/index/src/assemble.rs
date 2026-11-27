@@ -353,7 +353,7 @@ pub fn throw_if_secrets(index: &IndexJson, sql_sources: &HashMap<String, String>
 }
 
 /// `new Date().toISOString()`: UTC with milliseconds.
-fn iso_now() -> String {
+pub fn iso_now() -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     let secs = now.as_secs() as i64;
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
