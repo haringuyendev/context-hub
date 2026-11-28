@@ -990,25 +990,25 @@ Expected: một commit cho task này
 - Consumes: Task 23, 24
 - Produces: `plugin::local_tools::{TOOLS: [ToolDef; 9], call(name: &str, args: &Value, ctx: &LocalCtx) -> Result<Value>}`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/plugin-tool-fetch.test.ts`, `tests/plugin-tool-find.test.ts`, `tests/plugin-tool-index.test.ts`, `tests/plugin-tool-ops.test.ts`, `tests/plugin-tool-resume.test.ts`, `tests/plugin-sandbox-tools.test.ts`, `tests/plugin-review-fixes.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test tool_fetch --test tool_find --test tool_index --test tool_ops --test tool_resume --test sandbox_tools --test review_fixes`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Theo `plugin/core/tools/*.ts`, `local-tools.ts`; chặn địa chỉ nội bộ và `fetch_allow` như R13.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test tool_fetch --test tool_find --test tool_index --test tool_ops --test tool_resume --test sandbox_tools --test review_fixes && cargo clippy -p ctxhub-plugin -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(plugin): remaining local tools"`
 Expected: một commit cho task này
