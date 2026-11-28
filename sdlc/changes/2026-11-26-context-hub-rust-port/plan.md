@@ -829,25 +829,25 @@ Expected: một commit cho task này
 - Consumes: `core::config` (Task 1); server thật (Task 16) trong test có gọi HTTP
 - Produces: `plugin::hub_client::HubClient { fn get(&self, path: &str, q: &[(&str, &str)]) -> Result<Value>; fn post(&self, path: &str, body: &Value) -> Result<Value> }` (blocking, timeout 2 s, không giữ kết nối); hàm public của `plugin/core/{config,repo,adapters,render,frame,journal,work,usage}.ts` cùng tên snake_case
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/plugin-config.test.ts`, `tests/plugin-repo.test.ts`, `tests/plugin-render.test.ts`, `tests/plugin-knowledge.test.ts`, `tests/plugin-adapters.test.ts`, `tests/plugin-multi-repo.test.ts`, `tests/plugin-frame.test.ts`, `tests/plugin-work.test.ts`, `tests/plugin-action-line.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test config --test repo --test render --test knowledge --test adapters --test multi_repo --test frame --test work --test action_line`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Không dùng tokio trong các module này.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test config --test repo --test render --test knowledge --test adapters --test multi_repo --test frame --test work --test action_line && cargo clippy -p ctxhub-plugin -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(plugin): core config, repo, render and journal"`
 Expected: một commit cho task này
