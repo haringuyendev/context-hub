@@ -17,7 +17,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 /// The `hub` tool called from a local tool: the parsed result, None when unreachable, or `{"error": ...}`.
-pub type HubCall<'a> = dyn Fn(&Value) -> Option<Value> + 'a;
+pub type HubCall<'a> = dyn Fn(&Value) -> Option<Value> + Send + Sync + 'a;
 
 /// The reply limit of every local tool.
 pub const REPLY_LIMIT: usize = 4096;

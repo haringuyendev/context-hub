@@ -27,6 +27,7 @@ pub type Resolve<'a> = dyn Fn(&str) -> Result<Vec<String>, String> + 'a;
 pub struct FetchDeps<'a> {
     pub resolve: Option<&'a Resolve<'a>>,
     pub timeout: Option<Duration>,
+    #[cfg(feature = "test-seams")]
     pub transport: Option<&'a dyn Fn(&str) -> String>,
 }
 
@@ -157,7 +158,10 @@ pub fn fetch_text_with(asked: &str, deps: &FetchDeps) -> Result<(String, u16), S
                 return Err("từ chối: địa chỉ nội bộ; thêm host vào fetch_allow trong config nếu cần".into());
             }
         }
+        #[cfg(feature = "test-seams")]
         let target = deps.transport.map_or_else(|| url.to_string(), |send_to| send_to(url.as_str()));
+        #[cfg(not(feature = "test-seams"))]
+        let target = url.to_string();
         let res = agent.get(&target).header("accept", "text/*, application/json, application/xml").header("user-agent", "ctxhub-plugin").call().map_err(net)?;
         let next = if (300..400).contains(&res.status().as_u16()) { res.headers().get("location").and_then(|v| v.to_str().ok()).map(String::from) } else { None };
         let Some(next) = next else {

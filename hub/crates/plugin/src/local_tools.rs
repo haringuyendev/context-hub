@@ -100,7 +100,7 @@ pub fn is_local_tool(name: &str) -> bool {
 }
 
 /// What every call gets: where it starts, the project root it must stay inside, the session, and how the output store is opened
-/// (lazily, once, with retention: the bridge's store is the one that sweeps what is past its keep time).
+/// (lazily, kept once it opened, with retention: the bridge's store is the one that sweeps what is past its keep time).
 pub struct LocalCtx {
     pub cwd: PathBuf,
     pub project_dir: PathBuf,
@@ -109,7 +109,7 @@ pub struct LocalCtx {
     /// The `hub` tool called from a local tool: the parsed result, None when unreachable, or `{"error": ...}`. None here means no hub.
     pub call_hub: Option<Box<tools::HubCall<'static>>>,
     store_dir: Option<PathBuf>,
-    store: OnceCell<Option<Store>>,
+    store: OnceCell<Store>,
 }
 
 impl LocalCtx {
@@ -131,7 +131,12 @@ impl LocalCtx {
     }
 
     fn store(&self) -> Option<&Store> {
-        self.store.get_or_init(|| Store::open_with_retention(&self.store_dir.clone().unwrap_or_else(Store::default_dir)).ok()).as_ref()
+        // only a successful open is kept: a failed one is tried again on the next call (the TS getStore)
+        if self.store.get().is_none() {
+            let store = Store::open_with_retention(&self.store_dir.clone().unwrap_or_else(Store::default_dir)).ok()?;
+            let _ = self.store.set(store);
+        }
+        self.store.get()
     }
 }
 

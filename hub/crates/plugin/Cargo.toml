@@ -20,7 +20,12 @@ sha2 = "0.10"
 ureq = "3"
 url = "2"
 
+[features]
+# A request seam of fetch_text (where a guarded URL is really sent). Only the tests turn it on (see the self dev-dependency).
+test-seams = []
+
 [dev-dependencies]
+ctxhub-plugin = { path = ".", features = ["test-seams"] }
 ctxhub-server.workspace = true
 ctxhub-store.workspace = true
 tempfile.workspace = true

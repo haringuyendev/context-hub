@@ -245,16 +245,19 @@ pub fn find_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     let id = args.get("id").and_then(Value::as_str);
     let limit = ctx.reply_limit.unwrap_or(REPLY_LIMIT);
     let opts = FindOpts { id: id.map(String::from), limit: Some(RANKED), max_bytes: Some(i64::MAX as usize), ..Default::default() };
-    let Ok(found) = s.search(q, &opts) else { return fail("tìm trong kho output lỗi") };
-    let code = match (id, ctx.call_hub) {
-        (None, Some(call_hub)) => {
-            let t = q.trim();
-            let mode = if (IDENT.is_match(t) && q.contains(|c: char| c.is_ascii_uppercase() || c == '_' || c == '.')) || FILE_LINE.is_match(t) { "symbol" } else { "find" };
-            Some(code_from(call_hub(&json!({"mode": mode, "q": t})).as_ref()))
-        }
-        (None, None) => Some(code_from(None)),
-        (Some(_), _) => None,
-    };
+    let t = q.trim();
+    let mode = if (IDENT.is_match(t) && q.contains(|c: char| c.is_ascii_uppercase() || c == '_' || c == '.')) || FILE_LINE.is_match(t) { "symbol" } else { "find" };
+    // the hub call starts first and runs while the store answers
+    let (found, hub_answer) = std::thread::scope(|scope| {
+        let asking = match (id, ctx.call_hub) {
+            (None, Some(call_hub)) => Some(scope.spawn(move || call_hub(&json!({"mode": mode, "q": t})))),
+            _ => None,
+        };
+        let found = s.search(q, &opts);
+        (found, asking.and_then(|h| h.join().ok()).flatten())
+    });
+    let Ok(found) = found else { return fail("tìm trong kho output lỗi") };
+    let code = if id.is_some() { None } else { Some(code_from(hub_answer.as_ref())) };
     let mut terms = terms_of_query(q);
     if let Some(items) = code.as_ref().and_then(|c| c.get("items")).and_then(Value::as_array) {
         terms.extend(terms_of_code(items));

@@ -355,6 +355,44 @@ fn a_lone_lowercase_word_uses_find_a_name_with_a_capital_underscore_or_dot_uses_
     assert_eq!(mode_of("src/rx.ts:42"), json!("symbol"));
 }
 
+/// A store whose search takes a while, to show the hub call runs beside it.
+struct SlowStore(ctxhub_plugin::output_store::Store, Duration);
+
+impl ctxhub_plugin::tools::ToolStore for SlowStore {
+    fn put(&self, o: &ctxhub_plugin::output_store::Put) -> anyhow::Result<ctxhub_plugin::output_store::PutResult> {
+        self.0.put(o)
+    }
+    fn search(&self, q: &str, opts: &ctxhub_plugin::output_store::FindOpts) -> anyhow::Result<ctxhub_plugin::output_store::FindResult> {
+        std::thread::sleep(self.1);
+        self.0.search(q, opts)
+    }
+    fn record_usage(&self, session: &str, tool: &str, served: i64, source: i64) -> anyhow::Result<()> {
+        self.0.record_usage(session, tool, served, source)
+    }
+}
+
+#[test]
+fn the_hub_call_runs_while_the_store_answers_total_is_the_longer_not_the_sum() {
+    let f = fix("http://127.0.0.1:1");
+    let store = SlowStore(ctxhub_plugin::output_store::Store::open(&f.cfg.join("slow")).unwrap(), Duration::from_millis(800));
+    store.0.put(&ctxhub_plugin::output_store::Put::new("s", "n", "needle-both")).unwrap();
+    let get = || Some(&store as &dyn ctxhub_plugin::tools::ToolStore);
+    let slow_hub = |_: &Value| {
+        std::thread::sleep(Duration::from_millis(800));
+        Some(hub_text(json!({"items": [{"type": "hit", "title": "x"}]})))
+    };
+    let ctx = ctxhub_plugin::tools::ToolCtx::new(&f.work, &f.work, "s", &get).with_call_hub(&slow_hub);
+    let t0 = Instant::now();
+    let r = ctxhub_plugin::tools::find::find_tool(&json!({"q": "needle-both"}), &ctx);
+    let took = t0.elapsed();
+    assert!(!r.is_error, "{}", r.text);
+    let v = json_of(&r.text);
+    assert_eq!(v["output"]["hits"].as_array().unwrap().len(), 1);
+    assert!(v["code"]["items"].is_array(), "{}", r.text);
+    assert!(took >= Duration::from_millis(790), "{took:?}");
+    assert!(took < Duration::from_millis(1400), "{took:?}");
+}
+
 #[test]
 fn missing_q_is_an_error() {
     let hub = Hub::start();

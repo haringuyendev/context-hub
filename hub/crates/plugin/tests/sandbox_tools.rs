@@ -170,6 +170,18 @@ fn a_store_that_cannot_open_gives_is_error_not_a_crash() {
     assert!(!tool_list().is_empty()); // still alive
 }
 
+#[test]
+fn a_store_that_failed_to_open_is_tried_again_on_the_next_call() {
+    let f = fix();
+    std::fs::write(f.cfg.join("sandbox"), "a file where the store directory should be").unwrap();
+    std::fs::write(f.work.join("hi.txt"), "hi").unwrap();
+    assert!(is_error(&f.sh("cat hi.txt")));
+    std::fs::remove_file(f.cfg.join("sandbox")).unwrap();
+    let r = f.sh("cat hi.txt");
+    assert!(r.get("isError").is_none(), "{}", text(&r));
+    assert!(text(&r).contains("hi"));
+}
+
 // ---- hub_exec cwd and Bash rules
 
 #[test]

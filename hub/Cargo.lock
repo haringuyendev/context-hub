@@ -482,6 +482,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "ctxhub-core",
+ "ctxhub-plugin",
  "ctxhub-server",
  "ctxhub-store",
  "fancy-regex",
