@@ -146,7 +146,12 @@ pub fn hub_call(method: Method, path: &str, body: Option<&Value>, timeout_ms: u6
 /// `{ "error": ... }` when the hub answered with a refusal. It never starts the server; the repo comes from the cache the hooks keep,
 /// with no hub request and no process.
 pub fn call_hub_tool(project_dir: &Path, args: &Value, timeout: Duration) -> Option<Value> {
-    let client = HubClient::from_env()?.with_timeout(timeout);
+    call_hub_tool_with(&HubClient::from_env()?, project_dir, args, timeout)
+}
+
+/// `call_hub_tool` through a given client (the script SDK server holds the client it was started with).
+pub fn call_hub_tool_with(client: &HubClient, project_dir: &Path, args: &Value, timeout: Duration) -> Option<Value> {
+    let client = client.clone().with_timeout(timeout);
     let root = crate::repo::root_of_dir(project_dir);
     let scope = root.as_deref().and_then(crate::repo::cached_context).map(|c| json!({"project": c.cfg.project, "repo": c.cfg.repo}));
     let mut arguments = scope.unwrap_or_else(|| json!({}));

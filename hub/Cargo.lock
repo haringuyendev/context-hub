@@ -486,6 +486,7 @@ dependencies = [
  "ctxhub-store",
  "fancy-regex",
  "getrandom 0.3.4",
+ "libc",
  "regex",
  "rusqlite",
  "serde",

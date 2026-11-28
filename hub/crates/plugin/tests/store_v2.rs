@@ -1,10 +1,11 @@
 //! Port of tests/plugin-store-v2.test.ts
-//! Ignored: the JS Date/URL round trip (a JS value's own JSON form is the caller's job, the hub_exec script SDK of Task 24) and the
-//! unserialisable-value assertions of the bad-names case (a serde_json::Value is always serialisable). The assertion of "hook-path openers"
-//! about plugin/core/local-tools.ts and script-sdk.ts waits for Task 24, which ports those files.
+//! The JS Date/URL round trip and the undefined/cyclic assertions of the bad-names case run through the script SDK of Task 24 (hub.save in a
+//! hub_exec script), where a JS value turns into its JSON form. The assertion of "hook-path openers" about plugin/core/local-tools.ts
+//! (the bridge store opting in to retention) waits for Task 25, which ports that file; script-sdk.ts's Rust counterpart is checked here.
 mod common;
 
 use ctxhub_plugin::output_store::{OutputKind, Purge, Put, Store};
+use ctxhub_plugin::script_run::{run, Language, ScriptOpts};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -206,7 +207,14 @@ fn named_results_bad_names_over_1_mb_and_unserialisable_values_throw() {
     s.save("/p", &"x".repeat(80), &json!(1)).unwrap();
     let err = s.save("/p", "big", &Value::String("x".repeat(1_048_576))).unwrap_err().to_string();
     assert!(err.contains("1 MB"), "{err}");
-    // undefined and a cyclic value cannot be built as a serde_json::Value: nothing to port
+    // undefined and a cyclic value only exist on the JS side: the script SDK refuses them before anything reaches the store
+    let out = sdk_run(
+        &e,
+        r#"const cyc = {}; cyc.self = cyc;
+for (const v of [undefined, cyc]) { try { await hub.save("bad", v); console.log("no throw"); } catch (err) { console.log(err.message); } }"#,
+    );
+    assert_eq!(out.matches("JSON").count(), 2, "{out}");
+    assert!(!out.contains("no throw"));
     let names: Vec<String> = s.list("/p").unwrap().into_iter().map(|r| r.name).collect();
     assert_eq!(names, ["x".repeat(80)]);
 }
@@ -384,7 +392,7 @@ fn retention_is_off_by_default_a_plain_open_leaves_expired_rows_round_2() {
 #[test]
 fn hook_path_openers_call_open_store_without_retention_only_the_bridge_store_opts_in_round_2() {
     let src = |p: &str| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(p)).unwrap();
-    for p in ["session_track.rs", "events/sandbox.rs"] {
+    for p in ["session_track.rs", "events/sandbox.rs", "sdk_server.rs"] {
         assert!(!src(p).contains("retention"), "{p}");
     }
     // the default store location (what hooks open) keeps expired rows
@@ -421,9 +429,32 @@ fn retention_true_removes_expired_rows_in_bounded_batches_round_2() {
     assert_eq!(count(&dir, "named"), 0);
 }
 
+/// Runs a javascript script with the SDK on a temp config dir (the default store location is `<cfg>/sandbox`); the output.
+fn sdk_run(e: &Env, code: &str) -> String {
+    let _lock = ENV.lock().unwrap_or_else(|x| x.into_inner());
+    let saved = std::env::var_os("CTXHUB_CONFIG_DIR");
+    let (cfg, work) = (e.sub("cfg"), e.sub("work"));
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::fs::create_dir_all(&work).unwrap();
+    std::env::set_var("CTXHUB_CONFIG_DIR", &cfg);
+    let mut o = ScriptOpts::new(Language::Javascript, code, &work, 60_000, &work);
+    o.tmp_dir = Some(e.sub("tmp"));
+    let out = run(o);
+    match saved {
+        Some(v) => std::env::set_var("CTXHUB_CONFIG_DIR", v),
+        None => std::env::remove_var("CTXHUB_CONFIG_DIR"),
+    }
+    out.unwrap().stdout
+}
+
 #[test]
-#[ignore = "a JS Date and URL turn into their JSON strings in the script SDK of Task 24 (hub_exec), before the value reaches the store as a serde_json::Value"]
-fn a_date_and_a_url_round_trip_as_their_json_strings_round_2() {}
+fn a_date_and_a_url_round_trip_as_their_json_strings_round_2() {
+    let e = env();
+    let out = sdk_run(&e, r#"const d = new Date("2026-01-02T03:04:05.000Z"); console.log((await hub.save("d", { d, u: new URL("https://example.com/a") })).bytes)"#);
+    assert!(out.trim().parse::<u32>().is_ok(), "{out}");
+    let s = Store::open(&e.sub("cfg").join("sandbox")).unwrap();
+    assert_eq!(s.load(e.sub("work").to_str().unwrap(), "d").unwrap().unwrap(), json!({"d": "2026-01-02T03:04:05.000Z", "u": "https://example.com/a"}));
+}
 
 #[test]
 fn a_secret_looking_ancestor_key_masks_deeper_leaves_round_2() {

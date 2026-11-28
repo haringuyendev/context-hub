@@ -1,0 +1,49 @@
+//! plugin/core/tools/index.ts, the part the script SDK shares: reading a file of the project. (The hub_index tool itself is Task 25.)
+use crate::sandbox_policy::is_inside;
+use crate::session_log::is_sensitive_path;
+use std::io::Read;
+use std::path::Path;
+
+pub const INDEX_MAX_BYTES: u64 = 50 * 1024 * 1024;
+const BINARY_SNIFF: usize = 8192;
+
+/// The first bytes of a file hold a NUL: treat as binary.
+fn looks_binary(file: &Path) -> std::io::Result<bool> {
+    let mut buf = vec![0u8; BINARY_SNIFF];
+    let n = std::fs::File::open(file)?.read(&mut buf)?;
+    Ok(buf[..n].contains(&0))
+}
+
+/// The file text, or a Vietnamese refusal. Checks the real path (symlinks followed) for location, secret name, kind, size and binary content.
+pub fn read_project_file(asked: &str, cwd: &Path, project_dir: &Path) -> Result<String, String> {
+    let joined = crate::repo::resolve(cwd, Path::new(asked));
+    if is_sensitive_path(&joined.to_string_lossy()) {
+        return Err("từ chối: file chứa secret".into());
+    }
+    if !is_inside(&joined, project_dir) {
+        return Err("path phải nằm trong thư mục dự án".into());
+    }
+    let real = std::fs::canonicalize(&joined).map_err(|_| "không tìm thấy file".to_string())?;
+    if !is_inside(&real, project_dir) {
+        return Err("path phải nằm trong thư mục dự án".into());
+    }
+    if is_sensitive_path(&real.to_string_lossy()) {
+        return Err("từ chối: file chứa secret".into());
+    }
+    let unreadable = || "không đọc được file".to_string();
+    let meta = std::fs::metadata(&real).map_err(|_| unreadable())?;
+    if !meta.is_file() {
+        return Err("path không phải file".into());
+    }
+    if meta.len() > INDEX_MAX_BYTES {
+        return Err("file lớn hơn 50 MB".into());
+    }
+    if looks_binary(&real).map_err(|_| unreadable())? {
+        return Err("file nhị phân, không cất được".into());
+    }
+    let buf = std::fs::read(&real).map_err(|_| unreadable())?;
+    if buf.len() as u64 > INDEX_MAX_BYTES {
+        return Err("file lớn hơn 50 MB".into());
+    }
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}

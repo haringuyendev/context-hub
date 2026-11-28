@@ -369,6 +369,11 @@ impl Store {
         Ok(conn)
     }
 
+    /// The directory of the open store file (what the SDK server reopens per call); None once closed.
+    pub fn dir(&self) -> Option<PathBuf> {
+        self.conn.as_ref()?.path().map(|p| Path::new(p).parent().map(Path::to_path_buf).unwrap_or_default())
+    }
+
     /// Closes the database: every later call fails.
     pub fn close(&mut self) {
         self.conn = None;

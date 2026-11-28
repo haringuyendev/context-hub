@@ -1,0 +1,192 @@
+//! plugin/core/tools/batch.ts: hub_batch. Runs shell commands in order in one cwd, stores each output, and answers the queries over them,
+//! always within the reply limit once the commands have run.
+use super::exec::{check_shell, resolve_cwd, timeout_of};
+use super::{fail, ok, ToolCtx, ToolResult, REPLY_LIMIT};
+use crate::output_store::{FindOpts, OutputKind, Put};
+use crate::script_run::{run, Language, ScriptOpts};
+use crate::usage::report_usage;
+use serde::Serialize;
+use serde_json::Value;
+
+const MAX_COMMANDS: usize = 20;
+const MAX_QUERIES: usize = 5;
+const HITS_PER_QUERY: usize = 5;
+const LABEL_CHARS: usize = 40;
+const QUERY_CHARS: usize = 60;
+
+#[derive(Debug, Clone, Serialize)]
+struct Hit {
+    label: String,
+    text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct Row {
+    label: String,
+    exit_code: i32,
+    bytes: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct Answer {
+    query: String,
+    hits: Vec<Hit>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct Reply {
+    commands: Vec<Row>,
+    results: Vec<Answer>,
+}
+
+fn clip(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+/// JS `.length`: UTF-16 units.
+fn len16(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// Cuts the text to `n` UTF-16 units, never leaving half a surrogate pair at the end.
+fn cut(s: &str, n: usize) -> String {
+    let mut units: Vec<u16> = s.encode_utf16().take(n).collect();
+    if units.last().is_some_and(|u| (0xD800..0xDC00).contains(u)) {
+        units.pop();
+    }
+    String::from_utf16_lossy(&units)
+}
+
+fn size(r: &Reply) -> usize {
+    serde_json::to_string(r).map_or(usize::MAX, |s| s.len())
+}
+
+/// Index of the longest item (the first one among equals), None for an empty list.
+fn longest(lens: impl Iterator<Item = usize>) -> Option<usize> {
+    lens.enumerate().fold(None, |m: Option<(usize, usize)>, (i, l)| match m {
+        Some((_, ml)) if l <= ml => m,
+        _ => Some((i, l)),
+    }).map(|(i, _)| i)
+}
+
+/// Makes the reply fit without ever failing after commands ran: trim the longest hit text, drop hits, then shrink labels and queries
+/// (longest first), then drop ids, and as a last resort drop the query results.
+fn fit(reply: &mut Reply, limit: usize) {
+    while size(reply) > limit {
+        let hits: Vec<(usize, usize)> = reply.results.iter().enumerate().flat_map(|(ri, r)| (0..r.hits.len()).map(move |hi| (ri, hi))).collect();
+        if let Some(i) = longest(hits.iter().map(|(ri, hi)| len16(&reply.results[*ri].hits[*hi].text))) {
+            let (ri, hi) = hits[i];
+            let hit = &mut reply.results[ri].hits[hi];
+            if len16(&hit.text) > 0 {
+                hit.text = cut(&hit.text, (len16(&hit.text) as f64 * 0.8).floor() as usize);
+                continue;
+            }
+        }
+        if let Some(last) = reply.results.iter_mut().rev().find(|r| !r.hits.is_empty()) {
+            last.hits.pop();
+            continue;
+        }
+        let row = longest(reply.commands.iter().map(|c| len16(&c.label)));
+        let qs = longest(reply.results.iter().map(|r| len16(&r.query)));
+        let widest_is_command = match (row, qs) {
+            (Some(r), Some(q)) => len16(&reply.results[q].query) <= len16(&reply.commands[r].label),
+            (Some(_), None) => true,
+            _ => false,
+        };
+        if widest_is_command {
+            if let Some(r) = row.filter(|r| len16(&reply.commands[*r].label) > 0) {
+                let c = &mut reply.commands[r];
+                c.label = cut(&c.label, len16(&c.label) / 2);
+                continue;
+            }
+        } else if let Some(q) = qs.filter(|q| len16(&reply.results[*q].query) > 0) {
+            let r = &mut reply.results[q];
+            r.query = cut(&r.query, len16(&r.query) / 2);
+            continue;
+        }
+        if let Some(c) = reply.commands.iter_mut().find(|c| c.id.is_some()) {
+            c.id = None;
+            continue;
+        }
+        if !reply.results.is_empty() {
+            reply.results.clear();
+            continue;
+        }
+        return;
+    }
+}
+
+pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
+    let commands = match args.get("commands").and_then(Value::as_array) {
+        Some(c) if !c.is_empty() => c,
+        _ => return fail("thiếu commands"),
+    };
+    if commands.len() > MAX_COMMANDS {
+        return fail(format!("tối đa {MAX_COMMANDS} lệnh mỗi lần"));
+    }
+    let mut parsed: Vec<(&str, &str)> = vec![];
+    for (i, c) in commands.iter().enumerate() {
+        let label = c.get("label").and_then(Value::as_str).filter(|l| !l.is_empty());
+        let command = c.get("command").and_then(Value::as_str).filter(|l| !l.trim().is_empty());
+        match (label, command) {
+            (Some(l), Some(c)) => parsed.push((l, c)),
+            _ => return fail(format!("lệnh thứ {} thiếu label hoặc command", i + 1)),
+        }
+    }
+    let mut queries: Vec<String> = vec![];
+    if let Some(q) = args.get("queries") {
+        let Some(list) = q.as_array().filter(|l| l.iter().all(Value::is_string)) else { return fail("queries phải là mảng chuỗi") };
+        queries = list.iter().filter_map(Value::as_str).filter(|q| !q.trim().is_empty()).take(MAX_QUERIES).map(String::from).collect();
+    }
+
+    let dir = match resolve_cwd(args.get("cwd"), ctx) {
+        Ok(d) => d,
+        Err(e) => return fail(e),
+    };
+    for (label, command) in &parsed {
+        if let Some(refusal) = check_shell(command, ctx) {
+            return fail(format!("lệnh \"{}\" bị dừng, chưa chạy lệnh nào. {refusal}", clip(label, LABEL_CHARS)));
+        }
+    }
+    let Some(s) = (ctx.store)() else { return fail("không mở được kho output cục bộ") };
+
+    let limit = ctx.reply_limit.unwrap_or(REPLY_LIMIT).min(REPLY_LIMIT);
+    let timeout = timeout_of(args.get("timeout_ms"));
+    let mut reply = Reply { commands: vec![], results: vec![] };
+    let mut ids: Vec<String> = vec![];
+    let mut source = 0usize;
+    for (label, command) in &parsed {
+        let r = match run(ScriptOpts::new(Language::Shell, *command, dir.clone(), timeout, ctx.project_dir.clone())) {
+            Ok(r) => r,
+            Err(e) => return fail(e.to_string()),
+        };
+        let bytes = r.stdout.len();
+        source += bytes;
+        let put = s.put(&Put::new(&ctx.session, label, &r.stdout).kind(OutputKind::Batch)).ok();
+        let mut row = Row { label: clip(label, LABEL_CHARS), exit_code: r.exit.unwrap_or(-1), bytes, id: None };
+        if let Some(p) = put {
+            ids.push(p.id.clone());
+            row.id = Some(p.id);
+        }
+        reply.commands.push(row);
+    }
+    let empty = |q: &String| Answer { query: clip(q, QUERY_CHARS), hits: vec![] };
+    if !queries.is_empty() && !ids.is_empty() {
+        let base = size(&Reply { commands: reply.commands.clone(), results: queries.iter().map(empty).collect() });
+        let room = (limit.saturating_sub(base) / queries.len()).saturating_sub(48);
+        for q in &queries {
+            let opts = FindOpts { ids: Some(ids.clone()), max_bytes: Some(room.max(64)), limit: Some(HITS_PER_QUERY), ..Default::default() };
+            let hits = s.search(q, &opts).map(|f| f.hits.into_iter().map(|h| Hit { label: clip(&h.label, LABEL_CHARS), text: h.text }).collect()).unwrap_or_default(); // no answer for this query
+            reply.results.push(Answer { query: clip(q, QUERY_CHARS), hits });
+        }
+    } else {
+        reply.results = queries.iter().map(empty).collect();
+    }
+    fit(&mut reply, limit);
+    let text = serde_json::to_string(&reply).unwrap_or_default();
+    report_usage("hub_batch", text.len() as u64, source as u64);
+    let _ = s.record_usage(&ctx.session, "hub_batch", text.len() as i64, source as i64); // best effort
+    ok(text)
+}
