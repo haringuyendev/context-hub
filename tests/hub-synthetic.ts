@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import type { Graph } from "../engine/graph/types";
 import type { IndexJson } from "../engine/types";
-import { admin, CTXHUB_BIN, freePort, spawnHub, tokenOf } from "./plugin-hook-harness";
+import { admin, freePort, onTeardown, spawnHub, tokenOf } from "./plugin-hook-harness";
 
 /** `version` of this repo's package.json, as the index of the hub the helper used to import (only its major number is compared). */
 const SERVER_VERSION: string = JSON.parse(readFileSync(resolve(import.meta.dir, "..", "package.json"), "utf8")).version;
@@ -23,10 +23,11 @@ export type HubOptions = {
 export type HubCall = (name: string, args?: object) => Promise<{ data: any; isError: boolean; text: string }>;
 
 const dirs: string[] = [];
-const servers: { kill: () => void }[] = [];
-process.on("exit", () => {
-  for (const s of servers) s.kill();
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+const dbs: Database[] = [];
+// the harness kills the hubs after each test file; this closes their files and removes the temporary folders
+onTeardown(() => {
+  for (const db of dbs.splice(0)) try { db.close(); } catch { /* already closed */ }
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
 /** Runs in a `bun` process, so `syntheticHub` can stay synchronous: waits for the hub, then posts every request of the plan file. */
@@ -91,7 +92,7 @@ export function syntheticGraph(callers: number, flows: number): Graph {
 
 const code = (i: number) => `M${String(Math.floor(i / 100) + 1).padStart(2, "0")}F${String(i + 1).padStart(5, "0")}`;
 
-export function syntheticHub(opts: HubOptions = {}): { db: Database; app: { fetch: (req: Request) => Promise<Response> }; token: string; dataDir: string; user: AuthUser; call: HubCall } {
+export function syntheticHub(opts: HubOptions = {}): { db: Database; app: { fetch: (req: Request) => Promise<Response> }; token: string; dataDir: string; user: AuthUser; call: HubCall; stop: () => void } {
   const { features = 3, endpointsPerFeature = 2, repos = 1, branchesPerRepo = 1, index: extra = {} } = opts;
   const dataDir = tempDir("ctxhub-hub-syn-");
   admin(dataDir, "project", "add", "syn", "Synthetic", "--default-branch", "main");
@@ -99,7 +100,6 @@ export function syntheticHub(opts: HubOptions = {}): { db: Database; app: { fetc
   const port = freePort();
   const url = `http://127.0.0.1:${port}`;
   const server = spawnHub(dataDir, port);
-  servers.push(server);
 
   // what the hub is filled with: code indexes (`POST /api/submit`) and session records (`POST /api/session/records`)
   const plan: ({ index: string } | { records: object })[] = [];
@@ -146,6 +146,7 @@ export function syntheticHub(opts: HubOptions = {}): { db: Database; app: { fetc
   // the hub's own file: tests that need a state the API cannot make change it directly
   const db = new Database(join(dataDir, "hub.sqlite"));
   db.run("PRAGMA busy_timeout = 5000");
+  dbs.push(db);
   const user = db.query("SELECT id, name, role FROM users WHERE name = ?").get("dev1") as AuthUser;
 
   /** The `app.fetch` of the old in-process hub: the same request, sent to the server process. */
@@ -171,5 +172,10 @@ export function syntheticHub(opts: HubOptions = {}): { db: Database; app: { fetc
     }
     return { data, isError: !!body.result.isError, text };
   };
-  return { db, app, token, dataDir, user, call };
+  /** Kills this hub and closes its file; the folders go when the test file ends. */
+  const stop = () => {
+    server.kill("SIGKILL");
+    try { db.close(); } catch { /* already closed */ }
+  };
+  return { db, app, token, dataDir, user, call, stop };
 }

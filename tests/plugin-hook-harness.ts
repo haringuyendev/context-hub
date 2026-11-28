@@ -31,12 +31,29 @@ export const tokenOf = (output: string): string => /^token: (\S+)$/m.exec(output
 /** The command line of a binary subcommand a test starts itself: `bridge`, `stop`, or `index` (e.g. `enroll --project p --repo r`). */
 export const hubCommand = (sub: "bridge" | "stop" | "index", ...args: string[]): string[] => [CTXHUB_BIN, sub, ...args];
 
-/** `ctxhub serve` on 127.0.0.1:`port` over `dataDir`. */
+const hubs = new Set<ReturnType<typeof Bun.spawn>>();
+const cleanups = new Set<() => void>();
+/** Registers a function `killHubs` calls after it has killed the hubs (a helper closes its files and removes its folders there). */
+export const onTeardown = (fn: () => void): void => { cleanups.add(fn); };
+/** Kills every hub `spawnHub` started and has not yet been stopped (tests/teardown.ts runs it after each test file; it also runs when the process exits). */
+export function killHubs(): void {
+  for (const hub of hubs) hub.kill("SIGKILL");
+  hubs.clear();
+  for (const fn of cleanups) fn();
+}
+process.on("exit", killHubs);
+process.on("SIGINT", () => { killHubs(); process.exit(130); });
+process.on("SIGTERM", () => { killHubs(); process.exit(143); });
+
+/** `ctxhub serve` on 127.0.0.1:`port` over `dataDir`. Every hub started here is killed by `killHubs` even when its test never stops it. */
 export function spawnHub(dataDir: string, port: number) {
-  return Bun.spawn([CTXHUB_BIN, "serve"], {
+  const hub = Bun.spawn([CTXHUB_BIN, "serve"], {
     env: { ...process.env, CTXHUB_DATA: dataDir, PORT: String(port), HOST: "127.0.0.1" } as Record<string, string>,
     stdin: "ignore", stdout: "ignore", stderr: "ignore",
   });
+  hubs.add(hub);
+  hub.exited.then(() => hubs.delete(hub));
+  return hub;
 }
 
 export type HookRun = { stdout: string; code: number; ms: number };
@@ -149,7 +166,8 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
     url, token, configDir, workdir, call, tmp, makeRepo, initRepo, commit, noteInput, postNote, state, runHook, writeConfig,
     sessionStart, prompt,
     stop() {
-      server.kill();
+      server.kill("SIGKILL");
+      hubs.delete(server);
       for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
     },
   };

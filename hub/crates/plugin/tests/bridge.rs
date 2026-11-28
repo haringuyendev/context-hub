@@ -162,12 +162,24 @@ fn listeners(port: u16) -> Vec<u32> {
     String::from_utf8_lossy(&Command::new("lsof").args(["-t", &spec, "-sTCP:LISTEN"]).output().unwrap().stdout).lines().filter_map(|l| l.trim().parse().ok()).collect()
 }
 
+/// Kills whatever listens on `port` when the test ends, also when an assertion fails: the server the bridge started must not outlive the test.
+struct KillListeners(u16);
+
+impl Drop for KillListeners {
+    fn drop(&mut self) {
+        for pid in listeners(self.0) {
+            let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+        }
+    }
+}
+
 #[test]
 fn starts_server_when_down() {
     let (_c, cfg) = dir("ctxhub-bridge-cfg-");
     let (_d, data) = dir("ctxhub-bridge-data-");
     let (_w, work) = dir("ctxhub-bridge-work-");
     let port = free_port();
+    let _kill_server = KillListeners(port);
     ctxhub_server::local::init(&ctxhub_server::local::InitOptions { data_dir: &data, config_dir: &cfg, owner: "hai", port: Some(port), install_dir: binary().parent().unwrap() }).unwrap();
     assert!(listeners(port).is_empty());
     let mut b = BridgeProc::start(binary(), &cfg, &work);
@@ -193,8 +205,8 @@ fn starts_server_when_down() {
 }
 
 #[test]
-#[ignore = "records the idle RSS of the bridge (no CI threshold); run in Task 33"]
-fn idle_rss_under_10mb() {
+#[ignore = "records the idle RSS of the bridge (no threshold); run with --ignored --nocapture to read the number"]
+fn records_idle_rss() {
     let (hub, _seen) = fake_hub();
     let (_c, cfg) = dir("ctxhub-bridge-cfg-");
     let (_w, work) = dir("ctxhub-bridge-work-");

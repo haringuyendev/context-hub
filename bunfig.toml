@@ -1,0 +1,3 @@
+[test]
+# stops every hub a test started (killHubs) after each test file, also when the file never stopped them
+preload = ["./tests/teardown.ts"]
