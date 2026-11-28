@@ -95,7 +95,7 @@ struct Parsed {
     language: &'static str,
     /// sha256, first 16 hex chars, of the file's bytes.
     hash: String,
-    /// Source text of C# and TS/JS files; empty for the other languages.
+    /// Source text of every file that parsed (empty for one that was skipped).
     text: String,
     /// Set when the file could not be read (it is then parsed as empty).
     unreadable: bool,
@@ -125,7 +125,9 @@ fn parse_file(root: &Path, cache: &ParseCache, path: &str, kind: Kind) -> Parsed
         }
         Kind::Other(lang) => {
             let facts = Facts::Other(cache.generic(lang, path, &bytes));
-            Parsed { path: path.into(), language: lang.id, hash, text: String::new(), unreadable, facts }
+            // the framework passes scan the text of every parsed file, whatever its language
+            let text = if matches!(facts, Facts::Other(Ok(_))) { source() } else { String::new() };
+            Parsed { path: path.into(), language: lang.id, hash, text, unreadable, facts }
         }
     }
 }
@@ -219,7 +221,10 @@ pub fn build_with_cache(opts: &BuildOptions, cache: &ParseCache) -> Result<(Inde
                     files.ts.push(f);
                     files.sources.insert(p.path, p.text);
                 }
-                Facts::Other(Ok(facts)) => files.generic.push((p.path, facts)),
+                Facts::Other(Ok(facts)) => {
+                    files.sources.insert(p.path.clone(), p.text);
+                    files.generic.push((p.path, facts));
+                }
                 Facts::Other(Err(reason)) => c.warnings.push(Warning { file: p.path, reason: skip_reason(&reason).into() }),
             }
         }
