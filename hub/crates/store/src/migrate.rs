@@ -63,6 +63,9 @@ pub struct MigrateReport {
     pub discovery_nodes: usize,
     /// Submissions passed to [Reingest].
     pub reingested: usize,
+    /// Note, document and knowledge chunks of the Bun hub whose submission no longer exists (a deleted submission leaves its chunks
+    /// behind in Bun). They are not copied: nothing could find or open them, since a hit needs its submission.
+    pub orphans_dropped: usize,
     /// Directory "<data>/backup-<timestamp>" holding the copy of hub.sqlite.
     pub backup: PathBuf,
 }
@@ -85,15 +88,15 @@ pub fn migrate_from_bun(data_dir: &Path, reingest: &dyn Reingest) -> Result<Migr
     drop(probe);
 
     let store = Store::open(&db_path)?;
-    let (discovery_nodes, discovery_rsks) = store.write(|c| {
+    let (discovery_nodes, discovery_rsks, orphans_dropped) = store.write(|c| {
         let tx = c.transaction()?;
-        let converted = convert_discovery(&tx)?;
-        convert_chunks(&tx)?;
+        let (nodes, rsks) = convert_discovery(&tx)?;
+        let orphans = convert_chunks(&tx)?;
         for t in DERIVED_TABLES {
             tx.execute_batch(&format!("DROP TABLE IF EXISTS {t}"))?;
         }
         tx.commit()?;
-        Ok(converted)
+        Ok((nodes, rsks, orphans))
     })?;
 
     let mut reingested = 0;
@@ -103,7 +106,7 @@ pub fn migrate_from_bun(data_dir: &Path, reingest: &dyn Reingest) -> Result<Migr
     }
     // Last, so a failed re-ingest leaves the file at its old version and the migration can be run again.
     store.write(|c| Ok(c.pragma_update(None, "user_version", SCHEMA_VERSION)?))?;
-    Ok(MigrateReport { kept_tables, discovery_nodes, reingested, backup })
+    Ok(MigrateReport { kept_tables, discovery_nodes, reingested, orphans_dropped, backup })
 }
 
 /// Best effort: the operator stops the Bun server first (runbook). A server that is mid-write holds the write lock, and
@@ -217,21 +220,38 @@ fn convert_discovery(tx: &Transaction) -> Result<(usize, HashSet<String>)> {
     Ok((total, converted))
 }
 
-/// Copies the chunks no re-ingest brings back (knowledge, note, submitted documents) into chunk/chunk_fts.
-/// rsk comes from the chunk's submission ("<project>|<repo>|<branch>"); without one it is "<project>||".
-fn convert_chunks(tx: &Transaction) -> Result<()> {
+/// Copies the chunks no re-ingest brings back (knowledge, note, submitted documents) into chunk/chunk_fts, each keeping the submission that
+/// brought it (the migration keeps submission ids), because search, recall and `hub_get` join on it and `delete_submission` clears by it.
+/// rsk comes from the chunk's submission ("<project>|<repo>|<branch>"). A knowledge chunk is made as the write path makes it
+/// (`knowledge.rs`): rsk "<project>|<scope>|" with an empty branch, file = the item's key, and only for the newest version of an item, so
+/// a later supersede or retire replaces it and no item has two chunks. Chunks whose submission is gone are dropped; returns their number.
+fn convert_chunks(tx: &Transaction) -> Result<usize> {
     if !table_exists(tx, "chunks")? {
-        return Ok(());
+        return Ok(0);
     }
+    let orphans: usize = tx.query_row(
+        "SELECT count(*) FROM chunks c WHERE c.origin NOT IN ('summary', 'repo-doc') AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.id = c.submission_id)",
+        [],
+        |r| r.get(0),
+    )?;
     tx.execute(
-        "INSERT INTO chunk(rsk, file, heading, text, features, line, origin)
-         SELECT c.project_id || '|' || coalesce(s.repo, '') || '|' || coalesce(s.branch, ''), c.file, c.heading, c.text, c.features_json, c.line, c.origin
-         FROM chunks c LEFT JOIN submissions s ON s.id = c.submission_id
-         WHERE c.origin NOT IN ('summary', 'repo-doc') ORDER BY c.id",
+        "INSERT INTO chunk(rsk, file, heading, text, features, line, origin, submission_id)
+         SELECT c.project_id || '|' || s.repo || '|' || s.branch, c.file, c.heading, c.text, c.features_json, c.line, c.origin, c.submission_id
+         FROM chunks c JOIN submissions s ON s.id = c.submission_id
+         WHERE c.origin NOT IN ('summary', 'repo-doc', 'knowledge') ORDER BY c.id",
         [],
     )?;
-    tx.execute("INSERT INTO chunk_fts(rowid, text, heading) SELECT id, text, heading FROM chunk WHERE origin NOT IN ('summary', 'repo-doc')", [])?;
-    Ok(())
+    tx.execute(
+        "INSERT INTO chunk(rsk, file, heading, text, features, line, origin, submission_id)
+         SELECT k.project_id || '|' || k.repo || '|', k.key, c.heading, c.text, c.features_json, c.line, c.origin, c.submission_id
+         FROM chunks c JOIN knowledge k ON k.submission_id = c.submission_id
+         WHERE c.origin = 'knowledge'
+           AND k.version = (SELECT max(m.version) FROM knowledge m WHERE m.project_id = k.project_id AND m.repo = k.repo AND m.key = k.key)
+         ORDER BY c.id",
+        [],
+    )?;
+    tx.execute("INSERT INTO chunk_fts(rowid, text, heading) SELECT id, text, heading FROM chunk", [])?;
+    Ok(orphans)
 }
 
 /// The submission each repo_state points at, with its payload folder relative to the data dir.

@@ -127,7 +127,7 @@ fn an_unreachable_hub_is_an_error_with_a_fix() {
     assert!(re(r"LỖI hub tới được.*ctxhub serve").is_match(&t), "{t}");
     let f = fix_with("http://127.0.0.1:1", "remote", true, "s");
     let remote = f.text("hub_doctor", json!({}));
-    assert!(remote.contains("curl http://127.0.0.1:1/health"), "{remote}");
+    assert!(remote.contains("gọi hub_fetch với url http://127.0.0.1:1/health"), "{remote}");
     assert!(remote.contains(&format!("sửa server_url trong {}", f.cfg.join("config.json").display())), "{remote}");
 }
 

@@ -23,8 +23,8 @@ fn clear_rsk(c: &Connection, rsk: &str) -> Result<()> {
     c.execute("DELETE FROM node WHERE rsk = ?1", [rsk])?;
     c.execute("DELETE FROM community WHERE rsk = ?1", [rsk])?;
     c.execute("DELETE FROM summary WHERE rsk = ?1", [rsk])?;
-    // Chunks that a submission brought (documents, notes, summaries) go with their submission, see delete_submission;
-    // only those the migration copied without a submission go with the repo-branch.
+    // Chunks that a submission brought (documents, notes, summaries, migrated ones too) go with their submission, see
+    // delete_submission; only chunks with no submission go with the repo-branch.
     c.execute("DELETE FROM chunk_fts WHERE rowid IN (SELECT id FROM chunk WHERE rsk = ?1 AND submission_id IS NULL)", [rsk])?;
     c.execute("DELETE FROM chunk WHERE rsk = ?1 AND submission_id IS NULL", [rsk])?;
     Ok(())

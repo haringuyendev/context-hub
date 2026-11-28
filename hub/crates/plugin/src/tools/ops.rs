@@ -110,7 +110,7 @@ pub fn doctor_tool_in(ctx: &ToolCtx, home: &Path) -> ToolResult {
         Some(c) if reachable(&c.server_url) => lines.push("ĐẠT hub tới được".to_string()),
         Some(c) if c.mode == Mode::Local => lines.push(format!("LỖI hub tới được: {} không trả lời: mở phiên Claude Code mới (plugin tự bật server local) hoặc chạy {install}/ctxhub serve", c.server_url)),
         Some(c) => lines.push(format!(
-            "LỖI hub tới được: {url} không trả lời: kiểm tra: curl {url}/health; nếu sai thì sửa server_url trong {file}",
+            "LỖI hub tới được: {url} không trả lời: kiểm tra: gọi hub_fetch với url {url}/health; nếu sai thì sửa server_url trong {file}",
             url = c.server_url,
             file = dir.join("config.json").display()
         )),

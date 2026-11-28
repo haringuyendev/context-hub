@@ -162,13 +162,18 @@ fn listeners(port: u16) -> Vec<u32> {
     String::from_utf8_lossy(&Command::new("lsof").args(["-t", &spec, "-sTCP:LISTEN"]).output().unwrap().stdout).lines().filter_map(|l| l.trim().parse().ok()).collect()
 }
 
-/// Kills whatever listens on `port` when the test ends, also when an assertion fails: the server the bridge started must not outlive the test.
-struct KillListeners(u16);
+/// Kills the `<binary> serve` process that listens on `port` when the test ends, also when an assertion fails: the server the bridge started
+/// must not outlive the test. A listener with any other command line is not ours and is left alone.
+struct KillOurServer(u16);
 
-impl Drop for KillListeners {
+impl Drop for KillOurServer {
     fn drop(&mut self) {
+        let ours = format!("{} serve", binary().display());
         for pid in listeners(self.0) {
-            let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+            let command = String::from_utf8_lossy(&Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output().unwrap().stdout).trim().to_string();
+            if command == ours {
+                let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+            }
         }
     }
 }
@@ -179,9 +184,9 @@ fn starts_server_when_down() {
     let (_d, data) = dir("ctxhub-bridge-data-");
     let (_w, work) = dir("ctxhub-bridge-work-");
     let port = free_port();
-    let _kill_server = KillListeners(port);
     ctxhub_server::local::init(&ctxhub_server::local::InitOptions { data_dir: &data, config_dir: &cfg, owner: "hai", port: Some(port), install_dir: binary().parent().unwrap() }).unwrap();
     assert!(listeners(port).is_empty());
+    let _kill_server = KillOurServer(port); // after the assert: from here on a listener on the port is the one the bridge started
     let mut b = BridgeProc::start(binary(), &cfg, &work);
     let all = names(&b.ask(&list_msg(1)));
     assert_eq!(all.len(), 24, "{all:?}");

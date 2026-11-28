@@ -1,0 +1,74 @@
+{
+  "command": "cd /Users/nguyenhoanghai1502/Workspace/context_hub/.claude/worktrees/context-hub-rust-port && CTXHUB_RAW=1 bun bench/compare.ts perf --side bun --repo . --repo /Users/nguyenhoanghai1502/MedViet/Backend/his-server --hub /private/tmp/claude-503/-Users-nguyenhoanghai1502-Workspace-context-hub/d42236a5-27fe-48e5-aa9d-6e03af682e51/scratchpad/t33/hub-copy --out /private/tmp/claude-503/-Users-nguyenhoanghai1502-Workspace-context-hub/d42236a5-27fe-48e5-aa9d-6e03af682e51/scratchpad/t33/perf-bun.json",
+  "measured_at": "2026-11-29 (load average 5 to 8)",
+  "hub_copy": "sqlite3 -readonly .backup of ~/.ctxhub/data/hub.sqlite + cp -R submissions (524 MB db, 70 repo_state rows)",
+  "side": "bun",
+  "migrate_ms": null,
+  "server_idle_rss_mb": 151.3,
+  "bridge_idle_rss_mb": 35.9,
+  "hooks": {
+    "session start": {
+      "p95_ms": 468,
+      "median_ms": 266,
+      "runs": 30,
+      "context": true
+    },
+    "prompt": {
+      "p95_ms": 249,
+      "median_ms": 196,
+      "runs": 30,
+      "context": false
+    },
+    "Read": {
+      "p95_ms": 539,
+      "median_ms": 378,
+      "runs": 30,
+      "context": true
+    },
+    "Edit": {
+      "p95_ms": 569,
+      "median_ms": 414,
+      "runs": 30,
+      "context": true
+    },
+    "Bash": {
+      "p95_ms": 103,
+      "median_ms": 86,
+      "runs": 30,
+      "context": false
+    },
+    "stop": {
+      "p95_ms": 117,
+      "median_ms": 97,
+      "runs": 30,
+      "context": false
+    }
+  },
+  "index_full": [
+    {
+      "repo": "/Users/nguyenhoanghai1502/Workspace/context_hub/.claude/worktrees/context-hub-rust-port",
+      "wall_ms": 3270,
+      "peak_rss_mb": 485
+    },
+    {
+      "repo": "/Users/nguyenhoanghai1502/MedViet/Backend/his-server",
+      "wall_ms": 21375,
+      "peak_rss_mb": 1005
+    }
+  ],
+  "hub_tool_p95_ms": {
+    "find": 1086.2,
+    "symbol": 21,
+    "impact": 46
+  },
+  "hub_tool_target": {
+    "project": "medviet",
+    "repo": "his-server",
+    "symbol": "CancelPresHIS",
+    "reply_bytes": {
+      "find": 3568,
+      "symbol": 1463,
+      "impact": 586
+    }
+  }
+}

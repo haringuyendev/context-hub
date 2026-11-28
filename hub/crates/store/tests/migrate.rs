@@ -202,42 +202,115 @@ fn converts_fs_rows_directly() {
 #[test]
 fn keeps_knowledge_and_note_chunks() {
     let (dir, c) = bun_hub();
+    // the Bun hub (bun:sqlite) does not enforce foreign keys, which is how chunks outlive their submission
+    c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
     add_submission(&c, 1, "code-index", "api", Some("submissions/1"));
     add_submission(&c, 2, "knowledge", "", None);
     add_submission(&c, 3, "work-note", "api", None);
     add_submission(&c, 4, "document", "api", None);
+    add_submission(&c, 5, "knowledge", "", None);
     c.execute_batch(
-        "INSERT INTO chunks(submission_id, project_id, file, heading, text, features_json, line, origin) VALUES
+        "INSERT INTO knowledge(submission_id, project_id, repo, key, version, kind, title, body, status, refs_json) VALUES
+           (2, 1, '', 'k1', 1, 'decision', 'Quy tac', 'dung SQL Server cu', 'superseded', '[]'),
+           (5, 1, '', 'k1', 2, 'decision', 'Quy tac', 'dung SQL Server', 'active', '[]');
+         INSERT INTO chunks(submission_id, project_id, file, heading, text, features_json, line, origin) VALUES
            (1, 1, 'README.md', 'Intro', 'from the index', '[]', 1, 'repo-doc'),
            (1, 1, 'summary', '', 'index summary', '[]', NULL, 'summary'),
-           (2, 1, 'k1', 'Quy tac', 'dung SQL Server', '[\"F1\"]', 1, 'knowledge'),
+           (2, 1, 'k1', 'Quy tac', 'dung SQL Server cu', '[\"F1\"]', 1, 'knowledge'),
+           (5, 1, 'k1', 'Quy tac', 'dung SQL Server', '[\"F1\"]', 1, 'knowledge'),
            (3, 1, 'note.md', '', 'lam do dang', '[]', 1, 'note'),
-           (4, 1, 'spec.docx', 'Dac ta', 'tai lieu dac ta', '[]', 7, 'document');",
+           (4, 1, 'spec.docx', 'Dac ta', 'tai lieu dac ta', '[]', 7, 'document'),
+           (99, 1, 'note.md', '', 'note cua submission da xoa', '[]', 1, 'note'),
+           (NULL, 1, 'spec.docx', '', 'doan khong co submission', '[]', 1, 'document');",
     )
     .unwrap();
     drop(c);
 
-    migrate_from_bun(dir.path(), &FakeReingest::default()).unwrap();
+    let report = migrate_from_bun(dir.path(), &FakeReingest::default()).unwrap();
+    // chunks whose submission is gone are dropped and counted
+    assert_eq!(report.orphans_dropped, 2);
 
     let c = reopen(dir.path());
-    let mut q = c.prepare("SELECT rsk, file, heading, text, features, line, origin FROM chunk ORDER BY id").unwrap();
+    let mut q = c.prepare("SELECT rsk, file, heading, text, features, line, origin, submission_id FROM chunk ORDER BY id").unwrap();
     let rows: Vec<String> = q
-        .query_map([], |r| Ok((0..7).map(|i| format!("{:?}", r.get::<_, Value>(i).unwrap())).collect::<Vec<_>>().join("|")))
+        .query_map([], |r| Ok((0..8).map(|i| format!("{:?}", r.get::<_, Value>(i).unwrap())).collect::<Vec<_>>().join("|")))
         .unwrap()
         .map(|r| r.unwrap())
         .collect();
     assert_eq!(
         rows,
         [
-            "Text(\"1||main\")|Text(\"k1\")|Text(\"Quy tac\")|Text(\"dung SQL Server\")|Text(\"[\\\"F1\\\"]\")|Integer(1)|Text(\"knowledge\")",
-            "Text(\"1|api|main\")|Text(\"note.md\")|Text(\"\")|Text(\"lam do dang\")|Text(\"[]\")|Integer(1)|Text(\"note\")",
-            "Text(\"1|api|main\")|Text(\"spec.docx\")|Text(\"Dac ta\")|Text(\"tai lieu dac ta\")|Text(\"[]\")|Integer(7)|Text(\"document\")",
+            "Text(\"1|api|main\")|Text(\"note.md\")|Text(\"\")|Text(\"lam do dang\")|Text(\"[]\")|Integer(1)|Text(\"note\")|Integer(3)",
+            "Text(\"1|api|main\")|Text(\"spec.docx\")|Text(\"Dac ta\")|Text(\"tai lieu dac ta\")|Text(\"[]\")|Integer(7)|Text(\"document\")|Integer(4)",
+            // the chunk of the newest version, keyed as the write path keys it: "<project>|<scope>|" and the item's key
+            "Text(\"1||\")|Text(\"k1\")|Text(\"Quy tac\")|Text(\"dung SQL Server\")|Text(\"[\\\"F1\\\"]\")|Integer(1)|Text(\"knowledge\")|Integer(5)",
         ]
     );
-    // Migrated knowledge and note chunks belong to no submission of the new hub.
-    assert_eq!(count(&c, "SELECT count(*) FROM chunk WHERE origin IN ('knowledge', 'note') AND submission_id IS NULL"), 2);
+    // every migrated chunk keeps the submission that brought it
+    assert_eq!(count(&c, "SELECT count(*) FROM chunk WHERE submission_id IS NULL"), 0);
     assert_eq!(count(&c, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'sql'"), 1);
     assert_eq!(count(&c, "SELECT count(*) FROM chunk c JOIN chunk_fts f ON f.rowid = c.id"), 3);
+    // no item has two chunks, and the gap query of the write path finds nothing to add
+    assert_eq!(count(&c, "SELECT count(*) FROM chunk WHERE origin = 'knowledge' AND file = 'k1'"), 1);
+}
+
+#[test]
+fn migrated_note_knowledge_and_document_are_found_opened_and_survive_deleting_the_index() {
+    use ctxhub_store::knowledge::KNOWLEDGE_GAP_SQL;
+    use ctxhub_store::queries::common::Answer;
+    use ctxhub_store::queries::memory::{recall, RecallQuery};
+    use ctxhub_store::queries::search::{search, SearchKind, SearchOptions};
+    use ctxhub_store::queries::source::get_source;
+    use ctxhub_store::submissions::delete_submission;
+
+    let (dir, c) = bun_hub();
+    add_submission(&c, 1, "code-index", "api", Some("submissions/1"));
+    add_submission(&c, 2, "knowledge", "", None);
+    add_submission(&c, 3, "work-note", "api", None);
+    add_submission(&c, 4, "document", "api", None);
+    c.execute_batch(
+        "INSERT INTO repo_state(project_id, repo, branch, submission_id, \"commit\") VALUES (1, 'api', 'main', 1, 'c');
+         INSERT INTO knowledge(submission_id, project_id, repo, key, version, kind, title, body, status, refs_json) VALUES
+           (2, 1, '', 'quy-tac-sql', 1, 'decision', 'Quy tac co so du lieu', 'bat buoc dung SQL Server cho moi dich vu', 'active', '[]');
+         INSERT INTO work_notes(submission_id, session_id, auto, dirty, refs_json, sections_json) VALUES
+           (3, 's1', 0, 0, '[]', '{\"doing\":\"lam do dang phan thanh toan\",\"done\":\"-\",\"decisions\":\"-\",\"abandoned\":\"-\",\"pointers\":\"-\",\"next\":\"-\"}');
+         INSERT INTO chunks(submission_id, project_id, file, heading, text, features_json, line, origin) VALUES
+           (2, 1, 'quy-tac-sql', 'Quy tac co so du lieu', 'bat buoc dung SQL Server cho moi dich vu', '[]', 1, 'knowledge'),
+           (3, 1, 'note.md', '', 'lam do dang phan thanh toan', '[]', 1, 'note'),
+           (4, 1, 'spec.docx', 'Dac ta', 'tai lieu dac ta thanh toan chuyen khoan', '[]', 7, 'document');",
+    )
+    .unwrap();
+    drop(c);
+    migrate_from_bun(dir.path(), &FakeReingest::default()).unwrap();
+    let store = Store::open(&dir.path().join("hub.sqlite")).unwrap();
+
+    let found = |query: &str, kind: SearchKind| -> Vec<ctxhub_store::queries::search::SearchHit> {
+        store
+            .read(|c| match search(c, query, &SearchOptions { project: Some("his"), kinds: vec![kind], limit: None, branch: None })? {
+                Answer::Found(hits) => Ok(hits),
+                _ => Ok(Vec::new()),
+            })
+            .unwrap()
+    };
+    let check = |when: &str| {
+        for (query, kind) in [("do dang", SearchKind::Note), ("SQL Server", SearchKind::Knowledge), ("chuyen khoan", SearchKind::Doc)] {
+            let hits = found(query, kind);
+            assert!(!hits.is_empty(), "{when}: {query} finds nothing");
+            // hub_get: the hit's source opens
+            let text = store.read(|c| get_source(c, dir.path(), &hits[0].source)).unwrap();
+            assert!(matches!(text, Answer::Found(_)), "{when}: {query} does not open: {text:?}");
+        }
+        // recall by words (what the prompt hook does): the note and the knowledge item
+        let items = store.read(|c| recall(c, &RecallQuery { project: "his", repo: "api", prompt: "tiep tuc phan thanh toan lam do dang", exclude: &[] })).unwrap();
+        assert!(items.iter().any(|i| i.title.contains("note") || i.snippet.contains("do dang") || format!("{i:?}").contains("do dang")), "{when}: recall finds no note: {items:?}");
+    };
+    check("after the migration");
+    // the write path finds no gap: the migrated knowledge chunk is the item's chunk
+    assert_eq!(store.read(|c| Ok(c.prepare(KNOWLEDGE_GAP_SQL)?.query_map(rusqlite::params![None::<i64>, None::<String>, None::<String>], |_| Ok(()))?.count())).unwrap(), 0);
+
+    // deleting the index of the repo-branch clears its graph, not the notes and documents it was shown with
+    delete_submission(&store, dir.path(), 1).unwrap();
+    check("after deleting the index submission");
 }
 
 #[test]

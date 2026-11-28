@@ -169,6 +169,9 @@ fn run_migrate(data_dir: &Path) -> Done {
             println!("giữ nguyên các bảng: {}", report.kept_tables.join(", "));
         }
         println!("đã chuyển {} nút khám phá, nạp lại {} submission", report.discovery_nodes, report.reingested);
+        if report.orphans_dropped > 0 {
+            println!("bỏ {} đoạn ghi chú/tài liệu/tri thức mà submission của chúng đã bị xóa", report.orphans_dropped);
+        }
     }
     Ok(())
 }
