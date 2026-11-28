@@ -324,7 +324,7 @@ fn build_graph(files: &ParsedFiles, graph_files: Vec<GFile>) -> Graph {
 
     let (call_edges, unresolved) = resolve(files);
     let mut routes: Vec<GRoute> = Vec::new();
-    for framework in frameworks::all() {
+    for framework in frameworks::every() {
         if framework.detect(files) {
             routes.extend(framework.routes(files));
         }

@@ -12,11 +12,15 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 pub mod aspnet;
 pub mod di;
+pub mod django;
 pub mod express;
+pub mod fastapi;
+pub mod flask;
 pub mod hisserver;
 pub mod mediatr;
 pub mod nest;
 pub mod next;
+pub(crate) mod python;
 
 pub trait Framework {
     fn id(&self) -> &'static str;
@@ -32,6 +36,13 @@ pub trait Framework {
 /// The DI pass is not a route framework; use `di::Di`.
 pub fn all() -> Vec<Box<dyn Framework>> {
     vec![Box::new(hisserver::HisServer), Box::new(aspnet::Aspnet), Box::new(nest::Nest), Box::new(express::Express), Box::new(next::Next)]
+}
+
+/// Every route framework the indexer runs: the five of `all()`, then the Python ones (FastAPI, Flask, Django).
+pub fn every() -> Vec<Box<dyn Framework>> {
+    let mut frameworks = all();
+    frameworks.extend([Box::new(fastapi::FastApi) as Box<dyn Framework>, Box::new(flask::Flask), Box::new(django::Django)]);
+    frameworks
 }
 
 /// One `handles_route` edge per route, from its handler symbol to the route key `"<VERB> <path>"`.

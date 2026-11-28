@@ -251,7 +251,7 @@ pub fn graph_symbols(files: &ParsedFiles) -> Vec<GSymbol> {
     out
 }
 
-pub(crate) fn gsymbol(s: &ctxhub_core::format::Symbol, module: String) -> GSymbol {
+pub fn gsymbol(s: &ctxhub_core::format::Symbol, module: String) -> GSymbol {
     let qualified = s.container.as_ref().map_or_else(|| s.name.clone(), |c| format!("{c}.{}", s.name));
     GSymbol {
         id: s.id.clone(),
