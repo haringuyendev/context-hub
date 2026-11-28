@@ -3,3 +3,23 @@ name = "ctxhub-plugin"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+ctxhub-core.workspace = true
+fancy-regex.workspace = true
+getrandom = "0.3"
+regex.workspace = true
+serde.workspace = true
+# preserve_order keeps the key order of the hub's replies, so `source: {...}` lines print as the hub sent them (JSON.stringify keeps it).
+serde_json = { workspace = true, features = ["preserve_order"] }
+sha2 = "0.10"
+ureq = "3"
+
+[dev-dependencies]
+ctxhub-server.workspace = true
+ctxhub-store.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
+tempfile.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "macros"] }

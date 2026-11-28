@@ -150,49 +150,8 @@ pub fn more_call(session_id: i64) -> String {
     format!("hub({})", json!({ "mode": "recall", "q": session_id.to_string() }))
 }
 
-// --- the rule that picks the error line of a failed command's output (src/error-line.ts, a copy of the plugin's) ---
-
-/// The error line stored is cut here (bytes).
-const ERROR_LINE_BYTES: usize = 300;
-
-pub(crate) fn is_generic_line(line: &str) -> bool {
-    static GENERIC: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-        [
-            r"(?i)^exit code:?\s*-?[0-9]+\.?$",
-            r"(?i)^command (failed|exited|interrupted).*$",
-            r"(?i)^(error|errors|failed|failure|aborted|fatal)[.:!]?$",
-            r"(?i)^build (failed|succeeded)\.?$",
-            r"(?i)^npm (err!|warn|notice)",
-            r"^(at|in)\s+\S.*[(:]",
-            r"^at\s+\S+$",
-            r#"^\s*File ".*", line [0-9]+"#,
-            r"(?i)^\s*[0-9]+ (error|warning)\(s\)\.?$",
-            r"(?i)^([0-9]+ )?(error|warning)s?\.?$",
-        ]
-        .iter()
-        .map(|p| Regex::new(p).unwrap())
-        .collect()
-    });
-    let l = line.trim();
-    l.is_empty() || GENERIC.iter().any(|re| re.is_match(l))
-}
-
-fn cut_bytes(s: &str, max: usize) -> String {
-    let mut end = s.len().min(max);
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s[..end].to_string()
-}
-
-/// The last line of a failed command's output that reads like an error, else the last line that is not generic; never a stack
-/// frame; None when nothing specific is left.
-pub(crate) fn error_line_of(output: &str) -> Option<String> {
-    static ERRORISH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)error|lỗi|fail|exception|fatal|cannot|not found|denied|refused").unwrap());
-    let lines: Vec<&str> = output.split('\n').map(|l| l.trim_end_matches('\r').trim()).filter(|l| !is_generic_line(l)).collect();
-    let line = lines.iter().rev().find(|l| ERRORISH.is_match(l)).or(lines.last())?;
-    Some(cut_bytes(line, ERROR_LINE_BYTES))
-}
+// the rule that picks the error line of a failed command's output is shared with the plugin (ctxhub_core::error_line)
+pub use ctxhub_core::error_line::{error_line_of, is_generic_line};
 
 struct Row {
     kind: String,

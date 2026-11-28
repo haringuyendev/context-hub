@@ -160,7 +160,7 @@ pub struct ClientConfig {
 }
 
 /// Bare host names only: lower-case, trailing dot removed; entries with a scheme, port, path or non-string are dropped.
-fn normalize_fetch_allow(list: &[Value]) -> Vec<String> {
+pub fn normalize_fetch_allow(list: &[Value]) -> Vec<String> {
     let valid = |h: &str| {
         let b = h.as_bytes();
         let edge = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
