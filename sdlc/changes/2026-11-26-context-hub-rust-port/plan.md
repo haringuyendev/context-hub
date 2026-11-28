@@ -797,25 +797,25 @@ Expected: một commit cho task này
 - Consumes: Task 10, 16 (server thật trong test)
 - Produces: `index::cli::run(args: IndexArgs) -> Result<ExitCode>`; cờ đúng như R6
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/engine-enroll.test.ts`, `tests/engine-folder.test.ts`, `tests/plugin-tool.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Server trong test là `server::serve` trên cổng 0 ở thư mục tạm.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-index --test enroll --test folder --test cli_tool`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Theo `engine/cli.ts`, `run.ts`, `submit.ts`, `setup.ts`, `enroll.ts`. HTTP client blocking (`ureq` hoặc reqwest blocking).
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-index --test enroll --test folder --test cli_tool && cargo clippy -p ctxhub-index -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub plugin/bin/post-commit && git commit -m "feat(index): indexer CLI and post-commit hook"`
 Expected: một commit cho task này
