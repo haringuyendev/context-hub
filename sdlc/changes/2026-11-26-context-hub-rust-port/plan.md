@@ -958,25 +958,25 @@ Expected: một commit cho task này
 - Consumes: Task 23
 - Produces: `plugin::script_run::run(opts: ScriptOpts { language: Language, code: String, cwd: PathBuf, timeout_ms: u64, project_dir: PathBuf }) -> ScriptResult { stdout: String, exit: Option<i32>, timed_out: bool }`; `plugin::sdk_server::start(store: &output_store::Store, client: &HubClient) -> SdkHandle { url: String, token: String }` (loopback, token một lần, tắt khi drop)
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/plugin-sandbox-run.test.ts`, `tests/plugin-script-run.test.ts`, `tests/plugin-script-sdk.test.ts`, `tests/plugin-tool-exec.test.ts`, `tests/plugin-tool-batch.test.ts`, `tests/plugin-final-fixes.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Thêm `no_runtime_gives_clear_error` (PATH rỗng, ngôn ngữ `typescript` → lỗi chứa `"bun"`) và `timeout_kills_process_group` (script `sleep 30 & sleep 30`, timeout 500 ms → `timed_out`, không còn tiến trình con).
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test sandbox_run --test script_run --test script_sdk --test tool_exec --test tool_batch --test final_fixes`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 `typescript` → `bun --preload <prelude>`; `javascript` → bun, không có thì `node --import <prelude>`; prelude định nghĩa `globalThis.hub` gọi `fetch(CTXHUB_SDK_URL)` với `CTXHUB_SDK_TOKEN`.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test sandbox_run --test script_run --test script_sdk --test tool_exec --test tool_batch --test final_fixes && cargo clippy -p ctxhub-plugin -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(plugin): hub_exec, hub_batch and script SDK"`
 Expected: một commit cho task này
