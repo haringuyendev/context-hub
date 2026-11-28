@@ -86,7 +86,9 @@ fn start(cfg: &HubConfig, data_dir: &str, port: u16, bin: &Path) -> EnsureOutcom
     while Instant::now() < deadline {
         std::thread::sleep(POLL);
         if is_up(&cfg.server_url) {
-            return EnsureOutcome::Started { pid: child.id() };
+            let pid = child.id();
+            std::thread::spawn(move || drop(child.wait())); // reaped when it ends, so a long-lived caller (the bridge) leaves no zombie
+            return EnsureOutcome::Started { pid };
         }
         if let Ok(Some(status)) = child.try_wait() {
             return EnsureOutcome::Failed(format!("the server exited at start ({status})")); // e.g. the port is held by something else

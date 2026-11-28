@@ -3,6 +3,7 @@
 //! and starts no async runtime.
 pub mod adapters;
 pub mod bash_rules;
+pub mod bridge;
 pub mod clip_window;
 pub mod config;
 pub mod events;

@@ -70,6 +70,7 @@ fn main() -> anyhow::Result<std::process::ExitCode> {
         Command::Index { args } => ctxhub_index::cli::run(ctxhub_index::cli::IndexArgs { args }),
         Command::Hook { agent, index_job, session_end_job } => Ok(ctxhub_plugin::hook::cli(ctxhub_plugin::hook::HookArgs { agent, index_job, session_end_job })),
         Command::Stop { agent } => Ok(ctxhub_plugin::events::stop::cli(agent.as_deref())),
-        Command::Bridge | Command::Install => Ok(std::process::ExitCode::SUCCESS),
+        Command::Bridge => Ok(ctxhub_plugin::bridge::cli()),
+        Command::Install => Ok(std::process::ExitCode::SUCCESS),
     }
 }

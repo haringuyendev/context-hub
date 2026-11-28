@@ -1,8 +1,11 @@
 //! Port of tests/plugin-sandbox-tools.test.ts
 //! The TS cases go through the bridge process; here they call `local_tools::call` with the same inputs and read the same answers. What belongs to the
-//! bridge itself (the merged tools/list, initialize while the hub is down) is ported as its catalogue half and ignored for the rest (Task 26).
+//! bridge itself (the merged tools/list, initialize while the hub is down) is ported as its catalogue half and, for the rest, runs against the real bridge process.
 //! Also here: the golden check of the catalogue (names, descriptions, schemas, annotations) against tests/fixtures/local_tools.json, which
 //! bun generated from plugin/core/local-tools.ts.
+mod common;
+#[path = "common/bridge.rs"]
+mod bridge;
 #[path = "common/sdk.rs"]
 mod sdk;
 
@@ -75,6 +78,17 @@ fn annotations(name: &str) -> Option<Value> {
     TOOLS.iter().find(|t| t.name == name).unwrap().annotations.map(|a| serde_json::from_str(a).unwrap())
 }
 
+/// A remote-mode config dir pointing at a stub hub whose /mcp answers with `reply(body)`, and a work dir.
+fn stub_hub_config(reply: impl Fn(&Value) -> Value + Send + Sync + 'static) -> (sdk::FakeHttp, PathBuf, PathBuf) {
+    let hub = sdk::FakeHttp::start(move |req| Some(sdk::json_response(&reply(&serde_json::from_str(&req.body).unwrap_or(Value::Null)))));
+    let (c, w) = (tempfile::Builder::new().prefix("ctxhub-cfg-").tempdir().unwrap(), tempfile::Builder::new().prefix("ctxhub-work-").tempdir().unwrap());
+    let (cfg, work) = (std::fs::canonicalize(c.path()).unwrap(), std::fs::canonicalize(w.path()).unwrap());
+    std::mem::forget((c, w)); // temp dirs of a test process: removed with the OS temp dir
+    std::fs::write(cfg.join("config.json"), json!({"server_url": hub.url(), "mode": "remote", "install_dir": ""}).to_string()).unwrap();
+    std::fs::write(cfg.join("token"), "tok-test").unwrap();
+    (hub, cfg, work)
+}
+
 // ---- bridge local tools
 
 #[test]
@@ -85,9 +99,18 @@ fn tools_list_merges_local_tools_with_the_hubs() {
 }
 
 #[test]
-#[ignore = "the merged tools/list (the hub's `hub` next to the local tools) is the stdio bridge's: Task 26"]
 fn tools_list_merges_local_tools_with_the_hubs_bridge_half() {
-    todo!("Task 26: the bridge's tools/list adds the hub's tools")
+    let (hub, cfg, work) = stub_hub_config(|body| match body["method"].as_str() {
+        Some("tools/list") => json!({"jsonrpc": "2.0", "id": body["id"], "result": {"tools": [{"name": "hub"}, {"name": "fast_search"}]}}),
+        _ => json!({"jsonrpc": "2.0", "id": body["id"], "result": {}}),
+    });
+    let mut b = bridge::BridgeProc::start(common::binary(), &cfg, &work);
+    let list = b.ask(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
+    let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names.len(), 2 + TOOLS.len());
+    assert_eq!(&names[..2], ["hub", "fast_search"]);
+    assert_eq!(&names[2..], TOOLS.iter().map(|t| t.name).collect::<Vec<_>>().as_slice());
+    drop(hub);
 }
 
 #[test]
@@ -103,9 +126,19 @@ fn with_the_hub_down_initialize_and_tools_list_still_answer_with_local_tools() {
 }
 
 #[test]
-#[ignore = "initialize (serverInfo, echoed protocolVersion) while the hub is down is the stdio bridge's: Task 26"]
 fn with_the_hub_down_initialize_and_tools_list_still_answer_with_local_tools_bridge_half() {
-    todo!("Task 26: initialize answers with serverInfo context-hub and the asked protocolVersion")
+    let (c, w) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (cfg, work) = (std::fs::canonicalize(c.path()).unwrap(), std::fs::canonicalize(w.path()).unwrap());
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    std::fs::write(cfg.join("config.json"), json!({"server_url": format!("http://127.0.0.1:{dead}"), "mode": "remote", "install_dir": ""}).to_string()).unwrap();
+    std::fs::write(cfg.join("token"), "tok-test").unwrap();
+    let mut b = bridge::BridgeProc::start(common::binary(), &cfg, &work);
+    let init = b.ask(&bridge::initialize());
+    assert_eq!(init["result"]["serverInfo"]["name"], json!("context-hub"));
+    assert_eq!(init["result"]["protocolVersion"], json!("2025-03-26"));
+    let list = b.ask(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
+    let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, TOOLS.iter().map(|t| t.name).collect::<Vec<_>>());
 }
 
 #[test]

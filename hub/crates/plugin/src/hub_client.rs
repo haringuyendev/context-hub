@@ -149,6 +149,14 @@ pub fn call_hub_tool(project_dir: &Path, args: &Value, timeout: Duration) -> Opt
     call_hub_tool_with(&HubClient::from_env()?, project_dir, args, timeout)
 }
 
+/// The JSON-RPC message of an /mcp reply: the body itself, or for `text/event-stream` the last `data:` event that is JSON.
+pub fn reply_json(content_type: &str, body: &str) -> Option<Value> {
+    if !content_type.to_ascii_lowercase().contains("text/event-stream") {
+        return serde_json::from_str(body).ok();
+    }
+    body.lines().filter_map(|l| l.strip_prefix("data:")).filter_map(|d| serde_json::from_str(d.trim()).ok()).next_back()
+}
+
 /// `call_hub_tool` through a given client (the script SDK server holds the client it was started with).
 pub fn call_hub_tool_with(client: &HubClient, project_dir: &Path, args: &Value, timeout: Duration) -> Option<Value> {
     let client = client.clone().with_timeout(timeout);
@@ -169,11 +177,12 @@ pub fn call_hub_tool_with(client: &HubClient, project_dir: &Path, args: &Value, 
         .send(body.to_string());
     let mut res = res.ok()?;
     let status = res.status().as_u16();
+    let content_type = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     // a refusal is a value, not None, so the caller can say why
     if !(200..300).contains(&status) {
         return Some(json!({"error": format!("HTTP {status}")}));
     }
-    let answer: Value = serde_json::from_str(&res.body_mut().read_to_string().ok()?).ok()?;
+    let answer = reply_json(&content_type, &res.body_mut().read_to_string().ok()?)?;
     if answer.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         return Some(json!({"error": "hub trả lời không phải JSON-RPC"}));
     }
