@@ -237,7 +237,7 @@ pub fn run(o: ScriptOpts) -> Result<ScriptResult> {
             None
         } else {
             write_private(&prelude, PRELUDE)?;
-            let handle = sdk_server::start_lazy()?;
+            let handle = sdk_server::start_lazy(&o.project_dir, &o.cwd)?;
             envs.push(("CTXHUB_SDK_URL".into(), handle.url.clone()));
             envs.push(("CTXHUB_SDK_TOKEN".into(), handle.token.clone()));
             envs.push(("CTXHUB_SDK_PROJECT".into(), o.project_dir.to_string_lossy().into_owned()));

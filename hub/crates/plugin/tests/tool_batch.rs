@@ -53,7 +53,9 @@ fn cmd(label: &str, command: &str) -> Value {
 
 #[test]
 #[ignore = "tools/list and LOCAL_TOOLS (listed, no readOnlyHint) belong to the bridge and the local-tools registry: Tasks 25 and 26"]
-fn is_listed_served_locally_and_has_no_read_only_hint() {}
+fn is_listed_served_locally_and_has_no_read_only_hint() {
+    todo!("Tasks 25/26: tools/list and LOCAL_TOOLS annotations")
+}
 
 #[test]
 fn runs_commands_in_order_stores_each_answers_queries_over_them() {

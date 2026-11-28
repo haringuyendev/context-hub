@@ -1,13 +1,39 @@
 // Preloaded into hub_exec scripts (javascript/typescript): defines globalThis.hub. Every call goes to the loopback SDK server of the running
-// tool call (CTXHUB_SDK_URL, bearer CTXHUB_SDK_TOKEN), which does the work; a failure is a thrown Error with the server's Vietnamese message.
-// hub.read and hub.search are synchronous: they run the request in a short child process of this same runtime (node and bun have no
-// synchronous fetch). The token never appears in a message.
-import { execFileSync } from "node:child_process";
+// tool call (CTXHUB_SDK_URL, bearer CTXHUB_SDK_TOKEN), which does the work and knows the project and cwd (the script cannot name others);
+// a failure is a thrown Error with the server's Vietnamese message. The token never appears in a message.
+// hub.read and hub.search are synchronous: one worker thread (created on first use, unref'd) does the fetch while this thread blocks on
+// Atomics.wait over a SharedArrayBuffer; the reply comes back through the buffer in chunks. Works the same in bun and node.
+import { Worker } from "node:worker_threads";
 
 const URL_ = process.env.CTXHUB_SDK_URL || "";
 const TOKEN = process.env.CTXHUB_SDK_TOKEN || "";
-const PROJECT = process.env.CTXHUB_SDK_PROJECT || process.cwd();
-const SYNC_SOURCE = `const c=[];process.stdin.on("data",(d)=>c.push(d));process.stdin.on("end",async()=>{const r=JSON.parse(Buffer.concat(c).toString());try{const res=await fetch(r.url,{method:"POST",headers:{authorization:"Bearer "+r.token,"content-type":"application/json"},body:r.body});process.stdout.write(await res.text())}catch{process.stdout.write("")}})`;
+const CHUNK = 1 << 20;
+const WAIT_MS = 60000;
+const WORKER_SOURCE = `const { parentPort } = require("node:worker_threads");
+parentPort.on("message", async (m) => {
+  const h = new Int32Array(m.sab, 0, 4);
+  const data = new Uint8Array(m.sab, 16);
+  let bytes;
+  try {
+    const res = await fetch(m.url, { method: "POST", headers: { authorization: "Bearer " + m.token, "content-type": "application/json" }, body: m.body });
+    bytes = Buffer.from(await res.arrayBuffer());
+  } catch { bytes = Buffer.alloc(0); }
+  let off = 0;
+  for (;;) {
+    const n = Math.min(data.length, bytes.length - off);
+    data.set(bytes.subarray(off, off + n), 0);
+    off += n;
+    h[1] = n;
+    h[2] = off >= bytes.length ? 1 : 0;
+    Atomics.store(h, 0, 1);
+    Atomics.notify(h, 0);
+    if (h[2]) break;
+    Atomics.wait(h, 0, 1);
+  }
+});`;
+
+let worker = null;
+let sab = null;
 
 const unwrap = (text) => {
   let answer;
@@ -15,7 +41,7 @@ const unwrap = (text) => {
   if (!answer || answer.ok !== true) throw new Error(typeof answer?.error === "string" ? answer.error : "hub SDK lỗi");
   return answer;
 };
-const body = (op, args) => JSON.stringify({ op, project: PROJECT, cwd: process.cwd(), args });
+const body = (op, args) => JSON.stringify({ op, args });
 
 async function call(op, args) {
   let text;
@@ -29,13 +55,28 @@ async function call(op, args) {
 }
 
 function callSync(op, args) {
-  let text = "";
-  try {
-    text = execFileSync(process.execPath, ["-e", SYNC_SOURCE], { input: JSON.stringify({ url: URL_ + "/call", token: TOKEN, body: body(op, args) }), encoding: "utf8", maxBuffer: 1 << 30, timeout: 60000, stdio: ["pipe", "pipe", "ignore"] });
-  } catch {
-    throw new Error("hub SDK không phản hồi");
+  if (!worker) {
+    sab = new SharedArrayBuffer(16 + CHUNK);
+    worker = new Worker(WORKER_SOURCE, { eval: true });
+    worker.unref();
   }
-  return unwrap(text);
+  const h = new Int32Array(sab, 0, 4);
+  const data = new Uint8Array(sab, 16);
+  Atomics.store(h, 0, 0);
+  worker.postMessage({ sab, url: URL_ + "/call", token: TOKEN, body: body(op, args) });
+  const parts = [];
+  for (;;) {
+    if (Atomics.wait(h, 0, 0, WAIT_MS) === "timed-out") {
+      worker.terminate();
+      worker = null;
+      throw new Error("hub SDK không phản hồi");
+    }
+    parts.push(Buffer.from(data.subarray(0, h[1])));
+    if (h[2]) break;
+    Atomics.store(h, 0, 0);
+    Atomics.notify(h, 0);
+  }
+  return unwrap(Buffer.concat(parts).toString());
 }
 
 globalThis.hub = {

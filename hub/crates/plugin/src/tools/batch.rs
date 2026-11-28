@@ -4,6 +4,7 @@ use super::exec::{check_shell, resolve_cwd, timeout_of};
 use super::{fail, ok, ToolCtx, ToolResult, REPLY_LIMIT};
 use crate::output_store::{FindOpts, OutputKind, Put};
 use crate::script_run::{run, Language, ScriptOpts};
+use crate::tool_text::{len16, utf16_prefix};
 use crate::usage::report_usage;
 use serde::Serialize;
 use serde_json::Value;
@@ -45,18 +46,9 @@ fn clip(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
-/// JS `.length`: UTF-16 units.
-fn len16(s: &str) -> usize {
-    s.encode_utf16().count()
-}
-
 /// Cuts the text to `n` UTF-16 units, never leaving half a surrogate pair at the end.
 fn cut(s: &str, n: usize) -> String {
-    let mut units: Vec<u16> = s.encode_utf16().take(n).collect();
-    if units.last().is_some_and(|u| (0xD800..0xDC00).contains(u)) {
-        units.pop();
-    }
-    String::from_utf16_lossy(&units)
+    utf16_prefix(s, n, true)
 }
 
 fn size(r: &Reply) -> usize {

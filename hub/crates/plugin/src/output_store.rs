@@ -264,8 +264,7 @@ fn project_key(p: &str) -> String {
 }
 
 fn label_of(label: &str) -> String {
-    let units: Vec<u16> = mask(label).encode_utf16().take(LABEL_MAX_CHARS).collect();
-    String::from_utf16_lossy(&units)
+    crate::tool_text::utf16_prefix(&mask(label), LABEL_MAX_CHARS, false)
 }
 
 fn new_id() -> Result<String> {

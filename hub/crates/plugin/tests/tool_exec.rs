@@ -54,7 +54,9 @@ fn sh(code: &str) -> Value {
 
 #[test]
 #[ignore = "tools/list and LOCAL_TOOLS (names, no readOnlyHint) belong to the bridge and the local-tools registry: Tasks 25 and 26"]
-fn tools_list_has_hub_exec_not_hub_run_and_hub_exec_has_no_read_only_hint() {}
+fn tools_list_has_hub_exec_not_hub_run_and_hub_exec_has_no_read_only_hint() {
+    todo!("Tasks 25/26: tools/list and LOCAL_TOOLS annotations")
+}
 
 #[test]
 fn small_output_comes_back_whole() {

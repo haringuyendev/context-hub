@@ -73,7 +73,9 @@ mod f1_an_over_budget_hit_keeps_the_matched_term {
 
     #[test]
     #[ignore = "findTool (hub_find_output) is ported in Task 25"]
-    fn hub_find_output_cuts_a_window_around_the_term_with_and_without_id_find_tool_half() {}
+    fn hub_find_output_cuts_a_window_around_the_term_with_and_without_id_find_tool_half() {
+        todo!("Task 25: findTool replies contain the term, with and without id")
+    }
 
     #[test]
     fn store_find_with_a_small_max_bytes_keeps_the_term_falls_back_to_the_head() {
@@ -102,7 +104,9 @@ mod f2_a_long_script_does_not_become_a_long_label {
 
     #[test]
     #[ignore = "findTool (hub_find_output) is ported in Task 25: its replies for this stored output must stay within 4096 bytes"]
-    fn five_thousand_char_script_exec_then_find_with_and_without_id_stay_within_4096_bytes_find_tool_half() {}
+    fn five_thousand_char_script_exec_then_find_with_and_without_id_stay_within_4096_bytes_find_tool_half() {
+        todo!("Task 25: findTool replies stay within 4096 bytes")
+    }
 
     #[test]
     fn the_label_is_masked_before_it_is_cut_no_token_characters_survive() {
@@ -136,5 +140,6 @@ mod f2_a_long_script_does_not_become_a_long_label {
     fn find_clips_an_old_long_label() {
         let f = fix();
         f.st.put(&Put::new("s", &"L".repeat(5000), &"needle-label ".repeat(900))).unwrap();
+        todo!("Task 25: findTool clips the old long label and its reply stays within 4096 bytes")
     }
 }

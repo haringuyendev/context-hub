@@ -93,6 +93,13 @@ fn start_is_loopback_needs_its_token_and_stops_when_dropped() {
     assert_eq!(ok.status().as_u16(), 200);
     assert_eq!(serde_json::from_str::<Value>(&ok.body_mut().read_to_string().unwrap()).unwrap(), json!({"ok": true, "value": []}));
     assert_eq!(call("wrong").unwrap().status().as_u16(), 401);
+    // the project is bound when the server starts: a request naming another project saves into the bound one
+    let save = json!({"op": "save", "project": "/elsewhere", "cwd": "/elsewhere", "args": {"name": "bound", "json": "1"}}).to_string();
+    let saved = agent.post(&format!("{}/call", h.url)).header("authorization", format!("Bearer {}", h.token)).send(save).unwrap().status().as_u16();
+    assert_eq!(saved, 200);
+    let here = std::env::current_dir().unwrap();
+    assert_eq!(store.list(here.to_str().unwrap()).unwrap().len(), 1);
+    assert!(store.list("/elsewhere").unwrap().is_empty());
     let url = h.url.clone();
     drop(h);
     assert!(agent.post(&format!("{url}/call")).send("{}").is_err(), "the server is gone after drop");
@@ -148,6 +155,18 @@ mod hub_in_scripts {
 for (const p of [".env", "../x"]) { try { hub.read(p); console.log("no error"); } catch (e) { console.log(e.message); } }"#,
         );
         assert_eq!(r, "\"l0\\nl1\\nl2\\nl3\" \"l1\\nl2\"\ntừ chối: file chứa secret\npath phải nằm trong thư mục dự án\n");
+    }
+
+    #[test]
+    fn two_hundred_sequential_hub_read_calls_stay_in_process() {
+        // hub.read is synchronous without a process per call (one worker thread): the old child-per-call cost was 20-40 ms each
+        let f = fix();
+        std::fs::write(f.work.join("a.txt"), "l0\nl1\nl2\nl3").unwrap();
+        let t = Instant::now();
+        let r = f.js(r#"let n = 0; for (let i = 0; i < 200; i++) n += hub.read("a.txt", { offset: 1, limit: 1 }).length; console.log(n)"#);
+        let took = t.elapsed();
+        assert_eq!(r, "400\n");
+        assert!(took < Duration::from_secs(3), "{took:?}");
     }
 
     #[test]

@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
 use std::sync::LazyLock;
 use std::time::Duration;
-use ureq::http::Uri;
+use url::Url;
 
 pub const FETCH_MAX_BYTES: usize = 5 * 1024 * 1024;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
@@ -101,61 +101,28 @@ pub fn html_to_text(html: &str) -> String {
     s.trim().to_string()
 }
 
-/// `location` resolved against the URL it came from (absolute, scheme-relative, absolute-path or relative).
-fn join_location(base: &Uri, location: &str) -> Option<String> {
-    let scheme = base.scheme_str()?;
-    let authority = base.authority()?.as_str();
-    if location.contains("://") {
-        return Some(location.to_string());
-    }
-    if let Some(rest) = location.strip_prefix("//") {
-        return Some(format!("{scheme}://{rest}"));
-    }
-    if location.starts_with('/') {
-        return Some(format!("{scheme}://{authority}{location}"));
-    }
-    let path = base.path();
-    let dir = &path[..path.rfind('/').map_or(0, |i| i + 1)];
-    let joined = format!("{dir}{location}");
-    // collapse . and .. in the path part only
-    let (p, rest) = joined.split_at(joined.find(['?', '#']).unwrap_or(joined.len()));
-    let mut out: Vec<&str> = vec![];
-    for seg in p.split('/') {
-        match seg {
-            "." => {}
-            ".." => {
-                if out.len() > 1 {
-                    out.pop();
-                }
-            }
-            s => out.push(s),
-        }
-    }
-    Some(format!("{scheme}://{authority}{}{rest}", out.join("/")))
+/// `location` resolved against the page it came from (WHATWG rules: absolute, scheme-relative, absolute-path, relative, query-only).
+pub fn resolve_location(base: &str, location: &str) -> Option<String> {
+    Some(Url::parse(base).ok()?.join(location).ok()?.to_string())
 }
 
 /// Downloads a text page under the SSRF guard and returns its text (HTML reduced to page text) and status. Errors are Vietnamese messages;
 /// nothing is stored.
 pub fn fetch_text(asked: &str) -> Result<(String, u16), String> {
-    let mut uri: Uri = asked.parse().map_err(|_| "url không hợp lệ".to_string())?;
-    if uri.scheme().is_none() || uri.authority().is_none() {
-        return Err("url không hợp lệ".into());
-    }
+    let mut url = Url::parse(asked).map_err(|_| "url không hợp lệ".to_string())?;
     let allow: HashSet<String> = read_config().and_then(|c| c.fetch_allow).unwrap_or_default().into_iter().collect();
     let agent: ureq::Agent = ureq::Agent::config_builder().max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).timeout_global(Some(FETCH_TIMEOUT)).build().into();
     let timeout_msg = || "quá 15 giây, đã hủy".to_string();
     let net = |e: ureq::Error| if matches!(e, ureq::Error::Timeout(_)) { timeout_msg() } else { format!("tải lỗi: {e}") };
     let mut response = None;
     for hop in 0..=MAX_REDIRECTS {
-        match uri.scheme_str() {
-            Some("http") | Some("https") => {}
-            _ => return Err("chỉ nhận http hoặc https".into()),
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err("chỉ nhận http hoặc https".into());
         }
-        let authority = uri.authority().map(|a| a.as_str().to_string()).unwrap_or_default();
-        if authority.contains('@') {
+        if !url.username().is_empty() || url.password().is_some() {
             return Err("url không được chứa tài khoản".into());
         }
-        let host = uri.host().unwrap_or("").trim_start_matches('[').trim_end_matches(']').to_lowercase();
+        let host = url.host_str().unwrap_or("").trim_start_matches('[').trim_end_matches(']').to_lowercase();
         if !allow.contains(&host) {
             let addrs: Vec<String> = match host.parse::<IpAddr>() {
                 Ok(ip) => vec![ip.to_string()],
@@ -165,7 +132,7 @@ pub fn fetch_text(asked: &str) -> Result<(String, u16), String> {
                 return Err("từ chối: địa chỉ nội bộ; thêm host vào fetch_allow trong config nếu cần".into());
             }
         }
-        let res = agent.get(uri.to_string()).header("accept", "text/*, application/json, application/xml").header("user-agent", "ctxhub-plugin").call().map_err(net)?;
+        let res = agent.get(url.as_str()).header("accept", "text/*, application/json, application/xml").header("user-agent", "ctxhub-plugin").call().map_err(net)?;
         let next = if (300..400).contains(&res.status().as_u16()) { res.headers().get("location").and_then(|v| v.to_str().ok()).map(String::from) } else { None };
         let Some(next) = next else {
             response = Some(res);
@@ -174,7 +141,7 @@ pub fn fetch_text(asked: &str) -> Result<(String, u16), String> {
         if hop == MAX_REDIRECTS {
             return Err("quá 5 lần chuyển hướng".into());
         }
-        uri = join_location(&uri, &next).and_then(|u| u.parse().ok()).ok_or_else(|| "chuyển hướng tới url không hợp lệ".to_string())?;
+        url = url.join(&next).map_err(|_| "chuyển hướng tới url không hợp lệ".to_string())?;
     }
     let mut res = response.ok_or_else(|| "không tải được".to_string())?;
     let status = res.status().as_u16();

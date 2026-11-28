@@ -4,6 +4,7 @@
 //! Each call opens its own store file (default location, no sweep of expired rows), as the TS SDK did.
 use crate::hub_client::{call_hub_tool_with, HubClient};
 use crate::output_store::{FindOpts, Store};
+use crate::tool_text::utf16_prefix;
 use crate::tools::fetch::fetch_text;
 use crate::tools::index::read_project_file;
 use anyhow::{anyhow, Result};
@@ -41,28 +42,33 @@ impl Drop for SdkHandle {
 
 struct Ctx {
     dir: PathBuf,
+    /// The project root and start directory the script's calls work in, fixed when the run starts (a request cannot name others).
+    project: PathBuf,
+    cwd: PathBuf,
     client: Option<HubClient>,
     token: String,
 }
 
-/// Starts the server on the directory of `store` and with `client` for the hub tool.
+/// Starts the server on the directory of `store` and with `client` for the hub tool; the project and cwd are the process's current directory.
 pub fn start(store: &Store, client: &HubClient) -> Result<SdkHandle> {
-    start_in(store.dir().ok_or_else(|| anyhow!("the store is closed"))?, Some(client.clone()))
+    let here = std::env::current_dir()?;
+    start_in(store.dir().ok_or_else(|| anyhow!("the store is closed"))?, Some(client.clone()), here.clone(), here)
 }
 
 /// Starts the server on the default store directory and the hub of CTXHUB_CONFIG_DIR (no client when there is no config or token: the
-/// hub.find/symbol/impact calls then say the hub is off). Nothing is opened until a script asks.
-pub fn start_lazy() -> Result<SdkHandle> {
-    start_in(Store::default_dir(), HubClient::from_env())
+/// hub.find/symbol/impact calls then say the hub is off). `project` and `cwd` are what the script's `hub.*` calls work in. Nothing is opened
+/// until a script asks.
+pub fn start_lazy(project: &Path, cwd: &Path) -> Result<SdkHandle> {
+    start_in(Store::default_dir(), HubClient::from_env(), project.to_path_buf(), cwd.to_path_buf())
 }
 
-fn start_in(dir: PathBuf, client: Option<HubClient>) -> Result<SdkHandle> {
+fn start_in(dir: PathBuf, client: Option<HubClient>, project: PathBuf, cwd: PathBuf) -> Result<SdkHandle> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let addr = listener.local_addr()?;
     let mut raw = [0u8; 24];
     getrandom::fill(&mut raw).map_err(|e| anyhow!("no random bytes: {e}"))?;
     let token: String = raw.iter().map(|b| format!("{b:02x}")).collect();
-    let ctx = Arc::new(Ctx { dir, client, token: token.clone() });
+    let ctx = Arc::new(Ctx { dir, project, cwd, token: token.clone(), client });
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = stop.clone();
     let thread = std::thread::spawn(move || {
@@ -157,15 +163,6 @@ fn need<'a>(v: Option<&'a Value>, name: &str) -> Result<&'a str, String> {
     }
 }
 
-/// The first `n` UTF-16 units of `s` (JS `slice(0, n)`), never ending inside a pair.
-fn head16(s: &str, n: usize) -> String {
-    let mut units: Vec<u16> = s.encode_utf16().take(n).collect();
-    if units.last().is_some_and(|u| (0xD800..0xDC00).contains(u)) {
-        units.pop();
-    }
-    String::from_utf16_lossy(&units)
-}
-
 /// One `hub` tool call: the parsed answer, or the reason it failed.
 fn ask(ctx: &Ctx, project: &Path, mode: &str, q: Option<&Value>) -> Result<Value, String> {
     let q = need(q, "q")?.trim().to_string();
@@ -173,12 +170,12 @@ fn ask(ctx: &Ctx, project: &Path, mode: &str, q: Option<&Value>) -> Result<Value
     let Some(r) = result else { return Err("hub không phản hồi trong 5 giây hoặc chưa cấu hình (hub tắt?)".into()) };
     if r.get("content").is_none_or(Value::is_null) {
         if let Some(e) = r.get("error").and_then(Value::as_str) {
-            return Err(format!("hub từ chối: {}", head16(e, 200)));
+            return Err(format!("hub từ chối: {}", utf16_prefix(e, 200, true)));
         }
     }
     let raw = r.pointer("/content/0/text").and_then(Value::as_str).unwrap_or("");
     if r.get("isError").and_then(Value::as_bool) == Some(true) {
-        return Err(format!("hub từ chối: {}", head16(raw, 200)));
+        return Err(format!("hub từ chối: {}", utf16_prefix(raw, 200, true)));
     }
     serde_json::from_str(raw).map_err(|_| "hub trả lời không đọc được".to_string())
 }
@@ -201,8 +198,7 @@ fn whole_number(v: Option<&Value>) -> Option<i64> {
 fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     let args = req.get("args").cloned().unwrap_or(Value::Null);
     let a = |k: &str| args.get(k);
-    let project = PathBuf::from(req.get("project").and_then(Value::as_str).unwrap_or("."));
-    let cwd = req.get("cwd").and_then(Value::as_str).map_or_else(|| project.clone(), PathBuf::from);
+    let (project, cwd) = (ctx.project.clone(), ctx.cwd.clone());
     let value = |v: Value| Ok(json!({"ok": true, "value": v}));
     match req.get("op").and_then(Value::as_str).unwrap_or("") {
         op @ ("find" | "symbol" | "impact") => value(ask(ctx, &project, op, a("q"))?),
