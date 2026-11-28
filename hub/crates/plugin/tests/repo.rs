@@ -1,8 +1,7 @@
 //! Port of tests/plugin-repo.test.ts
-#[macro_use]
 mod common;
 
-use common::{enrol_by_path, git, put, Silent, TestHub};
+use common::{context_of, enrol_by_path, git, note_input, prompt, put, session_start, Silent, TestHub};
 use ctxhub_plugin::hub_client::{hub, Method};
 use ctxhub_plugin::journal::{load_journal, outbox_add, outbox_flush, save_journal, start_journal, Journal};
 use ctxhub_plugin::repo::{main_worktree_root, resolve_repo, spawn_count, RepoContext};
@@ -14,12 +13,6 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-hook_cases!(
-    session_start_in_a_path_enrolled_repo_injects_the_state_block,
-    a_session_in_a_linked_worktree_of_a_remoteless_repo_gets_the_main_repos_notes,
-    the_absolute_path_is_not_in_the_state_block_the_recall_block_or_a_submitted_note,
-);
 
 const ORIGIN_HIS: &str = "https://example.com/org/his.git";
 
@@ -605,4 +598,79 @@ fn the_main_worktree_lookup_starts_no_process_on_the_hot_path() {
     assert_eq!(main_worktree_root(&root), root);
     assert_eq!(main_worktree_root(&bare_wt), std::fs::canonicalize(&bare).unwrap()); // the git directory of a bare repo is its identity
     assert_eq!(spawn_count(), before, "a process was started");
+}
+
+// ---- hooks in a path-enrolled repo ----
+
+fn enrolled(h: &mut TestHub) -> PathBuf {
+    let root = h.make_repo(None);
+    assert!(enrol_by_path("nogit", &root).is_some());
+    root
+}
+
+fn nogit_note(over: Value) -> Value {
+    let mut n = note_input(1, json!({}));
+    n["repo"] = json!("nogit");
+    for (k, v) in over.as_object().unwrap() {
+        n[k] = v.clone();
+    }
+    n
+}
+
+#[test]
+fn session_start_in_a_path_enrolled_repo_injects_the_state_block() {
+    let mut h = TestHub::new();
+    let root = enrolled(&mut h);
+    h.post_note(&nogit_note(json!({})));
+    let run = h.run_hook(&session_start(&root, "sess-a", "startup"));
+    assert_eq!(run.code, 0);
+    let text = context_of(&run.stdout).unwrap();
+    assert!(text.contains("medviet/nogit"), "{text}");
+    assert!(text.contains("Đang làm dở số 1"), "{text}");
+}
+
+#[test]
+fn a_session_in_a_linked_worktree_of_a_remoteless_repo_gets_the_main_repos_notes() {
+    let mut h = TestHub::new();
+    let root = enrolled(&mut h);
+    let wt = h.tmp().join("side");
+    git(&root, &["worktree", "add", "-q", "-b", "side", &wt.to_string_lossy()]);
+    h.post_note(&nogit_note(json!({"branch": "main"})));
+    let mut second = note_input(2, json!({}));
+    second["repo"] = json!("nogit");
+    second["branch"] = json!("side");
+    h.post_note(&second);
+    let run = h.run_hook_env(&session_start(&wt, "sess-w", "startup"), &[("CTXHUB_WORKDIR", "")]); // the worktree keeps its own .ctxhub/
+    assert_eq!(run.code, 0);
+    let text = context_of(&run.stdout).unwrap();
+    assert!(text.contains("medviet/nogit"), "{text}");
+    // "- <date> <branch> @<commit>": the worktree's own branch first, then the main repo's
+    let re = regex::Regex::new(r"(?m)^(?:\[[^\]]+\] )?- \S+ (\S+) @").unwrap();
+    let branches: Vec<String> = re.captures_iter(&text).map(|c| c[1].to_string()).collect();
+    assert_eq!(branches, vec!["side", "main"], "{text}");
+    // the pending-note file line names a file under the worktree's .ctxhub/ and is the one allowed path
+    let notes_dir = wt.join(".ctxhub").join("notes").to_string_lossy().into_owned();
+    let rest = text.split('\n').filter(|l| !l.contains(&notes_dir)).collect::<Vec<_>>().join("\n");
+    assert!(!rest.contains(&*root.to_string_lossy()), "{rest}");
+    assert!(!rest.contains(&*wt.to_string_lossy()), "{rest}");
+}
+
+#[test]
+fn the_absolute_path_is_not_in_the_state_block_the_recall_block_or_a_submitted_note() {
+    let mut h = TestHub::new();
+    let root = enrolled(&mut h);
+    h.post_note(&nogit_note(json!({"sections": {"doing": "billing export", "done": "", "decisions": "", "abandoned": "", "pointers": "", "next": "billing export"}})));
+    let start = h.run_hook(&session_start(&root, "sess-a", "startup"));
+    h.run_hook(&json!({"session_id": "sess-a", "cwd": root.to_string_lossy(), "hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": root.join("a.txt").to_string_lossy()}}));
+    let recall = h.run_hook(&prompt(&root, "continue the billing export", "sess-a"));
+    assert!(context_of(&recall.stdout).is_some());
+    h.run_stop(&json!({"session_id": "sess-a", "cwd": root.to_string_lossy(), "hook_event_name": "Stop", "stop_hook_active": false}));
+    let state = h.call_get("/api/state?project=medviet&repo=nogit&branch=main").to_string();
+    // The pending-note file line names a file under the repo's .ctxhub/; that line is the one allowed path.
+    let notes = h.workdir.join("notes").to_string_lossy().into_owned();
+    let strip = |s: String| s.split('\n').filter(|l| !l.contains(&notes)).collect::<Vec<_>>().join("\n");
+    let root_s = root.to_string_lossy().into_owned();
+    for out in [strip(context_of(&start.stdout).unwrap()), strip(context_of(&recall.stdout).unwrap()), state] {
+        assert!(!out.contains(&root_s), "{out}");
+    }
 }

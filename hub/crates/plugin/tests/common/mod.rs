@@ -2,19 +2,6 @@
 //! serialises the tests which set `CTXHUB_CONFIG_DIR`, `CTXHUB_WORKDIR` and `CTXHUB_TOKEN` (cargo runs tests on parallel threads).
 #![allow(dead_code)]
 
-/// Cases of the TS suites that drive the hooks (`runHook`): the hook runner is Task 21, so they exist here as ignored stubs that fail when
-/// run with `--include-ignored` (never a vacuous pass). Task 21 replaces each stub by the real port.
-#[macro_export]
-macro_rules! hook_cases {
-    ($($name:ident),* $(,)?) => {$(
-        #[test]
-        #[ignore = "needs the hook runner (Task 21)"]
-        fn $name() {
-            unimplemented!("port of the hook-driven TS case, waits for Task 21");
-        }
-    )*};
-}
-
 use ctxhub_plugin::hub_client::{hub, Method};
 use ctxhub_store::auth::{create_user, Role};
 use ctxhub_store::Store;
@@ -55,12 +42,17 @@ pub struct Server {
 
 impl Server {
     pub fn start(store: Arc<Store>, data_dir: PathBuf) -> Server {
+        Server::start_at(store, data_dir, 0)
+    }
+
+    /// Like `start`, on a given port (0: a free one).
+    pub fn start_at(store: Arc<Store>, data_dir: PathBuf, port: u16) -> Server {
         let (port_tx, port_rx) = std::sync::mpsc::channel();
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
         let thread = std::thread::spawn(move || {
             let rt = tokio::runtime::Runtime::new().unwrap();
             rt.block_on(async move {
-                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
                 port_tx.send(listener.local_addr().unwrap().port()).unwrap();
                 tokio::select! {
                     _ = ctxhub_server::serve_on(listener, ctxhub_server::AppState { store, data_dir }) => {}
@@ -273,6 +265,7 @@ pub fn repo_root() -> PathBuf {
 }
 
 pub const ORIGIN: &str = "git@example.com:org/his.git";
+pub const FEATURE: &str = "ABF12345";
 
 #[derive(Debug, Clone)]
 pub struct HookRun {
@@ -347,6 +340,14 @@ impl TestHub {
         }
     }
 
+    /// `ctxhub stop` with `extra` environment on top (the TS `stopIn(cwd, env)`).
+    pub fn run_stop_env(&self, input: &Value, extra: &[(&str, &str)]) -> HookRun {
+        let mut env = self.hook_env();
+        env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        run_ctxhub(&["stop"], &input.to_string(), &env)
+    }
+
     pub fn run_stop(&self, input: &Value) -> HookRun {
         self.run_stop_agent(input, None)
     }
@@ -367,6 +368,30 @@ impl TestHub {
         self.call_get("/api/state?project=medviet&repo=his&branch=main")
     }
 
+    /// `putItem` of the TS knowledge tests: one knowledge item written the way an agent does, `hub_submit` with `kind: "knowledge"` over MCP; the key.
+    pub fn put_item(&self, knowledge: Value) -> String {
+        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "hub_submit", "arguments": {"kind": "knowledge", "project": "medviet", "knowledge": knowledge}}});
+        let mut res = agent
+            .post(&format!("{}/mcp", self.url()))
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .header("authorization", format!("Bearer {}", self.token))
+            .send(body.to_string().into_bytes())
+            .unwrap();
+        let v: Value = serde_json::from_str(&res.body_mut().read_to_string().unwrap()).unwrap();
+        let text = v["result"]["content"][0]["text"].as_str().unwrap_or("").to_string();
+        assert!(v["result"]["isError"] != true, "{text}");
+        serde_json::from_str::<Value>(&text).ok().and_then(|t| t["key"].as_str().map(str::to_string)).unwrap_or_default()
+    }
+
+    /// The journal of `session_id` with the appended records merged in, as the next locked update would (`updateJournal(..., () => {})`).
+    pub fn merged_journal(&self, session_id: &str) -> Value {
+        let ctx = ctxhub_plugin::repo::RepoContext { root: self.workdir.clone(), workdir: self.workdir.clone(), git: false, branch: String::new(), head: String::new(), cfg: ctxhub_plugin::types::RepoConfig::default() };
+        ctxhub_plugin::journal::update_journal(&ctx, session_id, |_| {});
+        serde_json::from_str(&std::fs::read_to_string(self.workdir.join("sessions").join(format!("{session_id}.json"))).unwrap()).unwrap()
+    }
+
     pub fn post_note(&self, note: &Value) -> Value {
         self.call_post("/api/note", note)
     }
@@ -377,6 +402,26 @@ impl TestHub {
         git(root, &["add", "--", rel]);
         git(root, &["commit", "-q", "-m", message]);
     }
+}
+
+/// `noteInput` of the TS harness: a work note for repo his, branch main, with the keys of `over` replacing the defaults.
+pub fn note_input(n: i64, over: Value) -> Value {
+    let mut note = json!({
+        "project": "medviet", "repo": "his", "branch": "main", "commit": "c1", "session_id": format!("sess-{n}"), "auto": false, "dirty": false,
+        "refs": {"files": [format!("F{n}.cs")], "symbols": [], "features": [], "tickets": []},
+        "sections": {"doing": format!("Đang làm dở số {n}"), "done": "xong", "decisions": format!("Quyết định số {n}"), "abandoned": "", "pointers": "", "next": format!("Bước tiếp theo số {n}")},
+    });
+    if let Value::Object(o) = over {
+        for (k, v) in o {
+            note[k] = v;
+        }
+    }
+    note
+}
+
+/// A PostToolUse event of a tool that carries a path.
+pub fn tool(cwd: &Path, name: &str, file_path: &str, session_id: &str) -> Value {
+    json!({"session_id": session_id, "cwd": cwd.to_string_lossy(), "hook_event_name": "PostToolUse", "tool_name": name, "tool_input": {"file_path": file_path}})
 }
 
 pub fn session_start(cwd: &Path, session_id: &str, source: &str) -> Value {

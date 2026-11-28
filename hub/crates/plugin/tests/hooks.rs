@@ -500,9 +500,33 @@ fn missing_server_url_exit_1() {
 // ---- post-commit hook end to end ----
 
 #[test]
-#[ignore = "Part B: the real git commit hook test (a commit after setup indexes and submits in the background); ported there with the post-commit template of the Rust indexer"]
 fn a_commit_after_setup_indexes_and_submits_in_the_background_repo_path_with_spaces() {
-    unimplemented!("Part B");
+    let hub = fake_hub(200, json!({"id": 9, "status": "replaced"}));
+    let mut d = Dirs::default();
+    let dir = repo(&mut d, None, Some("repo with spaces"));
+    let e = env(&mut d, &[("CTXHUB_URL", hub.url()), ("CTXHUB_TOKEN", "tok-hook".to_string())]);
+    assert_eq!(cli(&["setup", "--repo", &s(&dir), "--project", "his"], &e).code, 0);
+    // a real `git commit`: git runs the post-commit hook that setup wrote (launch: was `bun cli.ts`, now this binary's `index` subcommand)
+    let mut cmd = std::process::Command::new("git");
+    cmd.args(["commit", "-q", "--allow-empty", "-m", "M02F00720 sau setup"]).current_dir(&dir);
+    for (k, _) in std::env::vars() {
+        if k.starts_with("CTXHUB_") {
+            cmd.env_remove(k);
+        }
+    }
+    for (k, v) in &e {
+        cmd.env(k, v);
+    }
+    assert!(cmd.status().unwrap().success());
+    let log = dir.join(".git").join("ctxhub.log");
+    for _ in 0..300 {
+        if std::fs::read_to_string(&log).is_ok_and(|t| t.contains("submitted")) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(std::fs::read_to_string(&log).unwrap_or_default().contains("submitted #9 (replaced)"), "{:?}", std::fs::read_to_string(&log));
+    assert_eq!(auth_of(&hub, 0), "Bearer tok-hook");
 }
 
 // ---- plugin files ----

@@ -25,19 +25,11 @@ fn banned_in_events() -> (usize, Vec<(String, String)>) {
 }
 
 #[test]
-#[ignore = "src/events/ holds only search.rs until Task 21 adds the handlers; the >= 2 files bound of the TS case cannot hold yet (the live part runs as the_adapter_table_lists_the_three_agents_and_events_import_no_claude_names)"]
 fn adapter_table_has_claude_code_only_and_core_events_import_no_claude_event_or_tool_names() {
-    let (n, hits) = banned_in_events();
-    assert!(n >= 2);
-    assert!(hits.is_empty());
-}
-
-#[test]
-fn the_adapter_table_lists_the_three_agents_and_events_import_no_claude_names() {
     assert_eq!(ADAPTERS.iter().map(|a| a.id).collect::<Vec<_>>(), ["claude-code", "codex", "antigravity"]);
     assert_eq!(claude().id, "claude-code");
     let (n, hits) = banned_in_events();
-    assert!(n >= 1);
+    assert!(n >= 2, "{n} files in src/events");
     assert!(hits.is_empty(), "{hits:?}");
 }
 
