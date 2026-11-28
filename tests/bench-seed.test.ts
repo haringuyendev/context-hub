@@ -5,10 +5,8 @@ import { join } from "node:path";
 import { loadQuestions, runBench, type Spawn } from "../bench/run";
 import { seedSession, type SeedSpec } from "../bench/seed-session";
 import { scoreAnswer } from "../bench/score";
-import { createUser, authenticate } from "../src/auth";
-import { openDb } from "../src/db";
-import { latestHandoff } from "../src/handoff";
-import { ingestRecords } from "../src/sessions";
+import { Database } from "bun:sqlite";
+import { admin, freePort, spawnHub, tokenOf } from "./plugin-hook-harness";
 
 let dir: string;
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -125,17 +123,29 @@ describe("bench seed", () => {
 
 describe("bench seed every run (R40)", () => {
   test("two consecutive runs of the seeded question each see the seed as the latest handoff", async () => {
-    const db = openDb(":memory:");
-    db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('p', 'P', 'main')");
-    const { token } = createUser(db, "dev", "dev");
-    const user = authenticate(db, token)!;
+    // a real hub (the `ctxhub serve` binary) in a temporary data folder; the seed is posted to a proxy that forwards it, so the test sees every post
+    const dataDir = join(dir, "hub-data");
+    admin(dataDir, "project", "add", "p", "P", "--default-branch", "main");
+    const token = tokenOf(admin(dataDir, "user", "add", "dev", "--role", "dev"));
+    const hubUrl = `http://127.0.0.1:${freePort()}`;
+    spawnHub(dataDir, Number(new URL(hubUrl).port)); // killed after the test file by the harness
+    for (let i = 0; i < 400 && !(await fetch(hubUrl + "/health").then((r) => r.ok, () => false)); i++) await Bun.sleep(25);
+    const db = new Database(join(dataDir, "hub.sqlite"));
+    const ingestRecords = async (body: unknown) => {
+      const res = await fetch(hubUrl + "/api/session/records", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+      return res.json();
+    };
+    const latestHandoff = async (q: { project: string; repo: string; branch: string }) => {
+      const res = await fetch(`${hubUrl}/api/handoff?${new URLSearchParams(q)}`, { headers: { authorization: `Bearer ${token}` } });
+      return res.status === 404 ? null : ((await res.json()) as { session: string });
+    };
     const posts: any[] = [];
     server = Bun.serve({
       port: 0,
       async fetch(req) {
         const body = await req.json();
         posts.push(body);
-        return Response.json(ingestRecords(db, user, body)); // the hub's own dedupe (session_id, epoch, seq) decides
+        return Response.json(await ingestRecords(body)); // the hub's own dedupe (session_id, epoch, seq) decides
       },
     });
     const url = `http://localhost:${server.port}`;
@@ -143,9 +153,9 @@ describe("bench seed every run (R40)", () => {
     let pluginSession = 0;
     const spawn: Spawn = async (cmd) => {
       if (cmd.join(" ").includes("continue?")) {
-        seen.push(latestHandoff(db, user, { project: "p", repo: "r", branch: "main" })?.session ?? null);
+        seen.push((await latestHandoff({ project: "p", repo: "r", branch: "main" }))?.session ?? null);
         // the plugin records the bench run itself: it becomes newer than the seed
-        ingestRecords(db, user, { agent: "claude-code", session: `run-${++pluginSession}`, project: "p", repo: "r", branch: "main", head: "h1",
+        await ingestRecords({ agent: "claude-code", session: `run-${++pluginSession}`, project: "p", repo: "r", branch: "main", head: "h1",
           records: [{ seq: 1, epoch: "e", kind: "user", label: "human", text: "continue?", at: new Date().toISOString() }] } as any);
         await Bun.sleep(5); // the next seed is posted strictly later than this recording
       }

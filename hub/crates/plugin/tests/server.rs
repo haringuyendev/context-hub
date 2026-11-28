@@ -1,5 +1,6 @@
 //! Port of tests/plugin-server.test.ts
-//! The case about hooks.json / .mcp.json wiring is ignored: the Rust plugin's registration files arrive with the install task.
+//! The case about hooks.json / .mcp.json wiring is written against the registration files of the Rust plugin (the binary `bin/ctxhub`); it stays ignored while
+//! plugin/ still holds the Bun files (Task 33 part B switches them). `CTXHUB_PLUGIN_DIR` points it at another plugin folder.
 mod common;
 
 use common::{binary, context_of, git, prompt, run_ctxhub, session_start, ORIGIN, FEATURE};
@@ -169,8 +170,38 @@ fn concurrent_hooks_start_one_server() {
 }
 
 #[test]
-#[ignore = "the Rust plugin's hooks.json and .mcp.json do not exist yet; they arrive with the install task"]
-fn hooks_json_wires_eight_events_to_the_right_scripts() {}
+#[ignore = "plugin files switch in Task 33 part B"]
+fn hooks_json_wires_eight_events_to_the_right_scripts() {
+    let plugin = std::env::var_os("CTXHUB_PLUGIN_DIR").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugin"));
+    let read = |p: &Path| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(plugin.join(p)).unwrap()).unwrap() };
+    let hooks = read(Path::new("hooks/hooks.json"))["hooks"].clone();
+    let mut events: Vec<&String> = hooks.as_object().unwrap().keys().collect();
+    events.sort();
+    assert_eq!(events, ["PostToolUse", "PostToolUseFailure", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
+    let entry = |event: &str| {
+        let list = hooks[event].as_array().unwrap();
+        assert_eq!(list.len(), 1, "{event}");
+        assert_eq!(list[0]["hooks"].as_array().unwrap().len(), 1, "{event}");
+        (list[0].get("matcher").cloned(), list[0]["hooks"][0].clone())
+    };
+    let via_hook = r#""${CLAUDE_PLUGIN_ROOT}/bin/ctxhub" hook --agent claude-code"#;
+    for event in ["SessionStart", "UserPromptSubmit", "SessionEnd"] {
+        let (matcher, hook) = entry(event);
+        assert_eq!((matcher, &hook["type"], &hook["command"]), (None, &json!("command"), &json!(via_hook)), "{event}");
+    }
+    let (matcher, hook) = entry("PostToolUse");
+    assert_eq!((matcher, &hook["type"], &hook["command"]), (Some(json!("Read|Edit|Write|NotebookEdit|Bash|Grep|Glob|mcp__.*")), &json!("command"), &json!(via_hook)));
+    let (matcher, hook) = entry("PreToolUse");
+    assert_eq!((matcher, &hook["type"], &hook["command"]), (Some(json!("Bash|Read")), &json!("command"), &json!(via_hook)));
+    assert_eq!(entry("SessionEnd").1["timeout"], 5);
+    let (_, stop) = entry("Stop");
+    assert_eq!((&stop["type"], &stop["command"], &stop["timeout"]), (&json!("command"), &json!(r#""${CLAUDE_PLUGIN_ROOT}/bin/ctxhub" stop"#), &json!(30)));
+    for event in ["SessionStart", "UserPromptSubmit", "PostToolUse"] {
+        assert!(entry(event).1["timeout"].as_u64().unwrap() <= 5, "{event}");
+    }
+    assert_eq!(read(Path::new(".mcp.json")), json!({"mcpServers": {"context-hub": {"command": "${CLAUDE_PLUGIN_ROOT}/bin/ctxhub", "args": ["bridge"]}}}));
+    assert_eq!(read(Path::new(".claude-plugin/plugin.json"))["version"], "1.0.0");
+}
 
 #[test]
 fn session_start_with_the_server_down_starts_it_and_the_next_prompt_gets_context() {

@@ -109,7 +109,7 @@ fn an_empty_store_still_answers() {
 fn flags_a_missing_token_with_a_fix_command() {
     let (_hub, url) = healthy();
     let t = fix_with(&url, "remote", false, "s").text("hub_doctor", json!({}));
-    assert!(re(r"LỖI .*token.*bun .*admin").is_match(&t), "{t}");
+    assert!(re(r"LỖI .*token.*ctxhub admin init").is_match(&t), "{t}");
 }
 
 #[test]
@@ -118,16 +118,16 @@ fn flags_a_missing_config() {
     let f = fix_with(&url, "remote", true, "s");
     std::fs::remove_file(f.cfg.join("config.json")).unwrap();
     let t = f.text("hub_doctor", json!({}));
-    assert!(re(r"LỖI .*cấu hình.*bun .*admin\.ts init").is_match(&t), "{t}");
+    assert!(re(r"LỖI .*cấu hình.*ctxhub admin init").is_match(&t), "{t}");
 }
 
 #[test]
 fn an_unreachable_hub_is_an_error_with_a_fix() {
     let t = fix_with("http://127.0.0.1:1", "local", true, "s").text("hub_doctor", json!({}));
-    assert!(re(r"LỖI hub tới được.*bun .*server\.ts").is_match(&t), "{t}");
+    assert!(re(r"LỖI hub tới được.*ctxhub serve").is_match(&t), "{t}");
     let f = fix_with("http://127.0.0.1:1", "remote", true, "s");
     let remote = f.text("hub_doctor", json!({}));
-    assert!(remote.contains(r#"bun -e 'fetch("http://127.0.0.1:1/health").then(r=>console.log(r.status))'"#), "{remote}");
+    assert!(remote.contains("curl http://127.0.0.1:1/health"), "{remote}");
     assert!(remote.contains(&format!("sửa server_url trong {}", f.cfg.join("config.json").display())), "{remote}");
 }
 

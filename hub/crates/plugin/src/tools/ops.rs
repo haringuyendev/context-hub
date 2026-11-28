@@ -87,12 +87,11 @@ fn install_dir() -> String {
     read_config().map(|c| c.install_dir).filter(|d| !d.is_empty()).unwrap_or_else(|| std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned())).unwrap_or_default())
 }
 
-/// hub_doctor. The fix commands still name the Bun files (`bun <install>/src/admin.ts init`, `bun <install>/src/server.ts`, `bun -e`) as the TS
-/// version does; they switch to the `ctxhub` binary's subcommands at the cutover (Task 33).
+/// hub_doctor. The fix commands name the `ctxhub` binary's subcommands (`<install>/ctxhub admin init`, `<install>/ctxhub serve`).
 pub fn doctor_tool_in(ctx: &ToolCtx, home: &Path) -> ToolResult {
     let cfg = read_config();
     let install = install_dir();
-    let init = format!("bun {install}/src/admin.ts init");
+    let init = format!("{install}/ctxhub admin init");
     let root = root_of_dir(&ctx.project_dir).unwrap_or_else(|| ctx.project_dir.clone());
     let files: Vec<PathBuf> = vec![home.join(".claude").join("settings.json"), home.join(".claude").join("settings.local.json"), root.join(".claude").join("settings.json"), root.join(".claude").join("settings.local.json")];
     let settings: Vec<Value> = files.iter().filter_map(|f| read_json(f)).filter(Value::is_object).collect();
@@ -109,9 +108,9 @@ pub fn doctor_tool_in(ctx: &ToolCtx, home: &Path) -> ToolResult {
     match &cfg {
         None => lines.push(format!("LỖI hub tới được: chưa có server_url: {init}")),
         Some(c) if reachable(&c.server_url) => lines.push("ĐẠT hub tới được".to_string()),
-        Some(c) if c.mode == Mode::Local => lines.push(format!("LỖI hub tới được: {} không trả lời: mở phiên Claude Code mới (plugin tự bật server local) hoặc chạy bun {install}/src/server.ts", c.server_url)),
+        Some(c) if c.mode == Mode::Local => lines.push(format!("LỖI hub tới được: {} không trả lời: mở phiên Claude Code mới (plugin tự bật server local) hoặc chạy {install}/ctxhub serve", c.server_url)),
         Some(c) => lines.push(format!(
-            "LỖI hub tới được: {url} không trả lời: kiểm tra: bun -e 'fetch(\"{url}/health\").then(r=>console.log(r.status))'; nếu sai thì sửa server_url trong {file}",
+            "LỖI hub tới được: {url} không trả lời: kiểm tra: curl {url}/health; nếu sai thì sửa server_url trong {file}",
             url = c.server_url,
             file = dir.join("config.json").display()
         )),
