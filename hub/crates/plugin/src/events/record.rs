@@ -2,7 +2,7 @@
 //! compaction, and (at Stop) the last paragraph of the agent's answer. Runs beside the event's own handler and independently of the event
 //! the adapter names, so an event the handlers ignore can still be journaled. Silent in an unenrolled folder.
 use crate::adapters::AgentAdapter;
-use crate::error_line::error_line_of;
+use ctxhub_core::error_line::error_line_of;
 use crate::events::session_start::NO_SESSION;
 use crate::session_log::{cut, last_paragraph, record_at_cwd, to_record, RawRecord, RecordKind, SessionRecord};
 use serde_json::Value;

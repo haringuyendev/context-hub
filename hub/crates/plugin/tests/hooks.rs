@@ -202,6 +202,15 @@ fn invalid_stdin_silent_exit_0() {
     assert_eq!((r.code, r.stdout.as_str()), (0, ""));
 }
 
+// ---- a hook never breaks the session ----
+
+#[test]
+fn a_panic_in_a_hook_ends_in_no_output_and_exit_0() {
+    ctxhub_plugin::hook::silence_panics();
+    let out: ctxhub_plugin::hook::HookOutput = ctxhub_plugin::hook::guard(|| panic!("forced"));
+    assert_eq!((out.stdout.as_str(), out.exit), ("", 0));
+}
+
 // ---- ctxhub-index setup ----
 
 #[test]
@@ -228,6 +237,11 @@ fn writes_ctxhub_json_the_post_commit_hook_info_exclude_and_the_token_idempotent
     assert!(text.contains(&format!("CTXHUB='{}'", s(binary()))), "{text}");
     assert!(text.contains(r#""$0" index run --repo "$1" && "$0" index submit --repo "$1""#), "{text}");
     assert!(text.trim_end().ends_with("exit 0"), "{text}");
+    // the shell-quoted repo root and <git dir>/ctxhub.log (canonical paths: /var is /private/var on macOS)
+    let real = std::fs::canonicalize(&dir).unwrap();
+    let git_dir = std::fs::canonicalize(git(&dir, &["rev-parse", "--absolute-git-dir"])).unwrap();
+    assert!(text.contains(&format!("'{}'", s(&real))), "{text}");
+    assert!(text.contains(&format!("'{}'", s(&git_dir.join("ctxhub.log")))), "{text}");
     assert!(std::process::Command::new("sh").arg("-n").arg(&hook).status().unwrap().success());
 
     let exclude = dir.join(".git").join("info").join("exclude");

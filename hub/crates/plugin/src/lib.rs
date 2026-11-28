@@ -3,7 +3,6 @@
 //! and starts no async runtime.
 pub mod adapters;
 pub mod config;
-pub mod error_line;
 pub mod events;
 pub mod frame;
 pub mod hook;

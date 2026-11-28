@@ -145,11 +145,8 @@ fn file_hint(ctx: &RepoContext, session_id: &str, rel: &str) -> Option<String> {
         if !j.file_hinted.iter().any(|f| f == rel) {
             j.file_hinted.push(rel.to_string());
         }
-        if let Some(l) = &line {
-            let _ = l;
-            if !j.injected.contains(&key) {
-                j.injected.push(key.clone());
-            }
+        if line.is_some() && !j.injected.contains(&key) {
+            j.injected.push(key.clone());
         }
     });
     let view = match file {

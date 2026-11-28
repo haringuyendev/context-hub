@@ -335,15 +335,19 @@ pub fn stop_work(cwd: &str, session_id: &str, active: bool, now: chrono::DateTim
         .filter(|(_, j)| now.timestamp_millis().saturating_sub(asked_at(j)) >= NOTE_INTERVAL_MS)
         .collect();
     candidates.sort_by(|(ai, a), (bi, b)| asked_at(a).cmp(&asked_at(b)).then_with(|| roots[*bi].touched_at.cmp(&roots[*ai].touched_at)));
+    // batches of at most the room left, each repo of a batch on its own thread (the TS Promise.all), so a slow hub costs one wait
     let mut due: Vec<DueNote> = vec![];
-    for (i, _) in candidates {
-        if due.len() >= MAX_REPOS_PER_STOP {
-            break;
-        }
-        let Some(ctx) = context_of(&mut roots[i]) else { continue };
-        if let Some(j) = load_journal(&ctx, session_id) {
-            due.extend(due_note(&ctx, &j, now));
-        }
+    let mut next = 0;
+    while next < candidates.len() && due.len() < MAX_REPOS_PER_STOP {
+        let end = (next + MAX_REPOS_PER_STOP - due.len()).min(candidates.len());
+        let batch: Vec<usize> = candidates[next..end].iter().map(|(i, _)| *i).collect();
+        next = end;
+        let contexts: Vec<RepoContext> = batch.iter().filter_map(|i| context_of(&mut roots[*i])).collect();
+        let found: Vec<Option<DueNote>> = std::thread::scope(|s| {
+            let handles: Vec<_> = contexts.iter().map(|ctx| s.spawn(move || load_journal(ctx, session_id).and_then(|j| due_note(ctx, &j, now)))).collect();
+            handles.into_iter().map(|h| h.join().ok().flatten()).collect()
+        });
+        due.extend(found.into_iter().flatten());
     }
     StopWork { due, collected }
 }
@@ -457,6 +461,7 @@ pub fn run(stdin: &str) -> HookOutput {
 /// `ctxhub stop [--agent <id>]`: reads the event on stdin; never fails and always exits 0. The run ends at the whole-run budget whatever is
 /// still pending (what is not sent stays queued in the outbox).
 pub fn cli(agent: Option<&str>) -> ExitCode {
+    crate::hook::silence_panics();
     let started = Instant::now();
     std::thread::spawn(move || {
         std::thread::sleep(BUDGET.saturating_sub(started.elapsed()));
@@ -464,10 +469,12 @@ pub fn cli(agent: Option<&str>) -> ExitCode {
     });
     let mut stdin = String::new();
     let _ = std::io::stdin().read_to_string(&mut stdin);
-    run_with(agent, &stdin, &mut |s| {
-        let mut out = std::io::stdout();
-        let _ = out.write_all(s.as_bytes());
-        let _ = out.flush();
+    crate::hook::guard(|| {
+        run_with(agent, &stdin, &mut |s| {
+            let mut out = std::io::stdout();
+            let _ = out.write_all(s.as_bytes());
+            let _ = out.flush();
+        })
     });
     ExitCode::SUCCESS
 }

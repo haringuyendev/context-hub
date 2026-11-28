@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 /// What a hook prints and the exit code it ends with.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HookOutput {
     pub stdout: String,
     pub exit: i32,
@@ -23,6 +23,16 @@ pub struct HookOutput {
 
 /// Whole-run budget: the hub is down or slow, the hook still ends before the 2 seconds R17 allows.
 const BUDGET: Duration = Duration::from_millis(1700);
+
+/// Runs `f` and turns a panic into the type's empty value: a hook must never break the session, so a panic ends in no output and exit 0.
+pub fn guard<T: Default>(f: impl FnOnce() -> T) -> T {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_default()
+}
+
+/// Silences the default panic message (stderr shows as a hook error) for the entry points of the hooks.
+pub fn silence_panics() {
+    std::panic::set_hook(Box::new(|_| {}));
+}
 
 /// One event for agent: the text on stdout (the handler's, with a newline) and exit 0.
 pub fn run(agent: &str, stdin: &str) -> HookOutput {
@@ -65,12 +75,13 @@ pub struct HookArgs {
 }
 
 pub fn cli(args: HookArgs) -> ExitCode {
+    silence_panics();
     if let [root, head] = args.index_job.as_slice() {
-        run_index_job(root, head); // a job has no budget
+        guard(|| run_index_job(root, head)); // a job has no budget
         return ExitCode::SUCCESS;
     }
     if let [cwd, session, rest @ ..] = args.session_end_job.as_slice() {
-        run_session_end_job(cwd, session, rest.first().map(String::as_str));
+        guard(|| run_session_end_job(cwd, session, rest.first().map(String::as_str)));
         return ExitCode::SUCCESS;
     }
     std::thread::spawn(|| {
@@ -79,7 +90,7 @@ pub fn cli(args: HookArgs) -> ExitCode {
     });
     let mut stdin = String::new();
     let _ = std::io::stdin().read_to_string(&mut stdin);
-    let out = run(args.agent.as_deref().unwrap_or(""), &stdin);
+    let out = guard(|| run(args.agent.as_deref().unwrap_or(""), &stdin));
     let mut stdout = std::io::stdout();
     let _ = stdout.write_all(out.stdout.as_bytes());
     let _ = stdout.flush();

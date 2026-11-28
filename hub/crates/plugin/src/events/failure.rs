@@ -1,6 +1,6 @@
 //! After a shell command failed (plugin/core/events/failure.ts): the fixes earlier sessions found for the same error.
 use crate::adapters::{AgentAdapter, CanonicalEvent};
-use crate::error_line::error_line_of;
+use ctxhub_core::error_line::error_line_of;
 use crate::events::hub_get;
 use crate::events::session_start::NO_SESSION;
 use crate::frame::{frame_block, FrameLine};
