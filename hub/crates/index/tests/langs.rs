@@ -167,6 +167,31 @@ fn python_method_gets_container_and_method_kind() {
 }
 
 #[test]
+fn rust_impl_method_gets_type_container() {
+    let src = b"struct Svc;\nimpl Svc {\n    fn get(&self) {\n        self.x();\n    }\n}\nimpl<T> Repo<T> {\n    fn find() {}\n}\nimpl Display for Svc {\n    fn fmt(&self) {}\n}\n";
+    let f = extract(spec("rust"), "a.rs", src).unwrap();
+    let find = |name: &str| f.symbols.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no {name}: {:?}", f.symbols));
+    let get = find("get");
+    assert_eq!((get.kind.as_str(), get.container.as_deref(), get.id.as_str()), ("method", Some("Svc"), "a.rs#Svc.get"));
+    assert_eq!(find("find").container.as_deref(), Some("Repo"));
+    assert_eq!(find("fmt").id, "a.rs#Svc.fmt");
+    assert!(f.symbols.iter().all(|s| s.kind != "impl"), "{:?}", f.symbols);
+    assert_eq!(f.calls[0].from, "a.rs#Svc.get");
+}
+
+#[test]
+fn go_receiver_method_gets_type_container() {
+    let src = b"package p\n\ntype G struct{}\n\nfunc (g *G) Run() {\n\thelper()\n}\n\nfunc (g G) Stop() {}\n\nfunc helper() {}\n";
+    let f = extract(spec("go"), "a.go", src).unwrap();
+    let find = |name: &str| f.symbols.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no {name}: {:?}", f.symbols));
+    let run = find("Run");
+    assert_eq!((run.kind.as_str(), run.container.as_deref(), run.id.as_str()), ("method", Some("G"), "a.go#G.Run"));
+    assert_eq!(find("Stop").id, "a.go#G.Stop");
+    assert_eq!(find("helper").container, None);
+    assert!(f.calls.iter().any(|c| c.from == "a.go#G.Run" && c.callee == "helper"), "{:?}", f.calls);
+}
+
+#[test]
 fn csharp_object_creation_is_a_ref() {
     let src = b"class A { void M() { var g = new Greeter(); } }";
     let f = extract(spec("csharp"), "A.cs", src).unwrap();

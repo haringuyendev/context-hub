@@ -2,7 +2,8 @@
 //!
 //! Capture convention: `@definition.<kind>` (whole node) with `@name`; `@reference.call` with `@name`
 //! and optional `@receiver`; `@reference.<other>` with `@name`; `@import` (module) with optional
-//! `@import.name` (imported names).
+//! `@import.name` (imported names). A definition may name its container with `@container` (a Go receiver type);
+//! `@definition.impl` (a Rust `impl` block) is a container only and gives no symbol.
 
 use crate::lang::LangSpec;
 use ctxhub_core::format::{Loc, Symbol};
@@ -58,6 +59,8 @@ struct Def {
     line: u32,
     end_line: u32,
     signature: String,
+    /// The container the query names itself, which wins over the enclosing definition.
+    container: Option<String>,
 }
 
 struct PendingCall {
@@ -108,6 +111,7 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
         let mut import = None;
         let mut import_names: Vec<String> = Vec::new();
         let mut def = None;
+        let mut container = None;
         let mut call = None;
         let mut other_ref = false;
         let mut ref_line = 1;
@@ -119,6 +123,7 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
                     ref_line = c.node.start_position().row as u32 + 1;
                 }
                 "receiver" => receiver = Some(text_of()),
+                "container" => container = Some(text_of()),
                 "import" => import = Some((normalize_import(&text_of()), c.node.start_position().row as u32 + 1)),
                 "import.name" => import_names.push(text_of()),
                 "reference.call" => call = Some(c.node),
@@ -150,6 +155,7 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
                     line: node.start_position().row as u32 + 1,
                     end_line: node.end_position().row as u32 + 1,
                     signature: first_line(node.utf8_text(src).unwrap_or("")),
+                    container,
                 });
             }
         } else if let (Some(node), Some(callee)) = (call, name.clone()) {
@@ -179,11 +185,11 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
         .map(|(i, d)| enclosing(d.start, d.end, Some(i), &|o| !is_callable(&o.kind)))
         .collect();
 
-    let symbols: Vec<Symbol> = defs
+    let all: Vec<Symbol> = defs
         .iter()
         .zip(&containers)
         .map(|(d, c)| {
-            let container = c.map(|i| defs[i].name.clone());
+            let container = d.container.clone().or_else(|| c.map(|i| defs[i].name.clone()));
             let kind = if d.kind == "function" && container.is_some() { "method" } else { d.kind.as_str() };
             Symbol {
                 id: format!("{path}#{}{}", container.as_ref().map(|c| format!("{c}.")).unwrap_or_default(), d.name),
@@ -205,11 +211,13 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
         .into_iter()
         .map(|p| {
             let from = enclosing(p.at, p.at, None, &|d| is_callable(&d.kind))
-                .map(|i| symbols[i].id.clone())
+                .map(|i| all[i].id.clone())
                 .unwrap_or_else(|| path.to_string());
             RawCall { from, callee: p.callee, receiver: p.receiver, line: p.line }
         })
         .collect();
 
+    // an `impl` block only names the container of its methods
+    let symbols = defs.iter().zip(all).filter(|(d, _)| d.kind != "impl").map(|(_, s)| s).collect();
     Ok(FileFacts { symbols, imports, calls, refs })
 }

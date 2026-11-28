@@ -170,7 +170,7 @@ fn other_frameworks_ignore_the_java_fixture() {
 }
 
 #[test]
-fn every_ends_with_spring() {
+fn every_lists_spring_before_the_rust_frameworks() {
     let ids: Vec<&str> = every().iter().map(|f| f.id()).collect();
     assert_eq!(
         ids,
@@ -183,7 +183,9 @@ fn every_ends_with_spring() {
             "fastapi",
             "flask",
             "django",
-            "spring"
+            "spring",
+            "axum",
+            "actix"
         ]
     );
 }

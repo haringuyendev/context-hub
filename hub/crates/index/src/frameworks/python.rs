@@ -5,9 +5,9 @@
 use crate::resolve::ParsedFiles;
 use crate::route_path::{join, line_at, normalize};
 use crate::tags::FileFacts;
+use super::text::dedupe;
 use ctxhub_core::format::{GRoute, Symbol};
 use regex::Regex;
-use std::collections::HashSet;
 use std::sync::LazyLock;
 
 const MAX_DEPTH: usize = 8;
@@ -208,11 +208,6 @@ pub(crate) fn module_stem(path: &str) -> &str {
 /// `get` -> [GET], or None when `attr` is not an HTTP verb.
 pub(crate) fn verb_of(attr: &str) -> Option<String> {
     VERBS.contains(&attr).then(|| attr.to_uppercase())
-}
-
-pub(crate) fn dedupe(routes: Vec<GRoute>) -> Vec<GRoute> {
-    let mut seen = HashSet::new();
-    routes.into_iter().filter(|r| seen.insert(format!("{} {} {}", r.verb, r.path, r.handler))).collect()
 }
 
 /// What differs between the two router frameworks.

@@ -2,7 +2,8 @@
 //! entry names: a function (verbs from `@require_GET`, `@require_http_methods`, `@api_view`, else ANY) or a class-based
 //! view's `get`/`post`... methods. Routes are read from source text and the parsed symbols.
 
-use super::python::{balanced, dedupe, decorated, imports_package, module_stem, py_files, py_normalize, quoted, str_lit, Args, Decorated, PyFile};
+use super::text::dedupe;
+use super::python::{balanced, decorated, imports_package, module_stem, py_files, py_normalize, quoted, str_lit, Args, Decorated, PyFile};
 use super::Framework;
 use crate::resolve::{dirname, ParsedFiles};
 use crate::route_path::join;

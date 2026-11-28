@@ -10,7 +10,9 @@ use crate::typescript::{TsFile, TsImport};
 use ctxhub_core::format::{GEdge, GRoute, GSymbol, Symbol};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+pub mod actix;
 pub mod aspnet;
+pub mod axum;
 pub mod di;
 pub mod django;
 pub mod express;
@@ -23,6 +25,9 @@ pub mod nest;
 pub mod next;
 pub mod spring;
 pub(crate) mod python;
+pub(crate) mod rust;
+pub mod rust_services;
+pub(crate) mod text;
 
 pub trait Framework {
     fn id(&self) -> &'static str;
@@ -40,10 +45,10 @@ pub fn all() -> Vec<Box<dyn Framework>> {
     vec![Box::new(hisserver::HisServer), Box::new(aspnet::Aspnet), Box::new(nest::Nest), Box::new(express::Express), Box::new(next::Next)]
 }
 
-/// Every route framework the indexer runs: the five of `all()`, then the Python ones (FastAPI, Flask, Django), then Spring.
+/// Every route framework the indexer runs: the five of `all()`, then the Python ones (FastAPI, Flask, Django), Spring, then the Rust ones (axum, actix-web).
 pub fn every() -> Vec<Box<dyn Framework>> {
     let mut frameworks = all();
-    frameworks.extend([Box::new(fastapi::FastApi) as Box<dyn Framework>, Box::new(flask::Flask), Box::new(django::Django), Box::new(spring::Spring)]);
+    frameworks.extend([Box::new(fastapi::FastApi) as Box<dyn Framework>, Box::new(flask::Flask), Box::new(django::Django), Box::new(spring::Spring), Box::new(axum::Axum), Box::new(actix::Actix)]);
     frameworks
 }
 

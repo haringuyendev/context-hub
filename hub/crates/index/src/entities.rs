@@ -7,6 +7,7 @@ use crate::conventions::{extract_entities, find_attr};
 use crate::frameworks::di::TypeFinder;
 use crate::frameworks::hisserver::default_config;
 use crate::frameworks::java::java_entities;
+use crate::frameworks::rust_services::rust_entities;
 use crate::frameworks::{is_cs_path, Repo};
 use crate::resolve::{dirname, gsymbol, ParsedFiles};
 use ctxhub_core::format::{GEdge, GEntity, GSymbol, Symbol};use regex::Regex;
@@ -23,6 +24,8 @@ static ENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^Entity$").unwrap
 static NOISE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"//[^\n]*|/\*[\s\S]*?\*/|@"(?:[^"]|"")*"|\$?"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`"#).unwrap()
 });
+/// Rust comments and string literals; a char literal is left alone, since a lifetime has no closing quote.
+static RS_NOISE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"//[^\n]*|/\*[\s\S]*?\*/|"(?:[^"\\]|\\.)*""#).unwrap());
 /// Python comments and string literals (triple-quoted first).
 static PY_NOISE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"#[^\n]*|"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'"#).unwrap());
 static PY_BASES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^class\s+\w+\s*\(([^)]*)\)").unwrap());
@@ -97,7 +100,7 @@ pub fn entity_graph(files: &ParsedFiles) -> (Vec<GEntity>, Vec<GEdge>) {
         }
     }
 
-    for e in java_entities(files) {
+    for e in java_entities(files).into_iter().chain(rust_entities(files)) {
         add(e, &[]);
     }
 
@@ -148,7 +151,7 @@ fn uses_entity(repo: &Repo, files: &ParsedFiles, entities: &[Found]) -> Vec<GEdg
     let generic: Vec<GSymbol> = files
         .generic
         .iter()
-        .filter(|(f, _)| f.ends_with(".py") || f.ends_with(".java"))
+        .filter(|(f, _)| f.ends_with(".py") || f.ends_with(".java") || f.ends_with(".rs"))
         .flat_map(|(f, facts)| facts.symbols.iter().map(move |s| gsymbol(s, dirname(f).to_string())))
         .collect();
     for s in repo.symbols.iter().chain(&generic) {
@@ -158,7 +161,13 @@ fn uses_entity(repo: &Repo, files: &ParsedFiles, entities: &[Found]) -> Vec<GEdg
         let lines = lines_of.entry(s.file.as_str()).or_insert_with(|| repo.read(&s.file).split('\n').collect());
         let from = (s.line as usize - 1).min(lines.len());
         let to = (s.end_line as usize).clamp(from, lines.len());
-        let noise: &Regex = if s.file.ends_with(".py") { &PY_NOISE } else { &NOISE };
+        let noise: &Regex = if s.file.ends_with(".py") {
+            &PY_NOISE
+        } else if s.file.ends_with(".rs") {
+            &RS_NOISE
+        } else {
+            &NOISE
+        };
         let text = noise.replace_all(&lines[from..to].join("\n"), " ").into_owned();
         let mut hit: HashSet<&str> = HashSet::new();
         for token in IDENTIFIER.find_iter(&text) {

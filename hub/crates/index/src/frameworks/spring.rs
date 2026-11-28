@@ -7,7 +7,7 @@ use super::java::{
     has, imports_package, java_entities, java_files, simple_type, split_commas, supertypes,
     Annotation, JavaFile, Super,
 };
-use super::python::dedupe;
+use super::text::dedupe;
 use super::{route_edges, Framework};
 use crate::resolve::ParsedFiles;
 use crate::route_path::{join, normalize};

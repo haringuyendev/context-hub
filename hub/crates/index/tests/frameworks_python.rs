@@ -129,5 +129,5 @@ fn django_not_detected_elsewhere() {
 fn every_lists_the_python_frameworks_after_the_five_route_frameworks() {
     let all = every();
     let ids: Vec<&str> = all.iter().map(|f| f.id()).collect();
-    assert_eq!(ids, ["hisserver", "aspnet", "nest", "express", "next", "fastapi", "flask", "django", "spring"]);
+    assert_eq!(ids, ["hisserver", "aspnet", "nest", "express", "next", "fastapi", "flask", "django", "spring", "axum", "actix"]);
 }
