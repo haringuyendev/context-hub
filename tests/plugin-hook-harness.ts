@@ -1,16 +1,40 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createUser } from "../src/auth";
-import { openDb } from "../src/db";
-import { createApp } from "../src/server";
 import type { WorkNoteInput } from "../plugin/core/types";
 
-/** Shared by the hook tests: a real temporary hub, temporary repos and the hook run as a real process. */
+/** Shared by the hook tests: a real temporary hub (the `ctxhub serve` binary), temporary repos and the hook run as a real process. */
 export const INSTALL_DIR = resolve(import.meta.dir, "..");
-const HOOK = join(INSTALL_DIR, "plugin", "hooks", "hook.ts");
+/** The binary under test: `CTXHUB_BIN` (relative paths from the repository root), default hub/target/release/ctxhub. */
+export const CTXHUB_BIN = resolve(INSTALL_DIR, process.env.CTXHUB_BIN || "hub/target/release/ctxhub");
 export const ORIGIN = "git@example.com:org/his.git";
 export const FEATURE = "ABF12345";
+
+/** A port nothing listens on right now. */
+export function freePort(): number {
+  const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
+  const port = probe.port as number;
+  probe.stop(true);
+  return port;
+}
+
+/** `ctxhub admin <args>` over the data dir `dataDir`; the stdout. Throws when it fails. */
+export function admin(dataDir: string, ...args: string[]): string {
+  const r = Bun.spawnSync([CTXHUB_BIN, "admin", ...args], { env: { ...process.env, CTXHUB_DATA: dataDir }, stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) throw new Error(`ctxhub admin ${args.join(" ")}: ${r.stderr.toString()}`);
+  return r.stdout.toString();
+}
+
+/** The token `ctxhub admin user add` prints. */
+export const tokenOf = (output: string): string => /^token: (\S+)$/m.exec(output)![1]!;
+
+/** `ctxhub serve` on 127.0.0.1:`port` over `dataDir`. */
+export function spawnHub(dataDir: string, port: number) {
+  return Bun.spawn([CTXHUB_BIN, "serve"], {
+    env: { ...process.env, CTXHUB_DATA: dataDir, PORT: String(port), HOST: "127.0.0.1" } as Record<string, string>,
+    stdin: "ignore", stdout: "ignore", stderr: "ignore",
+  });
+}
 
 export type HookRun = { stdout: string; code: number; ms: number };
 
@@ -31,12 +55,16 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
   };
   const configDir = tmp("cfg");
   const workdir = tmp("work");
-  const db = openDb(":memory:");
-  db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('medviet', 'M', 'main')");
-  const token = createUser(db, "hai", "dev").token;
-  const app = createApp({ db, dataDir: tmp("data") });
-  const server = Bun.serve({ port: 0, fetch: app.fetch });
-  const url = `http://localhost:${server.port}`;
+  const dataDir = tmp("data");
+  admin(dataDir, "project", "add", "medviet", "M", "--default-branch", "main");
+  const token = tokenOf(admin(dataDir, "user", "add", "hai", "--role", "dev"));
+  const port = freePort();
+  const server = spawnHub(dataDir, port);
+  const url = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 200; i++) {
+    if (await fetch(url + "/health").then((r) => r.ok, () => false)) break;
+    await Bun.sleep(50);
+  }
 
   const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     const res = await fetch(url + path, {
@@ -48,9 +76,20 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
     return (await res.json()) as T;
   };
 
+  /**
+   * The folder of config.json's `install_dir`: the Rust index job runs `<install_dir>/ctxhub`, and the TS stop hook (still run by
+   * some tests) loads `<install_dir>/engine/secrets.ts`; so it holds both, as links.
+   */
+  const installDir = () => {
+    const dir = tmp("install");
+    symlinkSync(CTXHUB_BIN, join(dir, "ctxhub"));
+    symlinkSync(join(INSTALL_DIR, "engine"), join(dir, "engine"));
+    return dir;
+  };
+
   const writeConfig = (serverUrl = url) => {
     mkdirSync(configDir, { recursive: true });
-    writeFileSync(join(configDir, "config.json"), JSON.stringify({ server_url: serverUrl, mode: "local", install_dir: opts.installDir ?? INSTALL_DIR }));
+    writeFileSync(join(configDir, "config.json"), JSON.stringify({ server_url: serverUrl, mode: "local", install_dir: opts.installDir ?? installDir() }));
     writeFileSync(join(configDir, "token"), token);
   };
   writeConfig();
@@ -86,14 +125,14 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
   const postNote = (note: WorkNoteInput) => call("POST", "/api/note", note);
   const state = () => call<{ index: { commit: string } | null; notes: unknown[] }>("GET", "/api/state?project=medviet&repo=his&branch=main");
 
-  /** Runs `hook.ts --agent claude-code` with `input` on stdin. Asynchronous, so the hub in this process keeps answering. */
+  /** Runs `ctxhub hook --agent claude-code` with `input` on stdin. Asynchronous, so the hub in this process keeps answering. */
   const runHook = async (input: unknown, extraEnv: Record<string, string> = {}, raw?: string, agent = "claude-code"): Promise<HookRun> => {
     const env: Record<string, string | undefined> = {
       ...process.env, CTXHUB_CONFIG_DIR: configDir, CTXHUB_WORKDIR: workdir, ...extraEnv,
     };
     delete env.CTXHUB_TOKEN;
     const started = performance.now();
-    const proc = Bun.spawn(["bun", HOOK, "--agent", agent], {
+    const proc = Bun.spawn([CTXHUB_BIN, "hook", "--agent", agent], {
       env: env as Record<string, string>, stdin: new TextEncoder().encode(raw ?? JSON.stringify(input)), stdout: "pipe", stderr: "pipe",
     });
     const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
@@ -109,7 +148,7 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
     url, token, configDir, workdir, call, tmp, makeRepo, initRepo, commit, noteInput, postNote, state, runHook, writeConfig,
     sessionStart, prompt,
     stop() {
-      server.stop(true);
+      server.kill();
       for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
     },
   };

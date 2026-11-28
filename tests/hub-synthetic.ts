@@ -1,18 +1,18 @@
 /**
- * A hub filled with a hand-made index (through `ingestCodeIndex`) and a way to call its MCP tools,
+ * A hub (the `ctxhub serve` binary) filled with a hand-made index (through `POST /api/submit`) and a way to call its MCP tools,
  * for tests that need scale: many features, endpoints, repos and branches.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { Database } from "bun:sqlite";
+import { join, resolve } from "node:path";
+import { Database } from "bun:sqlite";
 import type { Graph } from "../engine/graph/types";
 import type { IndexJson } from "../engine/types";
-import { createUser, type AuthUser } from "../src/auth";
-import { openDb } from "../src/db";
-import { ingestCodeIndex, SERVER_VERSION } from "../src/ingest";
-import { ingestRecords } from "../src/sessions";
-import { createApp } from "../src/server";
+import { admin, CTXHUB_BIN, freePort, spawnHub, tokenOf } from "./plugin-hook-harness";
+
+/** `version` of this repo's package.json, as the index of the hub the helper used to import (only its major number is compared). */
+const SERVER_VERSION: string = JSON.parse(readFileSync(resolve(import.meta.dir, "..", "package.json"), "utf8")).version;
+export type AuthUser = { id: number; name: string; role: string };
 
 export type SessionOptions = { sessions: number; recordsPerSession: number; text?: (session: number, record: number) => string };
 export type HubOptions = {
@@ -23,9 +23,35 @@ export type HubOptions = {
 export type HubCall = (name: string, args?: object) => Promise<{ data: any; isError: boolean; text: string }>;
 
 const dirs: string[] = [];
+const servers: { kill: () => void }[] = [];
 process.on("exit", () => {
+  for (const s of servers) s.kill();
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
+
+/** Runs in a `bun` process, so `syntheticHub` can stay synchronous: waits for the hub, then posts every request of the plan file. */
+const SEED = `
+const { url, token, plan } = JSON.parse(await Bun.file(process.env.SEED_ARGS).text());
+for (let i = 0; i < 400; i++) {
+  if (await fetch(url + "/health").then((r) => r.ok, () => false)) break;
+  await Bun.sleep(25);
+}
+for (const step of JSON.parse(await Bun.file(plan).text())) {
+  const headers = { authorization: "Bearer " + token };
+  let res;
+  if (step.index) {
+    const form = new FormData();
+    form.set("kind", "code-index");
+    form.set("project", "syn");
+    form.set("summary", "s");
+    form.set("index", new Blob([Buffer.from(step.index, "base64")]), "index.json.gz");
+    res = await fetch(url + "/api/submit", { method: "POST", headers, body: form });
+  } else {
+    res = await fetch(url + "/api/session/records", { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(step.records) });
+  }
+  if (res.status !== 200) throw new Error(res.status + " " + (await res.text()));
+}
+`;
 
 function tempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -65,14 +91,18 @@ export function syntheticGraph(callers: number, flows: number): Graph {
 
 const code = (i: number) => `M${String(Math.floor(i / 100) + 1).padStart(2, "0")}F${String(i + 1).padStart(5, "0")}`;
 
-export function syntheticHub(opts: HubOptions = {}): { db: Database; app: ReturnType<typeof createApp>; token: string; dataDir: string; user: AuthUser; call: HubCall } {
+export function syntheticHub(opts: HubOptions = {}): { db: Database; app: { fetch: (req: Request) => Promise<Response> }; token: string; dataDir: string; user: AuthUser; call: HubCall } {
   const { features = 3, endpointsPerFeature = 2, repos = 1, branchesPerRepo = 1, index: extra = {} } = opts;
-  const db = openDb(":memory:");
   const dataDir = tempDir("ctxhub-hub-syn-");
-  db.run("INSERT INTO projects(slug, name, default_branch) VALUES ('syn', 'Synthetic', 'main')");
-  const { token } = createUser(db, "dev1", "dev");
-  const user = db.query("SELECT id, name, role FROM users WHERE name = ?").get("dev1") as AuthUser;
+  admin(dataDir, "project", "add", "syn", "Synthetic", "--default-branch", "main");
+  const token = tokenOf(admin(dataDir, "user", "add", "dev1", "--role", "dev"));
+  const port = freePort();
+  const url = `http://127.0.0.1:${port}`;
+  const server = spawnHub(dataDir, port);
+  servers.push(server);
 
+  // what the hub is filled with: code indexes (`POST /api/submit`) and session records (`POST /api/session/records`)
+  const plan: ({ index: string } | { records: object })[] = [];
   const loc = (file: string) => ({ file, line: 1 });
   for (let r = 0; r < repos; r++) {
     for (let b = 0; b < branchesPerRepo; b++) {
@@ -89,8 +119,7 @@ export function syntheticHub(opts: HubOptions = {}): { db: Database; app: Return
           }))).flat(),
         ...extra,
       });
-      const indexGz = Bun.gzipSync(new TextEncoder().encode(JSON.stringify(index)));
-      ingestCodeIndex(db, dataDir, { user, project: "syn", indexGz, summary: "s" });
+      plan.push({ index: Buffer.from(Bun.gzipSync(new TextEncoder().encode(JSON.stringify(index)))).toString("base64") });
     }
   }
 
@@ -103,12 +132,29 @@ export function syntheticHub(opts: HubOptions = {}): { db: Database; app: Return
           seq: from + k + 1, kind: "user", label: "human", at,
           text: sess.text ? sess.text(s, from + k) : `bản ghi ${s}.${from + k} ${"nội dung dài ".repeat(10)}`,
         }));
-        ingestRecords(db, user, { agent: "claude-code", session: `syn-${s}`, project: "syn", repo: "synthetic", branch: "main", head: "c1", records } as any);
+        plan.push({ records: { agent: "claude-code", session: `syn-${s}`, project: "syn", repo: "synthetic", branch: "main", head: "c1", records } });
       }
     }
   }
+  const planFile = join(tempDir("ctxhub-hub-plan-"), "plan.json");
+  const argsFile = join(tempDir("ctxhub-hub-plan-"), "args.json");
+  writeFileSync(planFile, JSON.stringify(plan));
+  writeFileSync(argsFile, JSON.stringify({ url, token, plan: planFile }));
+  const seeded = Bun.spawnSync([process.execPath, "-e", SEED], { env: { ...process.env, SEED_ARGS: argsFile } as Record<string, string>, stdout: "pipe", stderr: "pipe" });
+  if (seeded.exitCode !== 0) throw new Error(`seeding the hub: ${seeded.stderr.toString()}`);
 
-  const app = createApp({ db, dataDir });
+  // the hub's own file: tests that need a state the API cannot make change it directly
+  const db = new Database(join(dataDir, "hub.sqlite"));
+  db.run("PRAGMA busy_timeout = 5000");
+  const user = db.query("SELECT id, name, role FROM users WHERE name = ?").get("dev1") as AuthUser;
+
+  /** The `app.fetch` of the old in-process hub: the same request, sent to the server process. */
+  const app = {
+    fetch: async (req: Request) => {
+      const u = new URL(req.url);
+      return fetch(url + u.pathname + u.search, { method: req.method, headers: req.headers, body: req.method === "GET" ? undefined : await req.text() });
+    },
+  };
   const call: HubCall = async (name, args = {}) => {
     const res = await app.fetch(new Request("http://hub/mcp", {
       method: "POST",
