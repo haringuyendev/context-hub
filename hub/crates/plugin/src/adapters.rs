@@ -413,6 +413,11 @@ impl AgentAdapter {
         }
     }
 
+    /// Whether the agent can have a tool's output replaced (the TS `withOutput` member).
+    pub fn can_replace_output(&self) -> bool {
+        self.agent == Agent::ClaudeCode
+    }
+
     /// The tool event's stdout (`context`, or None) with the tool's output replaced by `output`; None when the agent cannot replace outputs
     /// (only an MCP tool's output can be replaced on Claude Code, docs/hook-contract.md row 11).
     pub fn with_output(&self, context: Option<&str>, output: &str) -> Option<String> {
