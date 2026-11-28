@@ -166,7 +166,7 @@ fn without_ours(file: &Value) -> Value {
 }
 
 fn write_json(file: &Path, value: &Value) -> Result<()> {
-    std::fs::write(file, serde_json::to_string_pretty(value)? + "\n").with_context(|| format!("không ghi được {}", file.display()))
+    super::write_atomic(file, (serde_json::to_string_pretty(value)? + "\n").as_bytes()).with_context(|| format!("không ghi được {}", file.display()))
 }
 
 fn skill_file(home: &Path) -> PathBuf {
@@ -218,7 +218,7 @@ pub fn install_with(home: &Path, bin: &Path, app: &mut dyn AppServer) -> Result<
     write_json(&hooks_path, &file)?;
 
     std::fs::create_dir_all(skill.parent().expect("skill file has a parent"))?;
-    std::fs::write(&skill, SKILL_SOURCE)?;
+    super::write_atomic(&skill, SKILL_SOURCE.as_bytes())?;
 
     app.batch_write(&[ConfigEdit { key_path: format!("mcp_servers.{MCP_NAME}"), merge_strategy: Merge::Replace, value: mcp_entry(bin) }])?;
     let grants: Map<String, Value> = our_hooks(home, &app.hooks_list()?).into_iter().map(|h| (h.key, json!({"trusted_hash": h.current_hash}))).collect();

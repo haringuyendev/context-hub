@@ -18,6 +18,7 @@ pub mod render;
 pub mod repo;
 pub mod server;
 pub mod sandbox_config;
+pub mod templates;
 pub mod sandbox_policy;
 pub mod sandbox_run;
 pub mod script_run;

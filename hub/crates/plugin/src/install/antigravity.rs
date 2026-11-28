@@ -2,6 +2,7 @@
 //! `agy plugin install` COPIES the directory, so the package carries its own copy of the ctxhub binary (the hooks and the bridge are its subcommands):
 //! the commands in `hooks.json` and `mcp_config.json` are relative to the installed plugin directory and no path of this machine ends up in what `agy` reads.
 //! The binary's own template lookup is `<binary dir>/plugin/templates`, so the package keeps the binary at its root and the templates under `plugin/templates`.
+use crate::templates::{SUMMARY as SUMMARY_TEMPLATE, WORK_NOTE as WORK_NOTE_TEMPLATE};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
@@ -13,12 +14,10 @@ const MCP_SERVER: &str = "context-hub";
 const BIN: &str = "ctxhub";
 const DESCRIPTION: &str = "Context Hub cho Antigravity: nạp trạng thái repo và ghi chú của các phiên trước vào hội thoại, tra cứu theo prompt, ghi nhật ký file sửa, nhắc viết ghi chú khi dừng lượt, và 13 tool MCP của hub (cầu nối stdio). Im lặng ở repo chưa ghi danh.";
 /// The version of the plugin the package announces (plugin/.claude-plugin/plugin.json at the time of the port).
-const PLUGIN_VERSION: &str = "0.6.0";
+pub const PLUGIN_VERSION: &str = "0.6.0";
 
 const RULES: &str = include_str!("../../assets/install/antigravity-rules.md");
 const SKILL: &str = include_str!("../../assets/install/antigravity-skill.md");
-const SUMMARY_TEMPLATE: &str = include_str!("../../assets/install/summary.md");
-const WORK_NOTE_TEMPLATE: &str = include_str!("../../assets/install/work-note.md");
 
 fn hook_command(sub: &str) -> String {
     format!("./{BIN} {sub} --agent antigravity")
@@ -43,7 +42,7 @@ fn mcp_json() -> Value {
 }
 
 fn write_json(file: &Path, value: &Value) -> Result<()> {
-    std::fs::write(file, serde_json::to_string_pretty(value)? + "\n").with_context(|| format!("không ghi được {}", file.display()))
+    super::write_atomic(file, (serde_json::to_string_pretty(value)? + "\n").as_bytes()).with_context(|| format!("không ghi được {}", file.display()))
 }
 
 fn manifest_name(dir: &Path) -> Option<String> {

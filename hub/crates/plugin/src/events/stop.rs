@@ -44,12 +44,9 @@ const NOTE_RULE: &str = "Chỉ dựa trên việc đã làm; không trích nguy�
 const BA_NOTE_RULE: &str = "Chỉ dựa trên commit/diff và việc đã làm; không trích nguyên văn hội thoại; không chép token, mật khẩu hay dữ liệu bệnh nhân.";
 const KNOWLEDGE_ASK: &str = "3. Quyết định hoặc quy ước dùng lâu dài thì ghi thêm thành mục tri thức bằng tool MCP hub_submit (kind \"knowledge\", xem skill remember), không chỉ ghi vào file ghi chú.";
 
-/// plugin/templates: next to the plugin (CLAUDE_PLUGIN_ROOT, which the agent sets for its hooks), else beside the binary's plugin folder.
+/// The template `name`: see `crate::templates` for the lookup order.
 fn template(name: &str) -> PathBuf {
-    let plugin = std::env::var_os("CLAUDE_PLUGIN_ROOT").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
-        std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("plugin"))).unwrap_or_else(|| PathBuf::from("plugin"))
-    });
-    plugin.join("templates").join(name)
+    crate::templates::template_path(name)
 }
 
 pub fn pending_note_file(ctx: &RepoContext, session_id: &str) -> PathBuf {

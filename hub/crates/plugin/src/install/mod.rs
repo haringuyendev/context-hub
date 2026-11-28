@@ -8,6 +8,25 @@ pub mod plugin;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+/// Writes `bytes` to `path` through a temp file in the same directory and a rename, so a reader never sees half a file; an existing file keeps its mode.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = dir.join(format!(".{name}.tmp-{}", std::process::id()));
+    let result = (|| {
+        std::fs::write(&tmp, bytes)?;
+        if let Ok(meta) = std::fs::metadata(path) {
+            std::fs::set_permissions(&tmp, meta.permissions())?;
+        }
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 const USAGE: &str = "cách dùng: ctxhub install codex install|uninstall --codex-home <thư mục>   (hoặc đặt CODEX_HOME)\n            ctxhub install antigravity build <thư mục tuyệt đối> | install | uninstall\n            ctxhub install plugin [--repo-root <thư mục có plugin/>]";
 
 /// The path `p` made absolute against the current directory (the TS `resolve`).

@@ -653,3 +653,38 @@ fn a_hook_installed_by_the_bun_version_is_replaced_in_place_by_a_reinstall() {
     assert!(!now.contains("bun "));
     assert_eq!(serde_json::from_str::<Value>(&now).unwrap()["hooks"]["Stop"].as_array().unwrap().len(), 1);
 }
+
+// ---- fix round 1 ----
+
+#[test]
+fn codex_stop_without_claude_plugin_root_names_a_template_that_exists() {
+    let mut h = TestHub::new();
+    let root = h.make_repo(Some(ORIGIN));
+    hook(&h, &codex_session_start(&root));
+    hook(&h, &post_tool(&root, "apply_patch", patch(&["*** Update File: a.txt", "@@", "-init", "+x"])));
+    // the way Codex runs it: no CLAUDE_PLUGIN_ROOT, a binary that has no plugin/ folder beside it
+    let env = [("CTXHUB_CONFIG_DIR", s(&h.config_dir)), ("CTXHUB_WORKDIR", s(&h.workdir))];
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let ask = common::run_ctxhub(&["stop", "--agent", "codex"], &stop_event(&root, false).to_string(), &env);
+    assert_eq!(ask.code, 0);
+    let out: Value = serde_json::from_str(&ask.stdout).unwrap();
+    let template = h.config_dir.join("templates").join("work-note.md");
+    assert!(out["reason"].as_str().unwrap().contains(&s(&template)), "{}", out["reason"]);
+    let expected = std::fs::read_to_string(common::repo_root().join("plugin").join("templates").join("work-note.md")).unwrap();
+    assert_eq!(std::fs::read_to_string(&template).unwrap(), expected);
+}
+
+#[test]
+fn install_keeps_the_mode_of_an_existing_hooks_file_and_leaves_no_temp_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut h = TestHub::new();
+    let home = h.tmp();
+    let file = home.join("hooks.json");
+    std::fs::write(&file, "{\"hooks\": {}}").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let mut app = fake(&home, json!({}));
+    install_with(&home, binary(), &mut app).unwrap();
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    let names: Vec<String> = std::fs::read_dir(&home).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(names.iter().all(|n| !n.contains(".tmp-")), "{names:?}");
+}
