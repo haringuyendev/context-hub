@@ -10,6 +10,7 @@ pub mod events;
 pub mod frame;
 pub mod hook;
 pub mod hub_client;
+pub mod install;
 pub mod journal;
 pub mod local_tools;
 pub mod output_store;

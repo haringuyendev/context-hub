@@ -45,8 +45,13 @@ enum Command {
     },
     /// MCP stdio bridge
     Bridge,
-    /// Install the plugin
-    Install,
+    /// Install into Codex, Antigravity or the plugin folder: codex install|uninstall, antigravity build|install|uninstall, plugin
+    #[command(disable_help_flag = true)]
+    Install {
+        /// Words of the install command, e.g. plugin --repo-root <dir>
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 /// `ctxhub serve`: the data under CTXHUB_DATA (default ./data), listening on HOST (default 0.0.0.0) and PORT (default 7777; 0 picks a free one).
@@ -71,6 +76,6 @@ fn main() -> anyhow::Result<std::process::ExitCode> {
         Command::Hook { agent, index_job, session_end_job } => Ok(ctxhub_plugin::hook::cli(ctxhub_plugin::hook::HookArgs { agent, index_job, session_end_job })),
         Command::Stop { agent } => Ok(ctxhub_plugin::events::stop::cli(agent.as_deref())),
         Command::Bridge => Ok(ctxhub_plugin::bridge::cli()),
-        Command::Install => Ok(std::process::ExitCode::SUCCESS),
+        Command::Install { args } => Ok(ctxhub_plugin::install::cli(&args)),
     }
 }
