@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { startHarness, type Harness } from "./plugin-hook-harness";
+import { hubCommand, startHarness, type Harness } from "./plugin-hook-harness";
 
-const BRIDGE = join(resolve(import.meta.dir, ".."), "plugin", "bin", "mcp-bridge.ts");
 
 let h: Harness;
 beforeEach(async () => { h = await startHarness(); });
@@ -15,7 +14,7 @@ type Rpc = { jsonrpc: "2.0"; id?: number | string | null; result?: any; error?: 
 function startBridge() {
   const env: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir };
   delete env.CTXHUB_TOKEN;
-  const proc = Bun.spawn(["bun", BRIDGE], { env: env as Record<string, string>, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(hubCommand("bridge"), { env: env as Record<string, string>, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   const reader = proc.stdout.getReader();
   const decoder = new TextDecoder();
   let buffer = "";

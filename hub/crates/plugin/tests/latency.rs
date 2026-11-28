@@ -76,6 +76,15 @@ fn fixture() -> Fixture {
         h.post_note(&note);
     }
 
+    // the index job runs <install_dir>/ctxhub: point the config at a folder holding a link to the built binary
+    let install = h.tmp();
+    std::os::unix::fs::symlink(common::binary(), install.join("ctxhub")).unwrap();
+    std::fs::write(
+        h.config_dir.join("config.json"),
+        json!({"server_url": h.url(), "mode": "local", "install_dir": install.to_string_lossy()}).to_string(),
+    )
+    .unwrap();
+
     let root = h.make_repo(Some(common::ORIGIN));
     // First session start enrols the checkout and starts the index job; wait for it so no job runs while the clock does.
     h.run_hook(&session_start(&root, "warmup", "startup"));
@@ -85,6 +94,8 @@ fn fixture() -> Fixture {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+    let last: Value = serde_json::from_str(&std::fs::read_to_string(h.workdir.join("last-index.json")).expect("the warm-up index job did not finish")).unwrap();
+    assert_eq!(last["ok"], json!(true), "the warm-up index job failed: {last}"); // the timed runs see an indexed checkout
     Fixture { h, root }
 }
 

@@ -28,6 +28,9 @@ export function admin(dataDir: string, ...args: string[]): string {
 /** The token `ctxhub admin user add` prints. */
 export const tokenOf = (output: string): string => /^token: (\S+)$/m.exec(output)![1]!;
 
+/** The command line of a binary subcommand a test starts itself: `bridge`, `stop`, or `index` (e.g. `enroll --project p --repo r`). */
+export const hubCommand = (sub: "bridge" | "stop" | "index", ...args: string[]): string[] => [CTXHUB_BIN, sub, ...args];
+
 /** `ctxhub serve` on 127.0.0.1:`port` over `dataDir`. */
 export function spawnHub(dataDir: string, port: number) {
   return Bun.spawn([CTXHUB_BIN, "serve"], {
@@ -77,13 +80,11 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
   };
 
   /**
-   * The folder of config.json's `install_dir`: the Rust index job runs `<install_dir>/ctxhub`, and the TS stop hook (still run by
-   * some tests) loads `<install_dir>/engine/secrets.ts`; so it holds both, as links.
+   * The folder of config.json's `install_dir`: the index job runs `<install_dir>/ctxhub`, so it holds a link to the binary.
    */
   const installDir = () => {
     const dir = tmp("install");
     symlinkSync(CTXHUB_BIN, join(dir, "ctxhub"));
-    symlinkSync(join(INSTALL_DIR, "engine"), join(dir, "engine"));
     return dir;
   };
 

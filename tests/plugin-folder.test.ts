@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { contextOf, startHarness, type Harness } from "./plugin-hook-harness";
+import { contextOf, hubCommand, startHarness, type Harness } from "./plugin-hook-harness";
 
-const CLI = resolve(import.meta.dir, "..", "engine", "cli.ts");
-const STOP = resolve(import.meta.dir, "..", "plugin", "hooks", "stop.ts");
 const TITLES = ["Đang làm dở", "Đã xong", "Quyết định và lý do", "Đã thử rồi bỏ", "Chỗ cần biết", "Bước tiếp theo"];
 const NAME = "tài liệu";
 
@@ -28,7 +26,7 @@ async function enrolFolder(root: string): Promise<void> {
   const e: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir, CTXHUB_WORKDIR: "" };
   delete e.CTXHUB_TOKEN;
   delete e.CTXHUB_URL;
-  const proc = Bun.spawn(["bun", CLI, "enroll", "--project", "medviet", "--repo", root], { env: e as Record<string, string>, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+  const proc = Bun.spawn(hubCommand("index", "enroll", "--project", "medviet", "--repo", root), { env: e as Record<string, string>, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
   const [err, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(`enroll: ${err}`);
 }
@@ -61,7 +59,7 @@ const start = (root: string, sessionId = "sess-a") => h.runHook(h.sessionStart(r
 async function stop(cwd: string, sessionId = "sess-a") {
   const e: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir, ...env() };
   delete e.CTXHUB_TOKEN;
-  const proc = Bun.spawn([process.execPath, STOP], {
+  const proc = Bun.spawn(hubCommand("stop"), {
     env: e as Record<string, string>, stdout: "pipe", stderr: "pipe",
     stdin: new TextEncoder().encode(JSON.stringify({ session_id: sessionId, cwd, hook_event_name: "Stop", stop_hook_active: false })),
   });

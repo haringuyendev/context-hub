@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { contextOf, startHarness, type Harness } from "./plugin-hook-harness";
+import { contextOf, hubCommand, startHarness, type Harness } from "./plugin-hook-harness";
 
-const STOP = join(resolve(import.meta.dir, ".."), "plugin", "hooks", "stop.ts");
 
 let h: Harness;
 let proxy: ReturnType<typeof Bun.serve>;
@@ -27,7 +26,7 @@ afterEach(() => { proxy.stop(true); h.stop(); });
 const stop = async (cwd: string, env: Record<string, string>) => {
   const e: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir, CTXHUB_WORKDIR: h.workdir, ...env };
   delete e.CTXHUB_TOKEN;
-  const p = Bun.spawn([process.execPath, STOP, "--agent", "claude-code"], {
+  const p = Bun.spawn(hubCommand("stop", "--agent", "claude-code"), {
     env: e as Record<string, string>, stdout: "pipe", stderr: "pipe",
     stdin: new TextEncoder().encode(JSON.stringify({ session_id: "sess-a", cwd, hook_event_name: "Stop", stop_hook_active: true, last_assistant_message: "Một.\n\nXong rồi." })),
   });

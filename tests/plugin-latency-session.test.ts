@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { startHarness, type Harness } from "./plugin-hook-harness";
+import { hubCommand, startHarness, type Harness } from "./plugin-hook-harness";
 
 /** Slice 2 checkpoint: the session log writes beside every hook, and no hook gets slower for it. */
 const RUNS = 30;
 const P95_LIMIT_MS = 300;
-const STOP = resolve(import.meta.dir, "..", "plugin", "hooks", "stop.ts");
 
 let h: Harness;
 let root: string;
@@ -16,12 +15,12 @@ const p95 = (values: number[]) => [...values].sort((a, b) => a - b)[Math.ceil(va
 const hooks = JSON.parse(readFileSync(resolve(import.meta.dir, "..", "plugin", "hooks", "hooks.json"), "utf8")).hooks as Record<string, { hooks: { timeout: number }[] }[]>;
 const timeoutMs = (event: string) => hooks[event]![0]!.hooks[0]!.timeout * 1000;
 
-/** Runs plugin/hooks/stop.ts the way hooks.json does, keeping stderr too. */
+/** Runs `ctxhub stop` the way hooks.json does, keeping stderr too. */
 async function runStop(cwd: string, sessionId: string) {
   const env: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir, CTXHUB_WORKDIR: h.workdir };
   delete env.CTXHUB_TOKEN;
   const started = performance.now();
-  const proc = Bun.spawn([process.execPath, STOP], {
+  const proc = Bun.spawn(hubCommand("stop"), {
     env: env as Record<string, string>, stdout: "pipe", stderr: "pipe",
     stdin: new TextEncoder().encode(JSON.stringify({
       session_id: sessionId, cwd, hook_event_name: "Stop", stop_hook_active: false,
