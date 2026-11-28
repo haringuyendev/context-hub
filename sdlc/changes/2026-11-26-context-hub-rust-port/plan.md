@@ -1023,25 +1023,25 @@ Expected: một commit cho task này
 - Consumes: Task 17, 22, 25
 - Produces: `plugin::bridge::run(stdin: impl BufRead, stdout: impl Write, cfg: &ClientConfig) -> Result<()>` — chuyển tiếp JSON-RPC tới `/mcp`, gộp `tools/list` của server + 9 tool cục bộ, thay output tool bên thứ ba > 4 KB bằng con trỏ
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Viết `bridge.rs`: `lists_server_and_local_tools` (`tools/list` → 15 + 9 tên), `forwards_call_to_server`, `local_tool_never_hits_server` (server giả đếm request), `starts_server_when_down` (qua Task 22), `idle_rss_under_10mb` (đọc `ps -o rss=` của tiến trình bridge sau 2 s rảnh; chỉ ghi số đo, đánh dấu `#[ignore]` để không làm đỏ CI, chạy ở Task 33).
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test bridge`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Một luồng đọc stdin, một runtime tokio current-thread cho HTTP; không mở SQLite.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test bridge && cargo clippy -p ctxhub-plugin -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(plugin): MCP stdio bridge"`
 Expected: một commit cho task này
