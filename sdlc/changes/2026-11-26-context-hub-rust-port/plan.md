@@ -926,25 +926,25 @@ Expected: một commit cho task này
 - Consumes: Task 20, 21
 - Produces: `plugin::sandbox_policy::decide(event: &ToolEvent, cfg: &SandboxConfig) -> Decision`; `plugin::output_store::Store { open(dir: &Path) -> Result<Self>, put, search, get, save, load, list, purge }` (cùng định dạng file với `plugin/core/output-store.ts`)
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/plugin-sandbox-policy.test.ts`, `tests/plugin-sandbox-config.test.ts`, `tests/plugin-bash-rules.test.ts`, `tests/plugin-sandbox-hook.test.ts`, `tests/plugin-sandbox-store.test.ts`, `tests/plugin-store-v2.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Thêm `reads_store_written_by_bun`: chạy `bun -e` với `plugin/core/output-store.ts` (còn trong repo tới Task 33) ghi 3 mục + 1 `save`, rồi `Store::open` Rust đọc đủ.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test sandbox_policy --test sandbox_config --test bash_rules --test sandbox_hook --test sandbox_store --test store_v2`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Theo các file TS cùng tên; trần 16 KB và 4 KB như R13.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test sandbox_policy --test sandbox_config --test bash_rules --test sandbox_hook --test sandbox_store --test store_v2 && cargo clippy -p ctxhub-plugin -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(plugin): sandbox policy and output store"`
 Expected: một commit cho task này
