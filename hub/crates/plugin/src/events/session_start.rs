@@ -6,6 +6,7 @@ use crate::frame::{frame_items, own_label, FrameLine};
 use crate::journal::{load_journal, outbox_flush, start_journal, update_journal};
 use crate::render::render_state;
 use crate::repo::{cached_context, git, resolve_repo, RepoContext};
+use crate::server::ensure_server;
 use crate::session_index::{handoff_shown, mark_handoff_shown, mark_state_shown, next_compaction, session_roots, touch_repo};
 use crate::session_log::{session_log_enabled, SourceLabel};
 use crate::types::RepoStateView;
@@ -202,8 +203,10 @@ fn reset_shown(ctx: &RepoContext, session_id: &str) {
 }
 
 pub fn on_session_start(a: &AgentAdapter, input: &Value) -> Option<String> {
-    // Task 22: if let Some(cfg) = read_config() { ensure_server(&cfg, SERVER_WAIT_MS) } runs here, before resolve_repo asks the hub which
-    // repo this is. A hub that is down answers nothing until then.
+    // a hub that is down answers nothing: start it (this binary's `serve`) before resolve_repo asks it which repo this is
+    if let (Some(cfg), Ok(bin)) = (read_config(), std::env::current_exe()) {
+        let _ = ensure_server(&cfg, &bin);
+    }
     let ctx = resolve_repo(Path::new(&a.cwd(input)))?;
     let session_id = Some(a.session_id(input)).filter(|s| !s.is_empty()).unwrap_or_else(|| NO_SESSION.to_string());
     touch_repo(&session_id, &ctx.root.to_string_lossy(), chrono::Utc::now()); // a touch in the session folder's own repo never shows a block again

@@ -10,6 +10,7 @@ pub mod hub_client;
 pub mod journal;
 pub mod render;
 pub mod repo;
+pub mod server;
 pub mod session_index;
 pub mod session_log;
 pub mod session_track;
