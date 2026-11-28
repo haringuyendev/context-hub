@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Compare the Bun indexer (engine/cli.ts) with the Rust one (ctxhub index run) on one repo.
+// Compare the Bun indexer (engine/cli.ts of git tag v0.6.0-bun, a checkout named by CTXHUB_BUN_ROOT) with the Rust one (ctxhub index run) on one repo.
 //   bun bench/compare.ts parity --repo <path>   counts endpoints, handlers, entities, flows; last line "parity: ok" | "parity: FAIL <kinds>"
 //   bun bench/compare.ts perf --side bun|rust --repo <path> [--repo <path>] --hub <data-dir-copy> [--out <json>]   see bench/perf.ts
 // The repo is only read: both indexers write --out and CTXHUB_WORKDIR under a scratch folder (--scratch, default a temp dir).
@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { perfMain, USAGE as PERF_USAGE } from "./perf";
+import { bunRoot, perfMain, USAGE as PERF_USAGE } from "./perf";
 
 const ROOT = resolve(import.meta.dir, "..");
 const USAGE = "usage: bun bench/compare.ts parity --repo <path> [--scratch <dir>]\n       " + PERF_USAGE;
@@ -55,7 +55,7 @@ async function parity(argv: string[]): Promise<number> {
   const repo = resolve(repoArg);
   const scratch = resolve(arg(argv, "scratch") ?? mkdtempSync(join(tmpdir(), "ctxhub-compare-")));
   const bin = resolve(process.env.CTXHUB_BIN ?? join(ROOT, "hub/target/release/ctxhub"));
-  const bun = await runSide("bun", [process.execPath, join(ROOT, "engine/cli.ts")], repo, scratch);
+  const bun = await runSide("bun", [process.execPath, join(bunRoot(), "engine/cli.ts")], repo, scratch);
   const rust = await runSide("rust", [bin, "index"], repo, scratch);
 
   const failed: string[] = [];

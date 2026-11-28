@@ -1,5 +1,8 @@
 // Seeds the hub with a fake agent session so the "continue" question has something to continue from.
-import type { SessionRecord } from "../plugin/core/session-log";
+// The record shape of POST /api/session/records (hub/crates/plugin/src/session_log.rs).
+export type SessionRecord = {
+  kind: string; label: string; text?: string; file?: string; line?: number; end_line?: number; exit_code?: number; at: string;
+};
 
 export type SeedSpec = { project: string; repo: string; branch: string; head: string; records: SessionRecord[] };
 

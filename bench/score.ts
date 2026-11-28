@@ -1,4 +1,5 @@
-import { fold } from "../src/queries/common";
+/** Lower-case, no Vietnamese diacritics: for plain substring filters. */
+const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase();
 
 export type Score = { score: number; found: string[]; missing: string[] } | { score: null };
 

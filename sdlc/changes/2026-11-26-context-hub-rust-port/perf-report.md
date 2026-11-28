@@ -1,0 +1,48 @@
+# Báo cáo hiệu năng: bản Bun (0.6.0) và bản Rust (1.0.0)
+
+Đo theo R29 (spec.md). Theo quyết định của Hai (2026-11-27), số đo chỉ để báo cáo, không chặn việc chuyển bản; chỉ số nào chưa đạt được ghi nguyên nhân và việc tối ưu thêm thành change sau.
+
+## Cách đo
+
+- Máy: Intel Core i7-8569U (x86_64, 8 luồng), macOS. Máy dùng chung với nhiều phiên khác nên tải thay đổi: **load average 5 đến 8** lúc đo Bun (`perf-bun.json`), **4,9 đến 5,9** lúc đo Rust (`perf-rust.json`). Số tuyệt đối có nhiễu; so sánh Bun với Rust trên cùng dữ liệu là chính.
+- Lệnh chung (khác nhau chỉ ở `--side`; bản Rust thêm `--symbol CancelPresHIS` để dùng đúng ký hiệu mà phép đo Bun đã dùng):
+  `bun bench/compare.ts perf --side bun|rust --repo . --repo ~/MedViet/Backend/his-server --hub <bản sao hub> --out <json>`
+- Dữ liệu: cùng một bản sao nhất quán của hub thật (`sqlite3 -readonly .backup` của `~/.ctxhub/data/hub.sqlite` + `cp -R submissions`, db 524 MB, 70 `repo_state`). Harness copy lại vào thư mục tạm; bên Rust chạy `ctxhub admin migrate` trên bản copy đó trước (117 s). Hub thật, `~/.ctxhub`, `~/.claude` và repo his-server không bị ghi (his-server chỉ đọc).
+- Repo index: `.` (worktree context_hub, **cây trước khi xóa code Bun**, để cả hai bên index cùng một cây) và his-server. Hub tool gọi vào project `medviet`, repo `his-server`, ký hiệu `CancelPresHIS`.
+- Bản Bun đo xong trước khi gỡ (Task 33 Part A); bản Rust đo ngay sau đó, trước khi xóa. Mã Bun giờ nằm ở tag `v0.6.0-bun`; `bench/compare.ts` chạy phía Bun từ một checkout của tag đó khi đặt `CTXHUB_BUN_ROOT`. Nhờ vậy đo lại đối chiếu index his-server liền nhau (mục dưới).
+
+## Bảng R29
+
+| Chỉ số | Bun | Rust | Mục tiêu R29 | Đạt? |
+|---|---|---|---|---|
+| RSS server lúc rảnh (hub thật 524 MB) | 151,3 MB | 43,8 MB | ≤ 40 MB | Chưa (gần: 43,8; giảm 71% so với Bun) |
+| RSS cầu nối lúc rảnh | 35,9 MB | 4,1 MB | ≤ 10 MB | Đạt |
+| Hook p95, `plugin-latency` (35 repo, 100 ghi chú), build release, tải 7 đến 18 | Bun: không đo lại (ngưỡng test 300 ms) | session start 95, prompt 55, file 75, shell 20, sandbox pre 48 / post 60, file từ thư mục cha 83 ms | ≤ 60 ms mỗi loại | Chưa cho session start (95) và file (75); đạt cho prompt (55), shell (20), sandbox pre/post (48, 60 sát). Cả sáu loại nằm dưới 300 ms, nghĩa là test hiện có vẫn đạt khi máy bận |
+| Hook p95 trên hub thật (524 MB, 70 repo), ms (p95; median) | session start 468 (266); prompt 249 (196); Read 539 (378); Edit 569 (414); Bash 103 (86); stop 117 (97) | session start 1438 (252); prompt 89 (72); Read 250 (196); Edit 178 (154); Bash 14 (13); stop 43 (40) | (không có mục tiêu riêng; R29 chỉ đặt cho hub 35 repo) | Chỉ để tham khảo: 5 trong 6 loại nhanh hơn Bun 2,2 đến 7,4 lần; session start p95 kém hơn do nhiễu một lần (xem Nguyên nhân 3) |
+| `index --full` repo context_hub: thời gian | 3,3 s | 3,5 s (cây đo chung); 2,2 đến 2,8 s trên cây sau khi gỡ Bun (581 file, tải 17) | ≤ 3 s | Chưa trên cây đo chung với Bun; đạt trên cây sau chuyển bản |
+| `index --full` repo context_hub: đỉnh RSS | 485 MB | 186 MB (159 đến 165 MB trên cây sau chuyển) | ≤ 200 MB | Đạt |
+| `index --full` his-server: thời gian so với Bun | 21,4 s | 6,3 s = 29% | ≤ 40% | Đạt ở phép đo perf; chưa ổn định: đo liền nhau 3 lần (parity, cùng tải) cho 61%, 46%, 42% (Bun 14,7 / 16,6 / 16,7 s, Rust 9,0 / 7,6 / 7,0 s) |
+| `index --full` his-server: đỉnh RSS | 1005 MB | 293 MB | (không có mục tiêu) | Giảm 71% |
+| `hub` find p95 phía server (hub thật, his-server) | 1086,2 ms | 705,6 ms | ≤ 50 ms | Chưa (nhanh hơn Bun 35%) |
+| `hub` symbol p95 | 21 ms | 63,9 ms | ≤ 50 ms | Chưa (chậm hơn Bun) |
+| `hub` impact p95 | 46 ms | 83 ms | ≤ 50 ms | Chưa (chậm hơn Bun) |
+
+Chỉ số phụ: Bun ghi 3568 / 1463 / 586 byte cho find / symbol / impact, Rust ghi 3632 / 3009 / 1132 byte (cùng ký hiệu; Rust trả nhiều hơn, xem Nguyên nhân 5).
+Parity his-server (Task 32): endpoints 517, handlers 132, entities 197, flows 3468 đều bằng nhau; symbols 14660 (Bun) và 14631 (Rust), calls 11596, routes 609; `parity: ok`. Cả ba lần đo liền nhau ở trên cũng `parity: ok`.
+
+## Nguyên nhân các chỉ số chưa đạt
+
+Chưa profile sâu; đây là cái đo được và suy luận có đánh dấu.
+
+1. **RSS server 43,8 MB (mục tiêu 40).** Số đo ngay sau khi server sẵn sàng, chưa có truy vấn. Sau 90 lần gọi `hub` thì RSS lên 78 MB (bộ đệm trang SQLite và kết quả). Mục tiêu 40 MB đặt khi chưa đo; chênh 3,8 MB trên một tiến trình đã nhỏ hơn Bun 3,5 lần. Suy luận: bộ nhớ nền của SQLite (bộ đệm, statement đã chuẩn bị) và runtime; chưa kiểm.
+2. **Hook p95 35 repo: session start 95 ms và file 75 ms (mục tiêu 60).** Đo lúc load average 7 đến 18 trên máy 8 luồng; `prompt` 55 ms và shell 20 ms đã đạt dù tải như vậy. Các hook này mỗi lần là một tiến trình mới gọi HTTP tới server; phần lớn thời gian là khởi động tiến trình và vòng HTTP, nên nhạy với tải. Cần đo lại trên máy rảnh để biết chắc.
+3. **Hook session start p95 1438 ms trên hub thật (median 252).** Hai lần đo cho 1715 và 1438 ms, trong 30 lần có 4 lần liên tiếp đúng 1713 ms. Chạy lại riêng trên một bản hub đã chuyển và đã được phục vụ một lần thì 30 lần đều 200 đến 330 ms, không có lần nào chậm. Nên nhiều khả năng đây là việc nền chạy một lần ngay sau khi server phục vụ hub vừa chuyển bản (ví dụ vá lại chunk tri thức), chặn hook trong vài giây; chưa xác định đúng việc nào. Đây là chuyện chỉ xảy ra ở lần phục vụ đầu sau `admin migrate`, cần xem lại khi tối ưu.
+4. **index context_hub 3,5 s (mục tiêu 3).** Trên cây đo chung với Bun (còn nguyên mã TS, ~820 file) Rust chậm hơn Bun một chút (3,5 so với 3,3 s) vì repo nhỏ (suy luận, chưa profile): thời gian bị chi phối bởi phần chạy tuần tự (lịch sử git, dựng đồ thị) hơn là phân tích file. Trên cây sau khi gỡ mã Bun (581 file) đo được 2,2 đến 2,8 s dù máy tải 17, nên mục tiêu đạt trong thực tế sau chuyển bản.
+5. **index his-server so với Bun: 29% đến 61% tùy lần đo (mục tiêu 40%).** Đo liền nhau 3 lần: tỉ lệ giảm dần từ 61% xuống 42% khi tải máy giảm, tức phụ thuộc mạnh vào tải. Một lần Rust cho `user` 10,6 s trên `real` 8,1 s (8 luồng), nghĩa là chỉ dùng khoảng 1,3 lõi: phần lớn thời gian vẫn chạy tuần tự (suy luận: bước gom và giải quyết đồ thị trên 14,6 nghìn ký hiệu, lịch sử git). Song song hóa các bước này là việc tối ưu tiếp theo.
+6. **`hub` find / symbol / impact (mục tiêu 50 ms).** Đo ổn định, không phải nhiễu lần đầu: median / p95 qua 3 vòng 30 lần là find 577 đến 621 / 656 đến 717 ms, symbol 45 đến 54 / 47 đến 67 ms, impact 69 đến 73 / 77 đến 132 ms. find nhanh hơn Bun nhưng còn xa 50 ms; symbol và impact chậm hơn Bun (21 và 46 ms). Rust trả nội dung nhiều hơn (symbol 3009 so với 1463 byte, impact 1132 so với 586), nên một phần chênh là công việc nhiều hơn chứ không chỉ chậm hơn. Nguyên nhân thật chưa tìm: cần profile truy vấn SQLite trên hub đã chuyển (kiểm tra kế hoạch truy vấn và chỉ mục trên các bảng `fs_*`, đồ thị khám phá 71 nghìn nút). Việc này nên là change riêng.
+
+## Ghi chú
+
+- Hai phép đo Rust đã chạy: lần đầu để harness tự chọn ký hiệu (chọn ký hiệu khác nên không so được với Bun với symbol/impact), lần hai dùng `--symbol CancelPresHIS`; bảng dùng lần hai. Số lần đầu nằm trong `perf-rust.json` (trường `note`).
+- Bản build đo: x86_64 (máy Intel); chưa đo bản arm64.
+- Hook p95 35 repo lấy từ `cargo test -p ctxhub-plugin --release --test latency -- --nocapture --test-threads=1`.

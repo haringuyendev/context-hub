@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 export type Side = "bun" | "rust";
-export type PerfArgs = { side: Side; repos: string[]; hub: string; out?: string; scratch?: string; project?: string; query?: string };
+export type PerfArgs = { side: Side; repos: string[]; hub: string; out?: string; scratch?: string; project?: string; query?: string; symbol?: string };
 export type HookFigure = { p95_ms: number; median_ms: number; runs: number; context: boolean };
 export type IndexFigure = { repo: string; wall_ms: number; peak_rss_mb: number | null };
 export type PerfResult = {
@@ -22,7 +22,7 @@ export type PerfResult = {
 
 const ROOT = resolve(import.meta.dir, "..");
 const RUNS = 30;
-export const USAGE = "usage: bun bench/compare.ts perf --side bun|rust --repo <path> [--repo <path>] --hub <data-dir-copy> [--out <json>] [--scratch <dir>] [--project <slug>] [--query <text>]";
+export const USAGE = "usage: bun bench/compare.ts perf --side bun|rust --repo <path> [--repo <path>] --hub <data-dir-copy> [--out <json>] [--scratch <dir>] [--project <slug>] [--query <text>] [--symbol <name>]";
 
 export function parsePerfArgs(argv: string[]): PerfArgs | string {
   const repos: string[] = [];
@@ -37,7 +37,7 @@ export function parsePerfArgs(argv: string[]): PerfArgs | string {
   const side = one.get("side");
   const hub = one.get("hub");
   if ((side !== "bun" && side !== "rust") || !hub || repos.length === 0) return USAGE;
-  return { side, repos, hub: resolve(hub), out: one.get("out") && resolve(one.get("out")!), scratch: one.get("scratch") && resolve(one.get("scratch")!), project: one.get("project"), query: one.get("query") };
+  return { side, repos, hub: resolve(hub), out: one.get("out") && resolve(one.get("out")!), scratch: one.get("scratch") && resolve(one.get("scratch")!), project: one.get("project"), query: one.get("query"), symbol: one.get("symbol") };
 }
 
 /** The value at the 95th percentile (nearest rank). */
@@ -45,13 +45,21 @@ export const p95 = (values: number[]): number => [...values].sort((a, b) => a - 
 export const median = (values: number[]): number => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) / 2)]!;
 
 type Cmds = { server: string[]; admin: string[]; hook: string[]; stop: string[]; bridge: string[]; index: string[]; installDir: string };
+/** The Bun code is gone from this tree (git tag v0.6.0-bun); the bun side needs a checkout of that tag, named by CTXHUB_BUN_ROOT. */
+export function bunRoot(): string {
+  const root = process.env.CTXHUB_BUN_ROOT;
+  if (!root) throw new Error("the Bun side needs CTXHUB_BUN_ROOT=<a checkout of git tag v0.6.0-bun> (git worktree add <dir> v0.6.0-bun); the Bun code is no longer in this tree");
+  return resolve(root);
+}
+
 function commands(side: Side): Cmds {
   if (side === "bun") {
     const bun = process.execPath;
+    const root = bunRoot();
     return {
-      server: [bun, join(ROOT, "src/server.ts")], admin: [bun, join(ROOT, "src/admin.ts")],
-      hook: [bun, join(ROOT, "plugin/hooks/hook.ts"), "--agent", "claude-code"], stop: [bun, join(ROOT, "plugin/hooks/stop.ts")],
-      bridge: [bun, join(ROOT, "plugin/bin/mcp-bridge.ts")], index: [bun, join(ROOT, "engine/cli.ts")], installDir: ROOT,
+      server: [bun, join(root, "src/server.ts")], admin: [bun, join(root, "src/admin.ts")],
+      hook: [bun, join(root, "plugin/hooks/hook.ts"), "--agent", "claude-code"], stop: [bun, join(root, "plugin/hooks/stop.ts")],
+      bridge: [bun, join(root, "plugin/bin/mcp-bridge.ts")], index: [bun, join(root, "engine/cli.ts")], installDir: root,
     };
   }
   const bin = resolve(process.env.CTXHUB_BIN ?? join(ROOT, "hub/target/release/ctxhub"));
@@ -150,7 +158,7 @@ export async function perf(args: PerfArgs): Promise<PerfResult> {
     // the hub's own answers: a symbol the hub knows, found through find
     const found = await rpc("hub", { mode: "find", q: query, ...scope });
     if (found.isError) throw new Error("hub find answered an error: " + found.text.slice(0, 300));
-    const symbolName = /"(?:qualified|name)":"([^"]{3,80})"/.exec(found.text)?.[1] ?? query;
+    const symbolName = args.symbol ?? /"(?:qualified|name)":"([^"]{3,80})"/.exec(found.text)?.[1] ?? query;
     const tools: Record<string, Record<string, unknown>> = {
       find: { mode: "find", q: query, ...scope },
       symbol: { mode: "symbol", q: symbolName, ...scope },

@@ -1,0 +1,76 @@
+{
+  "command": "cd /Users/nguyenhoanghai1502/Workspace/context_hub/.claude/worktrees/context-hub-rust-port && CTXHUB_RAW=1 bun bench/compare.ts perf --side rust --repo . --repo /Users/nguyenhoanghai1502/MedViet/Backend/his-server --hub /private/tmp/claude-503/-Users-nguyenhoanghai1502-Workspace-context-hub/d42236a5-27fe-48e5-aa9d-6e03af682e51/scratchpad/t33/hub-copy --symbol CancelPresHIS --out /private/tmp/claude-503/-Users-nguyenhoanghai1502-Workspace-context-hub/d42236a5-27fe-48e5-aa9d-6e03af682e51/scratchpad/t33/perf-rust2.json",
+  "measured_at": "2026-11-29 (load average 4.9 before, 5.9 after; the machine is an Intel i7-8569U laptop, x86_64 build, other sessions running)",
+  "hub_copy": "the same Bun-schema copy as perf-bun.json (sqlite3 -readonly .backup of ~/.ctxhub/data/hub.sqlite + cp -R submissions, 524 MB db, 70 repo_state rows); the harness copies it again into a temp dir and runs `ctxhub admin migrate` on that copy (migrate_ms)",
+  "tree": "measured on the tree before the Bun code was deleted (commit e3bcad6 plus the Part B working files)",
+  "note": "first run (symbol picked by the harness, not CancelPresHIS) is not used: server 42.9 MB, bridge 4.1 MB, hooks p95 session start 1715 / prompt 77 / Read 231 / Edit 215 / Bash 17 / stop 74 ms, index 4.3 s 192 MB and 6.5 s 297 MB",
+  "side": "rust",
+  "migrate_ms": 117444,
+  "server_idle_rss_mb": 43.8,
+  "bridge_idle_rss_mb": 4.1,
+  "hooks": {
+    "session start": {
+      "p95_ms": 1438,
+      "median_ms": 252,
+      "runs": 30,
+      "context": true
+    },
+    "prompt": {
+      "p95_ms": 89,
+      "median_ms": 72,
+      "runs": 30,
+      "context": false
+    },
+    "Read": {
+      "p95_ms": 250,
+      "median_ms": 196,
+      "runs": 30,
+      "context": true
+    },
+    "Edit": {
+      "p95_ms": 178,
+      "median_ms": 154,
+      "runs": 30,
+      "context": true
+    },
+    "Bash": {
+      "p95_ms": 14,
+      "median_ms": 13,
+      "runs": 30,
+      "context": false
+    },
+    "stop": {
+      "p95_ms": 43,
+      "median_ms": 40,
+      "runs": 30,
+      "context": false
+    }
+  },
+  "index_full": [
+    {
+      "repo": "/Users/nguyenhoanghai1502/Workspace/context_hub/.claude/worktrees/context-hub-rust-port",
+      "wall_ms": 3456,
+      "peak_rss_mb": 186
+    },
+    {
+      "repo": "/Users/nguyenhoanghai1502/MedViet/Backend/his-server",
+      "wall_ms": 6295,
+      "peak_rss_mb": 293
+    }
+  ],
+  "hub_tool_p95_ms": {
+    "find": 705.6,
+    "symbol": 63.9,
+    "impact": 83
+  },
+  "hub_tool_target": {
+    "project": "medviet",
+    "repo": "his-server",
+    "symbol": "CancelPresHIS",
+    "reply_bytes": {
+      "find": 3632,
+      "symbol": 1463,
+      "impact": 586
+    }
+  }
+}
