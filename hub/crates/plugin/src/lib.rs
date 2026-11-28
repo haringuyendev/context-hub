@@ -3,13 +3,17 @@
 //! and starts no async runtime.
 pub mod adapters;
 pub mod config;
+pub mod error_line;
 pub mod events;
 pub mod frame;
+pub mod hook;
 pub mod hub_client;
 pub mod journal;
 pub mod render;
 pub mod repo;
+pub mod session_index;
 pub mod session_log;
+pub mod session_track;
 pub mod tool_text;
 pub mod types;
 pub mod usage;

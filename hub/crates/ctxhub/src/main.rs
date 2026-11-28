@@ -25,10 +25,24 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Claude Code hook entry
-    Hook,
-    /// Claude Code Stop hook entry
-    Stop,
+    /// Claude Code hook entry: the event on stdin
+    Hook {
+        /// The agent whose hook this is (claude-code, codex, antigravity)
+        #[arg(long)]
+        agent: Option<String>,
+        /// The detached index job the session-start hook starts: <root> <head>
+        #[arg(long, num_args = 2, value_names = ["ROOT", "HEAD"], hide = true)]
+        index_job: Vec<String>,
+        /// The detached job the session-end hook starts: <cwd> <session> [<agent>]
+        #[arg(long, num_args = 2..=3, value_names = ["CWD", "SESSION", "AGENT"], hide = true)]
+        session_end_job: Vec<String>,
+    },
+    /// Claude Code Stop hook entry: the event on stdin
+    Stop {
+        /// The agent whose stop hook this is; without it Claude Code
+        #[arg(long)]
+        agent: Option<String>,
+    },
     /// MCP stdio bridge
     Bridge,
     /// Install the plugin
@@ -54,6 +68,8 @@ fn main() -> anyhow::Result<std::process::ExitCode> {
         Command::Serve => serve().map(|()| std::process::ExitCode::SUCCESS),
         Command::Admin { args } => ctxhub_server::admin::run(ctxhub_server::admin::AdminArgs { args }),
         Command::Index { args } => ctxhub_index::cli::run(ctxhub_index::cli::IndexArgs { args }),
-        Command::Hook | Command::Stop | Command::Bridge | Command::Install => Ok(std::process::ExitCode::SUCCESS),
+        Command::Hook { agent, index_job, session_end_job } => Ok(ctxhub_plugin::hook::cli(ctxhub_plugin::hook::HookArgs { agent, index_job, session_end_job })),
+        Command::Stop { agent } => Ok(ctxhub_plugin::events::stop::cli(agent.as_deref())),
+        Command::Bridge | Command::Install => Ok(std::process::ExitCode::SUCCESS),
     }
 }

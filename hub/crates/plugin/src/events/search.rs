@@ -1,5 +1,5 @@
-//! The name an agent's own search looks for (plugin/core/events/search.ts): grep, rg, git grep, find -name, Grep and Glob. Task 21
-//! adds the hub lookup (`on_search`) on top of these.
+//! The name an agent's own search looks for (plugin/core/events/search.ts): grep, rg, git grep, find -name, Grep and Glob, and the hub
+//! lookup (`on_search`) the hint after such a search is made of.
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
@@ -220,4 +220,59 @@ fn term_of(words: &[String]) -> Option<String> {
 /// pattern is shorter than 3 characters or a pure regex.
 pub fn search_term(command: &str) -> Option<String> {
     segments(command).iter().find_map(|seg| term_of(seg))
+}
+
+use crate::adapters::{AgentAdapter, CanonicalEvent};
+use crate::events::hub_get;
+use crate::events::session_start::NO_SESSION;
+use crate::frame::{frame_block, FrameLine};
+use crate::journal::{load_journal, update_journal};
+use crate::repo::{cached_context, real_path, root_of_dir};
+use crate::session_log::SourceLabel;
+use serde_json::Value;
+use std::path::Path;
+
+/// The hub gets this long; later, the agent's search goes on without a hint.
+pub const HINT_BUDGET_MS: u64 = 150;
+/// The whole block, frame included.
+pub const HINT_BYTES: usize = 1024;
+
+/// After an agent's own search (shell grep/rg/find, or the Grep and Glob tools), index lines for the searched name: callers, callees and
+/// flows. The one hook path with a network call, held to 150 ms; no cached repo, no journal, a name already hinted in the session, no
+/// match or a slow hub give None. Never touches the agent's command.
+pub fn on_search(a: &AgentAdapter, input: &Value) -> Option<String> {
+    if !a.tool_context() {
+        return None; // nowhere to put the lines: no call
+    }
+    let term = a.search(input)?;
+    let cwd = a.cwd(input);
+    if cwd.is_empty() {
+        return None;
+    }
+    let root = root_of_dir(&real_path(Path::new(&cwd)))?;
+    let ctx = cached_context(&root)?; // the cache file alone: no git, no hub call to find the repo
+    let session_id = Some(a.session_id(input)).filter(|s| !s.is_empty()).unwrap_or_else(|| NO_SESSION.to_string());
+    let key = format!("search:{}", term.to_lowercase());
+    let journal = load_journal(&ctx, &session_id)?;
+    if journal.injected.contains(&key) {
+        return None;
+    }
+    let found = hub_get("/api/hint", &[("kind", "name"), ("project", &ctx.cfg.project), ("repo", &ctx.cfg.repo), ("q", &term)], HINT_BUDGET_MS)?;
+    let name = found.get("name").and_then(Value::as_str).unwrap_or("undefined");
+    let mut lines = vec![FrameLine::new(SourceLabel::Tool, format!("Chỉ mục cho \"{name}\":"))];
+    for (title, field) in [("được gọi bởi", "callers"), ("gọi tới", "callees"), ("luồng", "flows")] {
+        let list: Vec<&str> = found.get(field).and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).take(5).collect()).unwrap_or_default();
+        if found.get(field).and_then(Value::as_array).is_some_and(|l| !l.is_empty()) {
+            lines.push(FrameLine::new(SourceLabel::Tool, format!("{title}: {}", list.join("; "))));
+        }
+    }
+    if lines.len() == 1 {
+        return None;
+    }
+    update_journal(&ctx, &session_id, |j| {
+        if !j.injected.contains(&key) {
+            j.injected.push(key.clone());
+        }
+    });
+    Some(a.context(CanonicalEvent::Tool, &frame_block("search", &lines, HINT_BYTES), Some(input)))
 }

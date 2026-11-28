@@ -22,6 +22,11 @@ pub enum CanonicalEvent {
     SessionEnd,
 }
 
+impl CanonicalEvent {
+    /// The start of a session; the handlers in `events/` name events through this so only this file spells the agents' hook words.
+    pub const START: CanonicalEvent = CanonicalEvent::SessionStart;
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TouchKind {
     Read,

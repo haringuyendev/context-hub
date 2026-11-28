@@ -2,12 +2,11 @@
 //! workdir, and the outbox of work notes the hub has not taken yet. Hooks are separate short processes, so every write is atomic and a
 //! read-modify-write runs under a lock file that is never waited for longer than ~200 ms.
 //!
-//! Seams for Task 21 (the typed session records of session-log.ts): `update_journal` does not yet merge the pending-record file or queue
-//! staged records, and `outbox_flush` flushes notes only. `records`, `next_seq`, `epoch` and `records_dropped` are kept as the TS journal
-//! has them.
+//! `update_journal` merges the pending-record files into the journal and queues the records staged by the change (session_log.rs);
+//! `outbox_flush` sends the notes and then the queued records inside the same two seconds.
 use crate::hub_client::{hub, Method};
 use crate::repo::{git, write_atomic, RepoContext};
-use crate::session_log::new_epoch;
+use crate::session_log::{commit_staged, flush_records, merge_pending, new_epoch, StagedBatch};
 use crate::types::WorkNoteInput;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -46,6 +45,9 @@ pub struct Journal {
     /// Records refused by the pending-file caps of session-log.ts since the journal began.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub records_dropped: Option<u64>,
+    /// Records a change staged in this process (`stage_records`); queued for sending once the journal that holds their seq is saved.
+    #[serde(skip)]
+    pub staged: Vec<StagedBatch>,
     /// Fields of a newer journal that this build does not know are kept, not dropped.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -74,7 +76,7 @@ fn outbox_dir(ctx: &RepoContext) -> PathBuf {
     ctx.workdir.join("outbox")
 }
 
-fn now_iso() -> String {
+pub(crate) fn now_iso() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
@@ -82,7 +84,7 @@ fn now_ms() -> u128 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
 }
 
-fn rand_base36(n: usize) -> String {
+pub(crate) fn rand_base36(n: usize) -> String {
     let mut b = vec![0u8; n];
     let _ = getrandom::fill(&mut b);
     b.iter().map(|x| char::from_digit((*x % 36) as u32, 36).unwrap_or('0')).collect()
@@ -127,8 +129,15 @@ pub fn update_journal(ctx: &RepoContext, session_id: &str, change: impl FnOnce(&
     let lock = PathBuf::from(format!("{}.lock", journal_file(ctx, session_id).display()));
     with_lock(&lock, || {
         let mut j = load_journal(ctx, session_id)?;
+        let finish_merge = merge_pending(ctx, &mut j); // records hooks appended without the lock join the journal here
         change(&mut j);
-        save_journal(ctx, &j);
+        if save_journal(ctx, &j) {
+            // the appended files go, and the records are queued, only once the journal that holds their seq is saved
+            if let Some(finish) = finish_merge {
+                finish();
+            }
+            commit_staged(ctx, &mut j);
+        }
         Some(j)
     })
 }
@@ -211,10 +220,12 @@ pub fn outbox_add(ctx: &RepoContext, note: &WorkNoteInput) {
 }
 
 /// Sends the queued notes; returns how many the hub accepted. Failures stay queued. A hook has two seconds at most, across all of them.
-/// (Task 21 adds the queued session records to the same two seconds.)
+/// The queued session records go in the same two seconds.
 pub fn outbox_flush(ctx: &RepoContext) -> usize {
     let started = Instant::now();
-    flush_notes(ctx, started)
+    let sent = flush_notes(ctx, started);
+    flush_records(ctx, started + Duration::from_millis(2000));
+    sent
 }
 
 fn flush_notes(ctx: &RepoContext, started: Instant) -> usize {

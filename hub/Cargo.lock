@@ -416,6 +416,7 @@ dependencies = [
  "clap",
  "ctxhub-core",
  "ctxhub-index",
+ "ctxhub-plugin",
  "ctxhub-server",
  "ctxhub-store",
  "tempfile",
