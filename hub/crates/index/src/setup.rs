@@ -5,8 +5,8 @@ use anyhow::Result;
 use ctxhub_core::config::config_dir;
 use std::path::{Path, PathBuf};
 
-/// The hook text, shared with the Bun engine until it goes: `@BUN@`, `@CLI@`, `@REPO@`, `@LOG@` are filled in at setup time.
-const HOOK_TEMPLATE: &str = include_str!("../../../../plugin/bin/post-commit");
+/// The hook text of the Rust indexer (the Bun engine keeps plugin/bin/post-commit): `@CTXHUB@`, `@REPO@`, `@LOG@` are filled in at setup time.
+const HOOK_TEMPLATE: &str = include_str!("../assets/post-commit");
 const EXCLUDE_LINE: &str = ".ctxhub/";
 
 pub struct SetupOptions {
@@ -41,28 +41,33 @@ pub fn default_branch(root: &Path) -> String {
     }
 }
 
-/// The hook for `root`: the template with this binary as `BUN` and `index` as `CLI`, so it runs `ctxhub index run`, then `index submit`.
+/// The hook for `root`: the template with this binary as `CTXHUB`, so it runs `ctxhub index run`, then `ctxhub index submit`.
 pub fn hook_text(root: &Path) -> Result<String> {
     let exe = std::env::current_exe()?;
     let log = git(root, &["rev-parse", "--absolute-git-dir"])?;
     let log = Path::new(log.trim()).join("ctxhub.log");
     let value = |key: &str| match key {
-        "@BUN@" => exe.to_string_lossy().into_owned(),
-        "@CLI@" => "index".to_string(),
+        "@CTXHUB@" => exe.to_string_lossy().into_owned(),
         "@REPO@" => root.to_string_lossy().into_owned(),
         _ => log.to_string_lossy().into_owned(),
     };
-    let re = regex::Regex::new("@(BUN|CLI|REPO|LOG)@")?;
+    let re = regex::Regex::new("@(CTXHUB|REPO|LOG)@")?;
     Ok(re.replace_all(HOOK_TEMPLATE, |c: &regex::Captures| shq(&value(&c[0]))).into_owned())
 }
 
 fn save_token(token: &str) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let dir = config_dir();
     std::fs::create_dir_all(&dir)?;
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
     let file = token_file();
-    std::fs::write(&file, format!("{token}\n"))?;
+    // 0600 before any byte is written: an existing file is tightened first, a new one is created private.
+    if file.exists() {
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))?;
+    }
+    let mut out = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&file)?;
+    out.write_all(format!("{token}\n").as_bytes())?;
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))?;
     println!("đã lưu token vào {}", file.display());
     Ok(())
@@ -119,7 +124,7 @@ pub fn setup(opts: SetupOptions) -> Result<i32> {
     let text = hook_text(&root)?;
     if hook.exists() {
         println!("đã có {}, không ghi đè. Muốn index sau mỗi commit thì thêm dòng nohup sau vào hook đó:", hook.display());
-        let keep = regex::Regex::new(r"^(BUN|CLI|REPO|LOG)=|^nohup ")?;
+        let keep = regex::Regex::new(r"^(CTXHUB|REPO|LOG)=|^nohup ")?;
         println!("{}", text.lines().filter(|l| keep.is_match(l)).collect::<Vec<_>>().join("\n"));
     } else {
         write_hook(&hook, &text)?;

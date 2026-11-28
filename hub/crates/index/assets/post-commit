@@ -1,0 +1,8 @@
+#!/bin/sh
+# context-hub: sau mỗi commit, index repo rồi nộp lên hub, chạy nền nên commit không phải chờ.
+# Do "ctxhub index setup" sinh ra từ hub/crates/index/assets/post-commit; kết quả ghi vào file LOG.
+CTXHUB=@CTXHUB@
+REPO=@REPO@
+LOG=@LOG@
+nohup sh -c '"$0" index run --repo "$1" && "$0" index submit --repo "$1"' "$CTXHUB" "$REPO" >>"$LOG" 2>&1 </dev/null &
+exit 0

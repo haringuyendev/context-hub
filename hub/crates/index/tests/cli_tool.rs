@@ -110,8 +110,8 @@ fn setup_writes_config_hook_exclude_and_token_and_is_safe_to_run_again() {
     let hook = repo.join(".git").join("hooks").join("post-commit");
     let text = std::fs::read_to_string(&hook).unwrap();
     assert_ne!(std::fs::metadata(&hook).unwrap().permissions().mode() & 0o111, 0);
-    assert!(text.contains(&format!("BUN='{}'", s(hubtest::binary()))) && text.contains("CLI='index'"), "{text}");
-    assert!(text.contains(r#""$0" "$1" run --repo "$2" && "$0" "$1" submit --repo "$2""#));
+    assert!(text.contains(&format!("CTXHUB='{}'", s(hubtest::binary()))) && text.contains("index run --repo"), "{text}");
+    assert!(text.contains(r#""$0" index run --repo "$1" && "$0" index submit --repo "$1""#));
     assert!(std::fs::read_to_string(repo.join(".git").join("info").join("exclude")).unwrap().lines().any(|l| l == ".ctxhub/"));
     let token = cfg.join("token");
     assert_eq!(std::fs::read_to_string(&token).unwrap(), "t0ken\n");
@@ -158,59 +158,4 @@ fn the_post_commit_hook_indexes_and_submits_and_logs_to_git_ctxhub_log() {
     assert!(status.success()); // the hook returns at once; the work runs in the background
     let log = wait_for(&repo.join(".git").join("ctxhub.log"), "submitted #");
     assert!(log.contains("indexed ") && log.contains("submitted #"), "{log}");
-}
-
-/// The hook with its `BUN` and `CLI` lines replaced, as the Bun engine writes them.
-fn bun_style_hook(hook: &Path, bun: &Path, cli: &str) {
-    let text = std::fs::read_to_string(hook).unwrap();
-    let lines: Vec<String> = text
-        .lines()
-        .map(|l| match l {
-            _ if l.starts_with("BUN=") => format!("BUN='{}'", bun.display()),
-            _ if l.starts_with("CLI=") => format!("CLI='{cli}'"),
-            _ => l.to_string(),
-        })
-        .collect();
-    std::fs::write(hook, lines.join("\n") + "\n").unwrap();
-}
-
-#[test]
-fn a_bun_style_hook_switches_to_ctxhub_on_path() {
-    let (hub, mut tmp) = (Hub::start(), Tmp::default());
-    let repo = make_repo(&tmp.dir(), Some(HIS), true);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&repo)]).code, 0);
-    assert_eq!(hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[]).code, 0);
-    let hook = repo.join(".git").join("hooks").join("post-commit");
-    bun_style_hook(&hook, Path::new("/nonexistent/bun"), "/nonexistent/engine/cli.ts");
-    let path = format!("{}:/usr/bin:/bin", hubtest::binary().parent().unwrap().display());
-    let status = Command::new("sh")
-        .arg(&hook)
-        .current_dir(&repo)
-        .env("PATH", path)
-        .env("CTXHUB_CONFIG_DIR", &hub.config_dir)
-        .env("HOME", &hub.home)
-        .status()
-        .unwrap();
-    assert!(status.success());
-    let log = wait_for(&repo.join(".git").join("ctxhub.log"), "submitted #");
-    assert!(log.contains("indexed ") && log.contains("submitted #"), "{log}");
-}
-
-#[test]
-fn a_bun_style_hook_without_ctxhub_still_runs_the_bun_engine() {
-    let (hub, mut tmp) = (Hub::start(), Tmp::default());
-    let repo = make_repo(&tmp.dir(), Some(HIS), true);
-    assert_eq!(hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[]).code, 0);
-    let hook = repo.join(".git").join("hooks").join("post-commit");
-    let bin = tmp.dir();
-    let fake_bun = bin.join("bun");
-    std::fs::write(&fake_bun, "#!/bin/sh\necho \"fake-bun $@\"\n").unwrap();
-    std::fs::set_permissions(&fake_bun, std::fs::Permissions::from_mode(0o755)).unwrap();
-    bun_style_hook(&hook, &fake_bun, "/nonexistent/engine/cli.ts");
-    let status = Command::new("sh").arg(&hook).current_dir(&repo).env("PATH", "/usr/bin:/bin").status().unwrap();
-    assert!(status.success());
-    let log = wait_for(&repo.join(".git").join("ctxhub.log"), "fake-bun");
-    // setup records the canonical repo path (macOS /var -> /private/var)
-    let canonical = std::fs::canonicalize(&repo).unwrap();
-    assert!(log.contains(&format!("fake-bun /nonexistent/engine/cli.ts run --repo {}", s(&canonical))), "{log}");
 }
