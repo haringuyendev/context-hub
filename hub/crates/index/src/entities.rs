@@ -6,6 +6,7 @@
 use crate::conventions::{extract_entities, find_attr};
 use crate::frameworks::di::TypeFinder;
 use crate::frameworks::hisserver::default_config;
+use crate::frameworks::java::java_entities;
 use crate::frameworks::{is_cs_path, Repo};
 use crate::resolve::{dirname, gsymbol, ParsedFiles};
 use ctxhub_core::format::{GEdge, GEntity, GSymbol, Symbol};use regex::Regex;
@@ -96,6 +97,10 @@ pub fn entity_graph(files: &ParsedFiles) -> (Vec<GEntity>, Vec<GEdge>) {
         }
     }
 
+    for e in java_entities(files) {
+        add(e, &[]);
+    }
+
     let edges = uses_entity(&repo, files, &found);
     (found.into_iter().map(|f| f.entity).collect(), edges)
 }
@@ -140,13 +145,13 @@ fn uses_entity(repo: &Repo, files: &ParsedFiles, entities: &[Found]) -> Vec<GEdg
     }
     let mut lines_of: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut edges = Vec::new();
-    let python: Vec<GSymbol> = files
+    let generic: Vec<GSymbol> = files
         .generic
         .iter()
-        .filter(|(f, _)| f.ends_with(".py"))
+        .filter(|(f, _)| f.ends_with(".py") || f.ends_with(".java"))
         .flat_map(|(f, facts)| facts.symbols.iter().map(move |s| gsymbol(s, dirname(f).to_string())))
         .collect();
-    for s in repo.symbols.iter().chain(&python) {
+    for s in repo.symbols.iter().chain(&generic) {
         if !matches!(s.kind.as_str(), "method" | "ctor" | "function") {
             continue;
         }

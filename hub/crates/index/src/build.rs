@@ -13,7 +13,7 @@ use crate::entities::entity_graph;
 use crate::features::feature_of_path;
 use crate::flows::{flows_with_calls, FlowCall};
 use crate::folder::{list_folder_files, FOLDER_MAX_FILES};
-use crate::frameworks::{self, di::Di, mediatr::Mediatr, Framework};
+use crate::frameworks::{self, di::Di, mediatr::Mediatr, spring::{injection_edges, Spring}, Framework};
 use crate::generic::{collect_generic, list_tracked};
 use crate::git::{git_info, git_lenient, GitInfo};
 use crate::lang::{self, LangSpec};
@@ -335,12 +335,14 @@ fn build_graph(files: &ParsedFiles, graph_files: Vec<GFile>) -> Graph {
         }
     }
     let (entities, entity_edges) = entity_graph(files);
+    let spring_edges = if Spring.detect(files) { injection_edges(files) } else { Vec::new() };
     // MediatR hops must be in the graph before flows are walked, or a handler's flow stops at the Send call
     let edge_list: Vec<GEdge> = call_edges
         .into_iter()
         .chain(Mediatr.edges(files))
         .chain(frameworks::route_edges(&routes))
         .chain(Di.edges(files))
+        .chain(spring_edges)
         .chain(entity_edges)
         .collect();
     let mut seen = HashSet::new();
