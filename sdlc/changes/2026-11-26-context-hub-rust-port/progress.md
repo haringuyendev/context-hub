@@ -3,7 +3,7 @@ change: 2026-11-26-context-hub-rust-port
 title: Context Hub hiện tại viết lại bằng Rust
 owner: Hai
 stage: build
-next: build tiếp Task 19 (WIP 603c0ad, chưa review) rồi Task 20–33 — ai-native-sdlc:build
+next: Task 33 cần Hai có mặt (đo Bun trên bản sao ~/.ctxhub/data, tag v0.6.0-bun, cài plugin 1.0.0, migrate hub thật, gỡ code Bun, đo Rust) → rồi cargo fmt, test --release, review cuối — ai-native-sdlc:build
 blocked_by:
 test_lock: false
 approvals:
@@ -53,3 +53,12 @@ links: {}
 - Hai yêu cầu tạm dừng khi Task 19 (CLI indexer, post-commit) đang làm: đã dừng implementer, lưu phần dở vào commit WIP 603c0ad (chưa review, chưa chạy test).
 - Còn lại: Task 19 (tiếp từ WIP), 20–33. Ledger: .ai-sdlc/sdd/2026-11-26-context-hub-rust-port/ledger.md.
 - Rủi ro: máy tải rất cao; test giới hạn thời gian cần chạy lại --release lúc máy rảnh.
+
+### 2026-11-29 — Hai + Claude (build, Task 19–32; dừng trước Task 33)
+- Task 19–32 complete, review clean sau fix round (commit baabb26..7880123): CLI indexer + post-commit (19), plugin lõi (20), hook 8 sự kiện + Stop (21, chia 2 lượt), ensure_server (22), sandbox + kho output (23), hub_exec/hub_batch + SDK (24), 7 tool cục bộ còn lại (25), cầu nối MCP stdio (26), nhóm A chạy với binary + test độ trễ (27), gói cài Codex/Antigravity/plugin (28), framework Python/Java/Rust (29–31), so his-server (32).
+- **R22 đạt** trên his-server @3fff67109: `parity: ok`, endpoint 517/517, handler 132/132, entity 197/197, flow 3468/3468. Thông tin thêm: Rust 12,7 s, đỉnh 296 MB; Bun 16,7 s, đỉnh 992 MB. his-server không bị ghi gì (cache và output để ở scratchpad).
+- Nhóm A với binary: 52 pass, 0 fail. Độ trễ hook p95 (bản --release, hub có index thật) từ 23 đến 94 ms, ngưỡng 300 ms.
+- Ruling chính (đủ trong ledger): template post-commit của Rust tách riêng, `plugin/bin/post-commit` của Bun giữ nguyên tới Task 33; test plugin-tool chuyển sang Task 21; 4 file nhóm A chỉ đổi dòng khởi chạy qua `hubCommand`, không đổi khẳng định; một ca multi_repo đổi khẳng định vì bản Rust che secret ngay trong tiến trình (cần Hai xem); sync `hub.read`/`hub.search` chạy trong tiến trình (worker + Atomics); template ghi chú có bản dự phòng trong `CTXHUB_CONFIG_DIR/templates`; khóa cache parse gồm cả hash query tree-sitter; test RSS bridge chỉ ghi số đo (theo quyết định R29 của Hai).
+- Còn lại: Task 33 (đổi bản, cần Hai có mặt), cargo fmt, chạy test thời gian bằng --release lúc máy rảnh, review cuối toàn nhánh, finish.
+- Rủi ro: lần chạy thật đầu tiên của `codex app-server` và `agy` (lệnh MCP tương đối `./ctxhub`) chưa thử; `tests/bench-seed.test.ts` còn import `src/`, phải xử lý trước khi gỡ Bun.
+

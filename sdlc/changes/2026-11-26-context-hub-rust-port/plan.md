@@ -1220,16 +1220,16 @@ Expected: một commit cho task này
 - Consumes: `ctxhub index run` (Task 19), `bun engine/cli.ts run` (bản Bun còn trong repo)
 - Produces: `bun bench/compare.ts parity --repo <path>` in một bảng đếm `endpoints, handlers, entities, flows` của hai bản và dòng cuối `parity: ok` hoặc `parity: FAIL <loại>`; `bun bench/compare.ts perf --repo <path> --hub <data-dir-copy>` (Task 33)
 
-- [ ] **Step 1: Viết `bench/compare.ts` mode `parity`**
+- [x] **Step 1: Viết `bench/compare.ts` mode `parity`**
 
 Chạy hai indexer với `--out` vào scratchpad, đọc hai JSON, so số lượng từng loại; `ok` khi mọi loại của Rust ≥ Bun.
 
-- [ ] **Step 2: Chạy trên his-server**
+- [x] **Step 2: Chạy trên his-server**
 
 Run: `CTXHUB_RAW=1 bun bench/compare.ts parity --repo ~/MedViet/Backend/his-server`
 Expected: dòng cuối `parity: ok`. Nếu `FAIL`: sửa ở task của phần đó (5, 7, 8, 9) rồi chạy lại; không sang Task 33 khi chưa `ok`.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 Run: `git add bench/compare.ts sdlc/changes/2026-11-26-context-hub-rust-port/progress.md && git commit -m "bench: compare Bun and Rust indexers"`
 Expected: một commit
