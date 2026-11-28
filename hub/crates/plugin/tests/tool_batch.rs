@@ -1,6 +1,6 @@
 //! Port of tests/plugin-tool-batch.test.ts
-//! The TS cases drive the MCP bridge (Task 26) and LOCAL_TOOLS (Task 25); here the same inputs go to `batch_tool` directly. The hub_find_output
-//! step of the first case reads the stored output through the store (the find tool is Task 25). The tools/list case is ignored.
+//! The TS cases drive the MCP bridge (Task 26) and LOCAL_TOOLS; here the same inputs go to `batch_tool` directly. The hub_find_output
+//! step of the first case reads the stored output through the store. The tools/list case is the catalogue (`local_tools::TOOLS`).
 #[path = "common/sdk.rs"]
 mod sdk;
 
@@ -52,9 +52,11 @@ fn cmd(label: &str, command: &str) -> Value {
 }
 
 #[test]
-#[ignore = "tools/list and LOCAL_TOOLS (listed, no readOnlyHint) belong to the bridge and the local-tools registry: Tasks 25 and 26"]
 fn is_listed_served_locally_and_has_no_read_only_hint() {
-    todo!("Tasks 25/26: tools/list and LOCAL_TOOLS annotations")
+    // tools/list of the bridge is the catalogue (local_tools::TOOLS) plus the hub's own tools; "served locally" is the routing of local_tools::call
+    assert!(ctxhub_plugin::local_tools::is_local_tool("hub_batch"));
+    let def = ctxhub_plugin::local_tools::TOOLS.iter().find(|t| t.name == "hub_batch").unwrap();
+    assert!(def.annotations.is_none_or(|a| serde_json::from_str::<Value>(a).unwrap().get("readOnlyHint").is_none()));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Port of tests/plugin-final-fixes.test.ts
-//! hub_find_output (`findTool`) is Task 25's. Where a TS case calls it, the exec and store halves are ported here and the find-tool half is a
-//! separate ignored test (`..._find_tool_half`); "find clips an old long label" is only about the find tool and is ignored whole.
+//! hub_find_output (`findTool`) arrived with Task 25. Where a TS case calls it, the exec and store halves are one test and the find-tool half
+//! another (`..._find_tool_half`); "find clips an old long label" is only about the find tool.
 #[path = "common/sdk.rs"]
 mod sdk;
 
@@ -44,6 +44,12 @@ impl Fix {
         self.exec(args)["id"].as_str().map(String::from)
     }
 
+    /// `findTool(args, ctx)` (no hub call: the TS ctx has no `callHub`).
+    fn find_tool(&self, args: Value) -> ctxhub_plugin::tools::ToolResult {
+        let get = || Some(&self.st as &dyn ToolStore);
+        ctxhub_plugin::tools::find::find_tool(&args, &ToolCtx::new(&self.work, &self.work, "s", &get))
+    }
+
     fn find(&self, q: &str, id: &str, max_bytes: Option<usize>) -> Vec<ctxhub_plugin::output_store::StoreHit> {
         self.find_in(q, Some(id), max_bytes)
     }
@@ -72,9 +78,15 @@ mod f1_an_over_budget_hit_keeps_the_matched_term {
     }
 
     #[test]
-    #[ignore = "findTool (hub_find_output) is ported in Task 25"]
     fn hub_find_output_cuts_a_window_around_the_term_with_and_without_id_find_tool_half() {
-        todo!("Task 25: findTool replies contain the term, with and without id")
+        let f = fix();
+        let id = f.id_of(sh_intent(NEEDLE_SCRIPT, "x"));
+        for args in [json!({"q": "needle-xyz"}), json!({"q": "needle-xyz", "id": id})] {
+            let found = f.find_tool(args);
+            assert!(!found.is_error, "{}", found.text);
+            let v: Value = serde_json::from_str(&found.text).unwrap();
+            assert!(v["output"]["hits"].as_array().unwrap().iter().any(|h| h["text"].as_str().unwrap().contains("needle-xyz")), "{}", found.text);
+        }
     }
 
     #[test]
@@ -103,9 +115,15 @@ mod f2_a_long_script_does_not_become_a_long_label {
     }
 
     #[test]
-    #[ignore = "findTool (hub_find_output) is ported in Task 25: its replies for this stored output must stay within 4096 bytes"]
     fn five_thousand_char_script_exec_then_find_with_and_without_id_stay_within_4096_bytes_find_tool_half() {
-        todo!("Task 25: findTool replies stay within 4096 bytes")
+        let f = fix();
+        let code = format!("# {}\nfor i in $(seq 1 3000); do echo line-$i; done", "x".repeat(5000));
+        let id = f.id_of(sh_intent(&code, "line-2999"));
+        for args in [json!({"q": "line-2999", "id": id}), json!({"q": "line-2999"})] {
+            let found = f.find_tool(args);
+            assert!(!found.is_error, "{}", found.text);
+            assert!(found.text.len() <= 4096, "{}", found.text.len());
+        }
     }
 
     #[test]
@@ -136,10 +154,11 @@ mod f2_a_long_script_does_not_become_a_long_label {
     }
 
     #[test]
-    #[ignore = "findTool (hub_find_output) is ported in Task 25; this case only exercises how it clips an old long label"]
     fn find_clips_an_old_long_label() {
         let f = fix();
         f.st.put(&Put::new("s", &"L".repeat(5000), &"needle-label ".repeat(900))).unwrap();
-        todo!("Task 25: findTool clips the old long label and its reply stays within 4096 bytes")
+        let found = f.find_tool(json!({"q": "needle-label"}));
+        assert!(!found.is_error, "{}", found.text);
+        assert!(found.text.len() <= 4096, "{}", found.text.len());
     }
 }

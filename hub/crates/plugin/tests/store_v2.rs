@@ -1,7 +1,7 @@
 //! Port of tests/plugin-store-v2.test.ts
 //! The JS Date/URL round trip and the undefined/cyclic assertions of the bad-names case run through the script SDK of Task 24 (hub.save in a
-//! hub_exec script), where a JS value turns into its JSON form. The assertion of "hook-path openers" about plugin/core/local-tools.ts
-//! (the bridge store opting in to retention) waits for Task 25, which ports that file; script-sdk.ts's Rust counterpart is checked here.
+//! hub_exec script), where a JS value turns into its JSON form. "Hook-path openers" checks that the hook-side files do not mention retention
+//! and (Task 25) that local_tools.rs, the bridge's store, opts in.
 mod common;
 
 use ctxhub_plugin::output_store::{OutputKind, Purge, Put, Store};
@@ -395,6 +395,8 @@ fn hook_path_openers_call_open_store_without_retention_only_the_bridge_store_opt
     for p in ["session_track.rs", "events/sandbox.rs", "sdk_server.rs"] {
         assert!(!src(p).contains("retention"), "{p}");
     }
+    // local-tools.ts: the bridge's store is the one that opts in
+    assert!(src("local_tools.rs").contains("Store::open_with_retention("));
     // the default store location (what hooks open) keeps expired rows
     let e = env();
     let def = e.base.path().join("cfg").join("sandbox");

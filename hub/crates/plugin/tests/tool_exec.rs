@@ -1,7 +1,6 @@
 //! Port of tests/plugin-tool-exec.test.ts
-//! The TS cases drive the MCP bridge (plugin/bin/mcp-bridge.ts, Task 26) and LOCAL_TOOLS (Task 25); here the same inputs go to
-//! `exec_tool` / `check_shell` directly, with the same assertions on the answer. Cases that are only about the bridge or its tool list are
-//! ignored with their reason.
+//! The TS cases drive the MCP bridge (plugin/bin/mcp-bridge.ts, Task 26) and LOCAL_TOOLS; here the same inputs go to
+//! `exec_tool` / `check_shell` directly, with the same assertions on the answer. The tool-list case reads the catalogue (`local_tools::TOOLS`).
 #[path = "common/sdk.rs"]
 mod sdk;
 
@@ -53,9 +52,13 @@ fn sh(code: &str) -> Value {
 }
 
 #[test]
-#[ignore = "tools/list and LOCAL_TOOLS (names, no readOnlyHint) belong to the bridge and the local-tools registry: Tasks 25 and 26"]
 fn tools_list_has_hub_exec_not_hub_run_and_hub_exec_has_no_read_only_hint() {
-    todo!("Tasks 25/26: tools/list and LOCAL_TOOLS annotations")
+    // tools/list of the bridge is the catalogue (local_tools::TOOLS) plus the hub's own tools
+    let names: Vec<&str> = ctxhub_plugin::local_tools::TOOLS.iter().map(|t| t.name).collect();
+    assert!(names.contains(&"hub_exec"));
+    assert!(!names.contains(&"hub_run"));
+    let def = ctxhub_plugin::local_tools::TOOLS.iter().find(|t| t.name == "hub_exec").unwrap();
+    assert!(def.annotations.is_none_or(|a| serde_json::from_str::<Value>(a).unwrap().get("readOnlyHint").is_none()));
 }
 
 #[test]

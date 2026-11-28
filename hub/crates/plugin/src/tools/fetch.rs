@@ -1,6 +1,10 @@
-//! plugin/core/tools/fetch.ts, the part the script SDK shares: a text page under the SSRF guard (internal addresses, `fetch_allow`, redirects
-//! re-checked). The hub_fetch tool itself (storing the page) is Task 25.
+//! plugin/core/tools/fetch.ts: a text page under the SSRF guard (internal addresses, `fetch_allow`, redirects re-checked), which the script
+//! SDK shares, and the hub_fetch tool that stores the page in the output store.
+use super::{fail, ok, ToolCtx, ToolResult};
 use crate::config::read_config;
+use crate::output_store::{OutputKind, Put};
+use crate::usage::report_usage;
+use serde_json::{json, Value};
 use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use std::collections::HashSet;
@@ -12,6 +16,19 @@ use url::Url;
 pub const FETCH_MAX_BYTES: usize = 5 * 1024 * 1024;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_REDIRECTS: usize = 5;
+const LABEL_SHOWN: usize = 200;
+
+/// How a host name resolves (addresses as text), or why it does not.
+pub type Resolve<'a> = dyn Fn(&str) -> Result<Vec<String>, String> + 'a;
+
+/// Test seams of `fetch_text` (the TS `deps`): how a host name resolves, how long the whole call may take, and where a request really goes
+/// (the guard always sees the asked URL; `transport` maps it to what is sent).
+#[derive(Default)]
+pub struct FetchDeps<'a> {
+    pub resolve: Option<&'a Resolve<'a>>,
+    pub timeout: Option<Duration>,
+    pub transport: Option<&'a dyn Fn(&str) -> String>,
+}
 
 fn blocked_v4(ip: Ipv4Addr) -> bool {
     let [a, b, c, _] = ip.octets();
@@ -109,9 +126,14 @@ pub fn resolve_location(base: &str, location: &str) -> Option<String> {
 /// Downloads a text page under the SSRF guard and returns its text (HTML reduced to page text) and status. Errors are Vietnamese messages;
 /// nothing is stored.
 pub fn fetch_text(asked: &str) -> Result<(String, u16), String> {
+    fetch_text_with(asked, &FetchDeps::default())
+}
+
+/// `fetch_text` with its seams.
+pub fn fetch_text_with(asked: &str, deps: &FetchDeps) -> Result<(String, u16), String> {
     let mut url = Url::parse(asked).map_err(|_| "url không hợp lệ".to_string())?;
     let allow: HashSet<String> = read_config().and_then(|c| c.fetch_allow).unwrap_or_default().into_iter().collect();
-    let agent: ureq::Agent = ureq::Agent::config_builder().max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).timeout_global(Some(FETCH_TIMEOUT)).build().into();
+    let agent: ureq::Agent = ureq::Agent::config_builder().max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).timeout_global(Some(deps.timeout.unwrap_or(FETCH_TIMEOUT))).build().into();
     let timeout_msg = || "quá 15 giây, đã hủy".to_string();
     let net = |e: ureq::Error| if matches!(e, ureq::Error::Timeout(_)) { timeout_msg() } else { format!("tải lỗi: {e}") };
     let mut response = None;
@@ -126,13 +148,17 @@ pub fn fetch_text(asked: &str) -> Result<(String, u16), String> {
         if !allow.contains(&host) {
             let addrs: Vec<String> = match host.parse::<IpAddr>() {
                 Ok(ip) => vec![ip.to_string()],
-                Err(_) => (host.as_str(), 80).to_socket_addrs().map_err(|e| format!("tải lỗi: {e}"))?.map(|a| a.ip().to_string()).collect(),
+                Err(_) => match deps.resolve {
+                    Some(resolve) => resolve(&host).map_err(|e| format!("tải lỗi: {e}"))?,
+                    None => (host.as_str(), 80).to_socket_addrs().map_err(|e| format!("tải lỗi: {e}"))?.map(|a| a.ip().to_string()).collect(),
+                },
             };
             if addrs.is_empty() || addrs.iter().any(|a| is_blocked_address(a)) {
                 return Err("từ chối: địa chỉ nội bộ; thêm host vào fetch_allow trong config nếu cần".into());
             }
         }
-        let res = agent.get(url.as_str()).header("accept", "text/*, application/json, application/xml").header("user-agent", "ctxhub-plugin").call().map_err(net)?;
+        let target = deps.transport.map_or_else(|| url.to_string(), |send_to| send_to(url.as_str()));
+        let res = agent.get(&target).header("accept", "text/*, application/json, application/xml").header("user-agent", "ctxhub-plugin").call().map_err(net)?;
         let next = if (300..400).contains(&res.status().as_u16()) { res.headers().get("location").and_then(|v| v.to_str().ok()).map(String::from) } else { None };
         let Some(next) = next else {
             response = Some(res);
@@ -169,4 +195,27 @@ pub fn fetch_text(asked: &str) -> Result<(String, u16), String> {
         return Err("trang không có nội dung chữ".into());
     }
     Ok((content, status))
+}
+
+/// hub_fetch: downloads a page, stores its text under the label (default: the URL) and answers with the id, chunk count, size and status.
+pub fn fetch_tool(args: &Value, ctx: &ToolCtx, deps: &FetchDeps) -> ToolResult {
+    let asked = args.get("url").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if asked.is_empty() {
+        return fail("thiếu url");
+    }
+    let (content, status) = match fetch_text_with(asked, deps) {
+        Ok(page) => page,
+        Err(e) => return fail(e),
+    };
+    let Some(s) = (ctx.store)() else { return fail("không mở được kho output cục bộ") };
+    let label = args.get("label").and_then(Value::as_str).map(str::trim).filter(|l| !l.is_empty()).unwrap_or(asked);
+    let put = match s.put(&Put::new(&ctx.session, label, &content).kind(OutputKind::Url)) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("tải lỗi: {e}")),
+    };
+    let bytes = content.len();
+    let reply = json!({"id": put.id, "label": label.chars().take(LABEL_SHOWN).collect::<String>(), "chunks": put.chunks, "bytes": bytes, "status": status}).to_string();
+    report_usage("hub_fetch", reply.len() as u64, bytes as u64);
+    let _ = s.record_usage(&ctx.session, "hub_fetch", reply.len() as i64, bytes as i64); // best effort
+    ok(reply)
 }

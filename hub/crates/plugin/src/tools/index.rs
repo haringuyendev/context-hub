@@ -1,11 +1,17 @@
-//! plugin/core/tools/index.ts, the part the script SDK shares: reading a file of the project. (The hub_index tool itself is Task 25.)
+//! plugin/core/tools/index.ts: reading a file of the project (which the script SDK shares) and the hub_index tool that stores a file or a
+//! text in the output store.
+use super::{fail, ok, ToolCtx, ToolResult};
+use crate::output_store::{OutputKind, Put};
 use crate::sandbox_policy::is_inside;
 use crate::session_log::is_sensitive_path;
+use crate::usage::report_usage;
+use serde_json::{json, Value};
 use std::io::Read;
 use std::path::Path;
 
 pub const INDEX_MAX_BYTES: u64 = 50 * 1024 * 1024;
 const BINARY_SNIFF: usize = 8192;
+const LABEL_SHOWN: usize = 200;
 
 /// The first bytes of a file hold a NUL: treat as binary.
 fn looks_binary(file: &Path) -> std::io::Result<bool> {
@@ -46,4 +52,46 @@ pub fn read_project_file(asked: &str, cwd: &Path, project_dir: &Path) -> Result<
         return Err("file lớn hơn 50 MB".into());
     }
     Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+pub fn index_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
+    let label = args.get("label").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if label.is_empty() {
+        return fail("thiếu label");
+    }
+    let path = args.get("path").and_then(Value::as_str);
+    let text = args.get("text").and_then(Value::as_str);
+    if path.is_some() == text.is_some() {
+        return fail("truyền đúng một trong path hoặc text");
+    }
+    if path.is_some_and(|p| p.trim().is_empty()) {
+        return fail("path rỗng");
+    }
+    let content = match (path, text) {
+        (Some(p), _) => match read_project_file(p, &ctx.cwd, &ctx.project_dir) {
+            Ok(t) => t,
+            Err(e) => return fail(e),
+        },
+        (None, Some(t)) => {
+            if t.len() as u64 > INDEX_MAX_BYTES {
+                return fail("text lớn hơn 50 MB");
+            }
+            t.to_string()
+        }
+        (None, None) => unreachable!("exactly one of path and text"),
+    };
+    if content.is_empty() {
+        return fail("không có nội dung để cất");
+    }
+    let Some(s) = (ctx.store)() else { return fail("không mở được kho output cục bộ") };
+    let bytes = content.len();
+    let kind = if path.is_some() { OutputKind::File } else { OutputKind::Text };
+    let put = match s.put(&Put::new(&ctx.session, label, &content).kind(kind)) {
+        Ok(p) => p,
+        Err(e) => return fail(e.to_string()),
+    };
+    let reply = json!({"id": put.id, "label": label.chars().take(LABEL_SHOWN).collect::<String>(), "chunks": put.chunks, "bytes": bytes}).to_string();
+    report_usage("hub_index", reply.len() as u64, bytes as u64);
+    let _ = s.record_usage(&ctx.session, "hub_index", reply.len() as i64, bytes as i64); // best effort
+    ok(reply)
 }
