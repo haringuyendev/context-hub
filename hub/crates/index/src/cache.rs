@@ -16,9 +16,35 @@ use sha1::{Digest, Sha1};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// Bumped when a framework layer changes what facts it needs from the parse (part of every cache key).
+pub const FRAMEWORK_LAYER_VERSION: &str = "fw1";
+
+/// Hash of the inputs that shape cached facts besides file content: the query texts (every language's
+/// tags.scm) and the framework-layer version. Query or layer changes therefore invalidate cached facts.
+pub fn query_hash(queries: &[&str], framework_version: &str) -> String {
+    let mut sha = Sha1::new();
+    for q in queries {
+        sha.update((q.len() as u64).to_le_bytes());
+        sha.update(q.as_bytes());
+    }
+    sha.update(framework_version.as_bytes());
+    sha.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// File name of the cache entry for one parse result.
+pub fn cache_key(engine_version: &str, query_hash: &str, kind: &str, path: Option<&str>, content: &[u8]) -> String {
+    let mut sha = Sha1::new();
+    for part in [engine_version.as_bytes(), query_hash.as_bytes(), kind.as_bytes(), path.unwrap_or("").as_bytes(), content] {
+        sha.update(part);
+        sha.update([0]);
+    }
+    format!("{}.json", sha.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>())
+}
+
 pub struct ParseCache {
     dir: PathBuf,
     engine_version: String,
+    queries: String,
     bypass: bool,
     hits: AtomicUsize,
     misses: AtomicUsize,
@@ -30,7 +56,9 @@ impl ParseCache {
     pub fn open(workdir: &Path, engine_version: &str, bypass: bool) -> Result<Self> {
         let dir = workdir.join("cache");
         std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
-        Ok(ParseCache { dir, engine_version: engine_version.into(), bypass, hits: 0.into(), misses: 0.into(), cs_parsed: 0.into() })
+        let texts: Vec<&str> = crate::lang::all().iter().map(|l| l.tags_query).collect();
+        let queries = query_hash(&texts, FRAMEWORK_LAYER_VERSION);
+        Ok(ParseCache { dir, engine_version: engine_version.into(), queries, bypass, hits: 0.into(), misses: 0.into(), cs_parsed: 0.into() })
     }
 
     /// Files answered from the cache so far.
@@ -66,12 +94,7 @@ impl ParseCache {
     }
 
     fn cached<T: Serialize + DeserializeOwned>(&self, kind: &str, path: Option<&str>, content: &[u8], parse: impl FnOnce() -> T) -> T {
-        let mut sha = Sha1::new();
-        for part in [self.engine_version.as_bytes(), kind.as_bytes(), path.unwrap_or("").as_bytes(), content] {
-            sha.update(part);
-            sha.update([0]);
-        }
-        let name = format!("{}.json", sha.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>());
+        let name = cache_key(&self.engine_version, &self.queries, kind, path, content);
         let file = self.dir.join(&name);
         if !self.bypass {
             // a missing or unreadable entry means: parse again
