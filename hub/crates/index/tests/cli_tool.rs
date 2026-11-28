@@ -210,5 +210,7 @@ fn a_bun_style_hook_without_ctxhub_still_runs_the_bun_engine() {
     let status = Command::new("sh").arg(&hook).current_dir(&repo).env("PATH", "/usr/bin:/bin").status().unwrap();
     assert!(status.success());
     let log = wait_for(&repo.join(".git").join("ctxhub.log"), "fake-bun");
-    assert!(log.contains(&format!("fake-bun /nonexistent/engine/cli.ts run --repo {}", s(&repo))), "{log}");
+    // setup records the canonical repo path (macOS /var -> /private/var)
+    let canonical = std::fs::canonicalize(&repo).unwrap();
+    assert!(log.contains(&format!("fake-bun /nonexistent/engine/cli.ts run --repo {}", s(&canonical))), "{log}");
 }
