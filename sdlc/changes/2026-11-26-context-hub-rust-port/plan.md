@@ -894,25 +894,25 @@ Expected: một commit cho task này
 - Consumes: Task 16 (`ctxhub serve`), Task 20
 - Produces: `plugin::server::ensure_server(cfg: &ClientConfig, bin: &Path) -> Result<EnsureOutcome { Running, Started { pid: u32 }, Failed(String) }>`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/plugin-server.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Thêm `concurrent_hooks_start_one_server`: 8 luồng gọi `ensure_server` cùng lúc khi hub tắt → đúng 1 `Started`, 7 `Running`; `pgrep -f "ctxhub serve"` trong thư mục tạm đếm 1.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test server`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Khóa `fs2` trên `<CTXHUB_CONFIG_DIR>/server.lock`; giữ khóa trong lúc spawn `ctxhub serve` tách nhóm tiến trình và chờ `/health` tối đa 3 s.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test server && cargo clippy -p ctxhub-plugin -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(plugin): ensure_server with lock file"`
 Expected: một commit cho task này
