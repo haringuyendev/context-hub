@@ -30,7 +30,7 @@ fn error_line_of_drops_the_exit_code_generic_lines_and_stack_frames() {
 }
 
 /// Task 20 review item (c): the plugin and the hub now call one function (ctxhub_core::error_line), so "one rule" is by construction;
-/// this keeps the TS case's seven inputs and, while the TS copies exist, their byte identity.
+/// the hub side (store handoff/hint) re-exports it privately, so only the one function is exercised; this keeps the TS case's seven inputs and, while the TS copies exist, their byte identity.
 #[test]
 fn the_plugin_and_the_hub_pick_the_error_line_with_one_rule() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -48,7 +48,6 @@ fn the_plugin_and_the_hub_pick_the_error_line_with_one_rule() {
         ("lỗi: không tìm thấy\nExit code 4", Some("lỗi: không tìm thấy")),
     ];
     for (out, want) in cases {
-        assert_eq!(ctxhub_store::handoff::error_line_of(out).as_deref(), want);
         assert_eq!(error_line_of(out).as_deref(), want);
     }
 }

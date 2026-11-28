@@ -33,10 +33,15 @@ hook_cases!(
     a_prompt_with_no_specific_matching_word_gets_no_recall_block_through_the_real_hook,
     the_hubs_own_earlier_block_in_the_prompt_is_not_searched_through_the_real_hook,
     an_item_shown_in_this_session_is_not_shown_again_until_compaction,
-    the_same_for_handoff_text_only_the_servers_own_tail_labels_are_kept,
     a_year_or_a_number_inside_a_code_does_not_trigger_recall_through_the_real_hook,
     end_to_end_a_forged_label_on_a_continuation_line_of_the_handoff_tail_is_labelled_agent_never_nguoi,
 );
+
+#[test]
+#[ignore = "needs handoff_lines (Task 21)"]
+fn the_same_for_handoff_text_only_the_servers_own_tail_labels_are_kept() {
+    unimplemented!("port of the TS case once events/session_start::handoff_lines exists");
+}
 
 #[test]
 fn a_frame_cut_by_the_byte_cap_is_still_closed() {

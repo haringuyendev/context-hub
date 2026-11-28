@@ -2,7 +2,7 @@
 #[macro_use]
 mod common;
 
-use common::{enrol_by_path, git, put, budget_ms, Silent, TestHub};
+use common::{enrol_by_path, git, put, Silent, TestHub};
 use ctxhub_plugin::hub_client::{hub, Method};
 use ctxhub_plugin::journal::{load_journal, outbox_add, outbox_flush, save_journal, start_journal, Journal};
 use ctxhub_plugin::repo::{main_worktree_root, resolve_repo, spawn_count, RepoContext};
@@ -322,7 +322,7 @@ fn hub_returns_null_within_2_s_when_the_server_never_answers() {
     h.write_config(&format!("http://127.0.0.1:{}", silent.port), true);
     let t0 = Instant::now();
     assert!(hub(Method::Get, "/api/state?project=a&repo=b", None, 2000).is_none());
-    assert!(t0.elapsed() < Duration::from_millis(budget_ms(2300)));
+    assert!(t0.elapsed() < Duration::from_millis(2300)); // a network timeout, not CPU work: the TS bound in every profile
 }
 
 #[test]
@@ -464,7 +464,7 @@ fn the_2_s_budget_covers_the_whole_flush_when_the_hub_never_answers() {
     outbox_add(&ctx, &WorkNoteInput { session_id: "s2".into(), ..note() });
     let t0 = Instant::now();
     assert_eq!(outbox_flush(&ctx), 0);
-    assert!(t0.elapsed() < Duration::from_millis(budget_ms(2300)));
+    assert!(t0.elapsed() < Duration::from_millis(2300)); // a network timeout, not CPU work: the TS bound in every profile
     assert_eq!(names(&ctx.workdir.join("outbox")).len(), 2);
 }
 

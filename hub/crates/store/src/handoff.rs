@@ -151,7 +151,7 @@ pub fn more_call(session_id: i64) -> String {
 }
 
 // the rule that picks the error line of a failed command's output is shared with the plugin (ctxhub_core::error_line)
-pub use ctxhub_core::error_line::{error_line_of, is_generic_line};
+pub(crate) use ctxhub_core::error_line::{error_line_of, is_generic_line};
 
 struct Row {
     kind: String,
