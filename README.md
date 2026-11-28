@@ -137,7 +137,7 @@ Hành vi của Codex (Codex CLI 0.169.0) được đo bằng `codex exec` với 
 
 ## Cài cho dev dùng Antigravity CLI (`agy`)
 
-Antigravity dùng chung hub và dữ liệu với Claude Code và Codex qua bộ chuyển `antigravity` (`hub/crates/plugin/src/adapters.rs`). Gói `antigravity/` dựng một plugin native của `agy` (`plugin.json`, `hooks.json`, `mcp_config.json`, `rules/AGENTS.md`, skill `ctxhub`) có **bản sao** của `plugin/hooks`, `plugin/core`, `plugin/bin`, `plugin/templates`, vì `agy plugin install` chép thư mục vào cấu hình của `agy`; lệnh hook và cầu nối MCP viết theo đường dẫn tương đối trong plugin đã cài nên không có đường dẫn máy nào trong cấu hình. Bản sao là ảnh chụp: đổi `plugin/` thì cài lại (cài đè). Ghi chú do Antigravity nộp mang `agent: "antigravity"`.
+Antigravity dùng chung hub và dữ liệu với Claude Code và Codex qua bộ chuyển `antigravity` (`hub/crates/plugin/src/adapters.rs`). `ctxhub install antigravity` dựng một plugin native của `agy` (`plugin.json`, `hooks.json`, `mcp_config.json`, `rules/AGENTS.md`, skill `ctxhub`; rules và skill nằm ở `antigravity/`) có **bản sao** của binary `ctxhub` và `plugin/templates`, vì `agy plugin install` chép thư mục vào cấu hình của `agy`; lệnh hook và cầu nối MCP viết theo đường dẫn tương đối trong plugin đã cài nên không có đường dẫn máy nào trong cấu hình. Bản sao là ảnh chụp: đổi binary hoặc `plugin/templates` thì cài lại (cài đè). Ghi chú do Antigravity nộp mang `agent: "antigravity"`.
 
 ```bash
 ctxhub install antigravity install      # dựng vào thư mục tạm, agy plugin validate --strict, agy plugin install

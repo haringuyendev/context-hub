@@ -1,0 +1,6 @@
+hub/target
+node_modules
+data
+.git
+.claude
+.ai-sdlc

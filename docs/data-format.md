@@ -48,7 +48,7 @@ Gửi: tool MCP `hub_submit` với `kind: "code-index"` (`index_gz_base64` là `
 | `docs` | object[] | không | mỗi phần tử bắt buộc `text` (string) và `loc` |
 | `warnings` | object[] | không | mỗi phần tử có thể có `file`, `reason` (string) |
 
-`loc` là `{ "file": string, "line": number, "end_line"?: number }`. Hình dạng đầy đủ của từng phần tử trong các danh sách nằm ở `engine/types.ts` (`IndexJson` và các kiểu nó dùng); tài liệu này không chép lại.
+`loc` là `{ "file": string, "line": number, "end_line"?: number }`. Hình dạng đầy đủ của từng phần tử trong các danh sách nằm ở `hub/crates/core/src/format.rs` (`IndexJson` và các kiểu nó dùng); tài liệu này không chép lại.
 
 Trường tùy chọn `graph` (đồ thị mã, thêm từ engine có `graph`; index cũ không có trường này và vẫn đọc được, server bỏ qua nó). Đồ thị chỉ lưu con trỏ (file, dòng) và tên, không lưu nội dung mã. Các phần tử:
 

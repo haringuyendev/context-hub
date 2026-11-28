@@ -5,7 +5,6 @@ mod common;
 
 use common::budget_ms;
 use ctxhub_plugin::output_store::{FindOpts, Put, Store, STORE_CHUNK_BYTES};
-use serde_json::json;
 use std::path::PathBuf;
 
 struct Env {
