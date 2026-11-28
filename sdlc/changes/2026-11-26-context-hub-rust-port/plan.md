@@ -1188,25 +1188,25 @@ Expected: một commit cho task này
 - Consumes: `Framework`, `ParsedFiles` (Task 8), `flows` (Task 9)
 - Produces: `Axum`, `Actix` implement `Framework`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Mỗi framework một fixture nhỏ có 2 route (một GET có tham số đường dẫn, một POST), 1 handler gọi 1 service, 1 entity/model. Ca `<fw>_routes`: `routes()` trả đúng 2 `GRoute { verb, path (đã normalize), handler, framework }`; ca `<fw>_flow`: `flows()` có flow từ route GET tới entity; ca `<fw>_not_detected_elsewhere`: `detect` sai trên fixture của framework khác.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-index --test frameworks_rust`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Đọc symbol, thuộc tính/decorator/annotation/macro từ `ParsedFiles`; không parse lại.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-index --test frameworks_rust && cargo clippy -p ctxhub-index -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(index): Rust frameworks"`
 Expected: một commit cho task này
