@@ -1056,25 +1056,25 @@ Expected: một commit cho task này
 - Consumes: Task 16–26
 - Produces: helper đọc `CTXHUB_BIN` (mặc định `hub/target/release/ctxhub`)
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/plugin-latency.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Cùng số: 30 lần, 35 repo, 100 ghi chú, 50 mục tri thức, ngưỡng p95 < 300 ms; in số p95 như bản TS.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test latency --release`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Helper chỉ đổi cách khởi chạy và nạp dữ liệu; không đổi khẳng định nào của file test nhóm A. Sau đó chạy: `cd hub && cargo build --release && cd .. && CTXHUB_BIN=hub/target/release/ctxhub CTXHUB_RAW=1 bun test tests/plugin-bridge.test.ts tests/plugin-folder.test.ts tests/plugin-handoff.test.ts tests/plugin-latency-session.test.ts tests/plugin-prompt.test.ts tests/plugin-session-log-off.test.ts tests/plugin-session-start.test.ts tests/server-tools-size.test.ts` → Expected: 0 fail.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test latency --release && cargo clippy -p ctxhub-plugin -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub tests/plugin-hook-harness.ts tests/hub-synthetic.ts && git commit -m "test: run black-box suite against ctxhub binary"`
 Expected: một commit cho task này
