@@ -3,7 +3,7 @@
 use crate::assemble::iso_now;
 use crate::git::{git, repo_name};
 use crate::http;
-use crate::setup::{default_branch, exclude_workdir, git_path, hook_text, write_hook};
+use crate::setup::{default_branch, exclude_workdir, git_path, hook_text, upgrade_bun_hooks, write_hook, HOOKS};
 use crate::submit::{hub_url, read_token};
 use anyhow::{anyhow, bail, Result};
 use ctxhub_core::config::{config_dir, default_exclude, workdir_of, Conventions, DEFAULT_FEATURE_REGEX};
@@ -14,7 +14,6 @@ use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const SCAN_LEVELS: usize = 3;
 const SKIPPED_DIRS: [&str; 2] = [".git", "node_modules"];
-const HOOKS: [&str; 3] = ["post-commit", "post-merge", "post-rewrite"];
 
 pub struct EnrollOptions {
     pub project: String,
@@ -234,6 +233,11 @@ fn enroll_one(path: &Path, opts: &EnrollOptions, hub: &Hub) -> Result<String> {
         if created { "mới" } else { "cập nhật" },
         conv.as_str().unwrap_or_default()
     )];
+    // hooks the Bun version installed call a program that is gone: they are ours, so they are rewritten even without --git-hooks
+    let upgraded = upgrade_bun_hooks(&root)?;
+    if !upgraded.is_empty() {
+        parts.push(format!("hook của bản Bun chuyển sang bản Rust: {}", upgraded.join(", ")));
+    }
     if opts.git_hooks {
         parts.push(install_hooks(&root)?);
     }

@@ -219,6 +219,8 @@ ctxhub admin restore <file.tar.gz>   # CTXHUB_DATA phải trống hoặc chưa c
 
 Dừng server Bun, rồi: `ctxhub admin backup <file.tar.gz>` và `ctxhub admin migrate` (đọc `$CTXHUB_DATA`; tự sao lưu file trước khi đổi, giữ nguyên bảng người dùng, nạp lại index hiện hành của từng repo). Bản Bun cuối cùng có tag git `v0.6.0-bun`.
 
+Một lần cho mỗi repo đã ghi danh: hook git do bản Bun cài (`post-commit`, `post-merge`, `post-rewrite`) gọi `engine/cli.ts` đã gỡ. Chạy `ctxhub index enroll --project <slug> --all <thư-mục-chứa-các-repo>` (hoặc `ctxhub index setup --repo <repo>`): hook do bản Bun sinh ra được viết lại bằng bản Rust, hook của bạn được giữ nguyên.
+
 ## Dữ liệu và sao lưu
 
 Mọi dữ liệu nằm dưới `$CTXHUB_DATA` (mặc định `./data`): `hub.sqlite` và các file đã nộp. Sao lưu bằng `ctxhub admin backup <file>` (xem trên) hoặc dừng server rồi copy cả thư mục. Biến môi trường: xem `.env.example`.

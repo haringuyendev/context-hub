@@ -4,7 +4,7 @@ Ghi lại lần chạy thử Context Hub trên repo thật `his-server` (C# .NET
 
 Lần chạy này làm trên một **bản clone dùng một lần** của his-server (`git clone --local`), không đụng tới checkout thật. Token chỉ nằm trong file tạm; tài liệu này dùng `<token>`, `<port>`, `<đường dẫn>` thay cho giá trị thật.
 
-> **Từ plugin 1.0.0** hub chạy bằng binary Rust `ctxhub` (xem README): các lệnh bên dưới đã viết lại theo `ctxhub serve|admin|index|install`. Các mục đo Codex và Antigravity ở cuối file (và `docs/hook-contract.md`) là ghi lại lần đo thời bản Bun (0.6.x, tag `v0.6.0-bun`): các script `scripts/hook-probe/` và đường dẫn `plugin/bin/mcp-bridge.ts`, `plugin/hooks/*.ts` nhắc trong đó không còn trong cây nguồn.
+> **Từ plugin 1.0.0** hub chạy bằng binary Rust `ctxhub` (xem README): các lệnh bên dưới đã viết lại theo `ctxhub serve|admin|index|install`. Các mục đo Codex và Antigravity ở cuối file (và `docs/hook-contract.md`) là ghi lại lần đo thời bản Bun (0.6.x, tag `v0.6.0-bun`): các script `scripts/hook-probe/` vẫn nằm trong cây nguồn (công cụ đo cũ, chạy riêng bằng `bun`, không import code đã gỡ), còn đường dẫn `plugin/bin/mcp-bridge.ts`, `plugin/hooks/*.ts` nhắc trong đó đã gỡ khỏi cây nguồn (ở tag `v0.6.0-bun`).
 
 ## a. Các bước lặp lại được
 
@@ -301,6 +301,10 @@ Lệnh này thay đổi:
 
 Sau đó chạy `run --full` và `submit` một lần, như bước 3. Khi tạo project trên server thật, nên đặt `--default-branch stable/main` cho khớp với his-server.
 
+## d1. Một lần khi chuyển từ bản Bun (0.6) sang 1.0.0: hook git đã cài
+
+Hook `post-commit`, `post-merge`, `post-rewrite` do bản Bun cài gọi `bun <checkout>/engine/cli.ts`, file này đã gỡ nên repo ngừng tự index. Chạy một lần cho mỗi repo đã ghi danh: `ctxhub index enroll --project <slug> --all <thư-mục-chứa-các-repo>` (hoặc `ctxhub index setup --repo <repo>` cho từng repo). Cả hai nhận ra hook do bản Bun sinh ra (đủ dòng đánh dấu `"ctxhub-index setup" sinh ra từ plugin/bin/post-commit`, ngắn, không có dòng thêm của người dùng) và viết lại bằng bản Rust (`ctxhub index run` rồi `submit`, log ở `.git/ctxhub.log`). Hook của người dùng, hoặc hook Bun đã bị thêm dòng, được giữ nguyên.
+
 ## d2. Hub trên máy mình: ghi danh, sao lưu, khôi phục
 
 Thay cho `setup` từng repo (mục d) khi hub chạy ngay trên máy. Quy ước: `<ctxhub>` là checkout context_hub, `<repos>` là thư mục chứa nhiều repo, `<file>` là file sao lưu `.tar.gz`. Thử thì đặt `CTXHUB_CONFIG_DIR`, `CTXHUB_DATA` vào thư mục tạm để không đụng `~/.config/ctxhub`.
@@ -414,7 +418,7 @@ ctxhub install antigravity uninstall    # agy plugin uninstall ctxhub
 agy plugin list                         # ctxhub (enabled, <version>)
 ```
 
-Chạy lại lệnh `install` thì cài đè (nâng cấp). Cần hub đã chạy hoặc cấu hình hub ở `~/.config/ctxhub` (`ctxhub admin init`); không đặt biến môi trường nào và không sửa tay cấu hình của `agy`. Gói chép sẵn `plugin/hooks`, `plugin/core`, `plugin/bin`, `plugin/templates` vào plugin (vì `agy plugin install` chép thư mục), nên sửa `plugin/` thì phải cài lại. Chế độ `ctxhub install antigravity build <thư mục tuyệt đối>` chỉ dựng thư mục plugin, không chạy `agy`; test chỉ dùng chế độ này. Lệnh `install` và `uninstall` chưa được chạy trong task này (xem "chưa kiểm" bên dưới): các bước tương đương đã chạy bằng tay trong sandbox.
+Chạy lại lệnh `install` thì cài đè (nâng cấp). Cần hub đã chạy hoặc cấu hình hub ở `~/.config/ctxhub` (`ctxhub admin init`); không đặt biến môi trường nào và không sửa tay cấu hình của `agy`. Gói chép sẵn binary `ctxhub` và `plugin/templates` vào plugin (vì `agy plugin install` chép thư mục), nên đổi binary hay mẫu thì phải cài lại. Chế độ `ctxhub install antigravity build <thư mục tuyệt đối>` chỉ dựng thư mục plugin, không chạy `agy`; test chỉ dùng chế độ này. Lệnh `install` và `uninstall` chưa được chạy trong task này (xem "chưa kiểm" bên dưới): các bước tương đương đã chạy bằng tay trong sandbox.
 
 ### Tự động và dặn bằng hướng dẫn
 

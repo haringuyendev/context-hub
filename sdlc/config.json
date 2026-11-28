@@ -1,5 +1,5 @@
 {
-  "verify": { "build": "cd hub && cargo build --release", "test": "cd hub && cargo test --workspace", "lint": "cd hub && cargo clippy --workspace --all-targets -- -D warnings" },
+  "verify": { "build": "cd hub && cargo build --release", "test": "cd hub && cargo test --workspace && cd .. && CTXHUB_BIN=hub/target/release/ctxhub bun test", "lint": "cd hub && cargo clippy --workspace --all-targets -- -D warnings" },
   "protected_paths": [],
   "test_globs": ["**/*.test.*", "**/*.spec.*", "**/test_*.py", "**/tests/**"],
   "gates": [],

@@ -84,6 +84,32 @@ pub fn write_hook(file: &Path, text: &str) -> Result<()> {
     Ok(())
 }
 
+/// The three git hooks Context Hub installs.
+pub const HOOKS: [&str; 3] = ["post-commit", "post-merge", "post-rewrite"];
+/// The line of the hook the Bun version wrote (plugin/bin/post-commit): it calls `bun <checkout>/engine/cli.ts`, which is gone.
+const BUN_HOOK_MARK: &str = "\"ctxhub-index setup\" sinh ra từ plugin/bin/post-commit";
+
+/// Whether the file is the hook text the Bun version wrote and nothing else: its mark line, a short script that starts with `#!/bin/sh`.
+/// A hook of the user's, or one with their lines added, does not qualify and is left alone.
+fn is_bun_hook(file: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(file) else { return false };
+    text.starts_with("#!/bin/sh") && text.contains(BUN_HOOK_MARK) && text.lines().count() <= 12
+}
+
+/// Rewrites the hooks of `root` that the Bun version installed with the Rust template; returns their names. A hook of anyone else is untouched.
+pub fn upgrade_bun_hooks(root: &Path) -> Result<Vec<&'static str>> {
+    let text = hook_text(root)?;
+    let mut upgraded = vec![];
+    for name in HOOKS {
+        let file = git_path(root, &format!("hooks/{name}"))?;
+        if is_bun_hook(&file) {
+            write_hook(&file, &text)?;
+            upgraded.push(name);
+        }
+    }
+    Ok(upgraded)
+}
+
 /// `ctxhub index setup`. Safe to run again.
 pub fn setup(opts: SetupOptions) -> Result<i32> {
     let repo = absolute(&opts.repo);
@@ -120,9 +146,15 @@ pub fn setup(opts: SetupOptions) -> Result<i32> {
         println!("đã tạo ctxhub.json (chưa commit; team có thể commit file này để dùng chung cấu hình)");
     }
 
+    let upgraded = upgrade_bun_hooks(&root)?;
+    if !upgraded.is_empty() {
+        println!("đã chuyển hook của bản Bun sang bản Rust: {}", upgraded.join(", "));
+    }
     let hook = git_path(&root, "hooks/post-commit")?;
     let text = hook_text(&root)?;
-    if hook.exists() {
+    if upgraded.contains(&"post-commit") {
+        // rewritten just now
+    } else if hook.exists() {
         println!("đã có {}, không ghi đè. Muốn index sau mỗi commit thì thêm dòng nohup sau vào hook đó:", hook.display());
         let keep = regex::Regex::new(r"^(CTXHUB|REPO|LOG)=|^nohup ")?;
         println!("{}", text.lines().filter(|l| keep.is_match(l)).collect::<Vec<_>>().join("\n"));

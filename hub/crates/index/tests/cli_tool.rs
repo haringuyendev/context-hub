@@ -159,3 +159,79 @@ fn the_post_commit_hook_indexes_and_submits_and_logs_to_git_ctxhub_log() {
     let log = wait_for(&repo.join(".git").join("ctxhub.log"), "submitted #");
     assert!(log.contains("indexed ") && log.contains("submitted #"), "{log}");
 }
+
+// ---- hooks the Bun version installed (cutover): they call a program that is gone ----
+
+/// The post-commit text of the Bun version (plugin/bin/post-commit filled in by `ctxhub-index setup`).
+const BUN_HOOK: &str = "#!/bin/sh\n# context-hub: sau mỗi commit, index repo rồi nộp lên hub, chạy nền nên commit không phải chờ.\n# Do \"ctxhub-index setup\" sinh ra từ plugin/bin/post-commit; kết quả ghi vào file LOG.\nBUN='/gone/bun'\nCLI='/gone/engine/cli.ts'\nREPO='/gone/repo'\nLOG='/gone/ctxhub.log'\nnohup sh -c '\"$0\" \"$1\" run --repo \"$2\" && \"$0\" \"$1\" submit --repo \"$2\"' \"$BUN\" \"$CLI\" \"$REPO\" >>\"$LOG\" 2>&1 </dev/null &\nexit 0\n";
+const HOOK_NAMES: [&str; 3] = ["post-commit", "post-merge", "post-rewrite"];
+
+fn put_hooks(repo: &Path, text: &str) {
+    let hooks = repo.join(".git").join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    for name in HOOK_NAMES {
+        std::fs::write(hooks.join(name), text).unwrap();
+        std::fs::set_permissions(hooks.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+fn hook_of(repo: &Path, name: &str) -> String {
+    std::fs::read_to_string(repo.join(".git").join("hooks").join(name)).unwrap()
+}
+
+#[test]
+fn setup_rewrites_the_three_hooks_of_the_bun_version_and_they_index_and_log() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let repo = make_repo(&tmp.dir(), Some(HIS), true);
+    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&repo)]).code, 0);
+    put_hooks(&repo, BUN_HOOK);
+    let r = hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    for name in HOOK_NAMES {
+        let text = hook_of(&repo, name);
+        assert!(text.contains("index run") && text.contains("index submit"), "{name}: {text}");
+        assert!(!text.contains("engine/cli.ts") && !text.contains("/gone/"), "{name}: {text}");
+        assert_eq!(std::fs::metadata(repo.join(".git").join("hooks").join(name)).unwrap().permissions().mode() & 0o777, 0o755);
+    }
+    let status = Command::new("sh")
+        .arg(repo.join(".git").join("hooks").join("post-commit"))
+        .current_dir(&repo)
+        .env("CTXHUB_CONFIG_DIR", &hub.config_dir)
+        .env("HOME", &hub.home)
+        .env_remove("CTXHUB_TOKEN")
+        .env_remove("CTXHUB_URL")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let log = wait_for(&repo.join(".git").join("ctxhub.log"), "submitted #");
+    assert!(log.contains("indexed ") && log.contains("submitted #"), "{log}");
+}
+
+#[test]
+fn enroll_rewrites_the_bun_hooks_even_without_git_hooks() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let repo = make_repo(&tmp.dir(), Some(HIS), true);
+    put_hooks(&repo, BUN_HOOK);
+    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&repo)]).code, 0);
+    for name in HOOK_NAMES {
+        assert!(hook_of(&repo, name).contains("index run"), "{name}");
+    }
+}
+
+#[test]
+fn a_hook_of_the_user_is_not_touched_by_setup_or_enroll_even_one_that_carries_our_mark() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let repo = make_repo(&tmp.dir(), Some(HIS), true);
+    let hooks = repo.join(".git").join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    // a plain user hook, and the Bun hook with lines of the user's added to it
+    let mine = "#!/bin/sh\necho mine\n";
+    let extended = format!("{BUN_HOOK}echo one\necho two\necho three\necho four\n");
+    std::fs::write(hooks.join("post-commit"), mine).unwrap();
+    std::fs::write(hooks.join("post-merge"), &extended).unwrap();
+    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&repo)]).code, 0);
+    assert_eq!(hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[]).code, 0);
+    assert_eq!(hook_of(&repo, "post-commit"), mine);
+    assert_eq!(hook_of(&repo, "post-merge"), extended);
+    assert!(!hooks.join("post-rewrite").exists());
+}
