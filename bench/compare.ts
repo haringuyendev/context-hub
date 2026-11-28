@@ -1,16 +1,17 @@
 #!/usr/bin/env bun
 // Compare the Bun indexer (engine/cli.ts) with the Rust one (ctxhub index run) on one repo.
 //   bun bench/compare.ts parity --repo <path>   counts endpoints, handlers, entities, flows; last line "parity: ok" | "parity: FAIL <kinds>"
-//   bun bench/compare.ts perf --repo <path> --hub <data-dir-copy>   (Task 33, not implemented yet)
+//   bun bench/compare.ts perf --side bun|rust --repo <path> [--repo <path>] --hub <data-dir-copy> [--out <json>]   see bench/perf.ts
 // The repo is only read: both indexers write --out and CTXHUB_WORKDIR under a scratch folder (--scratch, default a temp dir).
 // Rust binary: CTXHUB_BIN (default hub/target/release/ctxhub). Needs /usr/bin/time -l (macOS) for peak RSS.
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { perfMain, USAGE as PERF_USAGE } from "./perf";
 
 const ROOT = resolve(import.meta.dir, "..");
-const USAGE = "usage: bun bench/compare.ts parity --repo <path> [--scratch <dir>]\n       bun bench/compare.ts perf --repo <path> --hub <data-dir-copy>   (Task 33)";
+const USAGE = "usage: bun bench/compare.ts parity --repo <path> [--scratch <dir>]\n       " + PERF_USAGE;
 
 type Any = Record<string, any>;
 type Side = { name: string; index: Any; wallMs: number; rssMb: number | null };
@@ -80,9 +81,6 @@ async function parity(argv: string[]): Promise<number> {
 
 const [mode, ...rest] = Bun.argv.slice(2);
 if (mode === "parity") process.exit(await parity(rest));
-if (mode === "perf") {
-  console.error("perf: not implemented yet (Task 33)");
-  process.exit(2);
-}
+if (mode === "perf") process.exit(await perfMain(rest));
 console.error(USAGE);
 process.exit(1);
