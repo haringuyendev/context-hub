@@ -1,6 +1,6 @@
 //! Port of tests/plugin-sandbox-store.test.ts
 //! The case about a masker that cannot load is ignored: the secret masker is part of ctxhub-core here, linked in, so it cannot fail to load.
-//! `reads_store_written_by_bun` (Task 23's addition) runs the Bun store of plugin/core/output-store.ts and is removed with the Bun code in Task 33.
+//! `reads_store_written_by_bun` (Task 23's addition) ran the Bun store of plugin/core/output-store.ts and went with the Bun code in Task 33 (the store format is unchanged; the Bun version is at git tag v0.6.0-bun).
 mod common;
 
 use common::budget_ms;
@@ -214,41 +214,3 @@ fn label_is_masked_like_the_text() {
     assert!(!hit.label.contains(token));
 }
 
-/// The Bun store (plugin/core/output-store.ts) writes 3 outputs and a saved value; this store reads them all.
-#[test]
-fn reads_store_written_by_bun() {
-    if std::process::Command::new("bun").arg("--version").output().is_err() {
-        eprintln!("reads_store_written_by_bun: bun is not on PATH, skipped");
-        return;
-    }
-    let e = env();
-    let root = common::repo_root();
-    let cfg = e.base.path().join("cfg");
-    std::fs::create_dir_all(&cfg).unwrap();
-    std::fs::write(cfg.join("config.json"), json!({"server_url": "http://127.0.0.1:1", "mode": "local", "install_dir": root.to_string_lossy()}).to_string()).unwrap();
-    let script = format!(
-        r#"const {{ openStore }} = await import({});
-const s = openStore({});
-await s.put({{ session: "s1", label: "bun test", text: "alpha from bun\nsecond line" }});
-await s.put({{ session: "s1", label: "doc", text: "bravo document", kind: "file" }});
-await s.put({{ session: "s2", label: "net", text: "charlie page " + "pad ".repeat(2000), kind: "url" }});
-await s.saveNamed("/proj", "endpoints", [{{ a: 1 }}, {{ b: "two" }}]);
-s.setCurrentSession("/r", "sess-9");
-s.close();"#,
-        serde_json::to_string(&root.join("plugin/core/output-store.ts").to_string_lossy()).unwrap(),
-        serde_json::to_string(&e.dir().to_string_lossy()).unwrap(),
-    );
-    let out = std::process::Command::new("bun").args(["-e", &script]).current_dir(&root).env("CTXHUB_CONFIG_DIR", &cfg).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let s = e.open();
-    assert_eq!(find(&s, "alpha").hits[0].label, "bun test");
-    assert_eq!(find(&s, "bravo").hits.len(), 1);
-    assert!(!find(&s, "charlie").hits.is_empty());
-    let st = s.stats().unwrap();
-    assert_eq!(st.outputs, 3);
-    assert_eq!(st.by_kind.get("exec"), Some(&1));
-    assert_eq!(st.by_kind.get("file"), Some(&1));
-    assert_eq!(st.by_kind.get("url"), Some(&1));
-    assert_eq!(s.load("/proj", "endpoints").unwrap(), Some(json!([{"a": 1}, {"b": "two"}])));
-    assert_eq!(s.current_session("/r").unwrap().as_deref(), Some("sess-9"));
-}

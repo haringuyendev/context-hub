@@ -571,9 +571,8 @@ fn manifests_plugin_version_package_json_marketplace_points_at_plugin_mcp_json()
     let plugins = market["plugins"].as_array().unwrap();
     assert_eq!(plugins.len(), 1);
     assert_eq!((&plugins[0]["name"], &plugins[0]["source"], &plugins[0]["version"]), (&json!("context-hub"), &json!("./plugin"), &pkg["version"]));
-    // launch: was bun. The live plugin still launches the bridge with bun until the cutover (Task 33) replaces plugin/.mcp.json by the
-    // Rust binary's; this reads the live file, so the assertion turns into the binary path with that change.
-    assert_eq!(read_json(&root.join("plugin").join(".mcp.json")), json!({"mcpServers": {"context-hub": {"command": "bun", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/mcp-bridge.ts"]}}}));
+    // launch: was bun `${CLAUDE_PLUGIN_ROOT}/bin/mcp-bridge.ts`, now the binary's `bridge` subcommand
+    assert_eq!(read_json(&root.join("plugin").join(".mcp.json")), json!({"mcpServers": {"context-hub": {"command": "${CLAUDE_PLUGIN_ROOT}/bin/ctxhub", "args": ["bridge"]}}}));
 }
 
 #[test]
@@ -598,12 +597,12 @@ fn ask_skill_names_mode_feature_and_mode_overview_and_no_longer_counts_6_modes()
 }
 
 #[test]
-fn manifests_are_at_0_6_0() {
+fn manifests_are_at_1_0_0() {
     let root = repo_root();
     for p in ["package.json", "plugin/.claude-plugin/plugin.json"] {
-        assert_eq!(read_json(&root.join(p))["version"], "0.6.0", "{p}");
+        assert_eq!(read_json(&root.join(p))["version"], "1.0.0", "{p}");
     }
-    assert_eq!(read_json(&root.join(".claude-plugin").join("marketplace.json"))["plugins"][0]["version"], "0.6.0");
+    assert_eq!(read_json(&root.join(".claude-plugin").join("marketplace.json"))["plugins"][0]["version"], "1.0.0");
 }
 
 #[test]

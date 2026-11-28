@@ -1,6 +1,5 @@
 //! Port of tests/plugin-server.test.ts
-//! The case about hooks.json / .mcp.json wiring is written against the registration files of the Rust plugin (the binary `bin/ctxhub`); it stays ignored while
-//! plugin/ still holds the Bun files (Task 33 part B switches them). `CTXHUB_PLUGIN_DIR` points it at another plugin folder.
+//! The case about hooks.json / .mcp.json wiring reads the registration files of the plugin (the binary `bin/ctxhub`); `CTXHUB_PLUGIN_DIR` points it at another plugin folder.
 mod common;
 
 use common::{binary, context_of, git, prompt, run_ctxhub, session_start, ORIGIN, FEATURE};
@@ -170,7 +169,6 @@ fn concurrent_hooks_start_one_server() {
 }
 
 #[test]
-#[ignore = "plugin files switch in Task 33 part B"]
 fn hooks_json_wires_eight_events_to_the_right_scripts() {
     let plugin = std::env::var_os("CTXHUB_PLUGIN_DIR").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugin"));
     let read = |p: &Path| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(plugin.join(p)).unwrap()).unwrap() };

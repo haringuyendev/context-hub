@@ -1,7 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { WorkNoteInput } from "../plugin/core/types";
+// The body of POST /api/note (hub/crates/plugin/src/types.rs).
+type WorkNoteInput = {
+  project: string; repo: string; branch: string; commit: string; session_id: string; auto: boolean; dirty: boolean;
+  refs: { files: string[]; symbols: string[]; features: string[]; tickets: string[] };
+  sections?: { doing: string; done: string; decisions: string; abandoned: string; pointers: string; next: string };
+  agent?: string;
+};
 
 /** Shared by the hook tests: a real temporary hub (the `ctxhub serve` binary), temporary repos and the hook run as a real process. */
 export const INSTALL_DIR = resolve(import.meta.dir, "..");

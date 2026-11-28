@@ -5,7 +5,7 @@ use anyhow::Result;
 use ctxhub_core::config::config_dir;
 use std::path::{Path, PathBuf};
 
-/// The hook text of the Rust indexer (the Bun engine keeps plugin/bin/post-commit): `@CTXHUB@`, `@REPO@`, `@LOG@` are filled in at setup time.
+/// The hook text of the Rust indexer (plugin/bin/post-commit of the Bun plugin is gone): `@CTXHUB@`, `@REPO@`, `@LOG@` are filled in at setup time.
 const HOOK_TEMPLATE: &str = include_str!("../assets/post-commit");
 const EXCLUDE_LINE: &str = ".ctxhub/";
 

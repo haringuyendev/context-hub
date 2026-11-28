@@ -4,6 +4,8 @@ Ghi lại lần chạy thử Context Hub trên repo thật `his-server` (C# .NET
 
 Lần chạy này làm trên một **bản clone dùng một lần** của his-server (`git clone --local`), không đụng tới checkout thật. Token chỉ nằm trong file tạm; tài liệu này dùng `<token>`, `<port>`, `<đường dẫn>` thay cho giá trị thật.
 
+> **Từ plugin 1.0.0** hub chạy bằng binary Rust `ctxhub` (xem README): các lệnh bên dưới đã viết lại theo `ctxhub serve|admin|index|install`. Các mục đo Codex và Antigravity ở cuối file (và `docs/hook-contract.md`) là ghi lại lần đo thời bản Bun (0.6.x, tag `v0.6.0-bun`): các script `scripts/hook-probe/` và đường dẫn `plugin/bin/mcp-bridge.ts`, `plugin/hooks/*.ts` nhắc trong đó không còn trong cây nguồn.
+
 ## a. Các bước lặp lại được
 
 Quy ước: `<ctxhub>` là checkout context_hub, `<his>` là repo his-server cần index, `<tmp>` là thư mục tạm.
@@ -17,22 +19,22 @@ git remote set-head origin stable/main     # cho giống origin/HEAD của check
 
 # 1. Server: chạy ở một terminal riêng (hoặc chạy nền), để nguyên cho tới cuối
 cd <ctxhub>
-CTXHUB_DATA=<tmp>/data PORT=<port> bun src/server.ts
+CTXHUB_DATA=<tmp>/data PORT=<port> ctxhub serve
 #    -> context-hub listening on http://0.0.0.0:<port>  data=<tmp>/data
 
 # 2. Project và tài khoản (terminal khác, cùng CTXHUB_DATA). Mỗi lệnh user in token một lần.
 cd <ctxhub>
-CTXHUB_DATA=<tmp>/data bun src/admin.ts project add his-server "HIS Server" --default-branch main
-CTXHUB_DATA=<tmp>/data bun src/admin.ts user add hai --role admin
-CTXHUB_DATA=<tmp>/data bun src/admin.ts user add dev1 --role dev
-CTXHUB_DATA=<tmp>/data bun src/admin.ts user add linh --role ba
+CTXHUB_DATA=<tmp>/data ctxhub admin project add his-server "HIS Server" --default-branch main
+CTXHUB_DATA=<tmp>/data ctxhub admin user add hai --role admin
+CTXHUB_DATA=<tmp>/data ctxhub admin user add dev1 --role dev
+CTXHUB_DATA=<tmp>/data ctxhub admin user add linh --role ba
 
 # 3. Setup, index toàn bộ, nộp (token của dev1)
 cd <his>                                   # trong lần chạy này: <tmp>/his-server
 export CTXHUB_CONFIG_DIR=<tmp>/config      # token lưu ở đây, không ghi vào ~/.config/ctxhub
-bun <ctxhub>/engine/cli.ts setup --project his-server --server http://localhost:<port> --token <token>
-bun <ctxhub>/engine/cli.ts run --full
-bun <ctxhub>/engine/cli.ts submit           # -> submitted #1 (replaced)
+ctxhub index setup --project his-server --server http://localhost:<port> --token <token>
+ctxhub index run --full
+ctxhub index submit           # -> submitted #1 (replaced)
 
 # 4 + 5. BA: cầu nối Claude Desktop, chạy đúng như desktop/manifest.json khai báo
 #   (sh desktop/build.sh nếu desktop/node_modules chưa có)
@@ -284,14 +286,12 @@ Câu trả lời:
 
 ## d. Cài thật vào his-server
 
-Dành cho Hai. Chạy **một lệnh** trong checkout thật, từ checkout chính của context_hub (không chạy từ worktree tạm, vì hook ghi đường dẫn tuyệt đối tới `bun` và `engine/cli.ts`):
+Dành cho Hai. Chạy **một lệnh** trong checkout thật, từ checkout chính của context_hub (không chạy từ worktree tạm, vì hook ghi đường dẫn tuyệt đối tới binary `ctxhub`):
 
 ```bash
 cd /Users/nguyenhoanghai1502/MedViet/Backend/his-server
-bun <đường dẫn context_hub>/engine/cli.ts setup --project his-server --server http://<máy hub>:<port> --token <token>
+ctxhub index setup --project his-server --server http://<máy hub>:<port> --token <token>
 ```
-
-Nếu đã `bun link`, có thể thay `bun <đường dẫn context_hub>/engine/cli.ts` bằng `ctxhub-index`.
 
 Lệnh này thay đổi:
 - **`ctxhub.json`** ở gốc repo: tạo mới, với `project: his-server`, `repo: his-server`, `conventions: his-server`, `default_branch: stable/main` (lấy từ `origin/HEAD`), `server_url`. File này **không** được thêm vào exclude, nên `git status` sẽ thấy nó là file chưa track. Hãy commit để cả team dùng chung, hoặc tự thêm vào `.git/info/exclude`.
@@ -307,28 +307,28 @@ Thay cho `setup` từng repo (mục d) khi hub chạy ngay trên máy. Quy ướ
 
 ```bash
 # 1. Cài lần đầu
-cd <ctxhub> && bun install
-bun src/admin.ts init --owner hai --port 7777     # db + admin + config.json + token (0600, không in ra màn hình)
+(cd <ctxhub>/hub && cargo build --release)   # rồi đặt hub/target/release vào PATH
+ctxhub admin init --owner hai --port 7777     # db + admin + config.json + token (0600, không in ra màn hình)
 #   cũng cho phép sẵn 5 tool (hub_find_output, hub_resume, hub_stats, hub_doctor, hub_index; hub_exec, hub_batch, hub_fetch, hub_purge vẫn hỏi xác nhận như ctx_execute của context-mode) trong ~/.claude/settings.json (CLAUDE_SETTINGS_PATH ghi đè, rồi tới $CLAUDE_CONFIG_DIR/settings.json; bản cũ: settings.json.bak-ctxhub; chạy lại thì chỉ cập nhật quyền)
-HOST=127.0.0.1 PORT=7777 bun src/server.ts        # terminal khác, để chạy
+HOST=127.0.0.1 PORT=7777 ctxhub serve        # terminal khác, để chạy
 #   hub_fetch từ chối địa chỉ nội bộ. Muốn tải trang nội bộ: thêm "fetch_allow": ["gitlab.medviet.local"] vào ~/.config/ctxhub/config.json
 #   (tên host trần: không scheme, không cổng; mục có cổng hay scheme bị bỏ). Host đã cho phép thì được phép trên MỌI cổng;
 #   cho phép một IP như 127.0.0.1 là mở loopback. init/restore giữ nguyên mảng fetch_allow đang có.
 #   Script hub_exec (javascript/typescript) có sẵn `hub`: await hub.find(q) / hub.symbol(tên) / hub.impact(tên) (chỉ đọc hub),
 #   hub.search(q), hub.read(path), await hub.fetch(url); await hub.save(tên, giá trị) / hub.load(tên) / hub.list() giữ kết quả
 #   có tên (JSON <= 1 MB mỗi giá trị, 7 ngày, trên máy mình) và hub_resume liệt kê chúng ở mục "Đã lưu". Script không ghi lên hub.
-bun engine/cli.ts enroll --project his --all <repos> --git-hooks
+ctxhub index enroll --project his --all <repos> --git-hooks
 #   -> một dòng mỗi repo; mã thoát 1 nếu có repo lỗi (chưa có commit, không phải repo git)
 #   repo không có remote được ghi danh theo đường dẫn tuyệt đối (tên mặc định là tên thư mục, đổi bằng --name)
-bun engine/cli.ts enroll --project his --repo <đường dẫn mới> --name <tên cũ> --move   # sau khi dời thư mục, thêm/bỏ remote hay đổi remote: gắn trí nhớ cũ vào định danh hiện tại
-bun src/admin.ts repo list
+ctxhub index enroll --project his --repo <đường dẫn mới> --name <tên cũ> --move   # sau khi dời thư mục, thêm/bỏ remote hay đổi remote: gắn trí nhớ cũ vào định danh hiện tại
+ctxhub admin repo list
 
 # 2. Sao lưu, server vẫn chạy
-bun src/admin.ts backup <file>                    # quyền 0600; không đặt trong CTXHUB_DATA
+ctxhub admin backup <file>                    # quyền 0600; không đặt trong CTXHUB_DATA
 
 # 3. Máy mới: cài plugin, khôi phục, clone repo
-git clone <context_hub> && cd context_hub && bun install
-bun src/admin.ts restore <file>                   # CTXHUB_DATA trống; in đường dẫn file token mới
+git clone <context_hub> && cd context_hub/hub && cargo build --release   # đặt hub/target/release vào PATH
+ctxhub admin restore <file>                   # CTXHUB_DATA trống; in đường dẫn file token mới
 git clone <repo>                                  # plugin nhận ra repo qua origin đã ghi danh trong hub
 # Repo không có remote nhận diện bằng đường dẫn, chỉ đúng trên một máy và một vị trí: sau khi khôi phục
 # trên máy mới, chạy enroll --repo <đường dẫn mới> --name <tên cũ> --move cho từng repo loại này.
@@ -359,14 +359,14 @@ File sao lưu chứa `hub.sqlite` (bản `VACUUM INTO`, nhất quán dù server 
 ```bash
 # hub tạm trên cổng trống (không phải 7777), repo git tạm ghi danh theo đường dẫn
 export CTXHUB_CONFIG_DIR=<E>/cfg CTXHUB_DATA=<E>/data
-bun src/admin.ts init --owner <tên> --port 47391
-HOST=127.0.0.1 PORT=47391 bun src/server.ts &               # chạy nền tới cuối
-bun engine/cli.ts enroll --project demo --repo <E>/repo     # -> demo/repo (mới, generic)
+ctxhub admin init --owner <tên> --port 47391
+HOST=127.0.0.1 PORT=47391 ctxhub serve &               # chạy nền tới cuối
+ctxhub index enroll --project demo --repo <E>/repo     # -> demo/repo (mới, generic)
 # một ghi chú như Claude Code nộp: POST /api/note với agent "claude-code", doing "CLAUDE-E2E-NOTE: ..." -> 200
 
 # provider giả + CODEX_HOME tạm (config.toml: model_provider = "fake", approval_policy = "never")
 CODEX_HOME=<E>/ch bun scripts/hook-probe/codex/fake-provider.ts <E>/fp scripts/hook-probe/codex/scenarios/e2e-note.json &
-CODEX_HOME=<E>/ch sandbox-exec -f <SB> bun codex/install.ts install    # hai lần
+CODEX_HOME=<E>/ch sandbox-exec -f <SB> ctxhub install codex install    # hai lần
 #   -> Đã cài Context Hub cho Codex vào <E>/ch: 6 hook (6 đã tin cậy), MCP "ctxhub", skill "ctxhub".
 #   lần hai: config.toml và hooks.json giống từng byte lần một
 
@@ -377,8 +377,8 @@ cd <E>/repo && CODEX_HOME=<E>/ch sandbox-exec -f <SB> codex exec --json "tiếp 
 
 # phiên Claude Code sau đó, cùng hub tạm
 echo '{"session_id":"claude-after-codex","cwd":"<E>/repo","hook_event_name":"SessionStart","source":"startup"}' \
-  | bun plugin/hooks/hook.ts --agent claude-code
-CODEX_HOME=<E>/ch sandbox-exec -f <SB> bun codex/install.ts uninstall
+  | ctxhub hook --agent claude-code
+CODEX_HOME=<E>/ch sandbox-exec -f <SB> ctxhub install codex uninstall
 ```
 
 Kết quả (đọc từ body request mà Codex gửi provider giả, nhật ký phiên trong `<E>/repo/.ctxhub/sessions/` và bảng `work_notes` của hub tạm):
@@ -409,12 +409,12 @@ Không có gì rời khỏi máy: mọi request model đi tới provider giả t
 ### Cài và gỡ (dành cho chủ máy)
 
 ```bash
-bun antigravity/install.ts install      # dựng plugin vào thư mục tạm, agy plugin validate --strict, agy plugin install; thư mục tạm bị xoá
-bun antigravity/install.ts uninstall    # agy plugin uninstall ctxhub
+ctxhub install antigravity install      # dựng plugin vào thư mục tạm, agy plugin validate --strict, agy plugin install; thư mục tạm bị xoá
+ctxhub install antigravity uninstall    # agy plugin uninstall ctxhub
 agy plugin list                         # ctxhub (enabled, <version>)
 ```
 
-Chạy lại lệnh `install` thì cài đè (nâng cấp). Cần hub đã chạy hoặc cấu hình hub ở `~/.config/ctxhub` (`bun src/admin.ts init`); không đặt biến môi trường nào và không sửa tay cấu hình của `agy`. Gói chép sẵn `plugin/hooks`, `plugin/core`, `plugin/bin`, `plugin/templates` vào plugin (vì `agy plugin install` chép thư mục), nên sửa `plugin/` thì phải cài lại. Chế độ `bun antigravity/install.ts build <thư mục tuyệt đối>` chỉ dựng thư mục plugin, không chạy `agy`; test chỉ dùng chế độ này. Lệnh `install` và `uninstall` chưa được chạy trong task này (xem "chưa kiểm" bên dưới): các bước tương đương đã chạy bằng tay trong sandbox.
+Chạy lại lệnh `install` thì cài đè (nâng cấp). Cần hub đã chạy hoặc cấu hình hub ở `~/.config/ctxhub` (`ctxhub admin init`); không đặt biến môi trường nào và không sửa tay cấu hình của `agy`. Gói chép sẵn `plugin/hooks`, `plugin/core`, `plugin/bin`, `plugin/templates` vào plugin (vì `agy plugin install` chép thư mục), nên sửa `plugin/` thì phải cài lại. Chế độ `ctxhub install antigravity build <thư mục tuyệt đối>` chỉ dựng thư mục plugin, không chạy `agy`; test chỉ dùng chế độ này. Lệnh `install` và `uninstall` chưa được chạy trong task này (xem "chưa kiểm" bên dưới): các bước tương đương đã chạy bằng tay trong sandbox.
 
 ### Tự động và dặn bằng hướng dẫn
 
@@ -440,10 +440,10 @@ Phiên bản: đo trên `agy` **1.5.10** (macOS). `agy` tự cập nhật, nên 
 E=/tmp/agy-e2e; bun scripts/hook-probe/antigravity/make-fixture.ts $E       # thư mục tạm có dấu .agy-probe-root, repo git giả
 REAL_HOME=$HOME scripts/hook-probe/antigravity/sbx.sh $E/home bun scripts/hook-probe/antigravity/check-sandbox.ts
 scripts/hook-probe/antigravity/sbx.sh $E/home bun scripts/hook-probe/antigravity/check-dns.ts
-CTXHUB_CONFIG_DIR=$E/home/.config/ctxhub CTXHUB_DATA=$E/data bun src/admin.ts init --owner e2e --port 47392
-HOST=127.0.0.1 PORT=47392 CTXHUB_DATA=$E/data bun src/server.ts &                   # hub tạm
-CTXHUB_CONFIG_DIR=$E/home/.config/ctxhub bun engine/cli.ts enroll --project demo --repo $E/repo
-bun antigravity/install.ts build $E/ctxhub                                           # chỉ dựng, không chạy agy
+CTXHUB_CONFIG_DIR=$E/home/.config/ctxhub CTXHUB_DATA=$E/data ctxhub admin init --owner e2e --port 47392
+HOST=127.0.0.1 PORT=47392 CTXHUB_DATA=$E/data ctxhub serve &                   # hub tạm
+CTXHUB_CONFIG_DIR=$E/home/.config/ctxhub ctxhub index enroll --project demo --repo $E/repo
+ctxhub install antigravity build $E/ctxhub                                           # chỉ dựng, không chạy agy
 scripts/hook-probe/antigravity/sbx.sh $E/home agy plugin validate $E/ctxhub --strict
 scripts/hook-probe/antigravity/sbx.sh $E/home agy plugin install $E/ctxhub
 scripts/hook-probe/antigravity/run-scenario.sh $E scripts/hook-probe/antigravity/scenarios/hub-e2e.json "Sửa tiếp ABF12345 trong a.txt" --dangerously-skip-permissions
@@ -466,4 +466,4 @@ scripts/hook-probe/antigravity/sbx.sh $E/home agy plugin uninstall ctxhub
 | `agy plugin uninstall ctxhub` | `Uninstalled plugin "ctxhub"`; `plugin list`: `No plugins installed.` |
 | mạng | log của `agy` trong HOME tạm ghi các lần POST telemetry thất bại (`no such host`); không có request nào ngoài loopback |
 
-**Chưa kiểm:** model thật (agent có đọc rules, gọi `hub_file` trước khi sửa, viết ghi chú trước khi kết thúc hay không); giao diện TUI (hộp thoại quyền và tin cậy hook, hỏi quyền cho tool MCP); `--continue` (hook đầu phiên không chạy lại); nhiều lần ép tiếp liên tiếp ở `Stop`; tool sửa file mang tên khác; hai hội thoại song song trong một repo; `bun antigravity/install.ts install` và `uninstall` (chế độ gọi `agy`, chỉ dành cho chủ máy), cài đè bản gói đã cài và `PATH` của `bun` khi `agy` mở từ ứng dụng GUI; hub chưa chạy lúc đầu phiên (server local tự bật) trong `agy`; độ trễ hook trong `agy` (hook `PreInvocation` chạy ở mỗi lần gọi model, thoát sớm khi `invocationNum` khác 0); Windows và Linux.
+**Chưa kiểm:** model thật (agent có đọc rules, gọi `hub_file` trước khi sửa, viết ghi chú trước khi kết thúc hay không); giao diện TUI (hộp thoại quyền và tin cậy hook, hỏi quyền cho tool MCP); `--continue` (hook đầu phiên không chạy lại); nhiều lần ép tiếp liên tiếp ở `Stop`; tool sửa file mang tên khác; hai hội thoại song song trong một repo; `ctxhub install antigravity install` và `uninstall` (chế độ gọi `agy`, chỉ dành cho chủ máy), cài đè bản gói đã cài và `PATH` của `bun` khi `agy` mở từ ứng dụng GUI; hub chưa chạy lúc đầu phiên (server local tự bật) trong `agy`; độ trễ hook trong `agy` (hook `PreInvocation` chạy ở mỗi lần gọi model, thoát sớm khi `invocationNum` khác 0); Windows và Linux.

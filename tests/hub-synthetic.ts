@@ -2,16 +2,18 @@
  * A hub (the `ctxhub serve` binary) filled with a hand-made index (through `POST /api/submit`) and a way to call its MCP tools,
  * for tests that need scale: many features, endpoints, repos and branches.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import type { Graph } from "../engine/graph/types";
-import type { IndexJson } from "../engine/types";
 import { admin, freePort, onTeardown, spawnHub, tokenOf } from "./plugin-hook-harness";
 
-/** `version` of this repo's package.json, as the index of the hub the helper used to import (only its major number is compared). */
-const SERVER_VERSION: string = JSON.parse(readFileSync(resolve(import.meta.dir, "..", "package.json"), "utf8")).version;
+// Shapes of the index the hub accepts (hub/crates/core/src/format.rs); the helper builds them by hand, so they stay loose here.
+type Graph = Record<string, any>;
+type IndexJson = Record<string, any>;
+
+/** The `engine_version` of the hand-made indexes: the hub refuses an index whose major number differs from its own crate version (hub/Cargo.toml, 0.x). */
+const SERVER_VERSION = "0.1.0";
 export type AuthUser = { id: number; name: string; role: string };
 
 export type SessionOptions = { sessions: number; recordsPerSession: number; text?: (session: number, record: number) => string };

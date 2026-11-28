@@ -5,15 +5,15 @@ description: Index repo hiện tại và nộp lên Context Hub, hoặc nộp m�
 
 # Index và nộp lên Context Hub
 
-Thường không cần gọi tay: hook post-commit (do `ctxhub-index setup` cài) đã chạy `run` rồi `submit` ở nền sau mỗi commit, log ở `.git/ctxhub.log`. Dùng skill này khi cần nộp ngay, nộp kèm tóm tắt viết tay, hoặc sửa lỗi lần nộp trước.
+Thường không cần gọi tay: hook post-commit (do `ctxhub index setup` cài) đã chạy `run` rồi `submit` ở nền sau mỗi commit, log ở `.git/ctxhub.log`. Dùng skill này khi cần nộp ngay, nộp kèm tóm tắt viết tay, hoặc sửa lỗi lần nộp trước.
 
-Lệnh `ctxhub-index` có sẵn sau khi chạy `bun link` trong checkout context_hub. Không có lệnh này thì dừng và báo người dùng cài theo README của context_hub.
+Lệnh `ctxhub` là binary Rust, có sẵn ở `${CLAUDE_PLUGIN_ROOT}/bin/ctxhub` (và `~/.local/bin/ctxhub` sau `ctxhub install plugin`). Không có lệnh này thì dừng và báo người dùng cài theo README của context_hub (`cd hub && cargo build --release`, rồi `hub/target/release/ctxhub install plugin`).
 
 ## Nộp index code: 4 bước
 
 1. **Chạy engine** ở gốc repo:
    ```bash
-   ctxhub-index run
+   ctxhub index run
    ```
    Kết quả: `.ctxhub/index.json.gz` và `.ctxhub/index.meta.json`. Thêm `--full` nếu nghi cache sai.
 
@@ -23,12 +23,12 @@ Lệnh `ctxhub-index` có sẵn sau khi chạy `bun link` trong checkout context
 
 4. **Nộp**:
    ```bash
-   ctxhub-index submit --summary .ctxhub/summary.md
+   ctxhub index submit --summary .ctxhub/summary.md
    ```
    Không có `--summary` thì tóm tắt là tiêu đề commit HEAD kèm mã chức năng. Kết quả:
    - `submitted #<id> (replaced|divergent)`: xong.
    - `stale, bỏ qua`: hub đã có index mới hơn, không cần làm gì.
-   - `submit thất bại: <mã> <lý do>` hoặc lỗi kết nối: báo nguyên văn cho người dùng. Thiếu token thì chạy `ctxhub-index setup --token <token>` hoặc đặt `CTXHUB_TOKEN`; thiếu địa chỉ server thì đặt `CTXHUB_URL` hoặc `server_url` trong `ctxhub.json`.
+   - `submit thất bại: <mã> <lý do>` hoặc lỗi kết nối: báo nguyên văn cho người dùng. Thiếu token thì chạy `ctxhub index setup --token <token>` hoặc đặt `CTXHUB_TOKEN`; thiếu địa chỉ server thì đặt `CTXHUB_URL` hoặc `server_url` trong `ctxhub.json`.
 
 ## Nộp tài liệu đặc tả
 

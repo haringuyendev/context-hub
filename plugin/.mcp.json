@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "context-hub": { "command": "bun", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/mcp-bridge.ts"] }
+    "context-hub": { "command": "${CLAUDE_PLUGIN_ROOT}/bin/ctxhub", "args": ["bridge"] }
   }
 }

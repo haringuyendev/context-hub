@@ -2,28 +2,28 @@
   "description": "Nạp ngữ cảnh từ hub vào đầu phiên, theo prompt và theo file đang đụng tới; cuối phiên ghi lại ghi chú và nhắc agent viết ghi chú cho BA. Im lặng ở repo chưa ghi danh.",
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.ts\" --agent claude-code", "timeout": 5 }] }
+      { "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ctxhub\" hook --agent claude-code", "timeout": 5 }] }
     ],
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.ts\" --agent claude-code", "timeout": 5 }] }
+      { "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ctxhub\" hook --agent claude-code", "timeout": 5 }] }
     ],
     "PreToolUse": [
-      { "matcher": "Bash|Read", "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.ts\" --agent claude-code", "timeout": 5 }] }
+      { "matcher": "Bash|Read", "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ctxhub\" hook --agent claude-code", "timeout": 5 }] }
     ],
     "PostToolUse": [
-      { "matcher": "Read|Edit|Write|NotebookEdit|Bash|Grep|Glob|mcp__.*", "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.ts\" --agent claude-code", "timeout": 5 }] }
+      { "matcher": "Read|Edit|Write|NotebookEdit|Bash|Grep|Glob|mcp__.*", "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ctxhub\" hook --agent claude-code", "timeout": 5 }] }
     ],
     "PostToolUseFailure": [
-      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.ts\" --agent claude-code", "timeout": 5 }] }
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ctxhub\" hook --agent claude-code", "timeout": 5 }] }
     ],
     "PreCompact": [
-      { "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.ts\" --agent claude-code", "timeout": 5 }] }
+      { "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ctxhub\" hook --agent claude-code", "timeout": 5 }] }
     ],
     "SessionEnd": [
-      { "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.ts\" --agent claude-code", "timeout": 5 }] }
+      { "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ctxhub\" hook --agent claude-code", "timeout": 5 }] }
     ],
     "Stop": [
-      { "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/hooks/stop.ts\"", "timeout": 30 }] }
+      { "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/ctxhub\" stop", "timeout": 30 }] }
     ]
   }
 }

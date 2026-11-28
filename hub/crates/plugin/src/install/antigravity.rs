@@ -14,7 +14,7 @@ const MCP_SERVER: &str = "context-hub";
 const BIN: &str = "ctxhub";
 const DESCRIPTION: &str = "Context Hub cho Antigravity: nạp trạng thái repo và ghi chú của các phiên trước vào hội thoại, tra cứu theo prompt, ghi nhật ký file sửa, nhắc viết ghi chú khi dừng lượt, và 13 tool MCP của hub (cầu nối stdio). Im lặng ở repo chưa ghi danh.";
 /// The version of the plugin the package announces (plugin/.claude-plugin/plugin.json at the time of the port).
-pub const PLUGIN_VERSION: &str = "0.6.0";
+pub const PLUGIN_VERSION: &str = "1.0.0";
 
 const RULES: &str = include_str!("../../assets/install/antigravity-rules.md");
 const SKILL: &str = include_str!("../../assets/install/antigravity-skill.md");
