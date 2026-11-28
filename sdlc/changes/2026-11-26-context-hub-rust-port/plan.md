@@ -1089,25 +1089,25 @@ Expected: một commit cho task này
 - Consumes: Task 20, 21
 - Produces: `plugin::install::{codex::install(home: &Path) -> Result<()>, antigravity::install(dir: &Path) -> Result<()>, plugin::install(repo_root: &Path, bin: &Path) -> Result<()>}`
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 Chuyển từng ca của `tests/codex-adapter.test.ts`, `tests/antigravity-adapter.test.ts` sang `cargo test`: cùng tên ca (snake_case), cùng dữ liệu vào, cùng khẳng định. Fixture đọc thẳng từ `tests/fixtures/` (đường dẫn `env!("CARGO_MANIFEST_DIR")/../../../tests/fixtures`). Ghi tên file TS gốc ở dòng đầu file Rust: `//! Port of tests/<file>.test.ts`. Thêm `install_plugin_copies_binary`: thư mục tạm có `plugin/` → sau install có `plugin/bin/ctxhub` chạy được (`--help` exit 0) và `$HOME/.local/bin/ctxhub`.
 
-- [ ] **Step 2: Chạy test, thấy đỏ**
+- [x] **Step 2: Chạy test, thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test codex_adapter --test antigravity_adapter --test install_plugin`
 Expected: FAIL (chưa có hàm/kiểu của task này)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Theo `codex/install.ts`, `antigravity/install.ts`; lệnh hook ghi vào cấu hình Codex/Antigravity trỏ binary thay vì `bun …`.
 
-- [ ] **Step 4: Chạy test, thấy xanh**
+- [x] **Step 4: Chạy test, thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test codex_adapter --test antigravity_adapter --test install_plugin && cargo clippy -p ctxhub-plugin -- -D warnings`
 Expected: PASS, không cảnh báo clippy
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub  && git commit -m "feat(plugin): installers for Codex, Antigravity and plugin"`
 Expected: một commit cho task này
