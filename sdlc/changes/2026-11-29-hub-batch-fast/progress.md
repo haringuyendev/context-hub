@@ -3,7 +3,7 @@ change: 2026-11-29-hub-batch-fast
 title: hub_batch trả lỗi ngay và chạy song song lệnh độc lập
 owner: Hai
 stage: review
-next: fix pass (ai-native-sdlc:run bước 6) → ai-native-sdlc:finish
+next: ai-native-sdlc:finish (Hai chọn cách nhập nhánh)
 blocked_by:
 test_lock: false
 approvals:
@@ -276,3 +276,8 @@ Expected: một commit với 3 file
 - Worktree `.claude/worktrees/hub-batch-fast`, nhánh `change/2026-11-29-hub-batch-fast` từ 68b8c51. Baseline xanh: cargo test --workspace 1665 pass, bun test nhóm A 124 pass.
 ### 2026-11-29 — Hai + Claude (review written)
 - 3 task xong (ff4511f, 71f2ec1, e878f4c); workspace 1675 pass, clippy sạch, bun 124 pass. Review: 4 Important (excerpt mất dòng lỗi cuối, phí chỗ, chưa che secret, lỗi runner bỏ hết output), 3 Nit.
+### 2026-11-29 — Hai + Claude (build log)
+- Commits: ff4511f, 71f2ec1, e878f4c (3 task), b298379 (fix pass 4 Important). Workspace 1680 pass, clippy sạch, release build, bun 124 pass.
+- Rulings I made: (1) run_all trả Result (Task 2) — đã thay ở fix pass: lỗi runner thành dòng riêng; (2) excerpt lệnh lỗi đặt dòng lỗi + 5 dòng cuối trước phần đầu (failure_excerpt), thay build_excerpt của R1 — cost: đổi thứ tự section; (3) lệnh bị quỹ chung cắt trả 124 như quá timeout — cost: thêm cờ.
+- Deferred minors: #5 run_all giữ mọi output tới khi xong nhóm; #6 fit cắt excerpt trước hit; #7 doc module/fit chưa cập nhật.
+- Chưa xong: nhập nhánh change/2026-11-29-hub-batch-fast vào master (finish).
