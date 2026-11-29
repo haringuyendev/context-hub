@@ -95,7 +95,7 @@ fn run(args: &[String]) -> anyhow::Result<u8> {
         Some("antigravity") => match (rest.first().map(String::as_str), rest.get(1)) {
             (Some("build"), Some(dir)) => {
                 let dest = absolute(dir)?;
-                antigravity::build_plugin(&dest, &antigravity::install_binary()?)?;
+                antigravity::build_plugin(&dest, &bin)?;
                 println!(
                     "Đã dựng plugin Context Hub cho Antigravity vào {} (chưa chạy agy).",
                     dest.display()
@@ -103,10 +103,7 @@ fn run(args: &[String]) -> anyhow::Result<u8> {
                 Ok(0)
             }
             (Some("install"), _) => {
-                println!(
-                    "{}",
-                    antigravity::install_via_agy(&antigravity::install_binary()?)?
-                );
+                println!("{}", antigravity::install_via_agy(&bin)?);
                 Ok(0)
             }
             (Some("uninstall"), _) => {

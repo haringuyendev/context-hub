@@ -167,13 +167,7 @@ pub fn uninstall_via_agy() -> Result<String> {
     uninstall_with(&mut run_agy)
 }
 
-/// The binary the Antigravity package launches: the installed `~/.local/bin/ctxhub` when there is one, as the Codex config and the git
-/// hook use (a worktree build must not end up in the Antigravity plugin), else the running binary.
-pub fn install_binary() -> Result<std::path::PathBuf> {
-    ctxhub_core::config::installed_binary()
-}
-
-/// Builds the package into `dir` (an absolute path) around [install_binary]; never starts agy (the TS `build <dir>`).
+/// Builds the package into `dir` (an absolute path) around the running binary; never starts agy (the TS `build <dir>`).
 pub fn install(dir: &Path) -> Result<()> {
-    build_plugin(dir, &install_binary()?)
+    build_plugin(dir, &std::env::current_exe()?)
 }
