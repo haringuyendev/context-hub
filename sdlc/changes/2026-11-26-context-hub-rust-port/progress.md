@@ -3,7 +3,7 @@ change: 2026-11-26-context-hub-rust-port
 title: Context Hub hiện tại viết lại bằng Rust
 owner: Hai
 stage: review
-next: ai-native-sdlc:fix-review (review.md: 3 Important, 4 Nit) → finish cùng Hai
+next: ai-native-sdlc:finish cùng Hai (chọn merge/PR; migrate hub thật; cài lại plugin 1.0.0; enroll --git-hooks; quyết #7 phiên bản)
 blocked_by:
 test_lock: false
 approvals:
@@ -80,4 +80,5 @@ links: {}
 ### 2026-11-29 — Hai + Claude (review cuối)
 - Review toàn nhánh 53dfe84..d27cc7d (opus, một reviewer): With fixes. 3 Important (serve mở hub Bun chưa migrate; chạy lại migrate xóa discovery graph; luật Bash bỏ qua CLAUDE_CONFIG_DIR), 4 Nit. Chi tiết ở review.md.
 - Tiếp: fix-review, rồi finish cùng Hai.
+- Fix-review: sửa 6/7 dòng review.md (00ea0cc..f0f26de): serve và ensure_server từ chối hub Bun chưa migrate, migrate giữ server.lock + dò /health; chạy lại migrate giữ discovery graph; luật Bash đọc mọi file settings (kể cả CLAUDE_CONFIG_DIR); codex install trỏ ~/.local/bin/ctxhub; sửa chữ plan/spec. `cargo test --workspace` 1656 pass, `bun test` 124 pass. Dòng 7 (phiên bản) chờ Hai.
 
