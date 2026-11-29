@@ -26,6 +26,9 @@ impl BridgeProc {
             .env_remove("CTXHUB_TOKEN")
             .env_remove("CLAUDE_SESSION_ID")
             .env_remove("CTXHUB_SANDBOX")
+            // the user settings come from the test HOME only, not from the profile of whoever runs the tests
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CLAUDE_SETTINGS_PATH")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

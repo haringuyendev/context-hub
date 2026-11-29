@@ -17,6 +17,9 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
+    // the user settings come from the test home only, not from the profile of whoever runs the tests; no case here sets these
+    std::env::remove_var("CLAUDE_CONFIG_DIR");
+    std::env::remove_var("CLAUDE_SETTINGS_PATH");
     let dir = tempfile::Builder::new()
         .prefix("ctxhub-policy-")
         .tempdir()
