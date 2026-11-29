@@ -34,17 +34,27 @@ pub fn git_path(root: &Path, path: &str) -> Result<PathBuf> {
     Ok(root.join(git(root, &["rev-parse", "--git-path", path])?.trim()))
 }
 
+/// The branch the hub reads when none is asked for: origin's HEAD; without one (no remote yet, or a remote added after cloning), a local
+/// `main` or `master`, else the branch checked out now, else "main".
 pub fn default_branch(root: &Path) -> String {
-    match git(
+    if let Ok(s) = git(
         root,
         &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
     ) {
-        Ok(s) => s
+        return s
             .trim()
             .strip_prefix("origin/")
             .unwrap_or(s.trim())
-            .to_string(),
-        Err(_) => "main".into(),
+            .to_string();
+    }
+    for b in ["main", "master"] {
+        if git(root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]).is_ok() {
+            return b.into();
+        }
+    }
+    match git(root, &["symbolic-ref", "--short", "HEAD"]) {
+        Ok(s) if !s.trim().is_empty() => s.trim().to_string(),
+        _ => "main".into(),
     }
 }
 
