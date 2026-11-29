@@ -2,8 +2,8 @@
 change: 2026-11-26-context-hub-rust-port
 title: Context Hub hiện tại viết lại bằng Rust
 owner: Hai
-stage: build
-next: review cuối toàn nhánh (ai-native-sdlc:review) → fix-review → finish cùng Hai (migrate hub thật ~/.ctxhub, cài lại plugin 1.0.0, chạy `ctxhub index enroll --git-hooks` / `setup` cho repo đã ghi danh)
+stage: review
+next: ai-native-sdlc:fix-review (review.md: 3 Important, 4 Nit) → finish cùng Hai
 blocked_by:
 test_lock: false
 approvals:
@@ -76,4 +76,8 @@ links: {}
 - Ruling: migrate hub thật dời sang finish (plugin 0.6.0 đang cài sẽ bật lại server Bun trên DB đã đổi schema); `plugin/bin/ctxhub` không commit.
 - Còn lại: R29 chưa đạt ở `hub` find 568 ms / impact 84 ms (mục tiêu 50), RSS server rảnh 47 MB (mục tiêu 40); ingest vẫn một transaction dài (ghi session record chờ 4–6 s trên his-server). Review cuối, finish.
 - Đã ghi thêm: `~/.local/bin/ctxhub` (bản build này, Hai cho phép trong Task 33).
+
+### 2026-11-29 — Hai + Claude (review cuối)
+- Review toàn nhánh 53dfe84..d27cc7d (opus, một reviewer): With fixes. 3 Important (serve mở hub Bun chưa migrate; chạy lại migrate xóa discovery graph; luật Bash bỏ qua CLAUDE_CONFIG_DIR), 4 Nit. Chi tiết ở review.md.
+- Tiếp: fix-review, rồi finish cùng Hai.
 
