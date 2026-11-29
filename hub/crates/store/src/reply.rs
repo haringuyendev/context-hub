@@ -5,8 +5,8 @@
 use crate::auth::HttpError;
 use crate::queries::r#ref::{base64url_decode, base64url_encode};
 use anyhow::Result;
-use serde_json::{json, Map, Value};
 use hmac::{Hmac, Mac};
+use serde_json::{json, Map, Value};
 use sha2::Sha256;
 use std::sync::OnceLock;
 
@@ -26,10 +26,17 @@ pub struct Call {
 
 impl Call {
     pub fn new(tool: &str, args: Value) -> Call {
-        Call { tool: tool.into(), args: args.as_object().cloned().unwrap_or_default(), key: None }
+        Call {
+            tool: tool.into(),
+            args: args.as_object().cloned().unwrap_or_default(),
+            key: None,
+        }
     }
     pub fn keyed(tool: &str, key: &str, args: Value) -> Call {
-        Call { key: Some(key.into()), ..Call::new(tool, args) }
+        Call {
+            key: Some(key.into()),
+            ..Call::new(tool, args)
+        }
     }
     fn key(&self) -> &str {
         self.key.as_deref().unwrap_or(&self.tool)
@@ -48,12 +55,19 @@ fn secret() -> &'static [u8; 32] {
 fn mac(tool: &str, start: usize) -> String {
     let mut m = Hmac::<Sha256>::new_from_slice(secret()).expect("any key length");
     m.update(format!("{tool}\n{start}").as_bytes());
-    base64url_encode(&m.finalize().into_bytes()).chars().take(16).collect()
+    base64url_encode(&m.finalize().into_bytes())
+        .chars()
+        .take(16)
+        .collect()
 }
 
 /// An opaque position in `tool`'s result: bound to the tool and tamper-evident (valid for this process only).
 pub fn encode_cursor(tool: &str, start: usize) -> String {
-    base64url_encode(json!({ "t": tool, "s": start, "h": mac(tool, start) }).to_string().as_bytes())
+    base64url_encode(
+        json!({ "t": tool, "s": start, "h": mac(tool, start) })
+            .to_string()
+            .as_bytes(),
+    )
 }
 
 /// The start offset a cursor stands for; `None` is the first page.
@@ -167,7 +181,10 @@ pub fn shrink(item: &Value, budget: usize) -> (Value, bool) {
 
 pub fn more_for(call: &Call, next: usize) -> Value {
     let mut args = call.args.clone();
-    args.insert("cursor".into(), Value::String(encode_cursor(call.key(), next)));
+    args.insert(
+        "cursor".into(),
+        Value::String(encode_cursor(call.key(), next)),
+    );
     json!({ "tool": call.tool, "args": args })
 }
 
@@ -179,7 +196,11 @@ fn take(sizes: &[usize], room: usize) -> (usize, bool) {
         used += sizes[count] + usize::from(count > 0);
         count += 1;
     }
-    if count == 0 { (1, true) } else { (count, false) }
+    if count == 0 {
+        (1, true)
+    } else {
+        (count, false)
+    }
 }
 
 /// `items` from `start` on, as the plain list if all of it fits, else one page `{ items, more }`.
@@ -192,7 +213,8 @@ pub fn page_items(items: &[Value], call: &Call, start: usize, cap: usize) -> Val
     if rest.is_empty() || bytes_of(&json!({ "items": rest })) <= cap {
         return json!({ "items": rest });
     }
-    let envelope = bytes_of(&json!({ "items": [], "more": more_for(call, items.len()), "truncated": true }));
+    let envelope =
+        bytes_of(&json!({ "items": [], "more": more_for(call, items.len()), "truncated": true }));
     let room = cap.saturating_sub(envelope);
     let sizes: Vec<usize> = rest.iter().map(bytes_of).collect();
     let (count, alone) = take(&sizes, room);
@@ -220,7 +242,13 @@ pub fn page_items(items: &[Value], call: &Call, start: usize, cap: usize) -> Val
 /// An object whose `lists` (key -> its full array) are paged as one run, in key order, from `start`. It is returned as is
 /// if it fits; otherwise each list holds only its share of the page and `more` says how to fetch the next one. Lists wholly
 /// before `start` come back empty.
-pub fn page_object(base: &Value, lists: &[(String, Vec<Value>)], call: &Call, start: usize, cap: usize) -> Value {
+pub fn page_object(
+    base: &Value,
+    lists: &[(String, Vec<Value>)],
+    call: &Call,
+    start: usize,
+    cap: usize,
+) -> Value {
     let base_map = base.as_object().cloned().unwrap_or_default();
     let mut full = base_map.clone();
     for (k, l) in lists {
@@ -230,7 +258,11 @@ pub fn page_object(base: &Value, lists: &[(String, Vec<Value>)], call: &Call, st
     if start == 0 && full_bytes <= cap {
         return Value::Object(full);
     }
-    let flat: Vec<(usize, &Value)> = lists.iter().enumerate().flat_map(|(i, (_, l))| l.iter().map(move |x| (i, x))).collect();
+    let flat: Vec<(usize, &Value)> = lists
+        .iter()
+        .enumerate()
+        .flat_map(|(i, (_, l))| l.iter().map(move |x| (i, x)))
+        .collect();
     let shell_of = |b: &Map<String, Value>, extra: Vec<(&str, Value)>| {
         let mut m = b.clone();
         for (k, _) in lists {
@@ -242,15 +274,29 @@ pub fn page_object(base: &Value, lists: &[(String, Vec<Value>)], call: &Call, st
         Value::Object(m)
     };
     // A base that alone leaves no room for a list item has its text cut first, so a page never passes the cap.
-    let reserve = bytes_of(&shell_of(&base_map, vec![("more", more_for(call, flat.len())), ("truncated", Value::Bool(true))]));
+    let reserve = bytes_of(&shell_of(
+        &base_map,
+        vec![
+            ("more", more_for(call, flat.len())),
+            ("truncated", Value::Bool(true)),
+        ],
+    ));
     let mut fitted: Option<(Map<String, Value>, bool)> = None;
     if reserve > cap.saturating_sub(MIN_ITEM_ROOM) {
-        let budget = cap.saturating_sub(MIN_ITEM_ROOM).saturating_sub(reserve - bytes_of(base));
+        let budget = cap
+            .saturating_sub(MIN_ITEM_ROOM)
+            .saturating_sub(reserve - bytes_of(base));
         let (v, cut) = shrink(base, budget);
         fitted = Some((v.as_object().cloned().unwrap_or_default(), cut));
     }
     let shell_base = fitted.as_ref().map_or(&base_map, |f| &f.0);
-    let room = cap.saturating_sub(bytes_of(&shell_of(shell_base, vec![("more", more_for(call, flat.len())), ("truncated", Value::Bool(true))])));
+    let room = cap.saturating_sub(bytes_of(&shell_of(
+        shell_base,
+        vec![
+            ("more", more_for(call, flat.len())),
+            ("truncated", Value::Bool(true)),
+        ],
+    )));
     let rest = &flat[start.min(flat.len())..];
     let sizes: Vec<usize> = rest.iter().map(|e| bytes_of(e.1)).collect();
     let (count, alone) = take(&sizes, room);

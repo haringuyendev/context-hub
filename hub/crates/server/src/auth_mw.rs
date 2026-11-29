@@ -9,7 +9,12 @@ use ctxhub_store::auth::{require_role, user_by_token, Role, User};
 
 /// Puts the signed-in user in the request, or answers 401 `unauthorized` (the same body for no token, a wrong one and a revoked one).
 pub async fn authenticate(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
-    let bearer = req.headers().get(AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let bearer = req
+        .headers()
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
     let store = state.store.clone();
     let found = tokio::task::spawn_blocking(move || user_by_token(&store, &bearer)).await;
     match found {

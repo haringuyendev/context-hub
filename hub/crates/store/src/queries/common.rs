@@ -1,6 +1,6 @@
 //! Shared types and scope selection of the read queries (src/queries/common.ts).
 use anyhow::Result;
-use ctxhub_core::config::{CtxhubConfig, Conventions, DEFAULT_FEATURE_REGEX};
+use ctxhub_core::config::{Conventions, CtxhubConfig, DEFAULT_FEATURE_REGEX};
 use ctxhub_core::text::fold_text;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -51,7 +51,10 @@ pub struct Empty {
 }
 
 pub fn empty(reason: &str) -> Empty {
-    Empty { items: Vec::new(), reason: reason.to_string() }
+    Empty {
+        items: Vec::new(),
+        reason: reason.to_string(),
+    }
 }
 
 /// `T | Empty` of the TS queries; serialises as the bare `T` or the bare `Empty`.
@@ -141,25 +144,52 @@ impl Scope {
 }
 
 pub fn find_project(c: &Connection, slug: &str) -> Result<Option<Project>> {
-    let mut q = c.prepare_cached("SELECT id, slug, name, default_branch FROM projects WHERE slug = ?1")?;
-    let mut rows = q.query_map([slug], |r| Ok(Project { id: r.get(0)?, slug: r.get(1)?, name: r.get(2)?, default_branch: r.get(3)? }))?;
+    let mut q =
+        c.prepare_cached("SELECT id, slug, name, default_branch FROM projects WHERE slug = ?1")?;
+    let mut rows = q.query_map([slug], |r| {
+        Ok(Project {
+            id: r.get(0)?,
+            slug: r.get(1)?,
+            name: r.get(2)?,
+            default_branch: r.get(3)?,
+        })
+    })?;
     Ok(rows.next().transpose()?)
 }
 
 pub fn all_projects(c: &Connection) -> Result<Vec<Project>> {
-    let mut q = c.prepare_cached("SELECT id, slug, name, default_branch FROM projects ORDER BY id")?;
-    let rows = q.query_map([], |r| Ok(Project { id: r.get(0)?, slug: r.get(1)?, name: r.get(2)?, default_branch: r.get(3)? }))?;
+    let mut q =
+        c.prepare_cached("SELECT id, slug, name, default_branch FROM projects ORDER BY id")?;
+    let rows = q.query_map([], |r| {
+        Ok(Project {
+            id: r.get(0)?,
+            slug: r.get(1)?,
+            name: r.get(2)?,
+            default_branch: r.get(3)?,
+        })
+    })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// One repo_state per repo: the requested branch (default: the project's default branch), else that repo's most recently
 /// updated branch. Results carry the branch they were read from.
-pub fn select_states(c: &Connection, project: &Project, branch: Option<&str>) -> Result<Vec<RepoState>> {
+pub fn select_states(
+    c: &Connection,
+    project: &Project,
+    branch: Option<&str>,
+) -> Result<Vec<RepoState>> {
     let wanted = branch.unwrap_or(&project.default_branch);
     let mut q = c.prepare_cached(
         "SELECT repo, branch, submission_id, \"commit\" FROM repo_state WHERE project_id = ?1 ORDER BY repo, updated_at DESC, submission_id DESC",
     )?;
-    let rows = q.query_map(params![project.id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?)))?;
+    let rows = q.query_map(params![project.id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, String>(3)?,
+        ))
+    })?;
     let mut chosen: Vec<(String, String, i64, String)> = Vec::new();
     for row in rows {
         let row = row?;
@@ -174,7 +204,13 @@ pub fn select_states(c: &Connection, project: &Project, branch: Option<&str>) ->
     }
     Ok(chosen
         .into_iter()
-        .map(|(repo, branch, submission_id, commit)| RepoState { rsk: format!("{}|{repo}|{branch}", project.id), repo, branch, submission_id, commit })
+        .map(|(repo, branch, submission_id, commit)| RepoState {
+            rsk: format!("{}|{repo}|{branch}", project.id),
+            repo,
+            branch,
+            submission_id,
+            commit,
+        })
         .collect())
 }
 
@@ -204,7 +240,9 @@ pub fn project_of(c: &Connection, project: Option<&str>, repo: Option<&str>) -> 
 
 /// Scope for code queries, or why there is none.
 pub fn code_scope(c: &Connection, slug: &str, branch: Option<&str>) -> Result<Answer<Scope>> {
-    let Some(project) = find_project(c, slug)? else { return Ok(Answer::empty("project_not_found")) };
+    let Some(project) = find_project(c, slug)? else {
+        return Ok(Answer::empty("project_not_found"));
+    };
     let states = select_states(c, &project, branch)?;
     if states.is_empty() {
         return Ok(Answer::empty("no_index"));
@@ -213,9 +251,19 @@ pub fn code_scope(c: &Connection, slug: &str, branch: Option<&str>) -> Result<An
 }
 
 pub fn scope_of(project: Project, states: Vec<RepoState>) -> Scope {
-    let rsks = serde_json::to_string(&states.iter().map(|s| s.rsk.as_str()).collect::<Vec<_>>()).unwrap_or_default();
-    let by_rsk = states.iter().enumerate().map(|(i, s)| (s.rsk.clone(), i)).collect();
-    Scope { project, states, by_rsk, rsks }
+    let rsks = serde_json::to_string(&states.iter().map(|s| s.rsk.as_str()).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let by_rsk = states
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.rsk.clone(), i))
+        .collect();
+    Scope {
+        project,
+        states,
+        by_rsk,
+        rsks,
+    }
 }
 
 pub fn json_list<T: Serialize>(xs: &[T]) -> String {
@@ -229,12 +277,28 @@ pub struct At {
     pub source: Source,
 }
 
-pub fn at(state: &RepoState, file: &str, line: Option<i64>, end_line: Option<i64>, kind: SourceKind) -> At {
-    At { repo: state.repo.clone(), branch: state.branch.clone(), source: code_source(state, file, line, end_line, kind) }
+pub fn at(
+    state: &RepoState,
+    file: &str,
+    line: Option<i64>,
+    end_line: Option<i64>,
+    kind: SourceKind,
+) -> At {
+    At {
+        repo: state.repo.clone(),
+        branch: state.branch.clone(),
+        source: code_source(state, file, line, end_line, kind),
+    }
 }
 
 /// Source of an index row read through `state`.
-pub fn code_source(state: &RepoState, file: &str, line: Option<i64>, end_line: Option<i64>, kind: SourceKind) -> Source {
+pub fn code_source(
+    state: &RepoState,
+    file: &str,
+    line: Option<i64>,
+    end_line: Option<i64>,
+    kind: SourceKind,
+) -> Source {
     Source {
         submission_id: state.submission_id,
         repo: Some(state.repo.clone()),

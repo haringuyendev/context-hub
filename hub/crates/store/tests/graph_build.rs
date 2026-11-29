@@ -42,8 +42,19 @@ fn mini_his_flow_ends_at_the_entity_through_the_mediatr_hop() {
 fn mini_ts_graph_becomes_typescript_nodes() {
     let s = store_with_projects(&[(1, "p")]);
     ingest(&s, 1, &mini_ts());
-    assert!(count(&s, "SELECT count(*) FROM node WHERE kind = 'file' AND lang = 'typescript'") >= 6);
-    assert_eq!(count(&s, "SELECT count(*) FROM node WHERE kind = 'symbol' AND name = 'OrderService'"), 1);
+    assert!(
+        count(
+            &s,
+            "SELECT count(*) FROM node WHERE kind = 'file' AND lang = 'typescript'"
+        ) >= 6
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node WHERE kind = 'symbol' AND name = 'OrderService'"
+        ),
+        1
+    );
     assert!(count(&s, "SELECT count(*) FROM node WHERE kind = 'route'") > 0);
     assert!(count(&s, "SELECT count(*) FROM edge WHERE kind = 'calls'") > 0);
     assert!(count(&s, "SELECT count(*) FROM node WHERE kind = 'contract' AND json_extract(attrs, '$.role') = 'consumer'") > 0);
@@ -60,5 +71,11 @@ fn an_index_without_the_graph_field_still_ingests() {
     let id = submission(&s, 1, &old);
     let report = ingest_index(&s, 1, id, &old).unwrap();
     assert!(report.nodes > 0);
-    assert_eq!(count(&s, "SELECT count(*) FROM node WHERE kind IN ('route', 'flow', 'contract')"), 0);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node WHERE kind IN ('route', 'flow', 'contract')"
+        ),
+        0
+    );
 }

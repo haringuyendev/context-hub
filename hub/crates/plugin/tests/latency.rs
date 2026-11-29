@@ -2,7 +2,9 @@
 //! Timing-bound: run it with --release (the bound is the TS one, 300 ms at p95). A debug build gets the looser bound of `budget_ms`.
 mod common;
 
-use common::{budget_ms, context_of, fixtures, git, note_input, prompt, session_start, TestHub, FEATURE};
+use common::{
+    budget_ms, context_of, fixtures, git, note_input, prompt, session_start, TestHub, FEATURE,
+};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -52,8 +54,16 @@ fn fixture() -> Fixture {
     git(&mini_his, &["config", "user.email", "t@example.com"]);
     git(&mini_his, &["config", "user.name", "T"]);
     git(&mini_his, &["add", "-A"]);
-    git(&mini_his, &["commit", "-q", "-m", "feat(M02F00720): kê đơn"]);
-    let index = ctxhub_index::build::build_index(&ctxhub_index::build::BuildOptions { repo: mini_his.clone(), full: false, graph_json: None }).unwrap();
+    git(
+        &mini_his,
+        &["commit", "-q", "-m", "feat(M02F00720): kê đơn"],
+    );
+    let index = ctxhub_index::build::build_index(&ctxhub_index::build::BuildOptions {
+        repo: mini_his.clone(),
+        full: false,
+        graph_json: None,
+    })
+    .unwrap();
     let mut index: Value = serde_json::to_value(index).unwrap();
 
     // 35 repos the hub holds an index for: the same mini-his index under 35 names
@@ -63,7 +73,11 @@ fn fixture() -> Fixture {
         let summary = format!("Tóm tắt {i}");
         let res = ctxhub_index::http::post_form(
             &format!("{}/api/submit", h.url()),
-            &[("kind", "code-index"), ("project", "medviet"), ("summary", summary.as_str())],
+            &[
+                ("kind", "code-index"),
+                ("project", "medviet"),
+                ("summary", summary.as_str()),
+            ],
             ("index", "index.json.gz", &gz),
             &h.token,
             Duration::from_secs(30),
@@ -72,7 +86,10 @@ fn fixture() -> Fixture {
         assert_eq!(res.status, 200, "submit {i}: {:?}", res.body);
     }
     for n in 1..=NOTES {
-        let note = note_input(n as i64, json!({"refs": {"files": [format!("F{}.cs", n % 10)], "symbols": [], "features": [FEATURE], "tickets": []}}));
+        let note = note_input(
+            n as i64,
+            json!({"refs": {"files": [format!("F{}.cs", n % 10)], "symbols": [], "features": [FEATURE], "tickets": []}}),
+        );
         h.post_note(&note);
     }
 
@@ -81,7 +98,8 @@ fn fixture() -> Fixture {
     std::os::unix::fs::symlink(common::binary(), install.join("ctxhub")).unwrap();
     std::fs::write(
         h.config_dir.join("config.json"),
-        json!({"server_url": h.url(), "mode": "local", "install_dir": install.to_string_lossy()}).to_string(),
+        json!({"server_url": h.url(), "mode": "local", "install_dir": install.to_string_lossy()})
+            .to_string(),
     )
     .unwrap();
 
@@ -94,8 +112,16 @@ fn fixture() -> Fixture {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    let last: Value = serde_json::from_str(&std::fs::read_to_string(h.workdir.join("last-index.json")).expect("the warm-up index job did not finish")).unwrap();
-    assert_eq!(last["ok"], json!(true), "the warm-up index job failed: {last}"); // the timed runs see an indexed checkout
+    let last: Value = serde_json::from_str(
+        &std::fs::read_to_string(h.workdir.join("last-index.json"))
+            .expect("the warm-up index job did not finish"),
+    )
+    .unwrap();
+    assert_eq!(
+        last["ok"],
+        json!(true),
+        "the warm-up index job failed: {last}"
+    ); // the timed runs see an indexed checkout
     Fixture { h, root }
 }
 
@@ -112,7 +138,11 @@ struct Timings {
 
 fn assert_under(label: &str, values: &[u128]) {
     let p = p95(values);
-    assert!(p < budget_ms(P95_LIMIT_MS) as u128, "{label}: p95 {p} ms is not under {} ms", budget_ms(P95_LIMIT_MS));
+    assert!(
+        p < budget_ms(P95_LIMIT_MS) as u128,
+        "{label}: p95 {p} ms is not under {} ms",
+        budget_ms(P95_LIMIT_MS)
+    );
 }
 
 /// 30 runs of session start, prompt and a file read, each in a new session; the first run's output goes through `check`.
@@ -139,18 +169,32 @@ fn measure(f: &Fixture, prefix: &str, prompt_text: &str, check: impl Fn(&str, &s
 }
 
 fn report(what: &str, t: &Timings) {
-    println!("hook p95 (ms) over {RUNS} runs{what}: {{\"session start\":{},\"prompt\":{},\"file\":{}}}", p95(&t.start), p95(&t.prompt), p95(&t.file));
+    println!(
+        "hook p95 (ms) over {RUNS} runs{what}: {{\"session start\":{},\"prompt\":{},\"file\":{}}}",
+        p95(&t.start),
+        p95(&t.prompt),
+        p95(&t.file)
+    );
 }
 
 #[test]
 fn p95_of_each_hook_is_under_300_ms() {
     let f = fixture();
-    let t = measure(&f, "lat", &format!("Sửa tiếp {FEATURE} giúp tôi"), |out, label| {
-        // the runs measure the real thing: each hook has something to say
-        assert!(context_of(out).is_some(), "{label} printed nothing");
-    });
+    let t = measure(
+        &f,
+        "lat",
+        &format!("Sửa tiếp {FEATURE} giúp tôi"),
+        |out, label| {
+            // the runs measure the real thing: each hook has something to say
+            assert!(context_of(out).is_some(), "{label} printed nothing");
+        },
+    );
     report(&format!(", {REPOS} repos, {NOTES} notes"), &t);
-    for (label, v) in [("session start", &t.start), ("prompt", &t.prompt), ("file", &t.file)] {
+    for (label, v) in [
+        ("session start", &t.start),
+        ("prompt", &t.prompt),
+        ("file", &t.file),
+    ] {
         assert_under(label, v);
     }
 }
@@ -171,7 +215,13 @@ fn p95_of_a_shell_post_tool_use_command_record_and_current_session_note_is_under
     }
     let store = ctxhub_plugin::output_store::Store::open(&f.h.config_dir.join("sandbox")).unwrap();
     // the runs measure the real thing
-    assert_eq!(store.current_session(std::fs::canonicalize(&f.root).unwrap().to_str().unwrap()).unwrap().as_deref(), Some(session));
+    assert_eq!(
+        store
+            .current_session(std::fs::canonicalize(&f.root).unwrap().to_str().unwrap())
+            .unwrap()
+            .as_deref(),
+        Some(session)
+    );
     println!("shell hook p95 (ms) over {RUNS} runs: {}", p95(&times));
     assert_under("shell hook", &times);
 }
@@ -197,12 +247,19 @@ fn p95_of_pre_tool_use_and_post_tool_use_with_the_sandbox_on_is_under_300_ms() {
             let a: Value = serde_json::from_str(&a.stdout).unwrap();
             assert_eq!(a["hookSpecificOutput"]["permissionDecision"], "deny");
             let b: Value = serde_json::from_str(&b.stdout).unwrap();
-            assert!(b["hookSpecificOutput"]["updatedMCPToolOutput"].as_str().unwrap().contains("hub_find_output"));
+            assert!(b["hookSpecificOutput"]["updatedMCPToolOutput"]
+                .as_str()
+                .unwrap()
+                .contains("hub_find_output"));
         }
         pres.push(a.ms);
         posts.push(b.ms);
     }
-    println!("sandbox hook p95 (ms): {{\"pre\":{},\"post\":{}}}", p95(&pres), p95(&posts));
+    println!(
+        "sandbox hook p95 (ms): {{\"pre\":{},\"post\":{}}}",
+        p95(&pres),
+        p95(&posts)
+    );
     assert_under("pre", &pres);
     assert_under("post", &posts);
 }
@@ -226,7 +283,10 @@ fn p95_of_the_file_hook_from_a_parent_folder_is_under_300_ms() {
         assert_eq!(run.code, 0, "{}", run.stderr);
         times.push(run.ms);
     }
-    println!("file hook p95 (ms) from a parent folder over {RUNS} runs: {}", p95(&times));
+    println!(
+        "file hook p95 (ms) from a parent folder over {RUNS} runs: {}",
+        p95(&times)
+    );
     assert_under("file hook from a parent folder", &times);
 }
 
@@ -243,12 +303,26 @@ fn p95_of_the_hooks_is_still_under_300_ms_with_50_knowledge_items() {
         }
         f.h.put_item(item);
     }
-    let t = measure(&f, "lat-kn", "nhắc lại quy ước kê đơn thuốc", |out, label| {
-        // each hook renders knowledge items
-        assert!(context_of(out).unwrap_or_default().contains("[convention] Quy ước kê đơn thuốc số"), "{label} shows no knowledge item");
-    });
+    let t = measure(
+        &f,
+        "lat-kn",
+        "nhắc lại quy ước kê đơn thuốc",
+        |out, label| {
+            // each hook renders knowledge items
+            assert!(
+                context_of(out)
+                    .unwrap_or_default()
+                    .contains("[convention] Quy ước kê đơn thuốc số"),
+                "{label} shows no knowledge item"
+            );
+        },
+    );
     report(" with 50 knowledge items", &t);
-    for (label, v) in [("session start", &t.start), ("prompt", &t.prompt), ("file", &t.file)] {
+    for (label, v) in [
+        ("session start", &t.start),
+        ("prompt", &t.prompt),
+        ("file", &t.file),
+    ] {
         assert_under(label, v);
     }
 }

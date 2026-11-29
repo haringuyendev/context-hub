@@ -3,7 +3,10 @@ use ctxhub_core::config::sandbox_on;
 use std::{collections::HashMap, fs, path::Path};
 
 fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
-    let m: HashMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let m: HashMap<String, String> = pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
     move |k| m.get(k).cloned()
 }
 
@@ -32,7 +35,11 @@ fn env_zero_turns_it_off_and_force_wins_over_files() {
     let (_t, repo, home) = setup();
     assert!(!sandbox_on(&repo, &env(&[("CTXHUB_SANDBOX", "0")]), &home));
     write_json(&repo.join("ctxhub.json"), r#"{"sandbox":false}"#);
-    assert!(sandbox_on(&repo, &env(&[("CTXHUB_SANDBOX", "force")]), &home));
+    assert!(sandbox_on(
+        &repo,
+        &env(&[("CTXHUB_SANDBOX", "force")]),
+        &home
+    ));
 }
 
 #[test]
@@ -47,7 +54,11 @@ fn ctxhub_json_sandbox_false_turns_it_off_for_that_repo() {
 fn context_mode_enabled_in_any_settings_file_turns_it_off() {
     let on = r#"{"enabledPlugins":{"context-mode@x":true}}"#;
     let off = r#"{"enabledPlugins":{"context-mode@x":false}}"#;
-    for rel in ["home/.claude/settings.json", "repo/.claude/settings.json", "repo/.claude/settings.local.json"] {
+    for rel in [
+        "home/.claude/settings.json",
+        "repo/.claude/settings.json",
+        "repo/.claude/settings.local.json",
+    ] {
         let (t, repo, home) = setup();
         write_json(&t.path().join(rel), on);
         assert!(!sandbox_on(&repo, &env(&[]), &home), "{rel}");

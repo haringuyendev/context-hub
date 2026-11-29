@@ -13,9 +13,17 @@ pub enum BashRule {
 }
 
 fn rules_in(file: &Path, kind: &str) -> Vec<String> {
-    let Some(v) = std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return vec![] };
+    let Some(v) = std::fs::read_to_string(file)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return vec![];
+    };
     match v.get("permissions").and_then(|p| p.get(kind)) {
-        Some(Value::Array(list)) => list.iter().filter_map(|r| r.as_str().map(String::from)).collect(),
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter_map(|r| r.as_str().map(String::from))
+            .collect(),
         _ => vec![],
     }
 }
@@ -35,7 +43,10 @@ fn matches(pattern: &str, text: &str) -> bool {
         return true;
     }
     if let Some(prefix) = pattern.strip_suffix(":*") {
-        return text == prefix || text.strip_prefix(prefix).is_some_and(|rest| rest.starts_with(' '));
+        return text == prefix
+            || text
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with(' '));
     }
     if !pattern.contains('*') {
         return text == pattern;
@@ -68,7 +79,12 @@ fn segments(command: &str) -> Vec<&str> {
 
 /// "deny" or "ask" when a Bash rule in the user's or the repo's settings covers the command or one of its `&& || ; | &` segments (deny
 /// wins); else None. Project rules come from `project_dir` (the bridge's start directory) when given, otherwise from the repo around `cwd`.
-pub fn bash_rule_for(command: &str, cwd: &Path, home: &Path, project_dir: Option<&Path>) -> Option<BashRule> {
+pub fn bash_rule_for(
+    command: &str,
+    cwd: &Path,
+    home: &Path,
+    project_dir: Option<&Path>,
+) -> Option<BashRule> {
     let mut files: Vec<PathBuf> = vec![home.join(".claude").join("settings.json")];
     let mut roots: Vec<PathBuf> = vec![];
     match project_dir {
@@ -85,7 +101,11 @@ pub fn bash_rule_for(command: &str, cwd: &Path, home: &Path, project_dir: Option
         files.push(root.join(".claude").join("settings.json"));
         files.push(root.join(".claude").join("settings.local.json"));
     }
-    let candidates: Vec<String> = std::iter::once(command).chain(segments(command)).map(normalise).filter(|c| !c.is_empty()).collect();
+    let candidates: Vec<String> = std::iter::once(command)
+        .chain(segments(command))
+        .map(normalise)
+        .filter(|c| !c.is_empty())
+        .collect();
     for (kind, name) in [(BashRule::Deny, "deny"), (BashRule::Ask, "ask")] {
         for file in &files {
             for rule in rules_in(file, name) {

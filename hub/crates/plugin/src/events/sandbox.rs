@@ -40,12 +40,29 @@ pub fn on_tool_pre(a: &AgentAdapter, input: &Value) -> Option<String> {
         return None;
     }
     let (tool, tool_input) = match a.pre_tool(input) {
-        PreToolShape::AsIs => (input.get("tool_name").and_then(Value::as_str).unwrap_or("").to_string(), input.get("tool_input").cloned().unwrap_or(Value::Null)),
+        PreToolShape::AsIs => (
+            input
+                .get("tool_name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            input.get("tool_input").cloned().unwrap_or(Value::Null),
+        ),
         PreToolShape::Normalised(PreTool { tool, input }) => (tool, input),
         PreToolShape::Other => return None,
     };
-    let cfg = SandboxConfig { home: home_dir(), adapter: Some(a) };
-    let denial = decide(&ToolEvent { tool, input: tool_input, cwd }, &cfg)?;
+    let cfg = SandboxConfig {
+        home: home_dir(),
+        adapter: Some(a),
+    };
+    let denial = decide(
+        &ToolEvent {
+            tool,
+            input: tool_input,
+            cwd,
+        },
+        &cfg,
+    )?;
     report_usage("hook_deny", denial.reason.len() as u64, 0);
     std::thread::sleep(Duration::from_millis(FLUSH_MS));
     a.deny(&denial.reason)
@@ -55,7 +72,8 @@ pub fn on_tool_pre(a: &AgentAdapter, input: &Value) -> Option<String> {
 /// error lines, how to search it). Bash, Read and Grep are never replaced (the agent ignores a replacement for them, docs/hook-contract.md
 /// row 11). None when nothing is replaced.
 pub fn replace_after(input: &Value) -> Option<String> {
-    static ERROR_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(error|exception|failed|fatal|panic)\b").unwrap());
+    static ERROR_LINE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\b(error|exception|failed|fatal|panic)\b").unwrap());
     let tool = input.get("tool_name").and_then(Value::as_str).unwrap_or("");
     if !tool.starts_with("mcp__") || tool.starts_with(OWN_TOOLS) {
         return None;
@@ -65,16 +83,29 @@ pub fn replace_after(input: &Value) -> Option<String> {
     if size <= POINTER_BYTES {
         return None;
     }
-    if current_mode(Path::new(input.get("cwd").and_then(Value::as_str).unwrap_or(""))) != Mode::On {
+    if current_mode(Path::new(
+        input.get("cwd").and_then(Value::as_str).unwrap_or(""),
+    )) != Mode::On
+    {
         return None;
     }
     let store = Store::open_default().ok()?;
-    let session = input.get("session_id").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(NO_SESSION);
+    let session = input
+        .get("session_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(NO_SESSION);
     let put = store.put(&Put::new(session, tool, &out)).ok()?;
     let (mut head, mut errors): (Vec<String>, Vec<String>) = (vec![], vec![]);
     for seq in 0..put.chunks.min(SCAN_CHUNKS) {
         // the stored copy is masked: the pointer never shows a secret
-        for line in store.get(&put.id, seq as i64).ok().flatten().unwrap_or_default().split('\n') {
+        for line in store
+            .get(&put.id, seq as i64)
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+            .split('\n')
+        {
             if head.len() < HEAD_LINES {
                 head.push(cut_line(line));
             }
@@ -86,13 +117,22 @@ pub fn replace_after(input: &Value) -> Option<String> {
             break;
         }
     }
-    let mut lines = vec![format!("Output của {tool} ({size} byte) đã được cất trên máy, không đưa vào ngữ cảnh. id: {}", put.id), format!("{HEAD_LINES} dòng đầu:")];
+    let mut lines = vec![
+        format!(
+            "Output của {tool} ({size} byte) đã được cất trên máy, không đưa vào ngữ cảnh. id: {}",
+            put.id
+        ),
+        format!("{HEAD_LINES} dòng đầu:"),
+    ];
     lines.extend(head);
     if !errors.is_empty() {
         lines.push("Dòng lỗi:".to_string());
         lines.extend(errors);
     }
-    lines.push(format!("Cần chi tiết: gọi hub_find_output {{\"q\":\"<từ khóa>\",\"id\":\"{}\"}}", put.id));
+    lines.push(format!(
+        "Cần chi tiết: gọi hub_find_output {{\"q\":\"<từ khóa>\",\"id\":\"{}\"}}",
+        put.id
+    ));
     let mut pointer = lines.join("\n");
     while pointer.len() > POINTER_BYTES {
         let keep = pointer.chars().count() * 9 / 10;
@@ -106,7 +146,11 @@ pub fn replace_after(input: &Value) -> Option<String> {
 /// The after-tool handler: the usual tool context, plus the replacement for Claude Code's big third-party MCP outputs.
 pub fn on_post_tool(a: &AgentAdapter, input: &Value) -> Option<String> {
     let context = on_tool(a, input);
-    match if a.can_replace_output() { replace_after(input) } else { None } {
+    match if a.can_replace_output() {
+        replace_after(input)
+    } else {
+        None
+    } {
         Some(replacement) => a.with_output(context.as_deref(), &replacement),
         None => context,
     }

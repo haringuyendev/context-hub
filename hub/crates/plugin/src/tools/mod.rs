@@ -11,7 +11,9 @@ pub mod resume;
 
 pub use result::{fail, ok, ToolResult};
 
-use crate::output_store::{FindOpts, FindResult, NamedRow, Purge, Put, PutResult, Stats, Store, UsageRow};
+use crate::output_store::{
+    FindOpts, FindResult, NamedRow, Purge, Put, PutResult, Stats, Store, UsageRow,
+};
 use anyhow::{anyhow, Result};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -85,8 +87,20 @@ pub struct ToolCtx<'a> {
 }
 
 impl<'a> ToolCtx<'a> {
-    pub fn new(cwd: impl Into<PathBuf>, project_dir: impl Into<PathBuf>, session: impl Into<String>, store: &'a dyn Fn() -> Option<&'a dyn ToolStore>) -> Self {
-        ToolCtx { cwd: cwd.into(), project_dir: project_dir.into(), session: session.into(), store, reply_limit: None, call_hub: None }
+    pub fn new(
+        cwd: impl Into<PathBuf>,
+        project_dir: impl Into<PathBuf>,
+        session: impl Into<String>,
+        store: &'a dyn Fn() -> Option<&'a dyn ToolStore>,
+    ) -> Self {
+        ToolCtx {
+            cwd: cwd.into(),
+            project_dir: project_dir.into(),
+            session: session.into(),
+            store,
+            reply_limit: None,
+            call_hub: None,
+        }
     }
 
     pub fn with_call_hub(mut self, call_hub: &'a HubCall<'a>) -> Self {

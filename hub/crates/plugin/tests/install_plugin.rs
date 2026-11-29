@@ -7,7 +7,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 fn help_exits_0(bin: &Path) {
-    let out = std::process::Command::new(bin).arg("--help").output().unwrap();
+    let out = std::process::Command::new(bin)
+        .arg("--help")
+        .output()
+        .unwrap();
     assert!(out.status.success(), "{} --help: {:?}", bin.display(), out);
 }
 
@@ -39,7 +42,11 @@ fn install_plugin_from_the_command_line_uses_repo_root_and_home() {
     let repo = h.tmp();
     let home = h.tmp();
     std::fs::create_dir_all(repo.join("plugin")).unwrap();
-    let r = run_ctxhub(&["install", "plugin", "--repo-root", &repo.to_string_lossy()], "", &[("HOME", &home.to_string_lossy())]);
+    let r = run_ctxhub(
+        &["install", "plugin", "--repo-root", &repo.to_string_lossy()],
+        "",
+        &[("HOME", &home.to_string_lossy())],
+    );
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(executable(&repo.join("plugin").join("bin").join("ctxhub")));
     assert!(executable(&home.join(".local").join("bin").join("ctxhub")));

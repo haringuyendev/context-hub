@@ -1,7 +1,10 @@
 //! Shared by the ingest tests: a store with a project, submissions, the fixture repos indexed by the real indexer.
 #![allow(dead_code)]
 
-use ctxhub_core::format::{Call, Commit, DocChunk, Endpoint, Entity, Feature, Handler, IndexJson, Loc, Migration, Prop, Report, Service, Symbol, TestFile, Warning};
+use ctxhub_core::format::{
+    Call, Commit, DocChunk, Endpoint, Entity, Feature, Handler, IndexJson, Loc, Migration, Prop,
+    Report, Service, Symbol, TestFile, Warning,
+};
 use ctxhub_index::build::{build_index, BuildOptions};
 use ctxhub_store::Store;
 use std::path::{Path, PathBuf};
@@ -29,8 +32,17 @@ pub fn copy_dir(src: &Path, dst: &Path) {
 }
 
 pub fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git").args(args).current_dir(dir).output().unwrap();
-    assert!(out.status.success(), "git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {}: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 /// A git repo on branch main with an origin named after the repo; the untracked path stays out of the file list.
@@ -44,7 +56,15 @@ pub fn init_repo(dir: &Path, repo: &str, message: &str, untracked: Option<&str>)
     git(dir, &["config", "user.name", "Tester"]);
     git(dir, &["config", "user.email", "t@example.com"]);
     git(dir, &["config", "commit.gpgsign", "false"]);
-    git(dir, &["remote", "add", "origin", &format!("https://example.com/{repo}.git")]);
+    git(
+        dir,
+        &[
+            "remote",
+            "add",
+            "origin",
+            &format!("https://example.com/{repo}.git"),
+        ],
+    );
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", message]);
 }
@@ -55,7 +75,15 @@ pub fn init_repo_on(dir: &Path, repo: &str, branch: &str, message: &str) {
     git(dir, &["config", "user.name", "Tester"]);
     git(dir, &["config", "user.email", "t@example.com"]);
     git(dir, &["config", "commit.gpgsign", "false"]);
-    git(dir, &["remote", "add", "origin", &format!("https://example.com/{repo}.git")]);
+    git(
+        dir,
+        &[
+            "remote",
+            "add",
+            "origin",
+            &format!("https://example.com/{repo}.git"),
+        ],
+    );
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", message]);
 }
@@ -84,7 +112,12 @@ pub fn synthetic_index() -> IndexJson {
 }
 
 pub fn index_dir(dir: &Path) -> IndexJson {
-    build_index(&BuildOptions { repo: dir.to_path_buf(), full: true, graph_json: None }).unwrap()
+    build_index(&BuildOptions {
+        repo: dir.to_path_buf(),
+        full: true,
+        graph_json: None,
+    })
+    .unwrap()
 }
 
 /// A fixture repo copied to a temp dir and indexed with the real indexer.
@@ -109,7 +142,10 @@ pub fn store_with_projects(projects: &[(i64, &str)]) -> Store {
     let s = Store::open_memory().unwrap();
     s.write(|c| {
         for (id, slug) in projects {
-            c.execute("INSERT INTO projects(id, slug, name, default_branch) VALUES (?1, ?2, ?2, 'main')", rusqlite::params![id, slug])?;
+            c.execute(
+                "INSERT INTO projects(id, slug, name, default_branch) VALUES (?1, ?2, ?2, 'main')",
+                rusqlite::params![id, slug],
+            )?;
         }
         Ok(())
     })
@@ -143,7 +179,11 @@ pub fn set_repo_state(s: &Store, project_id: i64, idx: &IndexJson, submission_id
 }
 
 /// Records the submission, ingests the index and points repo_state at it.
-pub fn ingest(s: &Store, project_id: i64, idx: &IndexJson) -> (i64, ctxhub_store::ingest::IngestReport) {
+pub fn ingest(
+    s: &Store,
+    project_id: i64,
+    idx: &IndexJson,
+) -> (i64, ctxhub_store::ingest::IngestReport) {
     let id = submission(s, project_id, idx);
     let report = ctxhub_store::ingest::ingest_index(s, project_id, id, idx).unwrap();
     set_repo_state(s, project_id, idx, id);
@@ -164,7 +204,11 @@ pub fn strings(s: &Store, sql: &str) -> Vec<String> {
 }
 
 fn loc(file: &str, line: u32, end: Option<u32>) -> Loc {
-    Loc { file: file.into(), line, end_line: end }
+    Loc {
+        file: file.into(),
+        line,
+        end_line: end,
+    }
 }
 
 /// The index of tests/server-ingest.test.ts (makeIndex): one row of every list, routes and call targets named after the commit.
@@ -179,35 +223,102 @@ pub fn make_index(commit: &str) -> IndexJson {
         indexed_at: "2026-10-27T00:00:00Z".into(),
         conventions: "Dùng MediatR".into(),
         files: vec![],
-        features: vec![Feature { code: "KB01".into(), module: "KB".into(), name: Some("Khám bệnh".into()), files: vec!["a.cs".into()] }],
+        features: vec![Feature {
+            code: "KB01".into(),
+            module: "KB".into(),
+            name: Some("Khám bệnh".into()),
+            files: vec!["a.cs".into()],
+        }],
         endpoints: vec![Endpoint {
-            verb: "GET".into(), route: format!("/api/{commit}"), controller: "KhamController".into(), method: "Get".into(), sends: None,
-            feature: "KB01".into(), loc: loc("a.cs", 3, None),
+            verb: "GET".into(),
+            route: format!("/api/{commit}"),
+            controller: "KhamController".into(),
+            method: "Get".into(),
+            sends: None,
+            feature: "KB01".into(),
+            loc: loc("a.cs", 3, None),
         }],
         handlers: vec![Handler {
-            request: "GetKham".into(), handler: "GetKhamHandler".into(), kind: "query".into(), feature: "KB01".into(), loc: loc("h.cs", 1, Some(9)),
+            request: "GetKham".into(),
+            handler: "GetKhamHandler".into(),
+            kind: "query".into(),
+            feature: "KB01".into(),
+            loc: loc("h.cs", 1, Some(9)),
             body: Some("return 1;".into()),
         }],
-        services: vec![Service { interface: None, class: "KhamService".into(), deps: vec!["IRepo".into()], methods: vec!["Get".into()], module: "KB".into(), feature: None, loc: loc("s.cs", 1, None) }],
-        entities: vec![Entity { table: "kham".into(), module: "KB".into(), props: vec![Prop { name: "Id".into(), ty: "int".into() }], loc: loc("e.cs", 1, None) }],
+        services: vec![Service {
+            interface: None,
+            class: "KhamService".into(),
+            deps: vec!["IRepo".into()],
+            methods: vec!["Get".into()],
+            module: "KB".into(),
+            feature: None,
+            loc: loc("s.cs", 1, None),
+        }],
+        entities: vec![Entity {
+            table: "kham".into(),
+            module: "KB".into(),
+            props: vec![Prop {
+                name: "Id".into(),
+                ty: "int".into(),
+            }],
+            loc: loc("e.cs", 1, None),
+        }],
         migrations: vec![Migration {
-            date: "2026-01-01".into(), feature: None, module: None, name: "init".into(), statements: vec!["CREATE TABLE kham(id int)".into()], loc: loc("m.sql", 1, None),
+            date: "2026-01-01".into(),
+            feature: None,
+            module: None,
+            name: "init".into(),
+            statements: vec!["CREATE TABLE kham(id int)".into()],
+            loc: loc("m.sql", 1, None),
         }],
-        reports: vec![Report { code: "R01".into(), file: "r.frx".into() }],
-        tests: vec![TestFile { file: "t.cs".into(), module: "KB".into(), feature: None }],
+        reports: vec![Report {
+            code: "R01".into(),
+            file: "r.frx".into(),
+        }],
+        tests: vec![TestFile {
+            file: "t.cs".into(),
+            module: "KB".into(),
+            feature: None,
+        }],
         symbols: vec![Symbol {
-            id: sym_id.clone(), kind: "method".into(), name: format!("Get_{commit}"), container: Some("Kham".into()), signature: "int Get()".into(),
-            body: Some("{ return 1; }".into()), attributes: vec![], attr_args: None, feature: None, module: None, loc: loc("a.cs", 3, Some(5)),
+            id: sym_id.clone(),
+            kind: "method".into(),
+            name: format!("Get_{commit}"),
+            container: Some("Kham".into()),
+            signature: "int Get()".into(),
+            body: Some("{ return 1; }".into()),
+            attributes: vec![],
+            attr_args: None,
+            feature: None,
+            module: None,
+            loc: loc("a.cs", 3, Some(5)),
         }],
-        calls: vec![Call { from: sym_id, to: "s.cs#KhamService.Get".into(), resolution: "by-name".into() }],
+        calls: vec![Call {
+            from: sym_id,
+            to: "s.cs#KhamService.Get".into(),
+            resolution: "by-name".into(),
+        }],
         commits: vec![Commit {
-            hash: commit.into(), date: "2026-10-27".into(), author: "dev".into(), message: format!("commit {commit}"), features: vec!["KB01".into()], jira: vec![],
+            hash: commit.into(),
+            date: "2026-10-27".into(),
+            author: "dev".into(),
+            message: format!("commit {commit}"),
+            features: vec!["KB01".into()],
+            jira: vec![],
             files: vec!["a.cs".into()],
         }],
         docs: vec![DocChunk {
-            file: "docs/kham.md".into(), heading: "Khám".into(), text: format!("tài liệu {commit}"), features: vec!["KB01".into()], loc: loc("docs/kham.md", 1, None),
+            file: "docs/kham.md".into(),
+            heading: "Khám".into(),
+            text: format!("tài liệu {commit}"),
+            features: vec!["KB01".into()],
+            loc: loc("docs/kham.md", 1, None),
         }],
-        warnings: vec![Warning { file: "x.cs".into(), reason: "parse_error".into() }],
+        warnings: vec![Warning {
+            file: "x.cs".into(),
+            reason: "parse_error".into(),
+        }],
         graph: None,
         discovery_graph: None,
     }
@@ -227,16 +338,36 @@ pub fn gz_bytes(bytes: &[u8]) -> Vec<u8> {
 
 pub fn new_user(s: &Store, name: &str, role: ctxhub_store::auth::Role) -> ctxhub_store::auth::User {
     let token = ctxhub_store::auth::create_user(s, name, role).unwrap();
-    ctxhub_store::auth::user_by_token(s, &token).unwrap().unwrap()
+    ctxhub_store::auth::user_by_token(s, &token)
+        .unwrap()
+        .unwrap()
 }
 
 /// Calls ingest_code_index for the index with the summary.
-pub fn submit(s: &Store, dir: &Path, user: &ctxhub_store::auth::User, project: &str, idx: &IndexJson, summary: &str) -> anyhow::Result<ctxhub_store::submit::IngestResult> {
-    ctxhub_store::submit::ingest_code_index(s, dir, &ctxhub_store::submit::CodeIndexSubmission { user_id: user.id, project, index_gz: &gz(idx), summary })
+pub fn submit(
+    s: &Store,
+    dir: &Path,
+    user: &ctxhub_store::auth::User,
+    project: &str,
+    idx: &IndexJson,
+    summary: &str,
+) -> anyhow::Result<ctxhub_store::submit::IngestResult> {
+    ctxhub_store::submit::ingest_code_index(
+        s,
+        dir,
+        &ctxhub_store::submit::CodeIndexSubmission {
+            user_id: user.id,
+            project,
+            index_gz: &gz(idx),
+            summary,
+        },
+    )
 }
 
 pub fn http_error(e: &anyhow::Error) -> (u16, String) {
-    let h = e.downcast_ref::<ctxhub_store::auth::HttpError>().unwrap_or_else(|| panic!("not an HttpError: {e:?}"));
+    let h = e
+        .downcast_ref::<ctxhub_store::auth::HttpError>()
+        .unwrap_or_else(|| panic!("not an HttpError: {e:?}"));
     (h.status, h.message.clone())
 }
 /// Enrols `repo` of `project` (origin git@example.com:org/<repo>.git, conventions generic).
@@ -262,7 +393,10 @@ pub fn enroll(s: &Store, user: &ctxhub_store::auth::User, project: &str, repo: &
 /// The names under <data_dir>/submissions (the payload directories), sorted.
 pub fn payload_dirs(data_dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(data_dir.join("submissions"))
-        .map(|d| d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect())
+        .map(|d| {
+            d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        })
         .unwrap_or_default();
     names.sort();
     names

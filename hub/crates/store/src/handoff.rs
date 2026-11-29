@@ -66,10 +66,21 @@ pub struct Handoff {
 }
 
 pub const STALE_LINE: &str = "kiểm lại, đừng tin ngay";
-const STANDING_WORDS: [&str; 7] = ["luôn", "không được", "đừng", "từ giờ", "always", "never", "don't"];
+const STANDING_WORDS: [&str; 7] = [
+    "luôn",
+    "không được",
+    "đừng",
+    "từ giờ",
+    "always",
+    "never",
+    "don't",
+];
 const DECISION_WORDS: [&str; 5] = ["quyết định", "chọn", "decided", "chose", "instead of"];
 const CHECK_TOOLS: [&str; 5] = ["test", "tsc", "build", "lint", "eslint"];
-const RUNNERS: [&str; 16] = ["bun", "bunx", "npx", "npm", "pnpm", "yarn", "run", "exec", "dotnet", "cargo", "go", "make", "mvn", "gradle", "sudo", "time"];
+const RUNNERS: [&str; 16] = [
+    "bun", "bunx", "npx", "npm", "pnpm", "yarn", "run", "exec", "dotnet", "cargo", "go", "make",
+    "mvn", "gradle", "sudo", "time",
+];
 const MAX_FILES: usize = 5;
 const MAX_TAIL: usize = 4;
 const MAX_LIST: usize = 5;
@@ -80,16 +91,22 @@ const MAX_ITEM_CHARS: usize = 300;
 pub fn is_check_command(command: &str) -> bool {
     static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"]*"|'[^']*'"#).unwrap());
     static SEGMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"&&|\|\||;|\|").unwrap());
-    static ASSIGN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").unwrap());
+    static ASSIGN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").unwrap());
     let bare = QUOTED.replace_all(command, " ");
     SEGMENT.split(&bare).any(|segment| {
-        let words: Vec<&str> = segment.split_whitespace().filter(|w| !ASSIGN.is_match(w)).collect();
+        let words: Vec<&str> = segment
+            .split_whitespace()
+            .filter(|w| !ASSIGN.is_match(w))
+            .collect();
         let base = |w: &str| w.rsplit('/').next().unwrap_or("").to_string();
         let mut i = 0;
         while i + 1 < words.len() && RUNNERS.contains(&base(words[i]).as_str()) {
             i += 1;
         }
-        words.get(i).is_some_and(|w| CHECK_TOOLS.contains(&base(w).as_str()))
+        words
+            .get(i)
+            .is_some_and(|w| CHECK_TOOLS.contains(&base(w).as_str()))
     })
 }
 
@@ -99,16 +116,31 @@ fn one_line(s: &str) -> String {
 }
 
 fn clip(s: &str) -> String {
-    if s.chars().count() > MAX_ITEM_CHARS { format!("{}…", s.chars().take(MAX_ITEM_CHARS - 1).collect::<String>()) } else { s.to_string() }
+    if s.chars().count() > MAX_ITEM_CHARS {
+        format!(
+            "{}…",
+            s.chars().take(MAX_ITEM_CHARS - 1).collect::<String>()
+        )
+    } else {
+        s.to_string()
+    }
 }
 
 fn sentences(s: &str) -> Vec<String> {
     static SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?]+(?:\s+|$)|\n+").unwrap());
-    SPLIT.split(s).map(str::trim).filter(|x| !x.is_empty()).map(str::to_string).collect()
+    SPLIT
+        .split(s)
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 fn word_regex(words: &[&str]) -> Fancy {
-    let alts: Vec<String> = words.iter().map(|w| format!(r"(?<!\p{{L}}){}(?!\p{{L}})", w.replace(' ', r"\s+"))).collect();
+    let alts: Vec<String> = words
+        .iter()
+        .map(|w| format!(r"(?<!\p{{L}}){}(?!\p{{L}})", w.replace(' ', r"\s+")))
+        .collect();
     Fancy::new(&format!("(?i){}", alts.join("|"))).unwrap()
 }
 
@@ -147,7 +179,10 @@ fn uniq(xs: Vec<String>) -> Vec<String> {
 
 /// The call that reads this session in full; the `hub` tool (mode `recall`) takes the hub's session id in `q`.
 pub fn more_call(session_id: i64) -> String {
-    format!("hub({})", json!({ "mode": "recall", "q": session_id.to_string() }))
+    format!(
+        "hub({})",
+        json!({ "mode": "recall", "q": session_id.to_string() })
+    )
 }
 
 // the rule that picks the error line of a failed command's output is shared with the plugin (ctxhub_core::error_line)
@@ -168,23 +203,64 @@ impl Row {
 }
 
 /// The packet for one stored session; None when there is none. `current_head` is the head the new session sees now.
-pub fn build_handoff(c: &Connection, session_id: i64, current_head: Option<&str>) -> Result<Option<Handoff>> {
+pub fn build_handoff(
+    c: &Connection,
+    session_id: i64,
+    current_head: Option<&str>,
+) -> Result<Option<Handoff>> {
     let s: Option<(i64, String, String, String, String)> = c
-        .query_row("SELECT id, agent, repo, branch, head FROM session WHERE id = ?1", [session_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+        .query_row(
+            "SELECT id, agent, repo, branch, head FROM session WHERE id = ?1",
+            [session_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
         .optional()?;
-    let Some((id, agent, repo, branch, head)) = s else { return Ok(None) };
+    let Some((id, agent, repo, branch, head)) = s else {
+        return Ok(None);
+    };
     // stored order (the row id), not seq: a journal that restarted under a new epoch keeps its place in time
     let mut q = c.prepare("SELECT kind, label, text, file, exit_code FROM session_record WHERE session_id = ?1 ORDER BY id")?;
     let rows: Vec<Row> = q
-        .query_map([session_id], |r| Ok(Row { kind: r.get(0)?, label: r.get(1)?, text: r.get(2)?, file: r.get(3)?, exit_code: r.get(4)? }))?
+        .query_map([session_id], |r| {
+            Ok(Row {
+                kind: r.get(0)?,
+                label: r.get(1)?,
+                text: r.get(2)?,
+                file: r.get(3)?,
+                exit_code: r.get(4)?,
+            })
+        })?
         .collect::<rusqlite::Result<_>>()?;
 
-    let users: Vec<&Row> = rows.iter().filter(|r| r.kind == "user" && r.text().is_some()).collect();
-    let conclusions: Vec<&Row> = rows.iter().filter(|r| r.kind == "conclusion" && r.text().is_some()).collect();
-    let commands: Vec<&Row> = rows.iter().filter(|r| r.kind == "command" && r.text().is_some()).collect();
+    let users: Vec<&Row> = rows
+        .iter()
+        .filter(|r| r.kind == "user" && r.text().is_some())
+        .collect();
+    let conclusions: Vec<&Row> = rows
+        .iter()
+        .filter(|r| r.kind == "conclusion" && r.text().is_some())
+        .collect();
+    let commands: Vec<&Row> = rows
+        .iter()
+        .filter(|r| r.kind == "command" && r.text().is_some())
+        .collect();
 
-    let standing = uniq(users.iter().flat_map(|r| sentences(r.text().unwrap())).filter(|x| has_any(x, &STANDING_RE)).map(|x| clip(&x)).collect());
-    let decisions = uniq(conclusions.iter().flat_map(|r| sentences(r.text().unwrap())).filter(|x| is_decision(x)).map(|x| clip(&x)).collect());
+    let standing = uniq(
+        users
+            .iter()
+            .flat_map(|r| sentences(r.text().unwrap()))
+            .filter(|x| has_any(x, &STANDING_RE))
+            .map(|x| clip(&x))
+            .collect(),
+    );
+    let decisions = uniq(
+        conclusions
+            .iter()
+            .flat_map(|r| sentences(r.text().unwrap()))
+            .filter(|x| is_decision(x))
+            .map(|x| clip(&x))
+            .collect(),
+    );
 
     let mut by_command: Vec<(String, bool)> = Vec::new();
     for r in &commands {
@@ -196,25 +272,40 @@ pub fn build_handoff(c: &Connection, session_id: i64, current_head: Option<&str>
         by_command.retain(|(k, _)| *k != command); // the latest run decides, and keeps its place among the latest
         by_command.push((command, code == 0));
     }
-    let checks = last_n(&by_command, MAX_LIST).into_iter().map(|(command, ok)| Check { command, ok }).collect();
+    let checks = last_n(&by_command, MAX_LIST)
+        .into_iter()
+        .map(|(command, ok)| Check { command, ok })
+        .collect();
 
     let mut files: Vec<String> = Vec::new();
     for r in rows.iter().rev() {
-        if let (true, Some(f)) = (r.kind == "edit", r.file.as_deref().filter(|f| !f.is_empty())) {
+        if let (true, Some(f)) = (
+            r.kind == "edit",
+            r.file.as_deref().filter(|f| !f.is_empty()),
+        ) {
             if !files.iter().any(|x| x == f) && files.len() < MAX_FILES {
                 files.push(f.to_string());
             }
         }
     }
 
-    let spoken: Vec<&Row> = rows.iter().filter(|r| (r.kind == "user" || r.kind == "conclusion") && r.text().is_some()).collect();
+    let spoken: Vec<&Row> = rows
+        .iter()
+        .filter(|r| (r.kind == "user" || r.kind == "conclusion") && r.text().is_some())
+        .collect();
     let mut handoff = Handoff {
         session: id.to_string(),
         agent,
         repo,
         branch,
         fresh: match current_head {
-            Some(h) if !h.is_empty() && !head.is_empty() => if h == head { Fresh::Same } else { Fresh::Changed },
+            Some(h) if !h.is_empty() && !head.is_empty() => {
+                if h == head {
+                    Fresh::Same
+                } else {
+                    Fresh::Changed
+                }
+            }
             _ => Fresh::Unknown,
         },
         captured_head: head,
@@ -225,7 +316,13 @@ pub fn build_handoff(c: &Connection, session_id: i64, current_head: Option<&str>
         checks,
         files,
         last_command: None,
-        tail: last_n(&spoken, MAX_TAIL).iter().map(|r| TailRecord { label: r.label.clone(), text: r.text().unwrap().to_string() }).collect(),
+        tail: last_n(&spoken, MAX_TAIL)
+            .iter()
+            .map(|r| TailRecord {
+                label: r.label.clone(),
+                text: r.text().unwrap().to_string(),
+            })
+            .collect(),
         more: more_call(id),
     };
     if let (Some(first), Some(last)) = (users.first(), users.last()) {
@@ -237,7 +334,11 @@ pub fn build_handoff(c: &Connection, session_id: i64, current_head: Option<&str>
         let mut parts = text.split('\n');
         let first = parts.next().unwrap_or("");
         let rest: Vec<&str> = parts.collect();
-        let mut out = LastCommand { command: clip(first.trim()), exit_code: last.exit_code, error_line: None };
+        let mut out = LastCommand {
+            command: clip(first.trim()),
+            exit_code: last.exit_code,
+            error_line: None,
+        };
         if last.exit_code.is_some_and(|c| c != 0) {
             // only text the record carries; a record that is just the command has no error line
             if let Some(err) = error_line_of(&rest.join("\n")) {
@@ -261,12 +362,19 @@ pub struct LatestQuery<'a> {
 }
 
 /// The latest session of a repo and branch other than the running one; None for a role that may not read sessions.
-pub fn latest_handoff(store: &Store, user: &User, q: &LatestQuery, now: i64) -> Result<Option<Handoff>> {
+pub fn latest_handoff(
+    store: &Store,
+    user: &User,
+    q: &LatestQuery,
+    now: i64,
+) -> Result<Option<Handoff>> {
     if !can_read_sessions(user) {
         return Ok(None);
     }
     read_purging(store, now, |c| {
-        let Some(project) = find_project(c, q.project)? else { return Ok(None) };
+        let Some(project) = find_project(c, q.project)? else {
+            return Ok(None);
+        };
         // with the agent known, only that agent's session of that id is excluded: another agent may reuse the id
         let agent = q.exclude_agent.unwrap_or("");
         let id: Option<i64> = c
@@ -274,7 +382,13 @@ pub fn latest_handoff(store: &Store, user: &User, q: &LatestQuery, now: i64) -> 
                 "SELECT id FROM session WHERE project_id = ?1 AND repo = ?2 AND branch = ?3
                    AND NOT (agent_session = ?4 AND (?5 = '' OR agent = ?5))
                  ORDER BY last_at DESC, id DESC LIMIT 1",
-                params![project.id, q.repo, q.branch, q.exclude_agent_session.unwrap_or("\u{0}"), agent],
+                params![
+                    project.id,
+                    q.repo,
+                    q.branch,
+                    q.exclude_agent_session.unwrap_or("\u{0}"),
+                    agent
+                ],
                 |r| r.get(0),
             )
             .optional()?;
@@ -302,7 +416,9 @@ pub fn own_handoff(store: &Store, user: &User, q: &OwnQuery, now: i64) -> Result
         return Ok(None);
     }
     read_purging(store, now, |c| {
-        let Some(project) = find_project(c, q.project)? else { return Ok(None) };
+        let Some(project) = find_project(c, q.project)? else {
+            return Ok(None);
+        };
         let agent = q.agent.unwrap_or("");
         let id: Option<i64> = c
             .query_row(
@@ -335,7 +451,18 @@ pub fn render_handoff(h: &Handoff, max_bytes: usize) -> String {
     if h.fresh == Fresh::Changed {
         head.push(STALE_LINE.to_string());
     }
-    let mut units: Vec<String> = vec![format!("Phiên {} #{} · {}@{} · head {}", h.agent, h.session, h.repo, h.branch, if h.captured_head.is_empty() { "?" } else { &h.captured_head })];
+    let mut units: Vec<String> = vec![format!(
+        "Phiên {} #{} · {}@{} · head {}",
+        h.agent,
+        h.session,
+        h.repo,
+        h.branch,
+        if h.captured_head.is_empty() {
+            "?"
+        } else {
+            &h.captured_head
+        }
+    )];
     if let Some(r) = &h.first_request {
         units.push(format!("Yêu cầu đầu: {r}"));
     }
@@ -344,12 +471,20 @@ pub fn render_handoff(h: &Handoff, max_bytes: usize) -> String {
     }
     units.extend(h.standing.iter().map(|s| format!("Chỉ dẫn lâu dài: {s}")));
     units.extend(h.decisions.iter().map(|d| format!("Quyết định: {d}")));
-    units.extend(h.checks.iter().map(|c| format!("Lệnh kiểm [{}]: {}", if c.ok { "đạt" } else { "không đạt" }, c.command)));
+    units.extend(h.checks.iter().map(|c| {
+        format!(
+            "Lệnh kiểm [{}]: {}",
+            if c.ok { "đạt" } else { "không đạt" },
+            c.command
+        )
+    }));
     if !h.files.is_empty() {
         units.push(format!("File đang làm: {}", h.files.join(", ")));
     }
     if let Some(l) = &h.last_command {
-        let code = l.exit_code.map_or("chưa rõ mã thoát".to_string(), |c| format!("mã thoát {c}"));
+        let code = l.exit_code.map_or("chưa rõ mã thoát".to_string(), |c| {
+            format!("mã thoát {c}")
+        });
         units.push(format!("Lệnh cuối: {} ({code})", l.command));
         if let Some(e) = &l.error_line {
             units.push(format!("Dòng lỗi: {e}"));
@@ -375,7 +510,13 @@ pub fn render_handoff(h: &Handoff, max_bytes: usize) -> String {
             let mut lines = t.text.split('\n');
             let first = lines.next().unwrap_or("");
             let mut out = vec![format!("{} {first}", label_prefix(&t.label))];
-            out.extend(lines.map(|l| if let Some(rest) = l.strip_prefix('[') { format!("［{rest}") } else { l.to_string() }));
+            out.extend(lines.map(|l| {
+                if let Some(rest) = l.strip_prefix('[') {
+                    format!("［{rest}")
+                } else {
+                    l.to_string()
+                }
+            }));
             let line = out.join("\n");
             let cost = line.len() as i64 + 1;
             if cost > room {
@@ -388,7 +529,12 @@ pub fn render_handoff(h: &Handoff, max_bytes: usize) -> String {
             tail.insert(0, title.to_string());
         }
     }
-    head.into_iter().chain(kept).chain(tail).chain([h.more.clone()]).collect::<Vec<_>>().join("\n")
+    head.into_iter()
+        .chain(kept)
+        .chain(tail)
+        .chain([h.more.clone()])
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// `render_handoff` at the reply cap.

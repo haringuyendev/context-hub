@@ -55,19 +55,30 @@ pub fn router(state: AppState) -> Router {
         // The routes size their own bodies (rate.rs); axum's 2 MB default would answer its own 413.
         .layer(DefaultBodyLimit::disable())
         .layer(from_fn_with_state(state.clone(), authenticate));
-    Router::new().route("/health", get(health)).merge(api).fallback(not_found).with_state(state.clone()).merge(mcp::service(state)).layer(from_fn(request_timing))
+    Router::new()
+        .route("/health", get(health))
+        .merge(api)
+        .fallback(not_found)
+        .with_state(state.clone())
+        .merge(mcp::service(state))
+        .layer(from_fn(request_timing))
 }
 
 /// `CTXHUB_REQ_LOG=1`: one line per request on stderr, `req <method> <path> <status> <ms>ms`. Sizes and times only: no query, no header, no body.
 async fn request_timing(req: Request, next: Next) -> Response {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var("CTXHUB_REQ_LOG").is_ok_and(|v| !v.is_empty() && v != "0")) {
+    if !*ON.get_or_init(|| std::env::var("CTXHUB_REQ_LOG").is_ok_and(|v| !v.is_empty() && v != "0"))
+    {
         return next.run(req).await;
     }
     let (method, path) = (req.method().clone(), req.uri().path().to_string());
     let started = std::time::Instant::now();
     let res = next.run(req).await;
-    eprintln!("req {method} {path} {} {}ms", res.status().as_u16(), started.elapsed().as_millis());
+    eprintln!(
+        "req {method} {path} {} {}ms",
+        res.status().as_u16(),
+        started.elapsed().as_millis()
+    );
     res
 }
 
@@ -99,6 +110,10 @@ pub async fn serve_on(listener: TcpListener, state: AppState) -> anyhow::Result<
 /// Binds `addr` (port 0 picks a free one), prints the address it listens on and serves.
 pub async fn serve(addr: SocketAddr, state: AppState) -> anyhow::Result<()> {
     let listener = TcpListener::bind(addr).await?;
-    println!("context-hub listening on http://{}  data={}", listener.local_addr()?, state.data_dir.display());
+    println!(
+        "context-hub listening on http://{}  data={}",
+        listener.local_addr()?,
+        state.data_dir.display()
+    );
     serve_on(listener, state).await
 }

@@ -28,16 +28,29 @@ fn invalid() -> anyhow::Error {
 /// Like [extract_text] but keeps the reason: a scanned PDF and an unsupported extension come back with `reason` set
 /// instead of failing. A corrupt PDF or docx is an `HttpError` 422 `invalid_document`.
 pub fn extract(filename: &str, bytes: &[u8]) -> Result<Extracted> {
-    let ext = filename.rsplit(['/', '\\']).next().and_then(|f| f.rsplit_once('.')).map(|(_, e)| e.to_lowercase());
+    let ext = filename
+        .rsplit(['/', '\\'])
+        .next()
+        .and_then(|f| f.rsplit_once('.'))
+        .map(|(_, e)| e.to_lowercase());
     match ext.as_deref() {
-        Some("md" | "txt") => Ok(Extracted { text: String::from_utf8_lossy(bytes).into_owned(), reason: None }),
+        Some("md" | "txt") => Ok(Extracted {
+            text: String::from_utf8_lossy(bytes).into_owned(),
+            reason: None,
+        }),
         Some("pdf") => {
             let text = read_pdf(bytes)?;
             let reason = (text.trim().chars().count() < MIN_PDF_CHARS).then_some(Reason::NoText);
             Ok(Extracted { text, reason })
         }
-        Some("docx") => Ok(Extracted { text: read_docx(bytes)?, reason: None }),
-        _ => Ok(Extracted { text: String::new(), reason: Some(Reason::Unsupported) }),
+        Some("docx") => Ok(Extracted {
+            text: read_docx(bytes)?,
+            reason: None,
+        }),
+        _ => Ok(Extracted {
+            text: String::new(),
+            reason: Some(Reason::Unsupported),
+        }),
     }
 }
 
@@ -64,7 +77,10 @@ fn read_docx(bytes: &[u8]) -> Result<String> {
     use quick_xml::events::Event;
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| invalid())?;
     let mut xml = String::new();
-    zip.by_name("word/document.xml").map_err(|_| invalid())?.read_to_string(&mut xml).map_err(|_| invalid())?;
+    zip.by_name("word/document.xml")
+        .map_err(|_| invalid())?
+        .read_to_string(&mut xml)
+        .map_err(|_| invalid())?;
     let mut reader = quick_xml::Reader::from_str(&xml);
     let (mut out, mut in_text) = (String::new(), false);
     loop {

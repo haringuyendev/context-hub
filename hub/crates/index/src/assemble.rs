@@ -3,7 +3,8 @@
 
 use ctxhub_core::config::CtxhubConfig;
 use ctxhub_core::format::{
-    Call, Commit, DocChunk, Endpoint, Entity, Feature, Handler, IndexJson, Migration, Report, Service, Symbol, TestFile, Warning,
+    Call, Commit, DocChunk, Endpoint, Entity, Feature, Handler, IndexJson, Migration, Report,
+    Service, Symbol, TestFile, Warning,
 };
 use ctxhub_core::secrets::{redact_lines, scan_secrets};
 use regex::Regex;
@@ -70,7 +71,9 @@ impl fmt::Display for SecretFoundError {
 impl std::error::Error for SecretFoundError {}
 
 /// Source text (`body`) is kept only for these layers.
-static KEEP_BODY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|/)(Controllers|Features/Command|Features/Query|Service)/").unwrap());
+static KEEP_BODY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(^|/)(Controllers|Features/Command|Features/Query|Service)/").unwrap()
+});
 
 fn by_loc<T>(loc: impl Fn(&T) -> (&str, u32)) -> impl Fn(&T, &T) -> std::cmp::Ordering {
     move |a, b| loc(a).cmp(&loc(b))
@@ -78,27 +81,44 @@ fn by_loc<T>(loc: impl Fn(&T) -> (&str, u32)) -> impl Fn(&T, &T) -> std::cmp::Or
 
 /// Cross-file steps: features, source retention, stable ordering, secret redaction.
 pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, meta: Meta) -> anyhow::Result<IndexJson> {
-    c.calls.sort_by(|a, b| a.from.cmp(&b.from).then_with(|| a.to.cmp(&b.to)));
-    for s in c.symbols.iter_mut().filter(|s| !KEEP_BODY.is_match(&s.loc.file)) {
+    c.calls
+        .sort_by(|a, b| a.from.cmp(&b.from).then_with(|| a.to.cmp(&b.to)));
+    for s in c
+        .symbols
+        .iter_mut()
+        .filter(|s| !KEEP_BODY.is_match(&s.loc.file))
+    {
         s.body = None;
     }
-    for h in c.handlers.iter_mut().filter(|h| !KEEP_BODY.is_match(&h.loc.file)) {
+    for h in c
+        .handlers
+        .iter_mut()
+        .filter(|h| !KEEP_BODY.is_match(&h.loc.file))
+    {
         h.body = None;
     }
 
     let features = features(&c, &meta.commits, cfg);
-    c.endpoints.sort_by(by_loc(|r: &Endpoint| (r.loc.file.as_str(), r.loc.line)));
-    c.handlers.sort_by(by_loc(|r: &Handler| (r.loc.file.as_str(), r.loc.line)));
-    c.services.sort_by(by_loc(|r: &Service| (r.loc.file.as_str(), r.loc.line)));
-    c.entities.sort_by(by_loc(|r: &Entity| (r.loc.file.as_str(), r.loc.line)));
-    c.migrations.sort_by(by_loc(|r: &Migration| (r.loc.file.as_str(), r.loc.line)));
+    c.endpoints
+        .sort_by(by_loc(|r: &Endpoint| (r.loc.file.as_str(), r.loc.line)));
+    c.handlers
+        .sort_by(by_loc(|r: &Handler| (r.loc.file.as_str(), r.loc.line)));
+    c.services
+        .sort_by(by_loc(|r: &Service| (r.loc.file.as_str(), r.loc.line)));
+    c.entities
+        .sort_by(by_loc(|r: &Entity| (r.loc.file.as_str(), r.loc.line)));
+    c.migrations
+        .sort_by(by_loc(|r: &Migration| (r.loc.file.as_str(), r.loc.line)));
     c.reports.sort_by(|a, b| a.file.cmp(&b.file));
     c.tests.sort_by(|a, b| a.file.cmp(&b.file));
-    c.symbols.sort_by(|a, b| (a.loc.file.as_str(), a.loc.line, &a.id).cmp(&(b.loc.file.as_str(), b.loc.line, &b.id)));
+    c.symbols.sort_by(|a, b| {
+        (a.loc.file.as_str(), a.loc.line, &a.id).cmp(&(b.loc.file.as_str(), b.loc.line, &b.id))
+    });
     // ids repeat for overloads and same-named nested functions: the first one in file order stays
     let mut ids = std::collections::HashSet::new();
     c.symbols.retain(|s| ids.insert(s.id.clone()));
-    c.docs.sort_by(by_loc(|r: &DocChunk| (r.file.as_str(), r.loc.line)));
+    c.docs
+        .sort_by(by_loc(|r: &DocChunk| (r.file.as_str(), r.loc.line)));
 
     let mut index = IndexJson {
         engine_version: meta.engine_version,
@@ -129,7 +149,9 @@ pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, meta: Meta) -> anyhow::Res
 
     let redacted = redact_secrets(&mut index, &c.sql_sources)?;
     index.warnings.extend(redacted);
-    index.warnings.sort_by(|a, b| (&a.file, &a.reason).cmp(&(&b.file, &b.reason)));
+    index
+        .warnings
+        .sort_by(|a, b| (&a.file, &a.reason).cmp(&(&b.file, &b.reason)));
     throw_if_secrets(&index, &c.sql_sources)?;
     Ok(index)
 }
@@ -155,7 +177,10 @@ fn features(c: &Collected, commits: &[Commit], cfg: &CtxhubConfig) -> Vec<Featur
         }
     };
     for f in &c.files {
-        add(feature_of_path(f, cfg).feature.as_deref().unwrap_or(""), Some(f));
+        add(
+            feature_of_path(f, cfg).feature.as_deref().unwrap_or(""),
+            Some(f),
+        );
     }
     for r in &c.endpoints {
         add(&r.feature, Some(&r.loc.file));
@@ -185,8 +210,17 @@ fn features(c: &Collected, commits: &[Commit], cfg: &CtxhubConfig) -> Vec<Featur
     files
         .into_iter()
         .map(|(code, set)| {
-            let name = c.catalog_names.get(&code).or_else(|| c.summary_names.get(&code)).cloned();
-            Feature { module: module_of(&code), code, name, files: set.into_iter().collect() }
+            let name = c
+                .catalog_names
+                .get(&code)
+                .or_else(|| c.summary_names.get(&code))
+                .cloned();
+            Feature {
+                module: module_of(&code),
+                code,
+                name,
+                files: set.into_iter().collect(),
+            }
         })
         .collect()
 }
@@ -213,13 +247,24 @@ fn line_mapped(table: &str) -> Option<&'static str> {
 /// Where a row lives: its file, `git:<hash>` for a commit, `feature:<code>` for a feature, else the table.
 fn row_place(table: &str, row: &Value) -> (String, usize) {
     if let Some(loc) = row.get("loc").filter(|l| l.is_object()) {
-        let file = loc.get("file").and_then(Value::as_str).unwrap_or_default().to_string();
-        return (file, loc.get("line").and_then(Value::as_u64).unwrap_or(1) as usize);
+        let file = loc
+            .get("file")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        return (
+            file,
+            loc.get("line").and_then(Value::as_u64).unwrap_or(1) as usize,
+        );
     }
     if let Some(file) = row.get("file").and_then(Value::as_str) {
         return (file.to_string(), 1);
     }
-    match (table, row.get("hash").and_then(Value::as_str), row.get("code").and_then(Value::as_str)) {
+    match (
+        table,
+        row.get("hash").and_then(Value::as_str),
+        row.get("code").and_then(Value::as_str),
+    ) {
         ("commits", Some(h), _) => (format!("git:{h}"), 1),
         ("features", _, Some(code)) => (format!("feature:{code}"), 1),
         _ => (table.to_string(), 1),
@@ -238,9 +283,16 @@ fn map_strings(value: &mut Value, f: &mut dyn FnMut(&str) -> String) {
 
 /// Visits every string leaf of the index except `warnings`, storing what `visit` returns.
 /// Bodies, statements and doc texts get their real file line; any other string starts at its row's line.
-fn each_string(index: &mut IndexJson, sql_sources: &HashMap<String, String>, visit: &mut TextVisitor, write_back: bool) -> Result<(), serde_json::Error> {
+fn each_string(
+    index: &mut IndexJson,
+    sql_sources: &HashMap<String, String>,
+    visit: &mut TextVisitor,
+    write_back: bool,
+) -> Result<(), serde_json::Error> {
     each_line_mapped(index, sql_sources, visit);
-    let Value::Object(mut tables) = serde_json::to_value(&*index)? else { return Ok(()) };
+    let Value::Object(mut tables) = serde_json::to_value(&*index)? else {
+        return Ok(());
+    };
     for (table, value) in tables.iter_mut() {
         if table == "warnings" {
             continue;
@@ -254,7 +306,10 @@ fn each_string(index: &mut IndexJson, sql_sources: &HashMap<String, String>, vis
             let (file, line) = row_place(table, row);
             let mut text = |s: &str| visit(&file, line, s, Lang::Text);
             match (skip, row.as_object_mut()) {
-                (Some(skip), Some(obj)) => obj.iter_mut().filter(|(k, _)| k.as_str() != skip).for_each(|(_, v)| map_strings(v, &mut text)),
+                (Some(skip), Some(obj)) => obj
+                    .iter_mut()
+                    .filter(|(k, _)| k.as_str() != skip)
+                    .for_each(|(_, v)| map_strings(v, &mut text)),
                 _ => map_strings(row, &mut text),
             }
         }
@@ -266,18 +321,33 @@ fn each_string(index: &mut IndexJson, sql_sources: &HashMap<String, String>, vis
 }
 
 /// Bodies, migration statements and doc chunk texts, each with the file line it starts on.
-fn each_line_mapped(index: &mut IndexJson, sql_sources: &HashMap<String, String>, visit: &mut TextVisitor) {
+fn each_line_mapped(
+    index: &mut IndexJson,
+    sql_sources: &HashMap<String, String>,
+    visit: &mut TextVisitor,
+) {
     // a block body ends on the declaration's last line
     let body_start = |s: &Symbol, body: &str| {
         let lines = body.split('\n').count();
-        (s.loc.end_line.unwrap_or(s.loc.line) as usize).saturating_sub(lines).saturating_add(1)
+        (s.loc.end_line.unwrap_or(s.loc.line) as usize)
+            .saturating_sub(lines)
+            .saturating_add(1)
     };
 
-    let owners: HashMap<(String, String), Symbol> =
-        index.symbols.iter().filter_map(|s| s.body.as_ref().map(|b| ((s.loc.file.clone(), b.clone()), s.clone()))).collect();
+    let owners: HashMap<(String, String), Symbol> = index
+        .symbols
+        .iter()
+        .filter_map(|s| {
+            s.body
+                .as_ref()
+                .map(|b| ((s.loc.file.clone(), b.clone()), s.clone()))
+        })
+        .collect();
     for h in index.handlers.iter_mut() {
         let Some(body) = h.body.take() else { continue };
-        let first = owners.get(&(h.loc.file.clone(), body.clone())).map_or(h.loc.line as usize, |o| body_start(o, &body));
+        let first = owners
+            .get(&(h.loc.file.clone(), body.clone()))
+            .map_or(h.loc.line as usize, |o| body_start(o, &body));
         h.body = Some(visit(h.loc.file.as_str(), first, &body, Lang::Cs));
     }
     for s in index.symbols.iter_mut() {
@@ -287,13 +357,21 @@ fn each_line_mapped(index: &mut IndexJson, sql_sources: &HashMap<String, String>
         }
     }
     for m in index.migrations.iter_mut() {
-        let source = sql_sources.get(&m.loc.file).map(String::as_str).unwrap_or("");
-        let lines: Vec<&str> = source.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+        let source = sql_sources
+            .get(&m.loc.file)
+            .map(String::as_str)
+            .unwrap_or("");
+        let lines: Vec<&str> = source
+            .split('\n')
+            .map(|l| l.strip_suffix('\r').unwrap_or(l))
+            .collect();
         let mut at = 0;
         let file = m.loc.file.clone();
         let default_line = m.loc.line as usize;
         for stmt in m.statements.iter_mut() {
-            while at < lines.len() && lines[at].trim().chars().take(200).collect::<String>() != *stmt {
+            while at < lines.len()
+                && lines[at].trim().chars().take(200).collect::<String>() != *stmt
+            {
                 at += 1;
             }
             let line = if at < lines.len() {
@@ -311,17 +389,32 @@ fn each_line_mapped(index: &mut IndexJson, sql_sources: &HashMap<String, String>
 }
 
 /// Replaces each secret line of every string in place; one `redacted:<rule>:<line>` warning per file line.
-fn redact_secrets(index: &mut IndexJson, sql_sources: &HashMap<String, String>) -> Result<Vec<Warning>, serde_json::Error> {
+fn redact_secrets(
+    index: &mut IndexJson,
+    sql_sources: &HashMap<String, String>,
+) -> Result<Vec<Warning>, serde_json::Error> {
     let mut warnings: BTreeMap<(String, String), Warning> = BTreeMap::new();
     each_string(
         index,
         sql_sources,
         &mut |file, first_line, text, lang| {
-            let marker = |rule: &str| if lang == Lang::Cs { format!("/* [ctxhub: redacted {rule}] */") } else { format!("[ctxhub: redacted {rule}]") };
+            let marker = |rule: &str| {
+                if lang == Lang::Cs {
+                    format!("/* [ctxhub: redacted {rule}] */")
+                } else {
+                    format!("[ctxhub: redacted {rule}]")
+                }
+            };
             let out = redact_lines(text, marker);
             for h in &out.hits {
                 let reason = format!("redacted:{}:{}", h.rule, first_line + h.line - 1);
-                warnings.insert((file.to_string(), reason.clone()), Warning { file: file.to_string(), reason });
+                warnings.insert(
+                    (file.to_string(), reason.clone()),
+                    Warning {
+                        file: file.to_string(),
+                        reason,
+                    },
+                );
             }
             out.text
         },
@@ -331,7 +424,10 @@ fn redact_secrets(index: &mut IndexJson, sql_sources: &HashMap<String, String>) 
 }
 
 /// Defensive check after redaction: fails with `SecretFoundError` listing every hit still present.
-pub fn throw_if_secrets(index: &IndexJson, sql_sources: &HashMap<String, String>) -> Result<(), SecretFoundError> {
+pub fn throw_if_secrets(
+    index: &IndexJson,
+    sql_sources: &HashMap<String, String>,
+) -> Result<(), SecretFoundError> {
     let mut found: BTreeSet<(String, usize, String)> = BTreeSet::new();
     let mut copy = index.clone();
     each_string(
@@ -349,12 +445,19 @@ pub fn throw_if_secrets(index: &IndexJson, sql_sources: &HashMap<String, String>
     if found.is_empty() {
         return Ok(());
     }
-    Err(SecretFoundError { hits: found.into_iter().map(|(file, line, rule)| SecretLocation { file, line, rule }).collect() })
+    Err(SecretFoundError {
+        hits: found
+            .into_iter()
+            .map(|(file, line, rule)| SecretLocation { file, line, rule })
+            .collect(),
+    })
 }
 
 /// `new Date().toISOString()`: UTC with milliseconds.
 pub fn iso_now() -> String {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
     let secs = now.as_secs() as i64;
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     // civil date from days since 1970-01-01 (Howard Hinnant's algorithm)

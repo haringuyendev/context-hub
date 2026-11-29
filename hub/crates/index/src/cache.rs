@@ -32,13 +32,31 @@ pub fn query_hash(queries: &[&str], framework_version: &str) -> String {
 }
 
 /// File name of the cache entry for one parse result.
-pub fn cache_key(engine_version: &str, query_hash: &str, kind: &str, path: Option<&str>, content: &[u8]) -> String {
+pub fn cache_key(
+    engine_version: &str,
+    query_hash: &str,
+    kind: &str,
+    path: Option<&str>,
+    content: &[u8],
+) -> String {
     let mut sha = Sha1::new();
-    for part in [engine_version.as_bytes(), query_hash.as_bytes(), kind.as_bytes(), path.unwrap_or("").as_bytes(), content] {
+    for part in [
+        engine_version.as_bytes(),
+        query_hash.as_bytes(),
+        kind.as_bytes(),
+        path.unwrap_or("").as_bytes(),
+        content,
+    ] {
         sha.update(part);
         sha.update([0]);
     }
-    format!("{}.json", sha.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>())
+    format!(
+        "{}.json",
+        sha.finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    )
 }
 
 pub struct ParseCache {
@@ -55,10 +73,19 @@ impl ParseCache {
     /// The cache under `workdir`; with `bypass` every file is parsed again (and the entry rewritten).
     pub fn open(workdir: &Path, engine_version: &str, bypass: bool) -> Result<Self> {
         let dir = workdir.join("cache");
-        std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
+        std::fs::create_dir_all(&dir)
+            .with_context(|| format!("cannot create {}", dir.display()))?;
         let texts: Vec<&str> = crate::lang::all().iter().map(|l| l.tags_query).collect();
         let queries = query_hash(&texts, FRAMEWORK_LAYER_VERSION);
-        Ok(ParseCache { dir, engine_version: engine_version.into(), queries, bypass, hits: 0.into(), misses: 0.into(), cs_parsed: 0.into() })
+        Ok(ParseCache {
+            dir,
+            engine_version: engine_version.into(),
+            queries,
+            bypass,
+            hits: 0.into(),
+            misses: 0.into(),
+            cs_parsed: 0.into(),
+        })
     }
 
     /// Files answered from the cache so far.
@@ -89,16 +116,30 @@ impl ParseCache {
         self.cached("ts", Some(path), src.as_bytes(), || parse_ts(path, src))
     }
 
-    pub fn generic(&self, lang: &LangSpec, path: &str, bytes: &[u8]) -> Result<FileFacts, SkipReason> {
+    pub fn generic(
+        &self,
+        lang: &LangSpec,
+        path: &str,
+        bytes: &[u8],
+    ) -> Result<FileFacts, SkipReason> {
         self.cached(lang.id, Some(path), bytes, || extract(lang, path, bytes))
     }
 
-    fn cached<T: Serialize + DeserializeOwned>(&self, kind: &str, path: Option<&str>, content: &[u8], parse: impl FnOnce() -> T) -> T {
+    fn cached<T: Serialize + DeserializeOwned>(
+        &self,
+        kind: &str,
+        path: Option<&str>,
+        content: &[u8],
+        parse: impl FnOnce() -> T,
+    ) -> T {
         let name = cache_key(&self.engine_version, &self.queries, kind, path, content);
         let file = self.dir.join(&name);
         if !self.bypass {
             // a missing or unreadable entry means: parse again
-            if let Some(hit) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+            if let Some(hit) = std::fs::read(&file)
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+            {
                 self.hits.fetch_add(1, Ordering::Relaxed);
                 return hit;
             }

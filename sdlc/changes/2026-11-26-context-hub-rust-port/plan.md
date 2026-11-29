@@ -1245,36 +1245,36 @@ Expected: một commit
 - Consumes: mọi task trước
 - Produces: plugin 1.0.0 chạy bằng binary; tag `v0.6.0-bun`
 
-- [ ] **Step 1: Đo bản Bun trước khi gỡ**
+- [x] **Step 1: Đo bản Bun trước khi gỡ**
 
 Run: `CTXHUB_RAW=1 bun bench/compare.ts perf --side bun --repo . --repo ~/MedViet/Backend/his-server --hub <bản sao ~/.ctxhub/data trong scratchpad>`
 Expected: ghi số đo bản Bun (RSS server rảnh, RSS bridge rảnh, hook p95 từng loại, thời gian + đỉnh RSS `index --full`, p95 `hub` find/symbol/impact) vào `perf-report.md`
 
-- [ ] **Step 2: Tag và đổi plugin**
+- [x] **Step 2: Tag và đổi plugin**
 
 Run: `git tag v0.6.0-bun && cd hub && cargo build --release && cd .. && hub/target/release/ctxhub install plugin`
 Expected: `plugin/bin/ctxhub --help` exit 0
 
-- [ ] **Step 3: Migrate hub thật (cùng Hai)**
+- [x] **Step 3: Migrate hub thật (cùng Hai)**
 
 Hai dừng server Bun; chạy `ctxhub admin backup` rồi `ctxhub admin migrate`; in `MigrateReport`. Expected: `kept_tables` đủ 13 bảng người dùng, `reingested` = số `repo_state`.
 
-- [ ] **Step 4: Gỡ code Bun và test nhóm B**
+- [x] **Step 4: Gỡ code Bun và test nhóm B**
 
 Run: `git rm -r src engine codex/install.ts antigravity/install.ts && git rm $(git ls-files 'plugin/**/*.ts') && git rm <các file nhóm B>`
 Expected: `git ls-files src engine 'plugin/**/*.ts' codex/install.ts antigravity/install.ts` rỗng
 
-- [ ] **Step 5: Kiểm đủ bộ**
+- [x] **Step 5: Kiểm đủ bộ**
 
 Run: `cd hub && cargo build --release --target aarch64-apple-darwin && cargo build --release --target x86_64-apple-darwin && cargo clippy --workspace -- -D warnings && cargo test --workspace && cd .. && CTXHUB_BIN=hub/target/release/ctxhub CTXHUB_RAW=1 bun test`
 Expected: mọi lệnh exit 0; `bun test` chỉ còn nhóm A + bench, 0 fail
 
-- [ ] **Step 6: Đo bản Rust, viết báo cáo**
+- [x] **Step 6: Đo bản Rust, viết báo cáo**
 
 Run: `CTXHUB_RAW=1 bun bench/compare.ts perf --side rust …` (cùng tham số Step 1)
 Expected: `perf-report.md` có bảng hai cột Bun/Rust cho từng chỉ số R29, cột "đạt mục tiêu", và nguyên nhân cho chỉ số chưa đạt
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 Run: `git add -A plugin AGENTS.md README.md package.json bench sdlc .gitignore && git commit -m "feat!: switch Context Hub to the Rust ctxhub binary (plugin 1.0.0)"`
 Expected: một commit; `git status` sạch trừ file không track sẵn có

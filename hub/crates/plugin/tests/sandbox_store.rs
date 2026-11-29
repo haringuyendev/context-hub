@@ -12,7 +12,12 @@ struct Env {
 }
 
 fn env() -> Env {
-    Env { base: tempfile::Builder::new().prefix("ctxhub-store-").tempdir().unwrap() }
+    Env {
+        base: tempfile::Builder::new()
+            .prefix("ctxhub-store-")
+            .tempdir()
+            .unwrap(),
+    }
 }
 
 impl Env {
@@ -36,7 +41,9 @@ fn json_len<T: serde::Serialize>(v: &T) -> usize {
 fn put_masks_secrets_before_storing() {
     let e = env();
     let store = e.open();
-    let r = store.put(&Put::new("s", "env", "Password=hunter2secret;\nok")).unwrap();
+    let r = store
+        .put(&Put::new("s", "env", "Password=hunter2secret;\nok"))
+        .unwrap();
     let c = store.get(&r.id, 0).unwrap().unwrap();
     assert!(!c.contains("hunter2secret"));
     assert!(c.contains("ok"));
@@ -83,7 +90,13 @@ fn a_line_longer_than_4096_bytes_is_cut_hard() {
 fn find_matches_words_and_path_fragments() {
     let e = env();
     let store = e.open();
-    store.put(&Put::new("s", "t", "FAIL tests/order-cancel.test.ts\nTimeoutError at step 3")).unwrap();
+    store
+        .put(&Put::new(
+            "s",
+            "t",
+            "FAIL tests/order-cancel.test.ts\nTimeoutError at step 3",
+        ))
+        .unwrap();
     assert_eq!(find(&store, "TimeoutError").hits.len(), 1);
     assert_eq!(find(&store, "order-canc").hits.len(), 1);
     assert_eq!(find(&store, "nothingmatchesthis").hits.len(), 0);
@@ -93,10 +106,16 @@ fn find_matches_words_and_path_fragments() {
 fn find_pages_with_a_cursor_and_stays_under_max_bytes() {
     let e = env();
     let store = e.open();
-    let text: Vec<String> = (0..30).map(|i| format!("needle {i} {}", "pad ".repeat(900))).collect();
+    let text: Vec<String> = (0..30)
+        .map(|i| format!("needle {i} {}", "pad ".repeat(900)))
+        .collect();
     let r = store.put(&Put::new("s", "n", &text.join("\n"))).unwrap();
     assert!(r.chunks >= 25);
-    let opts = |cursor: Option<String>| FindOpts { max_bytes: Some(4096), cursor, ..Default::default() };
+    let opts = |cursor: Option<String>| FindOpts {
+        max_bytes: Some(4096),
+        cursor,
+        ..Default::default()
+    };
     let p1 = store.search("needle", &opts(None)).unwrap();
     assert!(json_len(&p1) <= 4096);
     assert!(!p1.hits.is_empty());
@@ -129,14 +148,25 @@ fn find_can_be_limited_to_one_output() {
     let a = store.put(&Put::new("s", "a", "alpha shared")).unwrap();
     store.put(&Put::new("s", "b", "beta shared")).unwrap();
     assert_eq!(find(&store, "shared").hits.len(), 2);
-    let only = store.search("shared", &FindOpts { id: Some(a.id.clone()), ..Default::default() }).unwrap();
+    let only = store
+        .search(
+            "shared",
+            &FindOpts {
+                id: Some(a.id.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     assert_eq!(only.hits.len(), 1);
     assert_eq!(only.hits[0].id, a.id);
     assert_eq!(only.hits[0].label, "a");
 }
 
 fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
 }
 
 #[test]
@@ -156,9 +186,20 @@ fn store_file_is_created_with_mode_0600() {
     let e = env();
     let store = e.open();
     store.put(&Put::new("s", "x", "a")).unwrap();
-    let f: Vec<_> = std::fs::read_dir(e.dir()).unwrap().map(|d| d.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".db")).collect();
+    let f: Vec<_> = std::fs::read_dir(e.dir())
+        .unwrap()
+        .map(|d| d.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".db"))
+        .collect();
     assert_eq!(f.len(), 1);
-    assert_eq!(std::fs::metadata(e.dir().join(&f[0])).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        std::fs::metadata(e.dir().join(&f[0]))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
 }
 
 #[test]
@@ -170,7 +211,14 @@ fn two_stores_on_one_file_write_concurrently_without_throwing() {
     let e = env();
     let dir = e.dir();
     let text = "payload line\n".repeat(20000);
-    let run = |dir: PathBuf, text: String| std::thread::spawn(move || Store::open(&dir).unwrap().put(&Put::new("s", "big", &text)).unwrap());
+    let run = |dir: PathBuf, text: String| {
+        std::thread::spawn(move || {
+            Store::open(&dir)
+                .unwrap()
+                .put(&Put::new("s", "big", &text))
+                .unwrap()
+        })
+    };
     let (ta, tb) = (run(dir.clone(), text.clone()), run(dir.clone(), text));
     let (ra, rb) = (ta.join().unwrap(), tb.join().unwrap());
     assert_ne!(ra.id, rb.id);
@@ -185,7 +233,11 @@ fn a_single_5_mb_line_without_newline_is_cut_quickly_into_chunks_of_at_most_4096
     let text = "ab".repeat(2_500_000);
     let t0 = std::time::Instant::now();
     let r = store.put(&Put::new("s", "huge", &text)).unwrap();
-    assert!(t0.elapsed().as_millis() < budget_ms(1000) as u128, "{:?}", t0.elapsed());
+    assert!(
+        t0.elapsed().as_millis() < budget_ms(1000) as u128,
+        "{:?}",
+        t0.elapsed()
+    );
     for i in 0..r.chunks {
         assert!(store.get(&r.id, i as i64).unwrap().unwrap().len() <= STORE_CHUNK_BYTES);
     }
@@ -208,8 +260,13 @@ fn label_is_masked_like_the_text() {
     let e = env();
     let store = e.open();
     let token = "abcdefghijklmnopqrstuvwxyz0123456789";
-    store.put(&Put::new("s", &format!("curl -H 'Authorization: Bearer {token}'"), "needle")).unwrap();
+    store
+        .put(&Put::new(
+            "s",
+            &format!("curl -H 'Authorization: Bearer {token}'"),
+            "needle",
+        ))
+        .unwrap();
     let hit = &find(&store, "needle").hits[0];
     assert!(!hit.label.contains(token));
 }
-

@@ -31,7 +31,10 @@ fn looks_like_aws_secret(s: &str) -> bool {
 }
 
 fn mentions_mysql(t: &str) -> bool {
-    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?-u:\b)(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)(?-u:\b)").unwrap());
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)(?-u:\b)(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)(?-u:\b)")
+            .unwrap()
+    });
     RE.is_match(t)
 }
 
@@ -45,27 +48,62 @@ fn word(c: char) -> bool {
 
 fn span(name: &'static str, re: &str, groups: &'static [usize]) -> Span {
     let re = RegexBuilder::new(re).size_limit(100 << 20).build().unwrap();
-    Span { name, re, groups, accept: None, when: None, not_after: None }
+    Span {
+        name,
+        re,
+        groups,
+        accept: None,
+        when: None,
+        not_after: None,
+    }
 }
 
 static SPANS: LazyLock<Vec<Span>> = LazyLock::new(|| {
     let mut v = vec![
         // a private key from its header to its footer, or to the end of the text when the footer was cut off
-        span("private_key", r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)", &[]),
+        span(
+            "private_key",
+            r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)",
+            &[],
+        ),
         // scheme://user:password@host -> only the password goes
-        span("url_credentials", r"(?i)(?-u:\b)[a-z][a-z0-9+.-]{0,31}://[^\s:/@]{1,256}:([^\s@/]{1,256})@", &[1]),
+        span(
+            "url_credentials",
+            r"(?i)(?-u:\b)[a-z][a-z0-9+.-]{0,31}://[^\s:/@]{1,256}:([^\s@/]{1,256})@",
+            &[1],
+        ),
         span("api_key", r"(?-u:\b)sk-[A-Za-z0-9_-]{16,}", &[]),
         span("github_token", r"(?-u:\b)gh[pousr]_[A-Za-z0-9]{20,}", &[]),
         span("slack_token", r"(?-u:\b)xox[abprs]-[A-Za-z0-9-]{10,}", &[]),
-        span("slack_webhook", r"hooks\.slack\.com/services/([A-Za-z0-9]+/[A-Za-z0-9]+/[A-Za-z0-9]+)", &[1]),
-        span("jwt", r"(?-u:\b)eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}", &[]),
-        span("aws_secret", r#"(?i)aws_?secret_?(?:access_?)?key["']?\s*[=:]\s*["']?([A-Za-z0-9/+=]{40})"#, &[1]),
+        span(
+            "slack_webhook",
+            r"hooks\.slack\.com/services/([A-Za-z0-9]+/[A-Za-z0-9]+/[A-Za-z0-9]+)",
+            &[1],
+        ),
+        span(
+            "jwt",
+            r"(?-u:\b)eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}",
+            &[],
+        ),
+        span(
+            "aws_secret",
+            r#"(?i)aws_?secret_?(?:access_?)?key["']?\s*[=:]\s*["']?([A-Za-z0-9/+=]{40})"#,
+            &[1],
+        ),
         // (the bare 40-character form has no regex: see bare_aws_secrets)
         // Azure storage and service bus connection strings
-        span("azure_key", r#"(?i)(?-u:\b)(?:AccountKey|SharedAccessKey|SharedAccessSignature)\s*=\s*([^\s;"']{8,})"#, &[1]),
+        span(
+            "azure_key",
+            r#"(?i)(?-u:\b)(?:AccountKey|SharedAccessKey|SharedAccessSignature)\s*=\s*([^\s;"']{8,})"#,
+            &[1],
+        ),
     ];
     // mysql -uroot -pS3cret, mysql -p'S3 cret': the password glued to -p (a bare -p or mkdir -p dir has none)
-    let mut cli = span("cli_password", r#"-p(?:'([^']+)'|"([^"]+)"|([^\s'"-][^\s]*))"#, &[1, 2, 3]);
+    let mut cli = span(
+        "cli_password",
+        r#"-p(?:'([^']+)'|"([^"]+)"|([^\s'"-][^\s]*))"#,
+        &[1, 2, 3],
+    );
     cli.when = Some(mentions_mysql);
     cli.not_after = Some(alnum);
     v.push(cli);
@@ -85,8 +123,18 @@ static SPANS: LazyLock<Vec<Span>> = LazyLock::new(|| {
         &[],
     ));
     // the engine's other rules (password=..., bearer, AWS access key id), minus its "example" skip
-    for r in ctxhub_core::secrets::RULES.iter().filter(|r| r.name != "private_key" && r.name != "connection_string") {
-        v.push(Span { name: r.name, re: r.re.clone(), groups: &[], accept: r.accept, when: None, not_after: None });
+    for r in ctxhub_core::secrets::RULES
+        .iter()
+        .filter(|r| r.name != "private_key" && r.name != "connection_string")
+    {
+        v.push(Span {
+            name: r.name,
+            re: r.re.clone(),
+            groups: &[],
+            accept: r.accept,
+            when: None,
+            not_after: None,
+        });
     }
     v
 });
@@ -101,16 +149,26 @@ struct Found {
 fn find_all(text: &str, s: &Span, out: &mut Vec<Found>) {
     let mut pos = 0;
     while pos <= text.len() {
-        let Some(caps) = s.re.captures_at(text, pos) else { break };
+        let Some(caps) = s.re.captures_at(text, pos) else {
+            break;
+        };
         let whole = caps.get(0).unwrap();
         if let Some(bad) = s.not_after {
             if text[..whole.start()].chars().next_back().is_some_and(bad) {
                 // refused by the look-behind: the next candidate starts one character later
-                pos = whole.start() + text[whole.start()..].chars().next().map_or(1, char::len_utf8);
+                pos = whole.start()
+                    + text[whole.start()..]
+                        .chars()
+                        .next()
+                        .map_or(1, char::len_utf8);
                 continue;
             }
         }
-        pos = if whole.end() > whole.start() { whole.end() } else { whole.end() + 1 };
+        pos = if whole.end() > whole.start() {
+            whole.end()
+        } else {
+            whole.end() + 1
+        };
         if s.accept.is_some_and(|f| !f(whole.as_str())) {
             continue;
         }
@@ -123,7 +181,11 @@ fn find_all(text: &str, s: &Span, out: &mut Vec<Found>) {
             }
         };
         if end > start {
-            out.push(Found { start, end, name: s.name });
+            out.push(Found {
+                start,
+                end,
+                name: s.name,
+            });
         }
     }
 }
@@ -145,7 +207,11 @@ fn bare_aws_secrets(text: &str, out: &mut Vec<Found>) {
         }
         let run = &text[start..i];
         if run.len() == 40 && !run.contains('=') && looks_like_aws_secret(run) {
-            out.push(Found { start, end: i, name: "aws_secret" });
+            out.push(Found {
+                start,
+                end: i,
+                name: "aws_secret",
+            });
         }
     }
 }

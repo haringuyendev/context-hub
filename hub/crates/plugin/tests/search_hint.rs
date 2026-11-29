@@ -33,7 +33,11 @@ fn copy_dir(from: &Path, to: &Path) {
 fn submit_index(h: &mut TestHub) {
     let dir = h.tmp();
     copy_dir(&common::fixtures().join("mini-his"), &dir);
-    std::fs::write(dir.join("ctxhub.json"), json!({"project": "medviet", "repo": "his"}).to_string()).unwrap();
+    std::fs::write(
+        dir.join("ctxhub.json"),
+        json!({"project": "medviet", "repo": "his"}).to_string(),
+    )
+    .unwrap();
     git(&dir, &["init", "-q", "-b", "main"]);
     git(&dir, &["config", "user.email", "t@example.com"]);
     git(&dir, &["config", "user.name", "T"]);
@@ -42,7 +46,15 @@ fn submit_index(h: &mut TestHub) {
     git(&dir, &["commit", "-q", "-m", "init"]);
     let work = h.tmp();
     let (repo, cfg, work) = (s(&dir), s(&h.config_dir), s(&work));
-    let run = common::run_ctxhub(&["index", "submit", "--repo", &repo], "", &[("CTXHUB_CONFIG_DIR", &cfg), ("CTXHUB_WORKDIR", &work), ("HOME", &work)]);
+    let run = common::run_ctxhub(
+        &["index", "submit", "--repo", &repo],
+        "",
+        &[
+            ("CTXHUB_CONFIG_DIR", &cfg),
+            ("CTXHUB_WORKDIR", &work),
+            ("HOME", &work),
+        ],
+    );
     assert_eq!(run.code, 0, "{}", run.stdout);
 }
 
@@ -56,13 +68,27 @@ fn grep_tool(cwd: &Path, pattern: &str) -> Value {
 
 /// The journal with the appended records merged in, as the next locked update would.
 fn journal_of(h: &TestHub) -> Value {
-    let ctx = RepoContext { root: h.workdir.clone(), workdir: h.workdir.clone(), git: false, branch: String::new(), head: String::new(), cfg: RepoConfig::default() };
+    let ctx = RepoContext {
+        root: h.workdir.clone(),
+        workdir: h.workdir.clone(),
+        git: false,
+        branch: String::new(),
+        head: String::new(),
+        cfg: RepoConfig::default(),
+    };
     update_journal(&ctx, "sess-s", |_| {});
-    serde_json::from_str(&std::fs::read_to_string(h.workdir.join("sessions").join("sess-s.json")).unwrap()).unwrap()
+    serde_json::from_str(
+        &std::fs::read_to_string(h.workdir.join("sessions").join("sess-s.json")).unwrap(),
+    )
+    .unwrap()
 }
 
 fn has_command(h: &TestHub) -> bool {
-    journal_of(h)["records"].as_array().unwrap().iter().any(|r| r["kind"] == "command")
+    journal_of(h)["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["kind"] == "command")
 }
 
 fn started(h: &mut TestHub) -> PathBuf {
@@ -94,9 +120,14 @@ fn a_shell_grep_adds_the_block_and_the_command_is_still_recorded() {
     let mut h = TestHub::new();
     let root = started(&mut h);
     let run = h.run_hook(&bash(&root, "grep -rn 'Save' src"));
-    assert!(context_of(&run.stdout).unwrap().contains("CUPrescriptionHandler.Handle"));
+    assert!(context_of(&run.stdout)
+        .unwrap()
+        .contains("CUPrescriptionHandler.Handle"));
     assert!(has_command(&h));
-    assert_eq!(serde_json::from_str::<Value>(&run.stdout).unwrap()["hookSpecificOutput"]["hookEventName"], "PostToolUse");
+    assert_eq!(
+        serde_json::from_str::<Value>(&run.stdout).unwrap()["hookSpecificOutput"]["hookEventName"],
+        "PostToolUse"
+    );
 }
 
 #[test]
@@ -113,7 +144,13 @@ fn a_search_for_a_name_not_in_the_index_adds_nothing() {
 fn a_hub_slower_than_150_ms_adds_nothing_and_the_hook_still_returns_in_time() {
     let mut h = TestHub::new();
     let root = started(&mut h);
-    let slow = Fake::start(|_, _, _| (200, json!({"name": "x", "callers": ["a (f:1)"], "callees": [], "flows": []}).to_string(), Duration::from_millis(1500)));
+    let slow = Fake::start(|_, _, _| {
+        (
+            200,
+            json!({"name": "x", "callers": ["a (f:1)"], "callees": [], "flows": []}).to_string(),
+            Duration::from_millis(1500),
+        )
+    });
     h.write_config(&slow.url(), true);
     let run = h.run_hook(&bash(&root, "grep -rn CUPrescription ."));
     assert_eq!(run.stdout, "");
@@ -125,20 +162,35 @@ fn a_hub_slower_than_150_ms_adds_nothing_and_the_hook_still_returns_in_time() {
 fn the_hook_never_changes_or_blocks_the_agents_command() {
     let mut h = TestHub::new();
     let root = started(&mut h);
-    for command in ["grep -rn CUPrescription .", "find . -name '*Prescription*.cs'", "cat x | grep Handler"] {
+    for command in [
+        "grep -rn CUPrescription .",
+        "find . -name '*Prescription*.cs'",
+        "cat x | grep Handler",
+    ] {
         let run = h.run_hook(&bash(&root, command));
         assert_eq!(run.code, 0);
         if !run.stdout.is_empty() {
             let out: Value = serde_json::from_str(&run.stdout).unwrap();
-            assert_eq!(out.as_object().unwrap().keys().collect::<Vec<_>>(), vec!["hookSpecificOutput"]);
-            let mut keys: Vec<&String> = out["hookSpecificOutput"].as_object().unwrap().keys().collect();
+            assert_eq!(
+                out.as_object().unwrap().keys().collect::<Vec<_>>(),
+                vec!["hookSpecificOutput"]
+            );
+            let mut keys: Vec<&String> = out["hookSpecificOutput"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .collect();
             keys.sort();
             assert_eq!(keys, vec!["additionalContext", "hookEventName"]);
         }
     }
     // no cached repo (folder outside any enrolled repo): silent
     let outside = h.tmp();
-    assert_eq!(h.run_hook(&bash(&outside, "grep -rn CUPrescription .")).stdout, "");
+    assert_eq!(
+        h.run_hook(&bash(&outside, "grep -rn CUPrescription ."))
+            .stdout,
+        ""
+    );
 }
 
 #[test]
@@ -150,7 +202,9 @@ fn codex_shell_search_gets_the_block_antigravity_gets_nothing() {
         "codex",
     );
     assert_eq!(codex.code, 0);
-    assert!(context_of(&codex.stdout).unwrap().contains("CUPrescriptionHandler.Handle"));
+    assert!(context_of(&codex.stdout)
+        .unwrap()
+        .contains("CUPrescriptionHandler.Handle"));
     let agy = h.run_hook_as(
         &json!({"conversationId": "sess-s", "cwd": s(&root), "hookEventName": "PostToolUse", "toolCall": {"name": "run_command", "args": {"CommandLine": "rg CUPrescription"}}, "error": ""}),
         "antigravity",

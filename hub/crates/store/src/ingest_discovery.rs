@@ -16,7 +16,9 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 
 const PRODUCERS: [&str; 2] = ["ctxhub-louvain", "graphify-v1"];
-const KINDS: [&str; 6] = ["code", "document", "section", "endpoint", "entity", "external"];
+const KINDS: [&str; 6] = [
+    "code", "document", "section", "endpoint", "entity", "external",
+];
 const CONFIDENCES: [&str; 3] = ["EXTRACTED", "INFERRED", "AMBIGUOUS"];
 
 fn invalid() -> anyhow::Error {
@@ -43,25 +45,52 @@ fn validate(g: &DiscoveryGraph) -> Result<()> {
             !e.src.is_empty()
                 && !e.dst.is_empty()
                 && !e.relation.is_empty()
-                && e.confidence.as_deref().is_none_or(|c| CONFIDENCES.contains(&c))
-                && e.weight.as_ref().is_none_or(|w| finite(w).is_some_and(|w| w > 0.0))
+                && e.confidence
+                    .as_deref()
+                    .is_none_or(|c| CONFIDENCES.contains(&c))
+                && e.weight
+                    .as_ref()
+                    .is_none_or(|w| finite(w).is_some_and(|w| w > 0.0))
         })
-        && g.communities.iter().all(|c| finite(&c.cohesion).is_some_and(|x| (0.0..=1.0).contains(&x)));
-    if ok { Ok(()) } else { Err(invalid()) }
+        && g.communities
+            .iter()
+            .all(|c| finite(&c.cohesion).is_some_and(|x| (0.0..=1.0).contains(&x)));
+    if ok {
+        Ok(())
+    } else {
+        Err(invalid())
+    }
 }
 
 /// Rejects any secret pattern anywhere inside the graph before storage; never reports the matched text.
 fn assert_no_secrets(g: &DiscoveryGraph) -> Result<()> {
-    let dirty = g.nodes.iter().any(|n| contains_secret(&n.id) || contains_secret(&n.label) || n.file.as_deref().is_some_and(contains_secret))
-        || g.edges.iter().any(|e| contains_secret(&e.src) || contains_secret(&e.dst) || contains_secret(&e.relation))
-        || g.communities.iter().any(|c| contains_secret(&c.label) || c.top_nodes.iter().any(|t| contains_secret(t)));
-    if dirty { Err(secret()) } else { Ok(()) }
+    let dirty = g.nodes.iter().any(|n| {
+        contains_secret(&n.id)
+            || contains_secret(&n.label)
+            || n.file.as_deref().is_some_and(contains_secret)
+    }) || g.edges.iter().any(|e| {
+        contains_secret(&e.src) || contains_secret(&e.dst) || contains_secret(&e.relation)
+    }) || g
+        .communities
+        .iter()
+        .any(|c| contains_secret(&c.label) || c.top_nodes.iter().any(|t| contains_secret(t)));
+    if dirty {
+        Err(secret())
+    } else {
+        Ok(())
+    }
 }
 
 /// Stores a discovery graph (a normalized DiscoveryGraph as JSON) under the repo-branch of the project, replacing the
 /// discovery nodes it had; the nodes of the code index are not touched. Returns the number of nodes stored.
 /// Errors: HttpError 422 invalid_discovery_graph, 422 secret_found.
-pub fn ingest_discovery(store: &Store, project_id: i64, repo: &str, branch: &str, graph: &Value) -> Result<usize> {
+pub fn ingest_discovery(
+    store: &Store,
+    project_id: i64,
+    repo: &str,
+    branch: &str,
+    graph: &Value,
+) -> Result<usize> {
     let dg: DiscoveryGraph = serde_json::from_value(graph.clone()).map_err(|_| invalid())?;
     store.write(|c| {
         let tx = c.transaction()?;
@@ -88,11 +117,18 @@ pub(crate) fn clear_discovery(tx: &Transaction, rsk: &str) -> Result<()> {
         tx.execute("DELETE FROM edge WHERE src = ?1 OR dst = ?1", [id])?;
         tx.execute("DELETE FROM node WHERE id = ?1", [id])?;
     }
-    tx.execute("DELETE FROM summary WHERE rsk = ?1 AND scope_kind = 'discovery'", [rsk])?;
+    tx.execute(
+        "DELETE FROM summary WHERE rsk = ?1 AND scope_kind = 'discovery'",
+        [rsk],
+    )?;
     Ok(())
 }
 
-pub(crate) fn ingest_discovery_tx(tx: &Transaction, rsk: &str, dg: &DiscoveryGraph) -> Result<usize> {
+pub(crate) fn ingest_discovery_tx(
+    tx: &Transaction,
+    rsk: &str,
+    dg: &DiscoveryGraph,
+) -> Result<usize> {
     validate(dg)?;
     assert_no_secrets(dg)?;
     clear_discovery(tx, rsk)?;
@@ -103,7 +139,11 @@ pub(crate) fn ingest_discovery_tx(tx: &Transaction, rsk: &str, dg: &DiscoveryGra
     let mut community_ids: HashMap<u32, i64> = HashMap::new();
     for c in &dg.communities {
         let attrs = json!({ "cohesion": c.cohesion, "top_nodes": c.top_nodes });
-        run(tx, "INSERT INTO community(rsk, level, label, size, attrs) VALUES (?1, 0, ?2, ?3, ?4)", params![rsk, c.label, c.node_count, attrs.to_string()])?;
+        run(
+            tx,
+            "INSERT INTO community(rsk, level, label, size, attrs) VALUES (?1, 0, ?2, ?3, ?4)",
+            params![rsk, c.label, c.node_count, attrs.to_string()],
+        )?;
         community_ids.insert(c.id, tx.last_insert_rowid());
     }
     let mut node_ids: HashMap<&str, i64> = HashMap::new();
@@ -123,17 +163,46 @@ pub(crate) fn ingest_discovery_tx(tx: &Transaction, rsk: &str, dg: &DiscoveryGra
         node_ids.insert(&n.id, id);
         if kind != "external" {
             let split = split_identifier(&n.label).join(" ");
-            let label_text = if !split.is_empty() && split.to_lowercase() != n.label.to_lowercase() { format!("{} {split}", n.label) } else { n.label.clone() };
-            let search_text = fold_text(&[label_text.as_str(), file].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" "));
-            run(tx, "INSERT INTO node_fts(rowid, name, qualified, text) VALUES (?1, ?2, '', ?3)", params![id, fold_text(&label_text), search_text])?;
-            run(tx, "INSERT INTO node_trigram(rowid, name, file) VALUES (?1, ?2, ?3)", params![id, search_text, fold_text(file)])?;
+            let label_text = if !split.is_empty() && split.to_lowercase() != n.label.to_lowercase()
+            {
+                format!("{} {split}", n.label)
+            } else {
+                n.label.clone()
+            };
+            let search_text = fold_text(
+                &[label_text.as_str(), file]
+                    .iter()
+                    .filter(|s| !s.is_empty())
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+            run(
+                tx,
+                "INSERT INTO node_fts(rowid, name, qualified, text) VALUES (?1, ?2, '', ?3)",
+                params![id, fold_text(&label_text), search_text],
+            )?;
+            run(
+                tx,
+                "INSERT INTO node_trigram(rowid, name, file) VALUES (?1, ?2, ?3)",
+                params![id, search_text, fold_text(file)],
+            )?;
         }
     }
     let mut edge = tx.prepare("INSERT OR IGNORE INTO edge(src, dst, kind, confidence, weight) VALUES (?1, ?2, ?3, ?4, ?5)")?;
     for e in &dg.edges {
-        let (Some(a), Some(b)) = (node_ids.get(e.src.as_str()), node_ids.get(e.dst.as_str())) else { continue };
+        let (Some(a), Some(b)) = (node_ids.get(e.src.as_str()), node_ids.get(e.dst.as_str()))
+        else {
+            continue;
+        };
         let weight = e.weight.as_ref().and_then(|w| w.as_f64()).unwrap_or(1.0);
-        edge.execute(params![a, b, e.relation, e.confidence.as_deref().unwrap_or("EXTRACTED"), weight])?;
+        edge.execute(params![
+            a,
+            b,
+            e.relation,
+            e.confidence.as_deref().unwrap_or("EXTRACTED"),
+            weight
+        ])?;
     }
     Ok(node_ids.len())
 }
@@ -169,7 +238,11 @@ pub struct StandaloneDiscoveryResult {
 /// when there is one, or creates a 'discovery-graph' submission and repo_state. A commit that is an ancestor of the current one is
 /// stale and changes nothing. Roles dev and admin only (HttpError 403); 422 missing_field:<name> | invalid_discovery_graph |
 /// secret_found; 404 project_not_found.
-pub fn ingest_standalone_discovery(store: &Store, user: &User, input: &StandaloneDiscoveryInput) -> Result<StandaloneDiscoveryResult> {
+pub fn ingest_standalone_discovery(
+    store: &Store,
+    user: &User,
+    input: &StandaloneDiscoveryInput,
+) -> Result<StandaloneDiscoveryResult> {
     require_role(user, &[Role::Dev, Role::Admin])?;
     if input.project.is_empty() {
         return Err(HttpError::new(422, "missing_field:project").into());
@@ -178,14 +251,31 @@ pub fn ingest_standalone_discovery(store: &Store, user: &User, input: &Standalon
         return Err(HttpError::new(422, "missing_field:repo").into());
     }
     let (project_id, default_branch): (i64, String) = store
-        .read(|c| Ok(c.query_row("SELECT id, default_branch FROM projects WHERE slug = ?1", [input.project], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))?
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT id, default_branch FROM projects WHERE slug = ?1",
+                [input.project],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+        })?
         .ok_or_else(|| HttpError::new(404, "project_not_found"))?;
     let dg = normalize_graphify_json(input.graph).map_err(|_| invalid())?;
     assert_no_secrets(&dg)?;
-    let branch = input.branch.filter(|b| !b.is_empty()).unwrap_or(&default_branch);
+    let branch = input
+        .branch
+        .filter(|b| !b.is_empty())
+        .unwrap_or(&default_branch);
     let commit = input.commit.unwrap_or("");
     let ancestors_json = json!(input.ancestors).to_string();
-    let result = |id, status| StandaloneDiscoveryResult { id, status, producer: dg.producer.clone(), nodes: dg.nodes.len(), edges: dg.edges.len(), communities: dg.communities.len() };
+    let result = |id, status| StandaloneDiscoveryResult {
+        id,
+        status,
+        producer: dg.producer.clone(),
+        nodes: dg.nodes.len(),
+        edges: dg.edges.len(),
+        communities: dg.communities.len(),
+    };
 
     store.write(|c| {
         let tx = c.transaction()?;

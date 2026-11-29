@@ -2,7 +2,9 @@
 use crate::adapters::AgentAdapter;
 use crate::events::session_start::NO_SESSION;
 use crate::events::spawn_detached;
-use crate::events::stop::{clean_refs, collect_pending_note, mark_noted, note_base, submit_note, touched_repos};
+use crate::events::stop::{
+    clean_refs, collect_pending_note, mark_noted, note_base, submit_note, touched_repos,
+};
 use crate::journal::load_journal;
 use crate::repo::RepoContext;
 use crate::work::{note_refs, session_work, unnoted};
@@ -10,8 +12,19 @@ use serde_json::Value;
 
 /// The agent gives a session-end hook about a second, so the work runs in a detached process and the hook returns at once.
 pub fn on_session_end(a: &AgentAdapter, input: &Value) -> Option<String> {
-    let session_id = Some(a.session_id(input)).filter(|s| !s.is_empty()).unwrap_or_else(|| NO_SESSION.to_string());
-    let _ = spawn_detached(&["hook", "--session-end-job", &a.cwd(input), &session_id, a.id], None); // no job is no reason to fail a hook
+    let session_id = Some(a.session_id(input))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| NO_SESSION.to_string());
+    let _ = spawn_detached(
+        &[
+            "hook",
+            "--session-end-job",
+            &a.cwd(input),
+            &session_id,
+            a.id,
+        ],
+        None,
+    ); // no job is no reason to fail a hook
     None
 }
 
@@ -28,9 +41,13 @@ pub fn run_session_end_job(cwd: &str, session_id: &str, agent: Option<&str>) {
 
 /// Submit the repo's pending note file, then record what is still un-noted as an automatic note.
 fn end_repo(ctx: &RepoContext, session_id: &str, agent: Option<&str>) {
-    let Some(j) = load_journal(ctx, session_id) else { return };
+    let Some(j) = load_journal(ctx, session_id) else {
+        return;
+    };
     collect_pending_note(ctx, &j, true, agent);
-    let Some(fresh) = load_journal(ctx, session_id) else { return };
+    let Some(fresh) = load_journal(ctx, session_id) else {
+        return;
+    };
     let work = unnoted(&session_work(ctx, &fresh), &fresh);
     if work.files.is_empty() && work.commits.is_empty() {
         return;

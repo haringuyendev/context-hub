@@ -40,18 +40,33 @@ impl Arg {
     }
 }
 
-static PARAM: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\[\[?\.{0,3}[^\]]*\]\]?|\{[^}]*\}|:[A-Za-z_]\w*\??").unwrap());
-static SPEC_EXT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\.[cm]?[jt]sx?$").unwrap());
+static PARAM: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"\[\[?\.{0,3}[^\]]*\]\]?|\{[^}]*\}|:[A-Za-z_]\w*\??").unwrap()
+});
+static SPEC_EXT: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"\.[cm]?[jt]sx?$").unwrap());
 
 /// Lowercase, leading `/`, no trailing `/`, every parameter (`:id`, `{id}`, `[id]`, `[...rest]`) as `{}`.
 pub fn normalize(path: &str) -> String {
     let replaced = PARAM.replace_all(path.trim(), "{}").to_lowercase();
-    format!("/{}", replaced.split('/').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("/"))
+    format!(
+        "/{}",
+        replaced
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("/")
+    )
 }
 
 /// Join route pieces with single slashes; empty pieces vanish.
 pub fn join(parts: &[&str]) -> String {
-    parts.iter().flat_map(|p| p.split('/')).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("/")
+    parts
+        .iter()
+        .flat_map(|p| p.split('/'))
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// `"<VERB> <path>"`, the node a handler's `handles_route` edge points at.
@@ -61,17 +76,32 @@ pub fn route_key(route: &GRoute) -> String {
 
 /// 1-based line of a byte offset.
 pub fn line_at(text: &str, index: usize) -> u32 {
-    1 + text.as_bytes()[..index.min(text.len())].iter().filter(|&&b| b == b'\n').count() as u32
+    1 + text.as_bytes()[..index.min(text.len())]
+        .iter()
+        .filter(|&&b| b == b'\n')
+        .count() as u32
 }
 
-const EXTENSIONS: [&str; 8] = ["", ".ts", ".tsx", ".js", ".jsx", "/index.ts", "/index.tsx", "/index.js"];
+const EXTENSIONS: [&str; 8] = [
+    "",
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    "/index.ts",
+    "/index.tsx",
+    "/index.js",
+];
 
 /// The repo file a TS import spec points at: relative paths and `@/`, `~/` aliases only.
 pub fn resolve_spec(from: &str, spec: &str, files: &BTreeSet<&str>) -> Option<String> {
     let bare = SPEC_EXT.replace(spec, "");
     if spec.starts_with('.') {
         let base = crate::resolve::join_posix(crate::resolve::dirname(from), &bare);
-        return EXTENSIONS.iter().map(|e| format!("{base}{e}")).find(|f| files.contains(f.as_str()));
+        return EXTENSIONS
+            .iter()
+            .map(|e| format!("{base}{e}"))
+            .find(|f| files.contains(f.as_str()));
     }
     if !(spec.starts_with("@/") || spec.starts_with("~/")) {
         return None;

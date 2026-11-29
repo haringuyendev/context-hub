@@ -8,7 +8,9 @@ use common::{gz_json, mini_his_v1_v2, Http};
 use ctxhub_core::format::{fields, is_valid_index, Field, FORMAT_VERSION};
 use ctxhub_server::mcp::tool_calls::DOCUMENT_MAX_BYTES;
 use ctxhub_store::auth::HttpError;
-use ctxhub_store::knowledge::{put_knowledge, MAX_BODY_CHARS, MAX_KEY_CHARS, MAX_REFS, MAX_REF_CHARS, MAX_TITLE_CHARS};
+use ctxhub_store::knowledge::{
+    put_knowledge, MAX_BODY_CHARS, MAX_KEY_CHARS, MAX_REFS, MAX_REF_CHARS, MAX_TITLE_CHARS,
+};
 use ctxhub_store::notes::{ingest_work_note, AGENT_MAX_CHARS, MAX_PROSE_CHARS};
 use ctxhub_store::submit::{ingest_code_index, CodeIndexSubmission};
 use regex::Regex;
@@ -17,7 +19,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 fn doc() -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/data-format.md")).unwrap()
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/data-format.md"),
+    )
+    .unwrap()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -30,19 +35,27 @@ struct Row {
 fn doc_tables(md: &str, level: usize) -> BTreeMap<String, Vec<Row>> {
     let heading = Regex::new(r"^(#{2,3}) ").unwrap();
     let kind_of = Regex::new(r"\(`([a-z-]+)`\)\s*$").unwrap();
-    let row_of = Regex::new(r"^\|\s*`([^`]+)`\s*\|[^|]*\|\s*(có|không|luôn có|tùy chọn)\s*\|").unwrap();
+    let row_of =
+        Regex::new(r"^\|\s*`([^`]+)`\s*\|[^|]*\|\s*(có|không|luôn có|tùy chọn)\s*\|").unwrap();
     let mut tables: BTreeMap<String, Vec<Row>> = BTreeMap::new();
     let mut kind: Option<String> = None;
     for line in md.split('\n') {
         if let Some(h) = heading.captures(line) {
-            kind = if h[1].len() == level { kind_of.captures(line).map(|k| k[1].to_string()) } else { None };
+            kind = if h[1].len() == level {
+                kind_of.captures(line).map(|k| k[1].to_string())
+            } else {
+                None
+            };
             if let Some(k) = &kind {
                 tables.insert(k.clone(), vec![]);
             }
             continue;
         }
         if let (Some(k), Some(row)) = (&kind, row_of.captures(line)) {
-            tables.get_mut(k).unwrap().push(Row { name: row[1].to_string(), required: &row[2] == "có" || &row[2] == "luôn có" });
+            tables.get_mut(k).unwrap().push(Row {
+                name: row[1].to_string(),
+                required: &row[2] == "có" || &row[2] == "luôn có",
+            });
         }
     }
     tables
@@ -55,11 +68,19 @@ fn names(rows: &[Row]) -> Vec<String> {
 }
 
 fn field_rows(kind: &str) -> Vec<Field> {
-    fields().iter().find(|(k, _)| *k == kind).unwrap().1.to_vec()
+    fields()
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .unwrap()
+        .1
+        .to_vec()
 }
 
 fn field_names(kind: &str) -> Vec<String> {
-    let mut v: Vec<String> = field_rows(kind).iter().map(|f| f.name.to_string()).collect();
+    let mut v: Vec<String> = field_rows(kind)
+        .iter()
+        .map(|f| f.name.to_string())
+        .collect();
     v.sort();
     v
 }
@@ -73,7 +94,15 @@ fn every_field_in_docs_data_format_md_is_in_fields_and_every_field_in_fields_is_
     for kind in kinds {
         assert_eq!(names(&doc[kind]), field_names(kind), "{kind}");
         for f in field_rows(kind) {
-            assert_eq!(doc[kind].iter().find(|r| r.name == f.name).map(|r| r.required), Some(f.required), "{kind}.{}", f.name);
+            assert_eq!(
+                doc[kind]
+                    .iter()
+                    .find(|r| r.name == f.name)
+                    .map(|r| r.required),
+                Some(f.required),
+                "{kind}.{}",
+                f.name
+            );
         }
     }
 }
@@ -82,7 +111,16 @@ fn every_field_in_docs_data_format_md_is_in_fields_and_every_field_in_fields_is_
 fn the_document_states_the_format_version_and_the_limits_the_code_enforces() {
     let doc = doc();
     assert!(doc.contains(&format!("phiên bản định dạng: {FORMAT_VERSION}")));
-    for limit in [MAX_PROSE_CHARS, MAX_TITLE_CHARS, MAX_BODY_CHARS, MAX_KEY_CHARS, MAX_REFS, MAX_REF_CHARS, AGENT_MAX_CHARS, DOCUMENT_MAX_BYTES / (1024 * 1024)] {
+    for limit in [
+        MAX_PROSE_CHARS,
+        MAX_TITLE_CHARS,
+        MAX_BODY_CHARS,
+        MAX_KEY_CHARS,
+        MAX_REFS,
+        MAX_REF_CHARS,
+        AGENT_MAX_CHARS,
+        DOCUMENT_MAX_BYTES / (1024 * 1024),
+    ] {
         assert!(doc.contains(&limit.to_string()), "{limit}");
     }
     assert!(doc.contains("/api/format"));
@@ -90,11 +128,28 @@ fn the_document_states_the_format_version_and_the_limits_the_code_enforces() {
 
 #[test]
 fn no_field_name_contains_an_agents_event_or_tool_name() {
-    let banned = ["SessionStart", "UserPromptSubmit", "PostToolUse", "PreToolUse", "Stop", "SessionEnd", "hook_event_name", "tool_name"];
+    let banned = [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PostToolUse",
+        "PreToolUse",
+        "Stop",
+        "SessionEnd",
+        "hook_event_name",
+        "tool_name",
+    ];
     let md = doc();
-    let mut all: Vec<String> = fields().iter().flat_map(|(_, f)| f.iter().map(|f| f.name.to_string())).collect();
+    let mut all: Vec<String> = fields()
+        .iter()
+        .flat_map(|(_, f)| f.iter().map(|f| f.name.to_string()))
+        .collect();
     for level in [2, 3] {
-        all.extend(doc_tables(&md, level).values().flatten().map(|r| r.name.clone()));
+        all.extend(
+            doc_tables(&md, level)
+                .values()
+                .flatten()
+                .map(|r| r.name.clone()),
+        );
     }
     assert!(!all.is_empty());
     for name in &all {
@@ -108,11 +163,17 @@ fn no_field_name_contains_an_agents_event_or_tool_name() {
 
 /// A sample value, or a loud failure: a field without a sample would silently prove nothing.
 fn val(sample: &Value, name: &str) -> Value {
-    sample.get(name).unwrap_or_else(|| panic!("no sample value for field \"{name}\"")).clone()
+    sample
+        .get(name)
+        .unwrap_or_else(|| panic!("no sample value for field \"{name}\""))
+        .clone()
 }
 
 fn pick(sample: &Value, rows: &[Field], required: bool) -> Map<String, Value> {
-    rows.iter().filter(|r| r.required == required).map(|r| (r.name.to_string(), val(sample, r.name))).collect()
+    rows.iter()
+        .filter(|r| r.required == required)
+        .map(|r| (r.name.to_string(), val(sample, r.name)))
+        .collect()
 }
 
 fn without(o: &Map<String, Value>, key: &str) -> Value {
@@ -137,7 +198,13 @@ fn hub_db(with_repo: bool) -> Http {
     let h = Http::new();
     if with_repo {
         let body = json!({ "project": "his", "repo": "his-server", "origin": "git@example.com:org/his-server.git", "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": "" });
-        ctxhub_store::repos::enroll_repo(&h.store, &h.dev_user(), &serde_json::from_value(body).unwrap(), false).unwrap();
+        ctxhub_store::repos::enroll_repo(
+            &h.store,
+            &h.dev_user(),
+            &serde_json::from_value(body).unwrap(),
+            false,
+        )
+        .unwrap();
     }
     h
 }
@@ -148,7 +215,22 @@ fn tool_ok(h: &Http, name: &str, args: Value) -> bool {
 
 #[test]
 fn index_required_fields_accepted_each_one_removed_is_rejected_optional_fields_accepted() {
-    let lists = ["files", "features", "endpoints", "handlers", "services", "entities", "migrations", "reports", "tests", "symbols", "calls", "commits", "docs", "warnings"];
+    let lists = [
+        "files",
+        "features",
+        "endpoints",
+        "handlers",
+        "services",
+        "entities",
+        "migrations",
+        "reports",
+        "tests",
+        "symbols",
+        "calls",
+        "commits",
+        "docs",
+        "warnings",
+    ];
     let mut sample = json!({ "engine_version": "1", "repo": "his-server", "branch": "main", "commit": "abc123", "ancestors": [], "indexed_at": "2026-01-01T00:00:00Z", "conventions": "generic" });
     for l in lists {
         sample[l] = json!([]);
@@ -160,7 +242,11 @@ fn index_required_fields_accepted_each_one_removed_is_rejected_optional_fields_a
         assert!(!is_valid_index(&without(&base, r.name)), "{}", r.name);
     }
     for r in rows.iter().filter(|r| !r.required) {
-        assert!(is_valid_index(&with(&base, r.name, val(&sample, r.name))), "{}", r.name);
+        assert!(
+            is_valid_index(&with(&base, r.name, val(&sample, r.name))),
+            "{}",
+            r.name
+        );
     }
 }
 
@@ -181,9 +267,19 @@ fn work_note_required_fields_accepted_each_one_removed_is_rejected_optional_fiel
         refused(write(&without(&base, r.name)), r.name);
     }
     for r in rows.iter().filter(|r| !r.required) {
-        assert!(write(&with(&base, r.name, val(&sample, r.name))).unwrap().id > 0, "{}", r.name);
+        assert!(
+            write(&with(&base, r.name, val(&sample, r.name)))
+                .unwrap()
+                .id
+                > 0,
+            "{}",
+            r.name
+        );
     }
-    refused(write(&with(&base, "auto", json!(false))), "auto false without sections"); // sections are required when auto is false
+    refused(
+        write(&with(&base, "auto", json!(false))),
+        "auto false without sections",
+    ); // sections are required when auto is false
 }
 
 #[test]
@@ -225,19 +321,38 @@ async fn repo_required_fields_accepted_each_one_removed_is_rejected_optional_fie
         async move { h.post("/api/repos", Some(&h.dev), &o).await }
     };
     let first = enroll(Value::Object(base.clone())).await;
-    assert_eq!((first.status, first.json()["created"].clone()), (200, json!(true)));
+    assert_eq!(
+        (first.status, first.json()["created"].clone()),
+        (200, json!(true))
+    );
     for r in rows.iter().filter(|r| r.required && r.name != "exclude") {
-        assert_eq!(enroll(without(&base, r.name)).await.status, 422, "{}", r.name);
+        assert_eq!(
+            enroll(without(&base, r.name)).await.status,
+            422,
+            "{}",
+            r.name
+        );
     }
-    assert_eq!(enroll(with(&base, "exclude", json!("bin"))).await.status, 422);
+    assert_eq!(
+        enroll(with(&base, "exclude", json!("bin"))).await.status,
+        422
+    );
     assert_eq!(enroll(without(&base, "origin")).await.status, 422);
     let mut folder = without(&base, "origin");
     folder["local_path"] = val(&sample, "local_path");
     folder["repo"] = json!("his-folder");
     folder["conventions"] = json!("folder");
     assert_eq!(enroll(folder).await.json()["created"], true);
-    assert_eq!(enroll(with(&base, "feature_regex", val(&sample, "feature_regex"))).await.json()["created"], false);
-    assert_eq!(enroll(with(&base, "move", json!(true))).await.json()["created"], false);
+    assert_eq!(
+        enroll(with(&base, "feature_regex", val(&sample, "feature_regex")))
+            .await
+            .json()["created"],
+        false
+    );
+    assert_eq!(
+        enroll(with(&base, "move", json!(true))).await.json()["created"],
+        false
+    );
     let all: Vec<&str> = rows.iter().map(|r| r.name).collect();
     for n in ["origin", "local_path", "move"] {
         assert!(all.contains(&n), "{n}");
@@ -250,12 +365,28 @@ fn document_required_fields_accepted_each_one_removed_is_rejected_optional_field
     let sample = json!({ "project": "his", "filename": "spec.md", "content": "# Đặc tả\n\nNội dung.", "encoding": "text", "note": "ghi chú" });
     let rows = field_rows("document");
     let base = pick(&sample, &rows, true);
-    assert!(tool_ok(&h, "hub_submit_document", Value::Object(base.clone())));
+    assert!(tool_ok(
+        &h,
+        "hub_submit_document",
+        Value::Object(base.clone())
+    ));
     for r in rows.iter().filter(|r| r.required && r.name != "content") {
-        assert!(!tool_ok(&h, "hub_submit_document", without(&base, r.name)), "{}", r.name);
+        assert!(
+            !tool_ok(&h, "hub_submit_document", without(&base, r.name)),
+            "{}",
+            r.name
+        );
     }
     for r in rows.iter().filter(|r| !r.required) {
-        assert!(tool_ok(&h, "hub_submit_document", with(&base, r.name, val(&sample, r.name))), "{}", r.name);
+        assert!(
+            tool_ok(
+                &h,
+                "hub_submit_document",
+                with(&base, r.name, val(&sample, r.name))
+            ),
+            "{}",
+            r.name
+        );
     }
 }
 
@@ -265,9 +396,19 @@ async fn document_without_content_is_refused_by_the_mcp_input_schema() {
     let sample = json!({ "project": "his", "filename": "spec.md", "content": "# Đặc tả\n\nNội dung.", "encoding": "text", "note": "ghi chú" });
     let rows = field_rows("document");
     let base = pick(&sample, &rows, true);
-    assert!(!h.mcp_tool(&h.dev, "hub_submit_document", Value::Object(base.clone())).await.is_error);
+    assert!(
+        !h.mcp_tool(&h.dev, "hub_submit_document", Value::Object(base.clone()))
+            .await
+            .is_error
+    );
     for r in rows.iter().filter(|r| r.required) {
-        assert!(h.mcp_tool(&h.dev, "hub_submit_document", without(&base, r.name)).await.is_error, "{}", r.name);
+        assert!(
+            h.mcp_tool(&h.dev, "hub_submit_document", without(&base, r.name))
+                .await
+                .is_error,
+            "{}",
+            r.name
+        );
     }
 }
 
@@ -277,11 +418,19 @@ async fn the_input_schemas_of_hub_submit_document_and_hub_submit_name_the_fields
     let tools = h.mcp_tools(&h.dev).await;
     let props = |name: &str| -> Vec<String> {
         let t = tools.iter().find(|t| t["name"] == name).unwrap();
-        let mut p: Vec<String> = t["inputSchema"]["properties"].as_object().unwrap().keys().cloned().collect();
+        let mut p: Vec<String> = t["inputSchema"]["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
         p.sort();
         p
     };
-    let mut document: Vec<String> = ["project", "filename", "content", "encoding", "note"].iter().map(|s| s.to_string()).collect();
+    let mut document: Vec<String> = ["project", "filename", "content", "encoding", "note"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     document.sort();
     assert_eq!(props("hub_submit_document"), document);
     for n in ["project", "repo", "branch", "commit", "text"] {
@@ -314,7 +463,9 @@ fn everything_stored(h: &Http) -> String {
         .store
         .read(|c| {
             let mut st = c.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?;
-            let rows = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+            let rows = st
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<Vec<String>>>()?;
             Ok(rows)
         })
         .unwrap();
@@ -323,7 +474,14 @@ fn everything_stored(h: &Http) -> String {
         let _ = h.store.read(|c| {
             let mut st = c.prepare(&format!("SELECT * FROM \"{t}\""))?;
             let n = st.column_count();
-            let rows = st.query_map([], |r| Ok((0..n).map(|i| format!("{:?}", r.get_ref(i).unwrap())).collect::<Vec<_>>().join(",")))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let rows = st
+                .query_map([], |r| {
+                    Ok((0..n)
+                        .map(|i| format!("{:?}", r.get_ref(i).unwrap()))
+                        .collect::<Vec<_>>()
+                        .join(","))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
             parts.extend(rows);
             Ok(())
         });
@@ -343,28 +501,42 @@ fn everything_stored(h: &Http) -> String {
 }
 
 #[test]
-fn a_note_and_a_knowledge_item_built_from_required_fields_are_accepted_and_an_unknown_extra_field_is_accepted_but_not_stored() {
+fn a_note_and_a_knowledge_item_built_from_required_fields_are_accepted_and_an_unknown_extra_field_is_accepted_but_not_stored(
+) {
     const MARKER: &str = "zz-unknown-marker-4417";
     let note = json!({ "project": "his", "repo": "his-server", "branch": "main", "commit": "abc", "session_id": "s-2", "auto": true, "dirty": false });
     let item = json!({ "project": "his", "kind": "fact", "title": "Sự thật", "body": "Nội dung." });
     for (kind, base) in [("work-note", note), ("knowledge", item)] {
         let mut keys: Vec<String> = base.as_object().unwrap().keys().cloned().collect();
         keys.sort();
-        let required: Vec<String> = field_rows(kind).iter().filter(|f| f.required).map(|f| f.name.to_string()).collect::<BTreeSet<_>>().into_iter().collect();
+        let required: Vec<String> = field_rows(kind)
+            .iter()
+            .filter(|f| f.required)
+            .map(|f| f.name.to_string())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         assert_eq!(keys, required, "{kind}");
         let write = |h: &Http, o: &Value| {
             let dev = h.dev_user();
             if kind == "work-note" {
-                ingest_work_note(&h.store, h.dir.path(), &dev, o).map(|_| ()).unwrap();
+                ingest_work_note(&h.store, h.dir.path(), &dev, o)
+                    .map(|_| ())
+                    .unwrap();
             } else {
-                put_knowledge(&h.store, h.dir.path(), &dev, o, None).map(|_| ()).unwrap();
+                put_knowledge(&h.store, h.dir.path(), &dev, o, None)
+                    .map(|_| ())
+                    .unwrap();
             }
         };
         let h = hub_db(true);
         write(&h, &base);
         assert!(!everything_stored(&h).contains(MARKER));
         let g = hub_db(true);
-        write(&g, &with(base.as_object().unwrap(), "extra_field", json!(MARKER)));
+        write(
+            &g,
+            &with(base.as_object().unwrap(), "extra_field", json!(MARKER)),
+        );
         assert!(!everything_stored(&g).contains(MARKER), "{kind}");
     }
 }
@@ -374,7 +546,22 @@ fn full_sample(kind: &str) -> Value {
     match kind {
         "index" => {
             let mut s = json!({ "engine_version": "1", "repo": "his-server", "branch": "main", "commit": "abc123", "ancestors": [], "indexed_at": "2026-01-01T00:00:00Z", "conventions": "generic" });
-            for l in ["files", "features", "endpoints", "handlers", "services", "entities", "migrations", "reports", "tests", "symbols", "calls", "commits", "docs", "warnings"] {
+            for l in [
+                "files",
+                "features",
+                "endpoints",
+                "handlers",
+                "services",
+                "entities",
+                "migrations",
+                "reports",
+                "tests",
+                "symbols",
+                "calls",
+                "commits",
+                "docs",
+                "warnings",
+            ] {
                 s[l] = json!([]);
             }
             s
@@ -393,8 +580,12 @@ fn full_sample(kind: &str) -> Value {
             "project": "his", "repo": "his-web", "conventions": "generic", "default_branch": "main", "exclude": ["bin/"],
             "origin": "git@example.com:org/his-web.git", "local_path": "/tmp/his-web", "feature_regex": "[A-Z]{3}\\d+", "move": true,
         }),
-        "document" => json!({ "project": "his", "filename": "spec.md", "content": "# Đặc tả\n\nNội dung.", "encoding": "text", "note": "ghi chú" }),
-        "session-note" => json!({ "project": "his", "repo": "his-server", "branch": "main", "commit": "abc123", "text": "Ghi chú cuối phiên." }),
+        "document" => {
+            json!({ "project": "his", "filename": "spec.md", "content": "# Đặc tả\n\nNội dung.", "encoding": "text", "note": "ghi chú" })
+        }
+        "session-note" => {
+            json!({ "project": "his", "repo": "his-server", "branch": "main", "commit": "abc123", "text": "Ghi chú cuối phiên." })
+        }
         _ => panic!("no sample for {kind}"),
     }
 }
@@ -402,38 +593,68 @@ fn full_sample(kind: &str) -> Value {
 /// The payload of `kind` with exactly the keys of `fields()` (a repo has one identity, so the origin goes and local_path stays out), minus `skip`.
 fn payload_of(kind: &str, skip: &[&str]) -> Map<String, Value> {
     let sample = full_sample(kind);
-    field_rows(kind).iter().filter(|f| !(skip.contains(&f.name) || kind == "repo" && f.name == "local_path")).map(|f| (f.name.to_string(), val(&sample, f.name))).collect()
+    field_rows(kind)
+        .iter()
+        .filter(|f| !(skip.contains(&f.name) || kind == "repo" && f.name == "local_path"))
+        .map(|f| (f.name.to_string(), val(&sample, f.name)))
+        .collect()
 }
 
 fn reason_of(e: &anyhow::Error) -> String {
-    e.downcast_ref::<HttpError>().map_or_else(|| format!("{e:#}"), |h| h.message.clone())
+    e.downcast_ref::<HttpError>()
+        .map_or_else(|| format!("{e:#}"), |h| h.message.clone())
 }
 
 /// Offers `payload` to the validator of `kind` in hub `h`: Ok when it is accepted, else the reason given.
 async fn offer(h: &Http, kind: &str, payload: Value) -> Result<(), String> {
     let dev = h.dev_user();
     match kind {
-        "index" => is_valid_index(&payload).then_some(()).ok_or_else(|| "invalid_index".to_string()),
-        "work-note" => ingest_work_note(&h.store, h.dir.path(), &dev, &payload).map(|_| ()).map_err(|e| reason_of(&e)),
-        "knowledge" => put_knowledge(&h.store, h.dir.path(), &dev, &payload, None).map(|_| ()).map_err(|e| reason_of(&e)),
+        "index" => is_valid_index(&payload)
+            .then_some(())
+            .ok_or_else(|| "invalid_index".to_string()),
+        "work-note" => ingest_work_note(&h.store, h.dir.path(), &dev, &payload)
+            .map(|_| ())
+            .map_err(|e| reason_of(&e)),
+        "knowledge" => put_knowledge(&h.store, h.dir.path(), &dev, &payload, None)
+            .map(|_| ())
+            .map_err(|e| reason_of(&e)),
         "repo" => {
             let res = h.post("/api/repos", Some(&h.dev), &payload).await;
-            if res.status == 200 { Ok(()) } else { Err(res.json()["reason"].as_str().unwrap_or("").to_string()) }
+            if res.status == 200 {
+                Ok(())
+            } else {
+                Err(res.json()["reason"].as_str().unwrap_or("").to_string())
+            }
         }
         "document" => {
             let r = h.tool_as(&dev, "hub_submit_document", payload);
-            if r.is_error { Err(r.data["reason"].as_str().unwrap_or("").to_string()) } else { Ok(()) }
+            if r.is_error {
+                Err(r.data["reason"].as_str().unwrap_or("").to_string())
+            } else {
+                Ok(())
+            }
         }
         _ => {
             let mut p = payload;
             p["kind"] = json!("session-note");
             let r = h.tool_as(&dev, "hub_submit", p);
-            if r.is_error { Err(r.data["reason"].as_str().unwrap_or("").to_string()) } else { Ok(()) }
+            if r.is_error {
+                Err(r.data["reason"].as_str().unwrap_or("").to_string())
+            } else {
+                Ok(())
+            }
         }
     }
 }
 
-const KINDS: [&str; 6] = ["index", "work-note", "knowledge", "repo", "document", "session-note"];
+const KINDS: [&str; 6] = [
+    "index",
+    "work-note",
+    "knowledge",
+    "repo",
+    "document",
+    "session-note",
+];
 
 // Maps "each validator's exported list and FIELDS name the same fields" of the TS file: there the exported `*_FIELD_NAMES` arrays are compared with FIELDS. Rust has
 // `fields()` as its one list, so each validator is given exactly the keys of `fields()` plus one key it does not know: accepted, and the unknown key is not stored.
@@ -447,7 +668,9 @@ async fn each_validators_exported_list_and_fields_name_the_same_fields() {
         }
         let mut payload = payload_of(kind, &[]);
         payload.insert("zz_unknown".into(), json!(MARKER));
-        offer(&h, kind, Value::Object(payload)).await.unwrap_or_else(|e| panic!("{kind}: refused with {e}"));
+        offer(&h, kind, Value::Object(payload))
+            .await
+            .unwrap_or_else(|e| panic!("{kind}: refused with {e}"));
         assert!(!everything_stored(&h).contains(MARKER), "{kind}");
     }
 }
@@ -460,14 +683,22 @@ async fn the_exported_lists_are_what_the_validators_read() {
     for kind in KINDS {
         for f in field_rows(kind).iter().filter(|f| f.required) {
             // a repo without origin is judged by local_path, which the repo case above checks
-            if (kind == "document" && f.name == "content") || (kind == "repo" && (f.name == "exclude" || f.name == "origin")) {
+            if (kind == "document" && f.name == "content")
+                || (kind == "repo" && (f.name == "exclude" || f.name == "origin"))
+            {
                 continue;
             }
             let h = hub_db(true);
             let payload = Value::Object(payload_of(kind, &[f.name]));
-            let reason = offer(&h, kind, payload).await.expect_err(&format!("{kind} without {} was accepted", f.name));
+            let reason = offer(&h, kind, payload)
+                .await
+                .expect_err(&format!("{kind} without {} was accepted", f.name));
             if kind != "index" {
-                assert!(reason.contains(f.name), "{kind} without {}: reason {reason:?}", f.name);
+                assert!(
+                    reason.contains(f.name),
+                    "{kind} without {}: reason {reason:?}",
+                    f.name
+                );
             }
         }
     }
@@ -481,8 +712,14 @@ async fn get_api_format_reports_format_version_1() {
     let h = Http::new();
     let res = h.get("/api/format", Some(&h.dev)).await;
     let kinds: Vec<&str> = fields().iter().map(|(k, _)| *k).collect();
-    assert_eq!(res.pair(), (200, json!({ "format_version": "1", "kinds": kinds })));
-    assert_eq!(res.text(), format!(r#"{{"format_version":"1","kinds":{}}}"#, json!(kinds)));
+    assert_eq!(
+        res.pair(),
+        (200, json!({ "format_version": "1", "kinds": kinds }))
+    );
+    assert_eq!(
+        res.text(),
+        format!(r#"{{"format_version":"1","kinds":{}}}"#, json!(kinds))
+    );
     assert_eq!(FORMAT_VERSION, "1");
     assert_eq!(h.get("/api/format", None).await.status, 401);
     assert_eq!(h.get("/health", None).await.json(), json!({ "ok": true }));
@@ -499,8 +736,19 @@ fn seeded_hub() -> (Http, String) {
     let h = hub_db(false);
     let dev = h.dev_user();
     let cfg = json!({ "project": "his", "repo": repo, "origin": "https://example.com/his-server.git", "conventions": "his-server", "default_branch": "main", "exclude": [], "feature_regex": "" });
-    ctxhub_store::repos::enroll_repo(&h.store, &dev, &serde_json::from_value(cfg).unwrap(), false).unwrap();
-    ingest_code_index(&h.store, h.dir.path(), &CodeIndexSubmission { user_id: dev.id, project: "his", index_gz: &gz_json(&serde_json::to_value(&index).unwrap()), summary: "first" }).unwrap();
+    ctxhub_store::repos::enroll_repo(&h.store, &dev, &serde_json::from_value(cfg).unwrap(), false)
+        .unwrap();
+    ingest_code_index(
+        &h.store,
+        h.dir.path(),
+        &CodeIndexSubmission {
+            user_id: dev.id,
+            project: "his",
+            index_gz: &gz_json(&serde_json::to_value(&index).unwrap()),
+            summary: "first",
+        },
+    )
+    .unwrap();
     let note = |session: &str, over: Value| {
         let mut n = json!({
             "project": "his", "repo": repo, "branch": "main", "commit": index.commit, "session_id": session, "auto": false, "dirty": false,
@@ -508,11 +756,19 @@ fn seeded_hub() -> (Http, String) {
             "sections": { "doing": "Đang làm kê đơn PostgreSQL", "done": "xong", "decisions": "dùng PostgreSQL", "abandoned": "", "pointers": "", "next": "tiếp" },
         });
         for (k, v) in over.as_object().unwrap() {
-            if v.is_null() { n.as_object_mut().unwrap().remove(k); } else { n[k] = v.clone(); }
+            if v.is_null() {
+                n.as_object_mut().unwrap().remove(k);
+            } else {
+                n[k] = v.clone();
+            }
         }
         n
     };
-    for n in [note("s-codex", json!({ "agent": "codex" })), note("s-plain", json!({})), note("s-auto", json!({ "auto": true, "sections": null }))] {
+    for n in [
+        note("s-codex", json!({ "agent": "codex" })),
+        note("s-plain", json!({})),
+        note("s-auto", json!({ "auto": true, "sections": null })),
+    ] {
         ingest_work_note(&h.store, h.dir.path(), &dev, &n).unwrap();
     }
     let item = |over: Value| {
@@ -525,8 +781,24 @@ fn seeded_hub() -> (Http, String) {
         }
         i
     };
-    put_knowledge(&h.store, h.dir.path(), &dev, &item(json!({ "key": "pg-cu", "agent": "codex" })), None).unwrap();
-    put_knowledge(&h.store, h.dir.path(), &dev, &item(json!({ "key": "pg-moi", "title": "Dùng PostgreSQL bản mới", "supersedes": "pg-cu" })), None).unwrap();
+    put_knowledge(
+        &h.store,
+        h.dir.path(),
+        &dev,
+        &item(json!({ "key": "pg-cu", "agent": "codex" })),
+        None,
+    )
+    .unwrap();
+    put_knowledge(
+        &h.store,
+        h.dir.path(),
+        &dev,
+        &item(
+            json!({ "key": "pg-moi", "title": "Dùng PostgreSQL bản mới", "supersedes": "pg-cu" }),
+        ),
+        None,
+    )
+    .unwrap();
     put_knowledge(&h.store, h.dir.path(), &dev, &json!({ "project": "his", "kind": "convention", "title": "Quy ước đặt tên PostgreSQL", "body": "snake_case.", "key": "ten" }), None).unwrap();
     (h, repo)
 }
@@ -540,24 +812,42 @@ fn objects_in(x: &Value) -> Vec<&Value> {
 }
 
 fn urlencode(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 #[tokio::test]
-async fn the_documents_tables_list_every_key_the_hub_returns_and_the_keys_it_says_are_always_present_are() {
+async fn the_documents_tables_list_every_key_the_hub_returns_and_the_keys_it_says_are_always_present_are(
+) {
     let shapes = doc_tables(&doc(), 3);
     let checked = std::cell::RefCell::new(BTreeSet::<String>::new());
     let matches = |shape: &str, found: &[&Value]| {
         checked.borrow_mut().insert(shape.to_string());
-        let rows = shapes.get(shape).unwrap_or_else(|| panic!("the document has a table for {shape}"));
+        let rows = shapes
+            .get(shape)
+            .unwrap_or_else(|| panic!("the document has a table for {shape}"));
         let objects: Vec<&Value> = found.iter().flat_map(|f| objects_in(f)).collect();
         assert!(!objects.is_empty(), "a real response carries {shape}");
         for o in objects {
             for key in o.as_object().unwrap().keys() {
-                assert!(names(rows).contains(key), "{shape}.{key} is in the document");
+                assert!(
+                    names(rows).contains(key),
+                    "{shape}.{key} is in the document"
+                );
             }
             for r in rows.iter().filter(|r| r.required) {
-                assert!(o.get(&r.name).is_some(), "{shape}.{} is always present", r.name);
+                assert!(
+                    o.get(&r.name).is_some(),
+                    "{shape}.{} is always present",
+                    r.name
+                );
             }
         }
     };
@@ -574,18 +864,49 @@ async fn the_documents_tables_list_every_key_the_hub_returns_and_the_keys_it_say
             res.json()
         }
     };
-    let state = api(format!("/api/state?project=his&repo={repo}&branch=main"), None).await;
-    let file = api(format!("/api/file?project=his&repo={repo}&path={}", urlencode(SERVICE)), None).await;
-    let recalled = api("/api/recall".into(), Some(json!({ "project": "his", "repo": repo, "prompt": "PostgreSQL M02F00720 kê đơn" }))).await;
+    let state = api(
+        format!("/api/state?project=his&repo={repo}&branch=main"),
+        None,
+    )
+    .await;
+    let file = api(
+        format!(
+            "/api/file?project=his&repo={repo}&path={}",
+            urlencode(SERVICE)
+        ),
+        None,
+    )
+    .await;
+    let recalled = api(
+        "/api/recall".into(),
+        Some(json!({ "project": "his", "repo": repo, "prompt": "PostgreSQL M02F00720 kê đơn" })),
+    )
+    .await;
     let dev = h.dev_user();
-    let via_mcp = h.tool_as(&dev, "hub_state", json!({ "project": "his", "repo": repo, "branch": "main" })).data;
-    let file_via_mcp = h.tool_as(&dev, "hub_file", json!({ "project": "his", "repo": repo, "path": SERVICE })).data;
+    let via_mcp = h
+        .tool_as(
+            &dev,
+            "hub_state",
+            json!({ "project": "his", "repo": repo, "branch": "main" }),
+        )
+        .data;
+    let file_via_mcp = h
+        .tool_as(
+            &dev,
+            "hub_file",
+            json!({ "project": "his", "repo": repo, "path": SERVICE }),
+        )
+        .data;
     // twenty hits are over 4096 bytes, so they come in pages: follow `more` to get them all
     let mut hits: Vec<Value> = Vec::new();
     let mut args = Some(json!({ "project": "his", "query": "PostgreSQL M02F00720" }));
     while let Some(a) = args {
         let page = h.tool_as(&dev, "hub_search", a).data;
-        hits.extend(page.as_array().cloned().unwrap_or_else(|| page["items"].as_array().cloned().unwrap_or_default()));
+        hits.extend(
+            page.as_array()
+                .cloned()
+                .unwrap_or_else(|| page["items"].as_array().cloned().unwrap_or_default()),
+        );
         args = page.get("more").map(|m| m["args"].clone());
     }
     let notes = |v: &Value| v["notes"].as_array().unwrap().clone();
@@ -596,8 +917,17 @@ async fn the_documents_tables_list_every_key_the_hub_returns_and_the_keys_it_say
 
     matches("state", &[&state, &via_mcp]);
     matches("file", &[&file, &file_via_mcp]);
-    let recalled_notes: Vec<Value> = recalled["items"].as_array().unwrap().iter().filter_map(|i| i.get("note").cloned()).collect();
-    let all_notes: Vec<Value> = notes(&state).into_iter().chain(notes(&file)).chain(recalled_notes).collect();
+    let recalled_notes: Vec<Value> = recalled["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i.get("note").cloned())
+        .collect();
+    let all_notes: Vec<Value> = notes(&state)
+        .into_iter()
+        .chain(notes(&file))
+        .chain(recalled_notes)
+        .collect();
     matches("note-view", &all_notes.iter().collect::<Vec<_>>());
     matches("knowledge-line", &[&state["knowledge"]]);
     matches("file-knowledge-line", &[&file["knowledge"]]);
@@ -605,7 +935,13 @@ async fn the_documents_tables_list_every_key_the_hub_returns_and_the_keys_it_say
     matches("search-hit", &hits.iter().collect::<Vec<_>>());
 
     let mut sources: Vec<Value> = Vec::new();
-    for list in [&state["notes"], &state["knowledge"], &state["unwritten"], &file["commits"], &recalled["items"]] {
+    for list in [
+        &state["notes"],
+        &state["knowledge"],
+        &state["unwritten"],
+        &file["commits"],
+        &recalled["items"],
+    ] {
         sources.extend(list.as_array().unwrap().iter().map(|x| x["source"].clone()));
     }
     matches("source", &sources.iter().collect::<Vec<_>>());
@@ -618,9 +954,21 @@ async fn the_documents_tables_list_every_key_the_hub_returns_and_the_keys_it_say
     }
     assert!(opened.iter().any(|o| o.get("versions").is_some()));
     matches("source-text", &opened.iter().collect::<Vec<_>>());
-    let versions: Vec<Value> = opened.iter().flat_map(|o| o.get("versions").and_then(Value::as_array).cloned().unwrap_or_default()).collect();
+    let versions: Vec<Value> = opened
+        .iter()
+        .flat_map(|o| {
+            o.get("versions")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        })
+        .collect();
     matches("knowledge-version", &versions.iter().collect::<Vec<_>>());
-    assert_eq!(checked.borrow().iter().cloned().collect::<Vec<_>>(), shapes.keys().cloned().collect::<Vec<_>>(), "no table in the document goes unchecked");
+    assert_eq!(
+        checked.borrow().iter().cloned().collect::<Vec<_>>(),
+        shapes.keys().cloned().collect::<Vec<_>>(),
+        "no table in the document goes unchecked"
+    );
     let mut meta_keys = names(&shapes["source"]);
     meta_keys.extend(["current".to_string(), "row".to_string()]);
     for o in &opened {

@@ -6,7 +6,10 @@ fn changing_a_query_text_changes_the_hash_and_the_key() {
     let a = query_hash(&["(a) @x", "(b) @y"], FRAMEWORK_LAYER_VERSION);
     let b = query_hash(&["(a) @x", "(b2) @y"], FRAMEWORK_LAYER_VERSION);
     assert_ne!(a, b);
-    assert_ne!(cache_key("v", &a, "cs", None, b"x"), cache_key("v", &b, "cs", None, b"x"));
+    assert_ne!(
+        cache_key("v", &a, "cs", None, b"x"),
+        cache_key("v", &b, "cs", None, b"x")
+    );
 }
 
 #[test]
@@ -17,7 +20,10 @@ fn changing_the_framework_layer_version_changes_the_hash() {
 #[test]
 fn same_inputs_give_the_same_key() {
     let h = query_hash(&["q"], "fw1");
-    assert_eq!(cache_key("v", &h, "cs", None, b"x"), cache_key("v", &h, "cs", None, b"x"));
+    assert_eq!(
+        cache_key("v", &h, "cs", None, b"x"),
+        cache_key("v", &h, "cs", None, b"x")
+    );
 }
 
 #[test]

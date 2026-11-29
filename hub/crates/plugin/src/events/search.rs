@@ -117,9 +117,40 @@ const GREP_VALUE_SHORT: &str = "ABCmfdDe";
 const RG_VALUE_SHORT: &str = "tTgABCmfjMe";
 static GREP_VALUE_LONG: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     [
-        "include", "exclude", "exclude-dir", "exclude-from", "label", "max-count", "context", "after-context", "before-context", "file", "regexp", "devices", "directories",
-        "binary-files", "color", "colour", "type", "type-not", "glob", "iglob", "threads", "sort", "sortr", "pre", "path-separator", "max-depth", "max-columns", "replace",
-        "encoding", "engine", "ignore-file", "type-add", "max-filesize", "maximum-line-length",
+        "include",
+        "exclude",
+        "exclude-dir",
+        "exclude-from",
+        "label",
+        "max-count",
+        "context",
+        "after-context",
+        "before-context",
+        "file",
+        "regexp",
+        "devices",
+        "directories",
+        "binary-files",
+        "color",
+        "colour",
+        "type",
+        "type-not",
+        "glob",
+        "iglob",
+        "threads",
+        "sort",
+        "sortr",
+        "pre",
+        "path-separator",
+        "max-depth",
+        "max-columns",
+        "replace",
+        "encoding",
+        "engine",
+        "ignore-file",
+        "type-add",
+        "max-filesize",
+        "maximum-line-length",
     ]
     .into_iter()
     .collect()
@@ -154,7 +185,11 @@ fn grep_pattern(words: &[String], short: &str) -> Option<String> {
                     continue;
                 }
                 let attached: String = cs[j + 1..].iter().collect();
-                let value = if attached.is_empty() { words.get(i + 1).cloned() } else { Some(attached.clone()) };
+                let value = if attached.is_empty() {
+                    words.get(i + 1).cloned()
+                } else {
+                    Some(attached.clone())
+                };
                 if cs[j] == 'e' {
                     return value;
                 }
@@ -173,18 +208,30 @@ fn grep_pattern(words: &[String], short: &str) -> Option<String> {
 
 /// The glob after `-name`, `-iname` or `-path` of a `find`.
 fn find_glob(words: &[String]) -> Option<String> {
-    (0..words.len().saturating_sub(1)).find(|&i| ["-name", "-iname", "-path", "-ipath", "-wholename"].contains(&words[i].as_str())).map(|i| words[i + 1].clone())
+    (0..words.len().saturating_sub(1))
+        .find(|&i| {
+            ["-name", "-iname", "-path", "-ipath", "-wholename"].contains(&words[i].as_str())
+        })
+        .map(|i| words[i + 1].clone())
 }
 
 fn is_env_assignment(w: &str) -> bool {
     let mut cs = w.chars();
-    cs.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && w.contains('=') && w.split('=').next().unwrap().chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    cs.next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && w.contains('=')
+        && w.split('=')
+            .next()
+            .unwrap()
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// The name in one command's words (env assignments and wrappers skipped), or None.
 fn term_of(words: &[String]) -> Option<String> {
     let mut i = 0;
-    while i < words.len() && (is_env_assignment(&words[i]) || WRAPPERS.contains(&words[i].as_str())) {
+    while i < words.len() && (is_env_assignment(&words[i]) || WRAPPERS.contains(&words[i].as_str()))
+    {
         i += 1;
     }
     if words.get(i).is_some_and(|w| w == "xargs") {
@@ -193,13 +240,20 @@ fn term_of(words: &[String]) -> Option<String> {
             i += 1;
         }
     }
-    let base = words.get(i).map(|w| w.rsplit('/').next().unwrap_or("").to_string()).unwrap_or_default();
+    let base = words
+        .get(i)
+        .map(|w| w.rsplit('/').next().unwrap_or("").to_string())
+        .unwrap_or_default();
     let rest = &words[(i + 1).min(words.len())..];
     match base.as_str() {
         "git" => {
             let mut k = 0;
             while k < rest.len() && rest[k].starts_with('-') {
-                k += if rest[k] == "-C" || rest[k] == "-c" { 2 } else { 1 };
+                k += if rest[k] == "-C" || rest[k] == "-c" {
+                    2
+                } else {
+                    1
+                };
             }
             if rest.get(k).map(String::as_str) != Some("grep") {
                 return None;
@@ -208,7 +262,11 @@ fn term_of(words: &[String]) -> Option<String> {
         }
         "grep" | "egrep" | "fgrep" | "zgrep" | "ag" | "ack" => {
             let p = grep_pattern(rest, GREP_VALUE_SHORT)?;
-            if base == "fgrep" { longest_run(&p) } else { regex_term(&p) }
+            if base == "fgrep" {
+                longest_run(&p)
+            } else {
+                regex_term(&p)
+            }
         }
         "rg" => regex_term(&grep_pattern(rest, RG_VALUE_SHORT)?),
         "find" => glob_term(&find_glob(rest)?),
@@ -251,19 +309,51 @@ pub fn on_search(a: &AgentAdapter, input: &Value) -> Option<String> {
     }
     let root = root_of_dir(&real_path(Path::new(&cwd)))?;
     let ctx = cached_context(&root)?; // the cache file alone: no git, no hub call to find the repo
-    let session_id = Some(a.session_id(input)).filter(|s| !s.is_empty()).unwrap_or_else(|| NO_SESSION.to_string());
+    let session_id = Some(a.session_id(input))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| NO_SESSION.to_string());
     let key = format!("search:{}", term.to_lowercase());
     let journal = load_journal(&ctx, &session_id)?;
     if journal.injected.contains(&key) {
         return None;
     }
-    let found = hub_get("/api/hint", &[("kind", "name"), ("project", &ctx.cfg.project), ("repo", &ctx.cfg.repo), ("q", &term)], HINT_BUDGET_MS)?;
-    let name = found.get("name").and_then(Value::as_str).unwrap_or("undefined");
-    let mut lines = vec![FrameLine::new(SourceLabel::Tool, format!("Chỉ mục cho \"{name}\":"))];
-    for (title, field) in [("được gọi bởi", "callers"), ("gọi tới", "callees"), ("luồng", "flows")] {
-        let list: Vec<&str> = found.get(field).and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).take(5).collect()).unwrap_or_default();
-        if found.get(field).and_then(Value::as_array).is_some_and(|l| !l.is_empty()) {
-            lines.push(FrameLine::new(SourceLabel::Tool, format!("{title}: {}", list.join("; "))));
+    let found = hub_get(
+        "/api/hint",
+        &[
+            ("kind", "name"),
+            ("project", &ctx.cfg.project),
+            ("repo", &ctx.cfg.repo),
+            ("q", &term),
+        ],
+        HINT_BUDGET_MS,
+    )?;
+    let name = found
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("undefined");
+    let mut lines = vec![FrameLine::new(
+        SourceLabel::Tool,
+        format!("Chỉ mục cho \"{name}\":"),
+    )];
+    for (title, field) in [
+        ("được gọi bởi", "callers"),
+        ("gọi tới", "callees"),
+        ("luồng", "flows"),
+    ] {
+        let list: Vec<&str> = found
+            .get(field)
+            .and_then(Value::as_array)
+            .map(|l| l.iter().filter_map(Value::as_str).take(5).collect())
+            .unwrap_or_default();
+        if found
+            .get(field)
+            .and_then(Value::as_array)
+            .is_some_and(|l| !l.is_empty())
+        {
+            lines.push(FrameLine::new(
+                SourceLabel::Tool,
+                format!("{title}: {}", list.join("; ")),
+            ));
         }
     }
     if lines.len() == 1 {
@@ -274,5 +364,9 @@ pub fn on_search(a: &AgentAdapter, input: &Value) -> Option<String> {
             j.injected.push(key.clone());
         }
     });
-    Some(a.context(CanonicalEvent::Tool, &frame_block("search", &lines, HINT_BYTES), Some(input)))
+    Some(a.context(
+        CanonicalEvent::Tool,
+        &frame_block("search", &lines, HINT_BYTES),
+        Some(input),
+    ))
 }

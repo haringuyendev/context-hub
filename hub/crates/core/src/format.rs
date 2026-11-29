@@ -359,45 +359,109 @@ pub struct Field {
 }
 
 const fn req(name: &'static str) -> Field {
-    Field { name, required: true }
+    Field {
+        name,
+        required: true,
+    }
 }
 const fn opt(name: &'static str) -> Field {
-    Field { name, required: false }
+    Field {
+        name,
+        required: false,
+    }
 }
 
 static FIELDS: [(&str, &[Field]); 6] = [
     (
         "index",
         &[
-            req("engine_version"), req("repo"), req("branch"), req("commit"), req("ancestors"),
-            opt("indexed_at"), opt("conventions"), opt("files"), opt("features"), opt("endpoints"), opt("handlers"),
-            opt("services"), opt("entities"), opt("migrations"), opt("reports"), opt("tests"), opt("symbols"),
-            opt("calls"), opt("commits"), opt("docs"), opt("warnings"),
+            req("engine_version"),
+            req("repo"),
+            req("branch"),
+            req("commit"),
+            req("ancestors"),
+            opt("indexed_at"),
+            opt("conventions"),
+            opt("files"),
+            opt("features"),
+            opt("endpoints"),
+            opt("handlers"),
+            opt("services"),
+            opt("entities"),
+            opt("migrations"),
+            opt("reports"),
+            opt("tests"),
+            opt("symbols"),
+            opt("calls"),
+            opt("commits"),
+            opt("docs"),
+            opt("warnings"),
         ],
     ),
     (
         "work-note",
         &[
-            req("project"), req("repo"), req("branch"), req("commit"), req("session_id"), req("auto"), req("dirty"),
-            opt("refs"), opt("sections"), opt("agent"),
+            req("project"),
+            req("repo"),
+            req("branch"),
+            req("commit"),
+            req("session_id"),
+            req("auto"),
+            req("dirty"),
+            opt("refs"),
+            opt("sections"),
+            opt("agent"),
         ],
     ),
-    ("session-note", &[req("project"), req("repo"), req("branch"), req("commit"), req("text")]),
+    (
+        "session-note",
+        &[
+            req("project"),
+            req("repo"),
+            req("branch"),
+            req("commit"),
+            req("text"),
+        ],
+    ),
     (
         "knowledge",
         &[
-            req("project"), req("kind"), req("title"), req("body"),
-            opt("repo"), opt("key"), opt("refs"), opt("supersedes"), opt("status"), opt("agent"),
+            req("project"),
+            req("kind"),
+            req("title"),
+            req("body"),
+            opt("repo"),
+            opt("key"),
+            opt("refs"),
+            opt("supersedes"),
+            opt("status"),
+            opt("agent"),
         ],
     ),
     (
         "repo",
         &[
-            req("project"), req("repo"), req("conventions"), req("default_branch"), req("exclude"),
-            opt("origin"), opt("local_path"), opt("feature_regex"), opt("move"),
+            req("project"),
+            req("repo"),
+            req("conventions"),
+            req("default_branch"),
+            req("exclude"),
+            opt("origin"),
+            opt("local_path"),
+            opt("feature_regex"),
+            opt("move"),
         ],
     ),
-    ("document", &[req("project"), req("filename"), req("content"), opt("encoding"), opt("note")]),
+    (
+        "document",
+        &[
+            req("project"),
+            req("filename"),
+            req("content"),
+            opt("encoding"),
+            opt("note"),
+        ],
+    ),
 ];
 
 /// The top-level fields of each kind of data the hub accepts, in declaration order.
@@ -418,12 +482,21 @@ fn is_loc(v: Option<&Value>) -> bool {
 }
 
 /// A missing list reads as empty; a present one must hold objects with the required string fields (and `loc`).
-fn valid_list(x: &Value, key: &str, required: &[&str], has_loc: bool, each: impl Fn(&Value) -> bool) -> bool {
+fn valid_list(
+    x: &Value,
+    key: &str,
+    required: &[&str],
+    has_loc: bool,
+    each: impl Fn(&Value) -> bool,
+) -> bool {
     match x.get(key) {
         None => true,
-        Some(Value::Array(list)) => list
-            .iter()
-            .all(|r| r.is_object() && required.iter().all(|f| is_str(r, f)) && (!has_loc || is_loc(r.get("loc"))) && each(r)),
+        Some(Value::Array(list)) => list.iter().all(|r| {
+            r.is_object()
+                && required.iter().all(|f| is_str(r, f))
+                && (!has_loc || is_loc(r.get("loc")))
+                && each(r)
+        }),
         Some(_) => false,
     }
 }
@@ -438,19 +511,39 @@ fn valid_graph(g: &Value) -> bool {
     }
     let l = |key, req: &[&str], each: &dyn Fn(&Value) -> bool| valid_list(g, key, req, false, each);
     l("files", &["path", "language", "hash"], &|_| true)
-        && l("symbols", &["id", "kind", "name", "qualified", "file", "module"], &|r| is_num(r, "line") && is_num(r, "end_line"))
-        && l("edges", &["src", "dst", "kind", "confidence", "reason"], &|_| true)
-        && l("routes", &["verb", "path", "handler", "framework"], &|_| true)
+        && l(
+            "symbols",
+            &["id", "kind", "name", "qualified", "file", "module"],
+            &|r| is_num(r, "line") && is_num(r, "end_line"),
+        )
+        && l(
+            "edges",
+            &["src", "dst", "kind", "confidence", "reason"],
+            &|_| true,
+        )
+        && l("routes", &["verb", "path", "handler", "framework"], &|_| {
+            true
+        })
         && l("entities", &["id", "name", "file"], &|r| is_num(r, "line"))
-        && l("flows", &["id", "label", "entry", "terminal", "kind"], &|r| strings(r.get("steps")))
+        && l(
+            "flows",
+            &["id", "label", "entry", "terminal", "kind"],
+            &|r| strings(r.get("steps")),
+        )
         && l("unresolved", &["symbol", "cause"], &|r| is_num(r, "count"))
         && l("contracts", &["role", "verb", "path", "symbol"], &|_| true)
 }
 
 fn valid_discovery_graph(d: &Value) -> bool {
-    let kinds = ["code", "document", "section", "endpoint", "entity", "external"];
+    let kinds = [
+        "code", "document", "section", "endpoint", "entity", "external",
+    ];
     let confidences = ["EXTRACTED", "INFERRED", "AMBIGUOUS"];
-    let non_empty = |r: &Value, k: &str| r.get(k).and_then(Value::as_str).is_some_and(|s| !s.is_empty());
+    let non_empty = |r: &Value, k: &str| {
+        r.get(k)
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty())
+    };
     let uint = |r: &Value, k: &str| r.get(k).is_some_and(Value::is_u64);
     let Some(o) = d.as_object() else { return false };
     let (Some(nodes), Some(edges), Some(communities)) = (
@@ -461,15 +554,22 @@ fn valid_discovery_graph(d: &Value) -> bool {
         return false;
     };
     o.get("version").and_then(Value::as_u64) == Some(1)
-        && matches!(o.get("producer").and_then(Value::as_str), Some("ctxhub-louvain" | "graphify-v1"))
-        && o.get("hub_threshold").and_then(Value::as_f64).is_some_and(|t| t >= 1.0)
+        && matches!(
+            o.get("producer").and_then(Value::as_str),
+            Some("ctxhub-louvain" | "graphify-v1")
+        )
+        && o.get("hub_threshold")
+            .and_then(Value::as_f64)
+            .is_some_and(|t| t >= 1.0)
         && nodes.iter().all(|n| {
             n.is_object()
                 && non_empty(n, "id")
                 && non_empty(n, "label")
                 && n.get("file").is_none_or(Value::is_string)
-                && n.get("line").is_none_or(|l| l.as_u64().is_some_and(|l| l >= 1))
-                && n.get("kind").is_none_or(|k| k.as_str().is_some_and(|k| kinds.contains(&k)))
+                && n.get("line")
+                    .is_none_or(|l| l.as_u64().is_some_and(|l| l >= 1))
+                && n.get("kind")
+                    .is_none_or(|k| k.as_str().is_some_and(|k| kinds.contains(&k)))
                 && uint(n, "community")
                 && n.get("degree").is_none_or(Value::is_u64)
         })
@@ -478,8 +578,10 @@ fn valid_discovery_graph(d: &Value) -> bool {
                 && non_empty(e, "src")
                 && non_empty(e, "dst")
                 && non_empty(e, "relation")
-                && e.get("confidence").is_none_or(|c| c.as_str().is_some_and(|c| confidences.contains(&c)))
-                && e.get("weight").is_none_or(|w| w.as_f64().is_some_and(|w| w > 0.0))
+                && e.get("confidence")
+                    .is_none_or(|c| c.as_str().is_some_and(|c| confidences.contains(&c)))
+                && e.get("weight")
+                    .is_none_or(|w| w.as_f64().is_some_and(|w| w > 0.0))
         })
         && communities.iter().all(Value::is_object)
 }
@@ -491,14 +593,24 @@ pub fn is_valid_index(v: &Value) -> bool {
     if !v.is_object() {
         return false;
     }
-    let nonempty = |k: &str| v.get(k).and_then(Value::as_str).is_some_and(|s| !s.is_empty());
-    if !nonempty("engine_version") || !nonempty("repo") || !is_str(v, "branch") || !is_str(v, "commit") {
+    let nonempty = |k: &str| {
+        v.get(k)
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty())
+    };
+    if !nonempty("engine_version")
+        || !nonempty("repo")
+        || !is_str(v, "branch")
+        || !is_str(v, "commit")
+    {
         return false;
     }
     // Only the index of a folder (no git) has an empty branch and commit: both empty, and no commits.
     let (branch, commit) = (v["branch"].as_str().unwrap(), v["commit"].as_str().unwrap());
     if branch.is_empty() || commit.is_empty() {
-        let no_commits = v.get("commits").is_none_or(|c| c.as_array().is_some_and(Vec::is_empty));
+        let no_commits = v
+            .get("commits")
+            .is_none_or(|c| c.as_array().is_some_and(Vec::is_empty));
         if !(branch.is_empty() && commit.is_empty() && no_commits) {
             return false;
         }

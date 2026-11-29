@@ -74,8 +74,23 @@ pub struct ScriptOpts {
 }
 
 impl ScriptOpts {
-    pub fn new(language: Language, code: impl Into<String>, cwd: impl Into<PathBuf>, timeout_ms: u64, project_dir: impl Into<PathBuf>) -> ScriptOpts {
-        ScriptOpts { language, code: code.into(), cwd: cwd.into(), timeout_ms, project_dir: project_dir.into(), max_output_bytes: SCRIPT_MAX_OUTPUT, tmp_dir: None, env_path: None }
+    pub fn new(
+        language: Language,
+        code: impl Into<String>,
+        cwd: impl Into<PathBuf>,
+        timeout_ms: u64,
+        project_dir: impl Into<PathBuf>,
+    ) -> ScriptOpts {
+        ScriptOpts {
+            language,
+            code: code.into(),
+            cwd: cwd.into(),
+            timeout_ms,
+            project_dir: project_dir.into(),
+            max_output_bytes: SCRIPT_MAX_OUTPUT,
+            tmp_dir: None,
+            env_path: None,
+        }
     }
 }
 
@@ -110,10 +125,23 @@ fn kill_group(pgid: i32) {
 
 /// Runs `prog args` in its own process group, merging stdout and stderr in the order they arrive; kills the group on timeout or when the
 /// output passes `max_bytes`. A background child that keeps the pipe open after the shell exits is read for a short grace period only.
-pub fn run_process(prog: &Path, args: &[OsString], cwd: &Path, timeout: Duration, max_bytes: u64, envs: &[(String, String)], path: Option<&OsStr>) -> std::io::Result<ProcessResult> {
+pub fn run_process(
+    prog: &Path,
+    args: &[OsString],
+    cwd: &Path,
+    timeout: Duration,
+    max_bytes: u64,
+    envs: &[(String, String)],
+    path: Option<&OsStr>,
+) -> std::io::Result<ProcessResult> {
     let (mut reader, writer) = std::io::pipe()?;
     let mut cmd = Command::new(prog);
-    cmd.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(writer.try_clone()?).stderr(writer).process_group(0);
+    cmd.args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(writer.try_clone()?)
+        .stderr(writer)
+        .process_group(0);
     for (k, v) in envs {
         cmd.env(k, v);
     }
@@ -123,7 +151,11 @@ pub fn run_process(prog: &Path, args: &[OsString], cwd: &Path, timeout: Duration
     let mut child = cmd.spawn()?;
     drop(cmd); // our copies of the write end close here: EOF comes when the script's own processes let go
     let pgid = child.id() as i32;
-    let shared = Arc::new(Shared { buf: Mutex::new(Vec::new()), closed: AtomicBool::new(false), capped: AtomicBool::new(false) });
+    let shared = Arc::new(Shared {
+        buf: Mutex::new(Vec::new()),
+        closed: AtomicBool::new(false),
+        capped: AtomicBool::new(false),
+    });
     let (done_tx, done_rx) = mpsc::channel::<()>();
     let sh = shared.clone();
     std::thread::spawn(move || {
@@ -165,42 +197,71 @@ pub fn run_process(prog: &Path, args: &[OsString], cwd: &Path, timeout: Duration
     };
     let _ = done_rx.recv_timeout(STREAM_GRACE);
     shared.closed.store(true, Ordering::SeqCst);
-    let mut text = String::from_utf8_lossy(&shared.buf.lock().map(|b| b.clone()).unwrap_or_default()).into_owned();
+    let mut text =
+        String::from_utf8_lossy(&shared.buf.lock().map(|b| b.clone()).unwrap_or_default())
+            .into_owned();
     let capped = shared.capped.load(Ordering::SeqCst);
     if capped {
         text.push_str(CAP_MARKER);
     }
-    let code = if timed_out { Some(124) } else { status.code().or_else(|| status.signal().map(|s| 128 + s)) };
-    Ok(ProcessResult { text, code, timed_out, capped })
+    let code = if timed_out {
+        Some(124)
+    } else {
+        status.code().or_else(|| status.signal().map(|s| 128 + s))
+    };
+    Ok(ProcessResult {
+        text,
+        code,
+        timed_out,
+        capped,
+    })
 }
 
 fn is_executable(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+    std::fs::metadata(p)
+        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
 }
 
 /// `name` on `path` (default: the PATH of this process); bun also in `~/.bun/bin` when PATH is inherited, where a hook-started tool may lack it.
 fn find_exe(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
     let own = std::env::var_os("PATH");
     let dirs = path.map(OsStr::to_os_string).or(own).unwrap_or_default();
-    if let Some(found) = std::env::split_paths(&dirs).filter(|d| !d.as_os_str().is_empty()).map(|d| d.join(name)).find(|c| is_executable(c)) {
+    if let Some(found) = std::env::split_paths(&dirs)
+        .filter(|d| !d.as_os_str().is_empty())
+        .map(|d| d.join(name))
+        .find(|c| is_executable(c))
+    {
         return Some(found);
     }
     if name == "bun" && path.is_none() {
         let home = crate::sandbox_config::home_dir();
         let install = std::env::var_os("BUN_INSTALL").map(PathBuf::from);
-        return install.into_iter().chain(std::iter::once(home.join(".bun"))).map(|d| d.join("bin").join("bun")).find(|c| is_executable(c));
+        return install
+            .into_iter()
+            .chain(std::iter::once(home.join(".bun")))
+            .map(|d| d.join("bin").join("bun"))
+            .find(|c| is_executable(c));
     }
     None
 }
 
 fn private_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
 }
 
 fn write_private(file: &Path, content: &str) -> std::io::Result<()> {
     use std::io::Write;
-    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(file)?.write_all(content.as_bytes())
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(file)?
+        .write_all(content.as_bytes())
 }
 
 fn random_name() -> Result<String> {
@@ -211,7 +272,10 @@ fn random_name() -> Result<String> {
 
 /// Runs the script. Errors: no runtime for the language (the message names bun), or the process could not start.
 pub fn run(o: ScriptOpts) -> Result<ScriptResult> {
-    let dir = o.tmp_dir.clone().unwrap_or_else(|| config_dir().join("sandbox").join("tmp"));
+    let dir = o
+        .tmp_dir
+        .clone()
+        .unwrap_or_else(|| config_dir().join("sandbox").join("tmp"));
     private_dir(&dir).with_context(|| "không tạo được thư mục tạm của script")?;
     let id = random_name()?;
     let script = dir.join(format!("{id}.{}", o.language.ext()));
@@ -240,11 +304,27 @@ pub fn run(o: ScriptOpts) -> Result<ScriptResult> {
             let handle = sdk_server::start_lazy(&o.project_dir, &o.cwd)?;
             envs.push(("CTXHUB_SDK_URL".into(), handle.url.clone()));
             envs.push(("CTXHUB_SDK_TOKEN".into(), handle.token.clone()));
-            envs.push(("CTXHUB_SDK_PROJECT".into(), o.project_dir.to_string_lossy().into_owned()));
+            envs.push((
+                "CTXHUB_SDK_PROJECT".into(),
+                o.project_dir.to_string_lossy().into_owned(),
+            ));
             Some(handle)
         };
-        let r = run_process(&prog, &args, &o.cwd, timeout, o.max_output_bytes, &envs, path)?;
-        Ok(ScriptResult { stdout: r.text, exit: r.code, timed_out: r.timed_out, capped: r.capped })
+        let r = run_process(
+            &prog,
+            &args,
+            &o.cwd,
+            timeout,
+            o.max_output_bytes,
+            &envs,
+            path,
+        )?;
+        Ok(ScriptResult {
+            stdout: r.text,
+            exit: r.code,
+            timed_out: r.timed_out,
+            capped: r.capped,
+        })
     })();
     let _ = std::fs::remove_file(&script);
     let _ = std::fs::remove_file(&prelude);

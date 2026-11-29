@@ -29,8 +29,25 @@ pub struct ProjectSummary {
     pub repos: Vec<RepoSummary>,
 }
 
-fn src(submission_id: i64, repo: Option<String>, branch: Option<String>, commit: Option<String>, file: String, line: Option<i64>, kind: SourceKind) -> Source {
-    Source { submission_id, repo, branch, commit, file, line, end_line: None, kind }
+fn src(
+    submission_id: i64,
+    repo: Option<String>,
+    branch: Option<String>,
+    commit: Option<String>,
+    file: String,
+    line: Option<i64>,
+    kind: SourceKind,
+) -> Source {
+    Source {
+        submission_id,
+        repo,
+        branch,
+        commit,
+        file,
+        line,
+        end_line: None,
+        kind,
+    }
 }
 
 fn some(s: String) -> Option<String> {
@@ -45,19 +62,44 @@ pub fn list_projects(c: &Connection) -> Result<Vec<ProjectSummary>> {
          FROM repo_state rs JOIN submissions s ON s.id = rs.submission_id LEFT JOIN users u ON u.id = s.submitter_id
          WHERE rs.project_id = ?1 ORDER BY rs.repo, rs.branch",
     )?;
-    let list: Vec<(i64, String, String)> = projects.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+    let list: Vec<(i64, String, String)> = projects
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
     let mut out = Vec::new();
     for (id, slug, name) in list {
         let rows = repos.query_map([id], |r| {
-            let (repo, branch, commit, sid): (String, String, String, i64) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+            let (repo, branch, commit, sid): (String, String, String, i64) =
+                (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
             let meta: Option<String> = r.get(6)?;
-            let warnings = meta.and_then(|m| serde_json::from_str::<Value>(&m).ok()).and_then(|m| m.get("warnings").cloned()).unwrap_or(Value::from(0));
+            let warnings = meta
+                .and_then(|m| serde_json::from_str::<Value>(&m).ok())
+                .and_then(|m| m.get("warnings").cloned())
+                .unwrap_or(Value::from(0));
             Ok(RepoSummary {
-                source: src(sid, Some(repo.clone()), Some(branch.clone()), Some(commit.clone()), "summary.md".into(), Some(1), SourceKind::Note),
-                repo, branch, commit, submission_id: sid, submitted_at: r.get(4)?, submitter: r.get(7)?, divergent: r.get::<_, i64>(5)? == 1, warnings,
+                source: src(
+                    sid,
+                    Some(repo.clone()),
+                    Some(branch.clone()),
+                    Some(commit.clone()),
+                    "summary.md".into(),
+                    Some(1),
+                    SourceKind::Note,
+                ),
+                repo,
+                branch,
+                commit,
+                submission_id: sid,
+                submitted_at: r.get(4)?,
+                submitter: r.get(7)?,
+                divergent: r.get::<_, i64>(5)? == 1,
+                warnings,
             })
         })?;
-        out.push(ProjectSummary { slug, name, repos: rows.collect::<rusqlite::Result<_>>()? });
+        out.push(ProjectSummary {
+            slug,
+            name,
+            repos: rows.collect::<rusqlite::Result<_>>()?,
+        });
     }
     Ok(out)
 }
@@ -110,7 +152,10 @@ pub struct Timeline {
 pub fn parse_date_ms(s: &str) -> Option<i64> {
     let s = s.trim();
     let date = chrono::NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok()?;
-    let mut ms = date.and_time(chrono::NaiveTime::MIN).and_utc().timestamp_millis();
+    let mut ms = date
+        .and_time(chrono::NaiveTime::MIN)
+        .and_utc()
+        .timestamp_millis();
     let rest = &s[10..];
     if rest.is_empty() {
         return Some(ms);
@@ -119,7 +164,9 @@ pub fn parse_date_ms(s: &str) -> Option<i64> {
     let b = rest.as_bytes();
     let two = |at: usize| -> Option<i64> {
         let d = b.get(at..at + 2)?;
-        d.iter().all(u8::is_ascii_digit).then(|| i64::from(d[0] - b'0') * 10 + i64::from(d[1] - b'0'))
+        d.iter()
+            .all(u8::is_ascii_digit)
+            .then(|| i64::from(d[0] - b'0') * 10 + i64::from(d[1] - b'0'))
     };
     if b.get(2) != Some(&b':') {
         return None;
@@ -138,11 +185,16 @@ pub fn parse_date_ms(s: &str) -> Option<i64> {
         ms += sec * 1000;
         i += 3;
         if b.get(i) == Some(&b'.') {
-            let frac: String = rest[i + 1..].chars().take_while(char::is_ascii_digit).collect();
+            let frac: String = rest[i + 1..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
             if frac.is_empty() {
                 return None;
             }
-            ms += format!("{:0<3}", &frac[..frac.len().min(3)]).parse::<i64>().ok()?;
+            ms += format!("{:0<3}", &frac[..frac.len().min(3)])
+                .parse::<i64>()
+                .ok()?;
             i += 1 + frac.len();
         }
     }
@@ -155,7 +207,11 @@ pub fn parse_date_ms(s: &str) -> Option<i64> {
                 return None;
             }
             let oh: i64 = digits[..2].parse().ok()?;
-            let om: i64 = if digits.len() == 4 { digits[2..].parse().ok()? } else { 0 };
+            let om: i64 = if digits.len() == 4 {
+                digits[2..].parse().ok()?
+            } else {
+                0
+            };
             Some(ms - sign * (oh * 3_600_000 + om * 60_000))
         }
         _ => None,
@@ -164,20 +220,30 @@ pub fn parse_date_ms(s: &str) -> Option<i64> {
 
 /// `YYYY-MM-DDTHH:MM:SS.mmmZ`, like JS `Date.toISOString`.
 pub fn iso_of(ms: i64) -> String {
-    chrono::DateTime::from_timestamp_millis(ms).map(|d| d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()).unwrap_or_default()
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(|d| d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+        .unwrap_or_default()
 }
 
 fn since_ms(since: Option<&str>) -> Result<Option<i64>> {
     match since {
         None => Ok(None),
-        Some(s) => parse_date_ms(s).map(Some).ok_or_else(|| HttpError::new(422, "invalid_since").into()),
+        Some(s) => parse_date_ms(s)
+            .map(Some)
+            .ok_or_else(|| HttpError::new(422, "invalid_since").into()),
     }
 }
 
 /// Submissions (newest first) and git commits of a project. `author` is the hub user name (exact) for submissions and a
 /// case-insensitive substring of the git author for commits. `since` is an ISO date; an unparseable one is a 422 `invalid_since`.
-pub fn timeline(c: &Connection, project: &str, filter: &TimelineFilter) -> Result<Answer<Timeline>> {
-    let Some(p) = find_project(c, project)? else { return Ok(Answer::empty("project_not_found")) };
+pub fn timeline(
+    c: &Connection,
+    project: &str,
+    filter: &TimelineFilter,
+) -> Result<Answer<Timeline>> {
+    let Some(p) = find_project(c, project)? else {
+        return Ok(Answer::empty("project_not_found"));
+    };
     let code = filter.feature.as_ref().map(|f| f.to_uppercase());
     let since = since_ms(filter.since.as_deref())?;
     let mut q = c.prepare(
@@ -195,19 +261,54 @@ pub fn timeline(c: &Connection, project: &str, filter: &TimelineFilter) -> Resul
     let mut submissions = Vec::new();
     let mut rows = q.query(params![p.id, filter.author, since.map(iso_of), code])?;
     while let Some(r) = rows.next()? {
-        let (id, kind, repo, branch, commit, created): (i64, String, String, String, String, String) =
-            (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?);
+        let (id, kind, repo, branch, commit, created): (
+            i64,
+            String,
+            String,
+            String,
+            String,
+            String,
+        ) = (
+            r.get(0)?,
+            r.get(1)?,
+            r.get(2)?,
+            r.get(3)?,
+            r.get(4)?,
+            r.get(5)?,
+        );
         let submitter: Option<String> = r.get(8)?;
         if kind == "knowledge" {
             submissions.push(TimelineSubmission {
-                id, kind, source: src(id, some(repo.clone()), None, None, r.get::<_, Option<String>>(10)?.unwrap_or_default(), None, SourceKind::Knowledge),
-                repo, branch, commit, submitter, submitted_at: created, summary: r.get::<_, Option<String>>(11)?.unwrap_or_default(), features: Vec::new(),
+                id,
+                kind,
+                source: src(
+                    id,
+                    some(repo.clone()),
+                    None,
+                    None,
+                    r.get::<_, Option<String>>(10)?.unwrap_or_default(),
+                    None,
+                    SourceKind::Knowledge,
+                ),
+                repo,
+                branch,
+                commit,
+                submitter,
+                submitted_at: created,
+                summary: r.get::<_, Option<String>>(11)?.unwrap_or_default(),
+                features: Vec::new(),
             });
             continue;
         }
         let chunk: Option<(String, Option<i64>, String)> = match r.get::<_, Option<i64>>(9)? {
             None => None,
-            Some(cid) => Some(chunk_q.query_row([cid], |x| Ok((x.get(0)?, x.get(1)?, x.get::<_, Option<String>>(2)?.unwrap_or_default())))?),
+            Some(cid) => Some(chunk_q.query_row([cid], |x| {
+                Ok((
+                    x.get(0)?,
+                    x.get(1)?,
+                    x.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                ))
+            })?),
         };
         let summary: String = match r.get::<_, Option<String>>(6)? {
             Some(s) => s,
@@ -216,26 +317,69 @@ pub fn timeline(c: &Connection, project: &str, filter: &TimelineFilter) -> Resul
         let file = if kind == "code-index" {
             "summary.md".to_string()
         } else {
-            chunk.as_ref().map(|c| c.0.clone()).or_else(|| {
-                let meta: Option<String> = r.get(7).ok().flatten();
-                meta.and_then(|m| serde_json::from_str::<Value>(&m).ok()).and_then(|m| m.get("filename").and_then(Value::as_str).map(str::to_string))
-            }).unwrap_or_default()
+            chunk
+                .as_ref()
+                .map(|c| c.0.clone())
+                .or_else(|| {
+                    let meta: Option<String> = r.get(7).ok().flatten();
+                    meta.and_then(|m| serde_json::from_str::<Value>(&m).ok())
+                        .and_then(|m| {
+                            m.get("filename")
+                                .and_then(Value::as_str)
+                                .map(str::to_string)
+                        })
+                })
+                .unwrap_or_default()
         };
-        let line = if kind == "code-index" { Some(1) } else { chunk.as_ref().and_then(|c| c.1) };
-        let source = src(id, some(repo.clone()), some(branch.clone()), some(commit.clone()), file, line, if kind == "document" { SourceKind::Doc } else { SourceKind::Note });
+        let line = if kind == "code-index" {
+            Some(1)
+        } else {
+            chunk.as_ref().and_then(|c| c.1)
+        };
+        let source = src(
+            id,
+            some(repo.clone()),
+            some(branch.clone()),
+            some(commit.clone()),
+            file,
+            line,
+            if kind == "document" {
+                SourceKind::Doc
+            } else {
+                SourceKind::Note
+            },
+        );
         submissions.push(TimelineSubmission {
-            id, features: extract_feature_codes(&summary, config()), summary, kind, repo, branch, commit, submitter, submitted_at: created, source,
+            id,
+            features: extract_feature_codes(&summary, config()),
+            summary,
+            kind,
+            repo,
+            branch,
+            commit,
+            submitter,
+            submitted_at: created,
+            source,
         });
     }
     let commits = commits_of(c, p.id, filter.author.as_deref(), code.as_deref(), since)?;
     if submissions.is_empty() && commits.is_empty() {
         return Ok(Answer::Empty(empty("no_match")));
     }
-    Ok(Answer::Found(Timeline { submissions, commits }))
+    Ok(Answer::Found(Timeline {
+        submissions,
+        commits,
+    }))
 }
 
 /// Commits of every repo-branch of the project, newest first, one per hash.
-fn commits_of(c: &Connection, project_id: i64, raw_author: Option<&str>, code: Option<&str>, since: Option<i64>) -> Result<Vec<TimelineCommit>> {
+fn commits_of(
+    c: &Connection,
+    project_id: i64,
+    raw_author: Option<&str>,
+    code: Option<&str>,
+    since: Option<i64>,
+) -> Result<Vec<TimelineCommit>> {
     let mut q = c.prepare(&format!(
         "SELECT n.key, n.attrs, rs.repo, rs.branch, rs.submission_id, rs.\"commit\" FROM node n
            JOIN repo_state rs ON n.rsk = rs.project_id || '|' || rs.repo || '|' || rs.branch
@@ -248,13 +392,32 @@ fn commits_of(c: &Connection, project_id: i64, raw_author: Option<&str>, code: O
     while let Some(r) = rows.next()? {
         let hash: String = r.get(0)?;
         let attrs: Value = serde_json::from_str(&r.get::<_, String>(1)?).unwrap_or(Value::Null);
-        let list = |k: &str| -> Vec<String> { attrs.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default() };
-        let text = |k: &str| attrs.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let list = |k: &str| -> Vec<String> {
+            attrs
+                .get(k)
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let text = |k: &str| {
+            attrs
+                .get(k)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
         let features = list("features");
         if seen.contains(&hash) {
             continue;
         }
-        if author.as_ref().is_some_and(|a| !text("author").to_lowercase().contains(a)) {
+        if author
+            .as_ref()
+            .is_some_and(|a| !text("author").to_lowercase().contains(a))
+        {
             continue;
         }
         if code.is_some_and(|code| !features.iter().any(|f| f == code)) {
@@ -266,11 +429,27 @@ fn commits_of(c: &Connection, project_id: i64, raw_author: Option<&str>, code: O
             }
         }
         seen.insert(hash.clone());
-        let (repo, branch, sid, state_commit): (String, String, i64, String) = (r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?);
+        let (repo, branch, sid, state_commit): (String, String, i64, String) =
+            (r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?);
         out.push(TimelineCommit {
-            date: text("date"), author: text("author"), message: text("message"), features, jira: list("jira"), files: list("files"),
-            source: src(sid, Some(repo.clone()), Some(branch.clone()), Some(state_commit), hash.clone(), None, SourceKind::Commit),
-            hash, repo, branch,
+            date: text("date"),
+            author: text("author"),
+            message: text("message"),
+            features,
+            jira: list("jira"),
+            files: list("files"),
+            source: src(
+                sid,
+                Some(repo.clone()),
+                Some(branch.clone()),
+                Some(state_commit),
+                hash.clone(),
+                None,
+                SourceKind::Commit,
+            ),
+            hash,
+            repo,
+            branch,
         });
     }
     Ok(out)
@@ -278,6 +457,9 @@ fn commits_of(c: &Connection, project_id: i64, raw_author: Option<&str>, code: O
 
 /// Records one MCP tool call for usage stats.
 pub fn log_tool(c: &Connection, user_id: i64, tool: &str, args: &Value, count: i64) -> Result<()> {
-    c.execute("INSERT INTO tool_log(user_id, tool, args_json, result_count) VALUES (?1, ?2, ?3, ?4)", params![user_id, tool, serde_json::to_string(args)?, count])?;
+    c.execute(
+        "INSERT INTO tool_log(user_id, tool, args_json, result_count) VALUES (?1, ?2, ?3, ?4)",
+        params![user_id, tool, serde_json::to_string(args)?, count],
+    )?;
     Ok(())
 }

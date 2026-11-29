@@ -7,8 +7,12 @@ use crate::events::search::on_search;
 use crate::events::session_start::{repo_state_block, NO_SESSION};
 use crate::journal::{load_journal, start_journal, update_journal, Journal};
 use crate::render::render_file_hint;
-use crate::repo::{real_path, relative, repo_root_of, resolve, resolve_repo_answer, root_of_dir, RepoContext};
-use crate::session_index::{claim_state_attempt, mark_state_shown, mark_unknown, recently_unknown, touch_repo};
+use crate::repo::{
+    real_path, relative, repo_root_of, resolve, resolve_repo_answer, root_of_dir, RepoContext,
+};
+use crate::session_index::{
+    claim_state_attempt, mark_state_shown, mark_unknown, recently_unknown, touch_repo,
+};
 use crate::session_log::{stage_records, to_record, RawRecord, RecordKind};
 use crate::types::FileView;
 use serde_json::Value;
@@ -45,14 +49,23 @@ pub fn on_tool(a: &AgentAdapter, input: &Value) -> Option<String> {
         if let Some(error) = failed_error(a, input) {
             return on_failure(a, input, &error); // a command that failed with a specific error: fixes earlier sessions found (the event's one hub call)
         }
-        return if a.search(input).is_some() { on_search(a, input) } else { None }; // the agent's own search: index lines for the name
+        return if a.search(input).is_some() {
+            on_search(a, input)
+        } else {
+            None
+        }; // the agent's own search: index lines for the name
     }
     let cwd = a.cwd(input);
-    let session_id = Some(a.session_id(input)).filter(|s| !s.is_empty()).unwrap_or_else(|| NO_SESSION.to_string());
+    let session_id = Some(a.session_id(input))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| NO_SESSION.to_string());
     let now = chrono::Utc::now();
     let mut answers: HashMap<PathBuf, Option<RepoContext>> = HashMap::new(); // one hub question per repo per event
-    // first every path is journaled, then the hub is asked for context: a slow hint never costs a later file's edit
-    let recorded: Vec<Recorded> = touches.iter().filter_map(|t| record(t, &cwd, &session_id, now, &mut answers)).collect();
+                                                                             // first every path is journaled, then the hub is asked for context: a slow hint never costs a later file's edit
+    let recorded: Vec<Recorded> = touches
+        .iter()
+        .filter_map(|t| record(t, &cwd, &session_id, now, &mut answers))
+        .collect();
     if !a.tool_context() {
         return None; // no way to hand context to the model from here: the edit and the touch are all this event does
     }
@@ -63,9 +76,18 @@ pub fn on_tool(a: &AgentAdapter, input: &Value) -> Option<String> {
             break;
         }
         // the session folder's own repo had its block at session start; another repo's comes until one fetch succeeds
-        let due = root_of_dir(Path::new(&cwd)).as_deref() != Some(r.root.as_path()) && claim_state_attempt(&session_id, &r.ctx.root.to_string_lossy(), now);
-        let state = if due { first_touch_state(&r.ctx, &session_id) } else { None };
-        let hint = if r.journal.file_hinted.contains(&r.rel) { None } else { file_hint(&r.ctx, &session_id, &r.rel) };
+        let due = root_of_dir(Path::new(&cwd)).as_deref() != Some(r.root.as_path())
+            && claim_state_attempt(&session_id, &r.ctx.root.to_string_lossy(), now);
+        let state = if due {
+            first_touch_state(&r.ctx, &session_id)
+        } else {
+            None
+        };
+        let hint = if r.journal.file_hinted.contains(&r.rel) {
+            None
+        } else {
+            file_hint(&r.ctx, &session_id, &r.rel)
+        };
         parts.extend(state);
         parts.extend(hint);
     }
@@ -73,7 +95,13 @@ pub fn on_tool(a: &AgentAdapter, input: &Value) -> Option<String> {
 }
 
 /// Journals one touched path in the repo that holds it; None when no enrolled repo holds it.
-fn record(touched: &ToolTouch, cwd: &str, session_id: &str, now: chrono::DateTime<chrono::Utc>, answers: &mut HashMap<PathBuf, Option<RepoContext>>) -> Option<Recorded> {
+fn record(
+    touched: &ToolTouch,
+    cwd: &str,
+    session_id: &str,
+    now: chrono::DateTime<chrono::Utc>,
+    answers: &mut HashMap<PathBuf, Option<RepoContext>>,
+) -> Option<Recorded> {
     let real = real_path(&resolve(Path::new(cwd), Path::new(&touched.path)));
     let root = repo_root_of(&real)?;
     let root_text = root.to_string_lossy().into_owned();
@@ -102,12 +130,29 @@ fn record(touched: &ToolTouch, cwd: &str, session_id: &str, now: chrono::DateTim
         if edit && !j.edited.contains(&rel) {
             j.edited.push(rel.clone());
         }
-        let rec = if edit { to_record(RecordKind::Edit, RawRecord { file: Some(rel.clone()), line: touched.line, end_line: touched.end_line, ..Default::default() }) } else { None };
+        let rec = if edit {
+            to_record(
+                RecordKind::Edit,
+                RawRecord {
+                    file: Some(rel.clone()),
+                    line: touched.line,
+                    end_line: touched.end_line,
+                    ..Default::default()
+                },
+            )
+        } else {
+            None
+        };
         if let Some(rec) = rec {
             stage_records(j, vec![rec]); // the file and line range only, never what changed
         }
     })?;
-    Some(Recorded { ctx, root, rel, journal })
+    Some(Recorded {
+        ctx,
+        root,
+        rel,
+        journal,
+    })
 }
 
 /// The state block of a repo the session reaches for the first time from another folder.
@@ -118,26 +163,42 @@ fn first_touch_state(ctx: &RepoContext, session_id: &str) -> Option<String> {
 }
 
 fn file_hint(ctx: &RepoContext, session_id: &str, rel: &str) -> Option<String> {
-    let query = [("project", ctx.cfg.project.as_str()), ("repo", ctx.cfg.repo.as_str()), ("path", rel)];
+    let query = [
+        ("project", ctx.cfg.project.as_str()),
+        ("repo", ctx.cfg.repo.as_str()),
+        ("path", rel),
+    ];
     let hint_query = [("kind", "file"), query[0], query[1], query[2]];
     // the line is asked beside the file view, not after it: a hub that answers the view in time answers the line in time
     let (file, action) = std::thread::scope(|s| {
         let action = s.spawn(|| hub_get("/api/hint", &hint_query, ACTION_LINE_BUDGET_MS));
-        let file = hub_get("/api/file", &query, 2000).and_then(|v| serde_json::from_value::<FileView>(v).ok());
+        let file = hub_get("/api/file", &query, 2000)
+            .and_then(|v| serde_json::from_value::<FileView>(v).ok());
         (file, action.join().ok().flatten())
     });
     let key = format!("action:file:{rel}");
-    let mut line = action.as_ref().and_then(|a| a.get("line")).and_then(Value::as_str).filter(|l| !l.is_empty()).map(String::from);
+    let mut line = action
+        .as_ref()
+        .and_then(|a| a.get("line"))
+        .and_then(Value::as_str)
+        .filter(|l| !l.is_empty())
+        .map(String::from);
     if line.is_some() && load_journal(ctx, session_id).is_some_and(|j| j.injected.contains(&key)) {
         line = None; // once per session
     }
     if let (Some(l), Some(f)) = (&line, &file) {
-        if f.knowledge.iter().flatten().any(|k| l.contains(&k.line.title)) {
+        if f.knowledge
+            .iter()
+            .flatten()
+            .any(|k| l.contains(&k.line.title))
+        {
             line = None; // the file view already says it
         }
     }
     // the hint is for work notes and knowledge items; commits only fill the room they leave
-    let has_view = file.as_ref().is_some_and(|f| !f.notes.is_empty() || f.knowledge.as_ref().is_some_and(|k| !k.is_empty()));
+    let has_view = file.as_ref().is_some_and(|f| {
+        !f.notes.is_empty() || f.knowledge.as_ref().is_some_and(|k| !k.is_empty())
+    });
     if !has_view && line.is_none() {
         return None;
     }
@@ -151,7 +212,14 @@ fn file_hint(ctx: &RepoContext, session_id: &str, rel: &str) -> Option<String> {
     });
     let view = match file {
         Some(f) if has_view => f,
-        other => FileView { path: rel.to_string(), notes: vec![], knowledge: None, commits: vec![], features: other.map(|f| f.features).unwrap_or_default(), symbols: vec![] },
+        other => FileView {
+            path: rel.to_string(),
+            notes: vec![],
+            knowledge: None,
+            commits: vec![],
+            features: other.map(|f| f.features).unwrap_or_default(),
+            symbols: vec![],
+        },
     };
     Some(render_file_hint(ctx, &view, line.as_deref()))
 }

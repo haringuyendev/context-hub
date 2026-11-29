@@ -2,11 +2,11 @@
 //! runs the handler of that event beside the session log and the live-session note. A hook must never break the session: every failure
 //! ends in no output and exit 0. It starts no async runtime and opens no database.
 use crate::adapters::{adapter, CanonicalEvent};
+use crate::events::prompt::on_prompt;
 use crate::events::record::record_signals;
 use crate::events::sandbox::{on_post_tool, on_tool_pre};
 use crate::events::session_end::{on_session_end, run_session_end_job};
 use crate::events::session_start::{on_session_start, run_index_job};
-use crate::events::prompt::on_prompt;
 use crate::session_log::set_agent;
 use crate::session_track::track_session;
 use serde_json::Value;
@@ -36,13 +36,17 @@ pub fn silence_panics() {
 
 /// One event for agent: the text on stdout (the handler's, with a newline) and exit 0.
 pub fn run(agent: &str, stdin: &str) -> HookOutput {
-    HookOutput { stdout: out_of(agent, stdin).map(|o| o + "\n").unwrap_or_default(), exit: 0 }
+    HookOutput {
+        stdout: out_of(agent, stdin).map(|o| o + "\n").unwrap_or_default(),
+        exit: 0,
+    }
 }
 
 fn out_of(agent: &str, stdin: &str) -> Option<String> {
     let a = adapter(agent)?;
     set_agent(a.id);
-    let input: Value = serde_json::from_str(if stdin.trim().is_empty() { "{}" } else { stdin }).ok()?;
+    let input: Value =
+        serde_json::from_str(if stdin.trim().is_empty() { "{}" } else { stdin }).ok()?;
     let event = a.event_of(&input);
     // the session log is written beside the handler: commands and compactions are no event of their own, and a failure here costs nothing;
     // ...and so is the note of which session is live here, which hub_resume reads

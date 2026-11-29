@@ -17,7 +17,10 @@ pub struct Sourced {
 
 /// Remembers (when given) the size of `reply` before paging cut it; returns the pair.
 pub fn note_source(reply: Value, full_bytes: Option<usize>) -> Sourced {
-    Sourced { reply, source_bytes: full_bytes }
+    Sourced {
+        reply,
+        source_bytes: full_bytes,
+    }
 }
 
 /// The size a reply had before paging; None when the helpers did not page it.
@@ -27,17 +30,31 @@ pub fn source_bytes_of(reply: &Sourced) -> Option<usize> {
 
 /// `page_items` with the size credit of the page: the full size on the first page, 0 on later ones.
 pub fn page_items_sourced(items: &[Value], call: &Call, start: usize, cap: usize) -> Sourced {
-    let credit = if start == 0 { bytes_of(&Value::Array(items.to_vec())) } else { 0 };
+    let credit = if start == 0 {
+        bytes_of(&Value::Array(items.to_vec()))
+    } else {
+        0
+    };
     note_source(page_items(items, call, start, cap), Some(credit))
 }
 
 /// `page_object` with the size credit of the page: the full size on the first page, 0 on later ones.
-pub fn page_object_sourced(base: &Value, lists: &[(String, Vec<Value>)], call: &Call, start: usize, cap: usize) -> Sourced {
+pub fn page_object_sourced(
+    base: &Value,
+    lists: &[(String, Vec<Value>)],
+    call: &Call,
+    start: usize,
+    cap: usize,
+) -> Sourced {
     let mut full = base.as_object().cloned().unwrap_or_default();
     for (k, l) in lists {
         full.insert(k.clone(), Value::Array(l.clone()));
     }
-    let credit = if start == 0 { bytes_of(&Value::Object(full)) } else { 0 };
+    let credit = if start == 0 {
+        bytes_of(&Value::Object(full))
+    } else {
+        0
+    };
     note_source(page_object(base, lists, call, start, cap), Some(credit))
 }
 
@@ -53,7 +70,12 @@ pub struct UsageRecord<'a> {
 /// Records one call. Never fails the caller and never makes it wait: a failed write is dropped (measuring is best effort), and while a
 /// long write (an ingest) holds the writer the row waits and goes in when the writer is free.
 pub fn record_usage(store: &Store, u: &UsageRecord) {
-    let (user, session, tool, mode) = (u.user, u.session.map(String::from), u.tool.to_string(), u.mode.map(String::from));
+    let (user, session, tool, mode) = (
+        u.user,
+        u.session.map(String::from),
+        u.tool.to_string(),
+        u.mode.map(String::from),
+    );
     let (served, source) = (u.served, u.source);
     store.write_or_defer(move |c| {
         c.execute(

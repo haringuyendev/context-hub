@@ -7,7 +7,14 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const TITLES: [&str; 6] = ["Đang làm dở", "Đã xong", "Quyết định và lý do", "Đã thử rồi bỏ", "Chỗ cần biết", "Bước tiếp theo"];
+const TITLES: [&str; 6] = [
+    "Đang làm dở",
+    "Đã xong",
+    "Quyết định và lý do",
+    "Đã thử rồi bỏ",
+    "Chỗ cần biết",
+    "Bước tiếp theo",
+];
 
 fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
@@ -26,7 +33,12 @@ fn journal_of(h: &TestHub) -> Value {
 }
 
 fn outbox_files(h: &TestHub) -> Vec<String> {
-    std::fs::read_dir(h.workdir.join("outbox")).map(|d| d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
+    std::fs::read_dir(h.workdir.join("outbox"))
+        .map(|d| {
+            d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// `stop.ts` the way hooks.json runs it: no agent, the event JSON on stdin.
@@ -50,7 +62,19 @@ fn started_repo(h: &mut TestHub, session_id: &str) -> PathBuf {
 }
 
 fn note_text(over: &[(&str, &str)]) -> String {
-    TITLES.iter().map(|t| format!("## {t}\n{}\n", over.iter().find(|(k, _)| k == t).map(|(_, v)| *v).unwrap_or(""))).collect::<Vec<_>>().join("\n")
+    TITLES
+        .iter()
+        .map(|t| {
+            format!(
+                "## {t}\n{}\n",
+                over.iter()
+                    .find(|(k, _)| k == t)
+                    .map(|(_, v)| *v)
+                    .unwrap_or("")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn write_pending(h: &TestHub, text: &str, session_id: &str) {
@@ -64,7 +88,10 @@ fn notes(h: &TestHub) -> Vec<Value> {
 
 /// Automatic notes (no prose) are listed apart from the written ones.
 fn unwritten(h: &TestHub) -> Vec<Value> {
-    h.state()["unwritten"].as_array().cloned().unwrap_or_default()
+    h.state()["unwritten"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
 }
 
 fn wait_for(read: impl Fn() -> Vec<Value>) -> Vec<Value> {
@@ -101,7 +128,10 @@ fn edited_file_without_a_commit_asks_for_a_work_note_once() {
     let first = stop(&h, &root, false, "sess-a");
     let out: Value = serde_json::from_str(&first.stdout).unwrap();
     assert_eq!(out["decision"], "block");
-    assert!(out["reason"].as_str().unwrap().contains(&s(&pending_file(&h, "sess-a"))));
+    assert!(out["reason"]
+        .as_str()
+        .unwrap()
+        .contains(&s(&pending_file(&h, "sess-a"))));
 
     edit(&h, &root, "b.cs", "sess-a");
     let second = stop(&h, &root, false, "sess-a");
@@ -116,11 +146,15 @@ fn asks_again_after_30_minutes_of_new_work() {
     edit(&h, &root, "a.cs", "sess-a");
     stop(&h, &root, false, "sess-a");
     let mut j = journal_of(&h);
-    j["last_note_at"] = json!((chrono::Utc::now() - chrono::Duration::minutes(31)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+    j["last_note_at"] = json!((chrono::Utc::now() - chrono::Duration::minutes(31))
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
     std::fs::write(journal_file(&h), j.to_string()).unwrap();
     edit(&h, &root, "b.cs", "sess-a");
     let run = stop(&h, &root, false, "sess-a");
-    assert_eq!(serde_json::from_str::<Value>(&run.stdout).unwrap()["decision"], "block");
+    assert_eq!(
+        serde_json::from_str::<Value>(&run.stdout).unwrap()["decision"],
+        "block"
+    );
 }
 
 #[test]
@@ -129,7 +163,14 @@ fn pending_note_file_is_submitted_with_mechanical_refs() {
     let root = started_repo(&mut h, "sess-a");
     edit(&h, &root, "a.cs", "sess-a");
     edit(&h, &root, "src/b.cs", "sess-a");
-    write_pending(&h, &note_text(&[("Đang làm dở", "Viết xong phần đọc"), ("Bước tiếp theo", "Nối với API")]), "sess-a");
+    write_pending(
+        &h,
+        &note_text(&[
+            ("Đang làm dở", "Viết xong phần đọc"),
+            ("Bước tiếp theo", "Nối với API"),
+        ]),
+        "sess-a",
+    );
     let run = stop(&h, &root, true, "sess-a");
     assert_eq!(run.code, 0);
     assert_eq!(run.stdout, "");
@@ -148,7 +189,11 @@ fn pending_note_file_is_submitted_with_mechanical_refs() {
 fn work_note_and_ba_note_due_together_give_one_block() {
     let mut h = TestHub::new();
     let root = h.make_repo(Some(common::ORIGIN));
-    std::fs::write(root.join("ctxhub.json"), json!({"project": "medviet", "repo": "his"}).to_string()).unwrap();
+    std::fs::write(
+        root.join("ctxhub.json"),
+        json!({"project": "medviet", "repo": "his"}).to_string(),
+    )
+    .unwrap();
     common::git(&root, &["add", "ctxhub.json"]);
     common::git(&root, &["commit", "-q", "-m", "config"]);
     h.run_hook(&session_start(&root, "sess-a", "startup"));
@@ -159,7 +204,10 @@ fn work_note_and_ba_note_due_together_give_one_block() {
     assert_eq!(lines.len(), 1);
     let out: Value = serde_json::from_str(lines[0]).unwrap();
     assert_eq!(out["decision"], "block");
-    assert!(out["reason"].as_str().unwrap().contains(&s(&pending_file(&h, "sess-a"))));
+    assert!(out["reason"]
+        .as_str()
+        .unwrap()
+        .contains(&s(&pending_file(&h, "sess-a"))));
     assert!(out["reason"].as_str().unwrap().contains("session-note"));
 }
 
@@ -169,7 +217,11 @@ fn redacts_before_the_outbox() {
     let root = started_repo(&mut h, "sess-a");
     edit(&h, &root, "a.cs", "sess-a");
     h.write_config("http://localhost:1", true); // hub down
-    write_pending(&h, &note_text(&[("Chỗ cần biết", "Chuỗi kết nối\nPassword=Abc12345;\nhết")]), "sess-a");
+    write_pending(
+        &h,
+        &note_text(&[("Chỗ cần biết", "Chuỗi kết nối\nPassword=Abc12345;\nhết")]),
+        "sess-a",
+    );
     stop(&h, &root, true, "sess-a");
     let files = outbox_files(&h);
     assert_eq!(files.len(), 1);
@@ -184,7 +236,15 @@ fn note_over_2000_characters_is_cut_at_a_section_boundary_before_sending_never_r
     let mut h = TestHub::new();
     let root = started_repo(&mut h, "sess-a");
     edit(&h, &root, "a.cs", "sess-a");
-    write_pending(&h, &note_text(&[("Đang làm dở", &"a".repeat(1500)), ("Đã xong", &"b".repeat(600)), ("Bước tiếp theo", "c")]), "sess-a");
+    write_pending(
+        &h,
+        &note_text(&[
+            ("Đang làm dở", &"a".repeat(1500)),
+            ("Đã xong", &"b".repeat(600)),
+            ("Bước tiếp theo", "c"),
+        ]),
+        "sess-a",
+    );
     stop(&h, &root, true, "sess-a");
     let mut all = notes(&h);
     assert_eq!(all.len(), 1);
@@ -192,13 +252,19 @@ fn note_over_2000_characters_is_cut_at_a_section_boundary_before_sending_never_r
     assert_eq!(all[0]["sections"]["done"], "");
     assert_eq!(all[0]["sections"]["next"], "");
 
-    write_pending(&h, &note_text(&[("Đang làm dở", &"d".repeat(2500))]), "sess-b");
+    write_pending(
+        &h,
+        &note_text(&[("Đang làm dở", &"d".repeat(2500))]),
+        "sess-b",
+    );
     h.run_hook(&session_start(&root, "sess-b", "startup"));
     edit(&h, &root, "b.cs", "sess-b");
     stop(&h, &root, true, "sess-b");
     all = notes(&h);
     assert_eq!(all.len(), 2);
-    assert!(all.iter().any(|n| n["sections"]["doing"] == "d".repeat(2000)));
+    assert!(all
+        .iter()
+        .any(|n| n["sections"]["doing"] == "d".repeat(2000)));
 }
 
 #[test]
@@ -207,16 +273,29 @@ fn note_written_without_a_prior_ask_goes_to_the_path_from_the_session_start_bloc
     let root = h.make_repo(Some(common::ORIGIN));
     let start = h.run_hook(&session_start(&root, "sess-a", "startup"));
     let context = common::context_of(&start.stdout).unwrap();
-    let path = regex::Regex::new(r"(\S+/notes/sess-a\.md)").unwrap().captures(&context).map(|c| c[1].to_string());
-    assert_eq!(path.as_deref(), Some(s(&pending_file(&h, "sess-a")).as_str()));
+    let path = regex::Regex::new(r"(\S+/notes/sess-a\.md)")
+        .unwrap()
+        .captures(&context)
+        .map(|c| c[1].to_string());
+    assert_eq!(
+        path.as_deref(),
+        Some(s(&pending_file(&h, "sess-a")).as_str())
+    );
     edit(&h, &root, "a.cs", "sess-a");
     std::fs::create_dir_all(h.workdir.join("notes")).unwrap();
-    std::fs::write(path.unwrap(), note_text(&[("Đã xong", "viết ngay theo yêu cầu người dùng")])).unwrap();
+    std::fs::write(
+        path.unwrap(),
+        note_text(&[("Đã xong", "viết ngay theo yêu cầu người dùng")]),
+    )
+    .unwrap();
     assert_eq!(stop(&h, &root, true, "sess-a").stdout, "");
     let all = notes(&h);
     assert_eq!(all.len(), 1);
     assert_eq!(all[0]["auto"], false);
-    assert_eq!(all[0]["sections"]["done"], "viết ngay theo yêu cầu người dùng");
+    assert_eq!(
+        all[0]["sections"]["done"],
+        "viết ngay theo yêu cầu người dùng"
+    );
 }
 
 #[test]
@@ -252,7 +331,11 @@ fn journal_written_before_the_note_fields_existed_still_works() {
     j.as_object_mut().unwrap().remove("noted_files");
     j.as_object_mut().unwrap().remove("last_note_at");
     std::fs::write(journal_file(&h), j.to_string()).unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&stop(&h, &root, false, "sess-a").stdout).unwrap()["decision"], "block");
+    assert_eq!(
+        serde_json::from_str::<Value>(&stop(&h, &root, false, "sess-a").stdout).unwrap()
+            ["decision"],
+        "block"
+    );
 }
 
 // ---- session end ----

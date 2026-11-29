@@ -20,7 +20,12 @@ pub struct EnvGuard {
 impl EnvGuard {
     pub fn new(cfg: &Path, home: &Path) -> EnvGuard {
         let lock = ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let keys = ["CTXHUB_CONFIG_DIR", "HOME", "CTXHUB_TOKEN", "CTXHUB_SANDBOX"];
+        let keys = [
+            "CTXHUB_CONFIG_DIR",
+            "HOME",
+            "CTXHUB_TOKEN",
+            "CTXHUB_SANDBOX",
+        ];
         let saved = keys.iter().map(|k| (*k, std::env::var_os(k))).collect();
         std::env::set_var("CTXHUB_CONFIG_DIR", cfg);
         std::env::set_var("HOME", home);
@@ -57,7 +62,10 @@ pub struct Response {
 }
 
 pub fn json_response(v: &Value) -> Response {
-    Response { content_type: "application/json", body: v.to_string() }
+    Response {
+        content_type: "application/json",
+        body: v.to_string(),
+    }
 }
 
 /// A server whose handler returns None to leave the request hanging. Stops (and closes the port) on drop.
@@ -67,7 +75,9 @@ pub struct FakeHttp {
 }
 
 impl FakeHttp {
-    pub fn start(handler: impl Fn(Request) -> Option<Response> + Send + Sync + 'static) -> FakeHttp {
+    pub fn start(
+        handler: impl Fn(Request) -> Option<Response> + Send + Sync + 'static,
+    ) -> FakeHttp {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let stop = Arc::new(AtomicBool::new(false));
@@ -110,7 +120,11 @@ impl FakeHttp {
                             Ok(n) => body.extend_from_slice(&chunk[..n]),
                         }
                     }
-                    let req = Request { path, auth, body: String::from_utf8_lossy(&body).into_owned() };
+                    let req = Request {
+                        path,
+                        auth,
+                        body: String::from_utf8_lossy(&body).into_owned(),
+                    };
                     match handler(req) {
                         Some(r) => {
                             let _ = write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}", r.content_type, r.body.len(), r.body);

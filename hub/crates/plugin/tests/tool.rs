@@ -12,7 +12,9 @@ fn s(p: &Path) -> String {
 }
 
 fn journal_file(h: &TestHub, session_id: &str) -> std::path::PathBuf {
-    h.workdir.join("sessions").join(format!("{session_id}.json"))
+    h.workdir
+        .join("sessions")
+        .join(format!("{session_id}.json"))
 }
 
 fn journal_of(h: &TestHub) -> Value {
@@ -44,7 +46,10 @@ fn first_read_of_a_noted_file_injects_the_hint_once() {
     let text = context_of(&first.stdout).unwrap();
     assert!(text.contains("Quyết định và lý do"), "{text}");
     assert!(text.contains("source:"), "{text}");
-    assert_eq!(h.run_hook(&t(&root, "Read", &s(&root.join("a.cs")))).stdout, "");
+    assert_eq!(
+        h.run_hook(&t(&root, "Read", &s(&root.join("a.cs")))).stdout,
+        ""
+    );
     assert_eq!(journal_of(&h)["file_hinted"], json!(["a.cs"]));
 }
 
@@ -75,10 +80,22 @@ fn an_indexed_committed_file_with_no_work_note_prints_nothing() {
     let mut h = TestHub::new();
     let root = h.make_repo(Some(common::ORIGIN));
     // the TS test builds the index and posts it; here the real indexer builds and submits it (ctxhub.json names the repo, left untracked)
-    std::fs::write(root.join("ctxhub.json"), json!({"project": "medviet", "repo": "his"}).to_string()).unwrap();
+    std::fs::write(
+        root.join("ctxhub.json"),
+        json!({"project": "medviet", "repo": "his"}).to_string(),
+    )
+    .unwrap();
     let work = h.tmp();
     let (repo, cfg, work) = (s(&root), s(&h.config_dir), s(&work));
-    let sub = common::run_ctxhub(&["index", "submit", "--repo", &repo], "", &[("CTXHUB_CONFIG_DIR", &cfg), ("CTXHUB_WORKDIR", &work), ("HOME", &work)]);
+    let sub = common::run_ctxhub(
+        &["index", "submit", "--repo", &repo],
+        "",
+        &[
+            ("CTXHUB_CONFIG_DIR", &cfg),
+            ("CTXHUB_WORKDIR", &work),
+            ("HOME", &work),
+        ],
+    );
     assert_eq!(sub.code, 0, "{} {}", sub.stdout, sub.stderr);
     let file = h.call_get("/api/file?project=medviet&repo=his&path=a.txt");
     assert!(!file["commits"].as_array().unwrap().is_empty(), "{file}"); // the hub knows the file through its commits only
@@ -103,7 +120,11 @@ fn file_outside_the_repo_prints_nothing() {
 fn path_under_the_workdir_is_not_journaled() {
     let mut h = TestHub::new();
     let root = h.make_repo(Some(common::ORIGIN));
-    h.run_hook(&t(&root, "Edit", &s(&h.workdir.join("sessions").join("x.json"))));
+    h.run_hook(&t(
+        &root,
+        "Edit",
+        &s(&h.workdir.join("sessions").join("x.json")),
+    ));
     h.run_hook(&t(&root, "Edit", &s(&root.join("real.cs"))));
     assert_eq!(journal_of(&h)["edited"], json!(["real.cs"]));
 }
@@ -144,8 +165,18 @@ fn a_symlinked_repo_path_and_a_name_with_spaces_and_accents_map_to_the_real_path
     std::fs::write(root.join("thư mục").join("tệp 1.cs"), "x").unwrap();
     let link = h.tmp().join("repo-link");
     std::os::unix::fs::symlink(&root, &link).unwrap();
-    let run = h.run_hook(&t(&root, "Edit", &s(&link.join("thư mục").join("tệp 1.cs"))));
-    assert!(context_of(&run.stdout).unwrap().contains("Quyết định và lý do"), "{}", run.stdout);
+    let run = h.run_hook(&t(
+        &root,
+        "Edit",
+        &s(&link.join("thư mục").join("tệp 1.cs")),
+    ));
+    assert!(
+        context_of(&run.stdout)
+            .unwrap()
+            .contains("Quyết định và lý do"),
+        "{}",
+        run.stdout
+    );
     assert_eq!(journal_of(&h)["edited"], json!(["thư mục/tệp 1.cs"]));
 }
 
@@ -195,14 +226,28 @@ fn an_edit_that_finishes_while_a_slow_read_waits_on_the_hub_is_not_lost() {
             }
         }
         let url = format!("{real}{path}");
-        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .into();
         let res = if method == "POST" {
-            agent.post(&url).header("authorization", format!("Bearer {token}")).header("content-type", "application/json").send(body.as_bytes().to_vec())
+            agent
+                .post(&url)
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .send(body.as_bytes().to_vec())
         } else {
-            agent.get(&url).header("authorization", format!("Bearer {token}")).call()
+            agent
+                .get(&url)
+                .header("authorization", format!("Bearer {token}"))
+                .call()
         };
         match res {
-            Ok(mut r) => (r.status().as_u16(), r.body_mut().read_to_string().unwrap_or_default(), Duration::ZERO),
+            Ok(mut r) => (
+                r.status().as_u16(),
+                r.body_mut().read_to_string().unwrap_or_default(),
+                Duration::ZERO,
+            ),
             Err(_) => (502, "{}".into(), Duration::ZERO),
         }
     });
@@ -225,7 +270,12 @@ fn an_edit_that_finishes_while_a_slow_read_waits_on_the_hub_is_not_lost() {
         }
         reader.join().unwrap()
     });
-    assert!(context_of(&read.stdout).is_some(), "{} {}", read.stdout, read.stderr);
+    assert!(
+        context_of(&read.stdout).is_some(),
+        "{} {}",
+        read.stdout,
+        read.stderr
+    );
     let journal = journal_of(&h);
     assert_eq!(journal["edited"], json!(["y.cs"]));
     assert_eq!(journal["file_hinted"], json!(["a.cs"]));
@@ -236,5 +286,8 @@ fn a_tool_with_no_path_or_a_tool_the_agent_does_not_know_prints_nothing() {
     let mut h = TestHub::new();
     let root = h.make_repo(Some(common::ORIGIN));
     assert_eq!(h.run_hook(&json!({"session_id": "sess-a", "cwd": s(&root), "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {}})).stdout, "");
-    assert_eq!(h.run_hook(&t(&root, "Bash", &s(&root.join("a.cs")))).stdout, "");
+    assert_eq!(
+        h.run_hook(&t(&root, "Bash", &s(&root.join("a.cs")))).stdout,
+        ""
+    );
 }

@@ -60,7 +60,12 @@ impl G {
                 *merged.entry((a.min(b), a.max(b))).or_default() += w;
             }
         }
-        let mut g = G { adj: vec![Vec::new(); n], loops: vec![0.0; n], degree: vec![0.0; n], two_m: 0.0 };
+        let mut g = G {
+            adj: vec![Vec::new(); n],
+            loops: vec![0.0; n],
+            degree: vec![0.0; n],
+            two_m: 0.0,
+        };
         for ((a, b), w) in merged {
             if a == b {
                 g.loops[a] += w;
@@ -88,7 +93,10 @@ struct Scratch {
 
 impl Scratch {
     fn new(n: usize) -> Scratch {
-        Scratch { weight: vec![0.0; n], touched: Vec::new() }
+        Scratch {
+            weight: vec![0.0; n],
+            touched: Vec::new(),
+        }
     }
     fn fill(&mut self, g: &G, v: usize, comm: &[usize]) {
         for &c in &self.touched {
@@ -155,7 +163,15 @@ fn refine(g: &G, comm: &[usize], rng: &mut Rng) -> Vec<usize> {
         comm_tot[comm[v]] += g.degree[v];
     }
     // Weight between a refined part and the rest of its community.
-    let mut ext: Vec<f64> = (0..n).map(|v| g.adj[v].iter().filter(|&&(u, _)| comm[u] == comm[v]).map(|&(_, w)| w).sum()).collect();
+    let mut ext: Vec<f64> = (0..n)
+        .map(|v| {
+            g.adj[v]
+                .iter()
+                .filter(|&&(u, _)| comm[u] == comm[v])
+                .map(|&(_, w)| w)
+                .sum()
+        })
+        .collect();
     let mut order: Vec<usize> = (0..n).collect();
     rng.shuffle(&mut order);
     let mut s = Scratch::new(n);
@@ -179,7 +195,10 @@ fn refine(g: &G, comm: &[usize], rng: &mut Rng) -> Vec<usize> {
             }
         }
         let top = options.iter().map(|o| o.1).fold(f64::MIN, f64::max);
-        let weights: Vec<f64> = options.iter().map(|o| ((o.1 - top) / THETA).exp()).collect();
+        let weights: Vec<f64> = options
+            .iter()
+            .map(|o| ((o.1 - top) / THETA).exp())
+            .collect();
         let mut pick = rng.unit() * weights.iter().sum::<f64>();
         let mut chosen = options.len() - 1;
         for (i, w) in weights.iter().enumerate() {
@@ -206,7 +225,13 @@ fn refine(g: &G, comm: &[usize], rng: &mut Rng) -> Vec<usize> {
 /// Ids in order of first appearance; returns the new ids and how many there are.
 fn renumber(v: &[usize]) -> (Vec<usize>, usize) {
     let mut seen: HashMap<usize, usize> = HashMap::new();
-    let out = v.iter().map(|&c| { let next = seen.len(); *seen.entry(c).or_insert(next) }).collect();
+    let out = v
+        .iter()
+        .map(|&c| {
+            let next = seen.len();
+            *seen.entry(c).or_insert(next)
+        })
+        .collect();
     (out, seen.len())
 }
 
@@ -214,7 +239,13 @@ fn renumber(v: &[usize]) -> (Vec<usize>, usize) {
 /// Edges are (a, b, weight); parallel edges add up, self loops are allowed. The same graph and seed give the same result.
 pub fn leiden(nodes: usize, edges: &[(u32, u32, f32)], seed: u64) -> Vec<u32> {
     let mut rng = Rng(seed);
-    let mut g = G::new(nodes, edges.iter().filter(|e| (e.0 as usize) < nodes && (e.1 as usize) < nodes).map(|&(a, b, w)| (a as usize, b as usize, f64::from(w))));
+    let mut g = G::new(
+        nodes,
+        edges
+            .iter()
+            .filter(|e| (e.0 as usize) < nodes && (e.1 as usize) < nodes)
+            .map(|&(a, b, w)| (a as usize, b as usize, f64::from(w))),
+    );
     if g.two_m == 0.0 {
         return (0..nodes as u32).collect();
     }
@@ -282,7 +313,11 @@ pub(crate) fn recompute_in(c: &Connection, rsk: &str) -> Result<usize> {
             nodes.push((row.get(0)?, row.get(1)?));
         }
     }
-    let index: HashMap<i64, u32> = nodes.iter().enumerate().map(|(i, n)| (n.0, i as u32)).collect();
+    let index: HashMap<i64, u32> = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.0, i as u32))
+        .collect();
     let mut edges: Vec<(u32, u32, f32)> = Vec::new();
     {
         let mut q = c.prepare("SELECT e.src, e.dst FROM edge e JOIN node a ON a.id = e.src WHERE a.rsk = ?1 ORDER BY e.src, e.dst, e.kind")?;
@@ -307,10 +342,18 @@ pub(crate) fn recompute_in(c: &Connection, rsk: &str) -> Result<usize> {
     }
     let mut stored = 0;
     let mut keys: Vec<String> = Vec::new();
-    for (number, mut list) in members.into_values().filter(|m| m.len() >= MIN_SIZE).enumerate() {
+    for (number, mut list) in members
+        .into_values()
+        .filter(|m| m.len() >= MIN_SIZE)
+        .enumerate()
+    {
         // Most connected first; ties by position, which is the (kind, key) order.
         list.sort_by_key(|&i| (std::cmp::Reverse(degree[i]), i));
-        let top: Vec<&str> = list.iter().take(TOP_NODES).map(|&i| nodes[i].1.as_str()).collect();
+        let top: Vec<&str> = list
+            .iter()
+            .take(TOP_NODES)
+            .map(|&i| nodes[i].1.as_str())
+            .collect();
         let ids: Vec<i64> = list.iter().map(|&i| nodes[i].0).collect();
         let attrs = json!({ "members": ids, "top_nodes": top });
         // Upserted by number so a graph that did not change keeps its row ids. Community nodes have no edges and no FTS rows.
@@ -324,7 +367,9 @@ pub(crate) fn recompute_in(c: &Connection, rsk: &str) -> Result<usize> {
     }
     let mut stale = c.prepare("SELECT id, key FROM node WHERE rsk = ?1 AND kind = ?2")?;
     let stale: Vec<i64> = stale
-        .query_map(params![rsk, KIND], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+        .query_map(params![rsk, KIND], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?
         .filter_map(|r| r.ok().filter(|(_, k)| !keys.contains(k)).map(|(id, _)| id))
         .collect();
     for id in stale {

@@ -16,8 +16,17 @@ struct FakeReingest {
 }
 
 impl Reingest for FakeReingest {
-    fn reingest(&self, _store: &Store, submission_id: i64, payload: &Path, skip_discovery: bool) -> Result<()> {
-        self.calls.lock().unwrap().push((submission_id, payload.to_path_buf(), skip_discovery));
+    fn reingest(
+        &self,
+        _store: &Store,
+        submission_id: i64,
+        payload: &Path,
+        skip_discovery: bool,
+    ) -> Result<()> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((submission_id, payload.to_path_buf(), skip_discovery));
         Ok(())
     }
 }
@@ -27,7 +36,11 @@ fn bun_hub() -> (tempfile::TempDir, Connection) {
     let dir = tempfile::tempdir().unwrap();
     let c = Connection::open(dir.path().join("hub.sqlite")).unwrap();
     c.execute_batch(BUN_SCHEMA).unwrap();
-    c.execute("INSERT INTO projects(id, slug, name, default_branch) VALUES (1, 'his', 'HIS', 'main')", []).unwrap();
+    c.execute(
+        "INSERT INTO projects(id, slug, name, default_branch) VALUES (1, 'his', 'HIS', 'main')",
+        [],
+    )
+    .unwrap();
     (dir, c)
 }
 
@@ -44,15 +57,25 @@ fn count(c: &Connection, sql: &str) -> i64 {
 }
 
 fn table_exists(c: &Connection, name: &str) -> bool {
-    count(c, &format!("SELECT count(*) FROM sqlite_master WHERE name = '{name}'")) == 1
+    count(
+        c,
+        &format!("SELECT count(*) FROM sqlite_master WHERE name = '{name}'"),
+    ) == 1
 }
 
 /// Every row of a table as text, ordered by the first column.
 fn dump(c: &Connection, table: &str) -> Vec<String> {
-    let mut q = c.prepare(&format!("SELECT * FROM {table} ORDER BY 1, 2")).unwrap();
+    let mut q = c
+        .prepare(&format!("SELECT * FROM {table} ORDER BY 1, 2"))
+        .unwrap();
     let n = q.column_count();
     let rows = q
-        .query_map([], |r| Ok((0..n).map(|i| format!("{:?}", r.get::<_, Value>(i).unwrap())).collect::<Vec<_>>().join("|")))
+        .query_map([], |r| {
+            Ok((0..n)
+                .map(|i| format!("{:?}", r.get::<_, Value>(i).unwrap()))
+                .collect::<Vec<_>>()
+                .join("|"))
+        })
         .unwrap();
     rows.map(|r| r.unwrap()).collect()
 }
@@ -68,7 +91,16 @@ fn refuses_while_bun_server_holds_db() {
     holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
     let err = migrate_from_bun(dir.path(), &FakeReingest::default()).unwrap_err();
     assert!(err.to_string().contains("dừng server"), "{err}");
-    let backups = std::fs::read_dir(dir.path()).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("backup-")).count();
+    let backups = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("backup-")
+        })
+        .count();
     assert_eq!(backups, 0, "nothing is written when the hub is in use");
 }
 
@@ -76,18 +108,34 @@ fn refuses_while_bun_server_holds_db() {
 fn backs_up_before_changing() {
     let (dir, c) = bun_hub();
     add_submission(&c, 1, "code-index", "api", Some("submissions/1"));
-    c.execute("INSERT INTO features(repo_state_key, code) VALUES ('1|api|main', 'F1')", []).unwrap();
+    c.execute(
+        "INSERT INTO features(repo_state_key, code) VALUES ('1|api|main', 'F1')",
+        [],
+    )
+    .unwrap();
     // VACUUM INTO is what the backup uses and is deterministic, so a copy made now must match the backup byte for byte.
     let reference = dir.path().join("reference.sqlite");
-    c.execute("VACUUM INTO ?1", [reference.to_string_lossy().as_ref()]).unwrap();
+    c.execute("VACUUM INTO ?1", [reference.to_string_lossy().as_ref()])
+        .unwrap();
     drop(c);
 
     let report = migrate_from_bun(dir.path(), &FakeReingest::default()).unwrap();
-    assert!(report.backup.file_name().unwrap().to_string_lossy().starts_with("backup-"));
+    assert!(report
+        .backup
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("backup-"));
     assert_eq!(report.backup.parent().unwrap(), dir.path());
     let saved = std::fs::read(report.backup.join("hub.sqlite")).unwrap();
     assert_eq!(saved, std::fs::read(&reference).unwrap());
-    assert_eq!(count(&Connection::open(report.backup.join("hub.sqlite")).unwrap(), "SELECT count(*) FROM features"), 1);
+    assert_eq!(
+        count(
+            &Connection::open(report.backup.join("hub.sqlite")).unwrap(),
+            "SELECT count(*) FROM features"
+        ),
+        1
+    );
 }
 
 #[test]
@@ -109,7 +157,15 @@ fn keeps_user_tables() {
            (1, 1, 1, 'prompt', 'p', 'xin chao', 't0', 't0'), (2, 1, 2, 'note', 'n', NULL, 't1', 't1');",
     )
     .unwrap();
-    let tables = ["users", "projects", "knowledge", "work_notes", "session", "session_record", "submissions"];
+    let tables = [
+        "users",
+        "projects",
+        "knowledge",
+        "work_notes",
+        "session",
+        "session_record",
+        "submissions",
+    ];
     let before: Vec<Vec<String>> = tables.iter().map(|t| dump(&c, t)).collect();
     drop(c);
 
@@ -122,8 +178,21 @@ fn keeps_user_tables() {
     assert_eq!(count(&c, "SELECT count(*) FROM users"), 2);
     assert_eq!(count(&c, "SELECT count(*) FROM knowledge"), 3);
     assert_eq!(count(&c, "PRAGMA user_version"), 2);
-    for t in ["users", "projects", "submissions", "knowledge", "work_notes", "session", "session_record", "candidate"] {
-        assert!(report.kept_tables.contains(&t.to_string()), "{t} in {:?}", report.kept_tables);
+    for t in [
+        "users",
+        "projects",
+        "submissions",
+        "knowledge",
+        "work_notes",
+        "session",
+        "session_record",
+        "candidate",
+    ] {
+        assert!(
+            report.kept_tables.contains(&t.to_string()),
+            "{t} in {:?}",
+            report.kept_tables
+        );
     }
 }
 
@@ -132,7 +201,22 @@ fn drops_derived_tables() {
     let (dir, _c) = bun_hub();
     migrate_from_bun(dir.path(), &FakeReingest::default()).unwrap();
     let c = reopen(dir.path());
-    for t in ["features", "endpoints", "symbols", "commits", "files", "chunks", "chunks_fts", "feature_search", "g_file", "g_edge", "g_symbol_fts", "fs_meta", "fs_node", "fs_node_trigram"] {
+    for t in [
+        "features",
+        "endpoints",
+        "symbols",
+        "commits",
+        "files",
+        "chunks",
+        "chunks_fts",
+        "feature_search",
+        "g_file",
+        "g_edge",
+        "g_symbol_fts",
+        "fs_meta",
+        "fs_node",
+        "fs_node_trigram",
+    ] {
         assert!(!table_exists(&c, t), "{t} should be gone");
     }
     for t in ["node", "edge", "community", "chunk", "node_fts"] {
@@ -166,7 +250,10 @@ fn converts_fs_rows_directly() {
     let report = migrate_from_bun(dir.path(), &fake).unwrap();
 
     assert_eq!(report.discovery_nodes, 5);
-    assert!(fake.calls.lock().unwrap().is_empty(), "discovery rows are not re-ingested");
+    assert!(
+        fake.calls.lock().unwrap().is_empty(),
+        "discovery rows are not re-ingested"
+    );
     let c = reopen(dir.path());
     assert_eq!(count(&c, "SELECT count(*) FROM node"), 5);
     assert_eq!(count(&c, "SELECT count(*) FROM edge"), 4);
@@ -174,15 +261,32 @@ fn converts_fs_rows_directly() {
     assert_eq!(count(&c, "SELECT count(*) FROM node_fts"), 5);
     assert_eq!(count(&c, "SELECT count(*) FROM node_trigram"), 5);
     // label kept as name, community kept as the id of the community row with the same label
-    let (name, file, line, rsk): (String, String, i64, String) =
-        c.query_row("SELECT name, file, line, rsk FROM node WHERE key = 'discovery:n4'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
-    assert_eq!((name.as_str(), file.as_str(), line, rsk.as_str()), ("LoginController", "src/Login.cs", 5, "1|api|main"));
+    let (name, file, line, rsk): (String, String, i64, String) = c
+        .query_row(
+            "SELECT name, file, line, rsk FROM node WHERE key = 'discovery:n4'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (name.as_str(), file.as_str(), line, rsk.as_str()),
+        ("LoginController", "src/Login.cs", 5, "1|api|main")
+    );
     let label: String = c
         .query_row("SELECT c.label FROM node n JOIN community c ON c.id = json_extract(n.attrs, '$.community') WHERE n.key = 'discovery:n4'", [], |r| r.get(0))
         .unwrap();
     assert_eq!(label, "Auth");
-    assert_eq!(count(&c, "SELECT size FROM community WHERE label = 'Billing'"), 3);
-    assert_eq!(count(&c, "SELECT count(*) FROM node WHERE key NOT LIKE 'discovery:%'"), 0);
+    assert_eq!(
+        count(&c, "SELECT size FROM community WHERE label = 'Billing'"),
+        3
+    );
+    assert_eq!(
+        count(
+            &c,
+            "SELECT count(*) FROM node WHERE key NOT LIKE 'discovery:%'"
+        ),
+        0
+    );
     assert_eq!(ctxhub_store::migrate::DISCOVERY_KEY_PREFIX, "discovery:");
     let (cohesion, top): (f64, String) = c
         .query_row(
@@ -196,7 +300,13 @@ fn converts_fs_rows_directly() {
         .query_row("SELECT a.name || '>' || b.name FROM edge e JOIN node a ON a.id = e.src JOIN node b ON b.id = e.dst WHERE e.kind = 'calls' AND e.weight = 0.5", [], |r| r.get(0))
         .unwrap();
     assert_eq!(calls, "PayInvoice>Receipt");
-    assert_eq!(count(&c, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'invoice'"), 2);
+    assert_eq!(
+        count(
+            &c,
+            "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'invoice'"
+        ),
+        2
+    );
 }
 
 #[test]
@@ -233,7 +343,12 @@ fn keeps_knowledge_and_note_chunks() {
     let c = reopen(dir.path());
     let mut q = c.prepare("SELECT rsk, file, heading, text, features, line, origin, submission_id FROM chunk ORDER BY id").unwrap();
     let rows: Vec<String> = q
-        .query_map([], |r| Ok((0..8).map(|i| format!("{:?}", r.get::<_, Value>(i).unwrap())).collect::<Vec<_>>().join("|")))
+        .query_map([], |r| {
+            Ok((0..8)
+                .map(|i| format!("{:?}", r.get::<_, Value>(i).unwrap()))
+                .collect::<Vec<_>>()
+                .join("|"))
+        })
         .unwrap()
         .map(|r| r.unwrap())
         .collect();
@@ -247,11 +362,32 @@ fn keeps_knowledge_and_note_chunks() {
         ]
     );
     // every migrated chunk keeps the submission that brought it
-    assert_eq!(count(&c, "SELECT count(*) FROM chunk WHERE submission_id IS NULL"), 0);
-    assert_eq!(count(&c, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'sql'"), 1);
-    assert_eq!(count(&c, "SELECT count(*) FROM chunk c JOIN chunk_fts f ON f.rowid = c.id"), 3);
+    assert_eq!(
+        count(&c, "SELECT count(*) FROM chunk WHERE submission_id IS NULL"),
+        0
+    );
+    assert_eq!(
+        count(
+            &c,
+            "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'sql'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &c,
+            "SELECT count(*) FROM chunk c JOIN chunk_fts f ON f.rowid = c.id"
+        ),
+        3
+    );
     // no item has two chunks, and the gap query of the write path finds nothing to add
-    assert_eq!(count(&c, "SELECT count(*) FROM chunk WHERE origin = 'knowledge' AND file = 'k1'"), 1);
+    assert_eq!(
+        count(
+            &c,
+            "SELECT count(*) FROM chunk WHERE origin = 'knowledge' AND file = 'k1'"
+        ),
+        1
+    );
 }
 
 #[test]
@@ -286,27 +422,75 @@ fn migrated_note_knowledge_and_document_are_found_opened_and_survive_deleting_th
 
     let found = |query: &str, kind: SearchKind| -> Vec<ctxhub_store::queries::search::SearchHit> {
         store
-            .read(|c| match search(c, query, &SearchOptions { project: Some("his"), kinds: vec![kind], limit: None, branch: None })? {
-                Answer::Found(hits) => Ok(hits),
-                _ => Ok(Vec::new()),
+            .read(|c| {
+                match search(
+                    c,
+                    query,
+                    &SearchOptions {
+                        project: Some("his"),
+                        kinds: vec![kind],
+                        limit: None,
+                        branch: None,
+                    },
+                )? {
+                    Answer::Found(hits) => Ok(hits),
+                    _ => Ok(Vec::new()),
+                }
             })
             .unwrap()
     };
     let check = |when: &str| {
-        for (query, kind) in [("do dang", SearchKind::Note), ("SQL Server", SearchKind::Knowledge), ("chuyen khoan", SearchKind::Doc)] {
+        for (query, kind) in [
+            ("do dang", SearchKind::Note),
+            ("SQL Server", SearchKind::Knowledge),
+            ("chuyen khoan", SearchKind::Doc),
+        ] {
             let hits = found(query, kind);
             assert!(!hits.is_empty(), "{when}: {query} finds nothing");
             // hub_get: the hit's source opens
-            let text = store.read(|c| get_source(c, dir.path(), &hits[0].source)).unwrap();
-            assert!(matches!(text, Answer::Found(_)), "{when}: {query} does not open: {text:?}");
+            let text = store
+                .read(|c| get_source(c, dir.path(), &hits[0].source))
+                .unwrap();
+            assert!(
+                matches!(text, Answer::Found(_)),
+                "{when}: {query} does not open: {text:?}"
+            );
         }
         // recall by words (what the prompt hook does): the note and the knowledge item
-        let items = store.read(|c| recall(c, &RecallQuery { project: "his", repo: "api", prompt: "tiep tuc phan thanh toan lam do dang", exclude: &[] })).unwrap();
-        assert!(items.iter().any(|i| i.title.contains("note") || i.snippet.contains("do dang") || format!("{i:?}").contains("do dang")), "{when}: recall finds no note: {items:?}");
+        let items = store
+            .read(|c| {
+                recall(
+                    c,
+                    &RecallQuery {
+                        project: "his",
+                        repo: "api",
+                        prompt: "tiep tuc phan thanh toan lam do dang",
+                        exclude: &[],
+                    },
+                )
+            })
+            .unwrap();
+        assert!(
+            items.iter().any(|i| i.title.contains("note")
+                || i.snippet.contains("do dang")
+                || format!("{i:?}").contains("do dang")),
+            "{when}: recall finds no note: {items:?}"
+        );
     };
     check("after the migration");
     // the write path finds no gap: the migrated knowledge chunk is the item's chunk
-    assert_eq!(store.read(|c| Ok(c.prepare(KNOWLEDGE_GAP_SQL)?.query_map(rusqlite::params![None::<i64>, None::<String>, None::<String>], |_| Ok(()))?.count())).unwrap(), 0);
+    assert_eq!(
+        store
+            .read(|c| Ok(c
+                .prepare(KNOWLEDGE_GAP_SQL)?
+                .query_map(
+                    rusqlite::params![None::<i64>, None::<String>, None::<String>],
+                    |_| Ok(())
+                )?
+                .count()))
+            .unwrap(),
+        0
+    );
 
     // deleting the index of the repo-branch clears its graph, not the notes and documents it was shown with
     delete_submission(&store, dir.path(), 1).unwrap();
@@ -317,7 +501,13 @@ fn migrated_note_knowledge_and_document_are_found_opened_and_survive_deleting_th
 fn reingests_latest_submission_per_repo_state() {
     let (dir, c) = bun_hub();
     for (id, repo) in [(1, "api"), (2, "api"), (3, "web"), (4, "web")] {
-        add_submission(&c, id, "code-index", repo, Some(&format!("submissions/{id}")));
+        add_submission(
+            &c,
+            id,
+            "code-index",
+            repo,
+            Some(&format!("submissions/{id}")),
+        );
     }
     c.execute_batch(
         "INSERT INTO repo_state(project_id, repo, branch, submission_id, \"commit\") VALUES (1, 'api', 'main', 2, 'c'), (1, 'web', 'main', 4, 'c');",
@@ -330,7 +520,13 @@ fn reingests_latest_submission_per_repo_state() {
 
     assert_eq!(report.reingested, 2);
     let calls = fake.calls.lock().unwrap().clone();
-    assert_eq!(calls, vec![(2, dir.path().join("submissions/2"), false), (4, dir.path().join("submissions/4"), false)]);
+    assert_eq!(
+        calls,
+        vec![
+            (2, dir.path().join("submissions/2"), false),
+            (4, dir.path().join("submissions/4"), false)
+        ]
+    );
 }
 
 #[test]
@@ -353,7 +549,10 @@ fn skips_discovery_only_for_repo_states_whose_graph_was_converted() {
     assert_eq!(report.discovery_nodes, 1);
     assert_eq!(
         fake.calls.lock().unwrap().clone(),
-        vec![(1, dir.path().join("submissions/1"), true), (2, dir.path().join("submissions/2"), false)]
+        vec![
+            (1, dir.path().join("submissions/1"), true),
+            (2, dir.path().join("submissions/2"), false)
+        ]
     );
 }
 
@@ -371,6 +570,15 @@ fn second_run_is_noop() {
 
     assert_eq!(second, MigrateReport::default());
     assert_eq!(fake.calls.lock().unwrap().len(), 1);
-    let backups = std::fs::read_dir(dir.path()).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("backup-")).count();
+    let backups = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("backup-")
+        })
+        .count();
     assert_eq!(backups, 1);
 }

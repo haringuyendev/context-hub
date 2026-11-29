@@ -17,7 +17,15 @@ fn hub(projects: &[&str]) -> Hub {
 }
 
 fn pid(h: &Hub, slug: &str) -> i64 {
-    h.store.read(|c| Ok(c.query_row("SELECT id FROM projects WHERE slug = ?1", [slug], |r| r.get(0))?)).unwrap()
+    h.store
+        .read(|c| {
+            Ok(
+                c.query_row("SELECT id FROM projects WHERE slug = ?1", [slug], |r| {
+                    r.get(0)
+                })?,
+            )
+        })
+        .unwrap()
 }
 
 fn text_of(store: &Store, project: &str, code: &str) -> Option<String> {
@@ -35,7 +43,14 @@ fn text_of(store: &Store, project: &str, code: &str) -> Option<String> {
 
 fn codes(h: &Hub, project: &str, q: &str) -> Vec<String> {
     let id = pid(h, project);
-    h.store.read(|c| Ok(search_feature_codes(c, id, q)?.into_iter().map(|r| r.code).collect())).unwrap()
+    h.store
+        .read(|c| {
+            Ok(search_feature_codes(c, id, q)?
+                .into_iter()
+                .map(|r| r.code)
+                .collect())
+        })
+        .unwrap()
 }
 
 fn index() -> IndexJson {
@@ -47,7 +62,19 @@ fn submit(h: &Hub, project: &str) {
 }
 
 fn document(h: &Hub, name: &str, md: &str) -> i64 {
-    ingest_document(&h.store, h.data_dir(), &DocumentSubmission { user_id: h.dev.id, project: "his", filename: name, bytes: md.as_bytes(), note: None }).unwrap().id
+    ingest_document(
+        &h.store,
+        h.data_dir(),
+        &DocumentSubmission {
+            user_id: h.dev.id,
+            project: "his",
+            filename: name,
+            bytes: md.as_bytes(),
+            note: None,
+        },
+    )
+    .unwrap()
+    .id
 }
 
 #[test]
@@ -57,7 +84,9 @@ fn ingesting_an_index_builds_search_text_for_each_of_its_features() {
     for f in &index().features {
         assert!(text_of(&h.store, "his", &f.code).is_some(), "{}", f.code);
     }
-    assert!(text_of(&h.store, "his", CODE).unwrap().contains("m02f00720"));
+    assert!(text_of(&h.store, "his", CODE)
+        .unwrap()
+        .contains("m02f00720"));
 }
 
 #[test]
@@ -75,7 +104,11 @@ fn chi_dinh_finds_m02f00720_through_its_document_title() {
     let h = hub(&["his"]);
     submit(&h, "his");
     assert!(!codes(&h, "his", "chi dinh").contains(&CODE.to_string()));
-    document(&h, "chi-dinh.md", &format!("# Chỉ định thuốc\n\nQuy tắc của {CODE} khi bác sĩ kê đơn.\n"));
+    document(
+        &h,
+        "chi-dinh.md",
+        &format!("# Chỉ định thuốc\n\nQuy tắc của {CODE} khi bác sĩ kê đơn.\n"),
+    );
     assert!(codes(&h, "his", "chi dinh").contains(&CODE.to_string()));
 }
 
@@ -83,7 +116,13 @@ fn chi_dinh_finds_m02f00720_through_its_document_title() {
 fn quotes_stars_colons_and_brackets_in_a_query_do_not_break_the_search() {
     let h = hub(&["his"]);
     submit(&h, "his");
-    for q in ["\"prescription", "prescri*", "code:M02F00720", "[a] (b) {c} AND OR NOT", "'; DROP TABLE x;--"] {
+    for q in [
+        "\"prescription",
+        "prescri*",
+        "code:M02F00720",
+        "[a] (b) {c} AND OR NOT",
+        "'; DROP TABLE x;--",
+    ] {
         codes(&h, "his", q);
     }
     assert!(codes(&h, "his", "code:M02F00720").contains(&CODE.to_string()));
@@ -100,9 +139,26 @@ fn a_database_from_before_the_table_gets_it_on_open_without_re_indexing() {
         h.exec("DROP TABLE feature_text_fts; DROP TABLE feature_text");
     }
     let again = Store::open(&path).unwrap();
-    assert!(text_of(&again, "his", CODE).unwrap().contains("prescription"));
-    let id: i64 = again.read(|c| Ok(c.query_row("SELECT id FROM projects WHERE slug = 'his'", [], |r| r.get(0))?)).unwrap();
-    let found: Vec<String> = again.read(|c| Ok(search_feature_codes(c, id, "prescription")?.into_iter().map(|r| r.code).collect())).unwrap();
+    assert!(text_of(&again, "his", CODE)
+        .unwrap()
+        .contains("prescription"));
+    let id: i64 = again
+        .read(|c| {
+            Ok(
+                c.query_row("SELECT id FROM projects WHERE slug = 'his'", [], |r| {
+                    r.get(0)
+                })?,
+            )
+        })
+        .unwrap();
+    let found: Vec<String> = again
+        .read(|c| {
+            Ok(search_feature_codes(c, id, "prescription")?
+                .into_iter()
+                .map(|r| r.code)
+                .collect())
+        })
+        .unwrap();
     assert!(found.contains(&CODE.to_string()));
 }
 
@@ -113,7 +169,14 @@ fn opening_twice_rebuilds_nothing() {
     {
         let h = Hub::with_store(Store::open(&path).unwrap(), &["his"]);
         submit(&h, "his");
-        h.store.write(|c| Ok(c.execute("UPDATE feature_text SET text = 'sentinel' WHERE code = ?1", [CODE])?)).unwrap();
+        h.store
+            .write(|c| {
+                Ok(c.execute(
+                    "UPDATE feature_text SET text = 'sentinel' WHERE code = ?1",
+                    [CODE],
+                )?)
+            })
+            .unwrap();
     }
     let again = Store::open(&path).unwrap();
     again.write(ensure_feature_search).unwrap();
@@ -144,7 +207,8 @@ fn put(h: &Hub, project: &str, extra: Value) -> Value {
     for (k, v) in extra.as_object().unwrap() {
         input[k] = v.clone();
     }
-    let put = ctxhub_store::knowledge::put_knowledge(&h.store, h.data_dir(), &h.dev, &input, None).unwrap();
+    let put = ctxhub_store::knowledge::put_knowledge(&h.store, h.data_dir(), &h.dev, &input, None)
+        .unwrap();
     json!({ "key": put.key, "version": put.version })
 }
 
@@ -164,8 +228,16 @@ fn a_knowledge_item_that_references_a_feature_makes_its_title_find_the_feature()
 #[test]
 fn two_items_by_two_agents_with_two_titles_both_find_it() {
     let h = seeded();
-    put(&h, "his", json!({ "title": NAME, "key": "ten-a", "agent": "claude-code" }));
-    put(&h, "his", json!({ "title": "Đơn ngoại trú", "key": "ten-b", "agent": "codex" }));
+    put(
+        &h,
+        "his",
+        json!({ "title": NAME, "key": "ten-a", "agent": "claude-code" }),
+    );
+    put(
+        &h,
+        "his",
+        json!({ "title": "Đơn ngoại trú", "key": "ten-b", "agent": "codex" }),
+    );
     assert!(codes(&h, "his", "ke don thuoc").contains(&CODE.to_string()));
     assert!(codes(&h, "his", "ngoai tru").contains(&CODE.to_string()));
 }
@@ -173,19 +245,37 @@ fn two_items_by_two_agents_with_two_titles_both_find_it() {
 #[test]
 fn feature_names_returns_each_title_with_its_agent_and_time() {
     let h = seeded();
-    put(&h, "his", json!({ "title": NAME, "key": "ten-a", "agent": "claude-code" }));
-    put(&h, "his", json!({ "title": "Đơn ngoại trú", "key": "ten-b" }));
+    put(
+        &h,
+        "his",
+        json!({ "title": NAME, "key": "ten-a", "agent": "claude-code" }),
+    );
+    put(
+        &h,
+        "his",
+        json!({ "title": "Đơn ngoại trú", "key": "ten-b" }),
+    );
     let n = names(&h, "his", CODE);
     let mut titles: Vec<&str> = n.iter().map(|x| x.title.as_str()).collect();
     titles.sort();
     let mut want = vec![NAME, "Đơn ngoại trú"];
     want.sort();
     assert_eq!(titles, want);
-    assert_eq!(n.iter().find(|x| x.title == NAME).unwrap().agent.as_deref(), Some("claude-code"));
-    assert_eq!(n.iter().find(|x| x.title == "Đơn ngoại trú").unwrap().agent, None);
+    assert_eq!(
+        n.iter().find(|x| x.title == NAME).unwrap().agent.as_deref(),
+        Some("claude-code")
+    );
+    assert_eq!(
+        n.iter().find(|x| x.title == "Đơn ngoại trú").unwrap().agent,
+        None
+    );
     for x in &n {
         let b = x.updated_at.as_bytes();
-        assert!(b.len() > 10 && b[4] == b'-' && b[7] == b'-' && b[10] == b'T', "{}", x.updated_at);
+        assert!(
+            b.len() > 10 && b[4] == b'-' && b[7] == b'-' && b[10] == b'T',
+            "{}",
+            x.updated_at
+        );
     }
     assert!(names(&h, "his", "M99F99999").is_empty());
 }
@@ -194,10 +284,20 @@ fn feature_names_returns_each_title_with_its_agent_and_time() {
 fn a_superseded_item_stops_matching_and_its_successor_matches() {
     let h = seeded();
     put(&h, "his", json!({ "title": NAME, "key": "ten-cu" }));
-    put(&h, "his", json!({ "title": "Chỉ định đơn", "key": "ten-moi", "supersedes": "ten-cu" }));
+    put(
+        &h,
+        "his",
+        json!({ "title": "Chỉ định đơn", "key": "ten-moi", "supersedes": "ten-cu" }),
+    );
     assert!(!codes(&h, "his", "thuoc").contains(&CODE.to_string()));
     assert!(codes(&h, "his", "chi dinh don").contains(&CODE.to_string()));
-    assert_eq!(names(&h, "his", CODE).iter().map(|n| n.title.clone()).collect::<Vec<_>>(), vec!["Chỉ định đơn".to_string()]);
+    assert_eq!(
+        names(&h, "his", CODE)
+            .iter()
+            .map(|n| n.title.clone())
+            .collect::<Vec<_>>(),
+        vec!["Chỉ định đơn".to_string()]
+    );
 }
 
 #[test]
@@ -205,7 +305,11 @@ fn a_retired_item_stops_matching() {
     let h = seeded();
     put(&h, "his", json!({ "title": NAME, "key": "ten-a" }));
     assert!(codes(&h, "his", "ke don thuoc").contains(&CODE.to_string()));
-    put(&h, "his", json!({ "title": NAME, "key": "ten-a", "status": "retired" }));
+    put(
+        &h,
+        "his",
+        json!({ "title": NAME, "key": "ten-a", "status": "retired" }),
+    );
     assert!(!codes(&h, "his", "ke don thuoc").contains(&CODE.to_string()));
 }
 
@@ -213,22 +317,40 @@ fn a_retired_item_stops_matching() {
 fn a_new_version_that_drops_the_reference_stops_matching() {
     let h = seeded();
     put(&h, "his", json!({ "title": NAME, "key": "ten-a" }));
-    put(&h, "his", json!({ "title": NAME, "key": "ten-a", "refs": { "features": [] } }));
+    put(
+        &h,
+        "his",
+        json!({ "title": NAME, "key": "ten-a", "refs": { "features": [] } }),
+    );
     assert!(!codes(&h, "his", "ke don thuoc").contains(&CODE.to_string()));
 }
 
 #[test]
 fn a_lower_case_code_in_refs_still_attaches() {
     let h = seeded();
-    put(&h, "his", json!({ "title": NAME, "refs": { "features": [CODE.to_lowercase()] } }));
+    put(
+        &h,
+        "his",
+        json!({ "title": NAME, "refs": { "features": [CODE.to_lowercase()] } }),
+    );
     assert!(codes(&h, "his", "ke don thuoc").contains(&CODE.to_string()));
-    assert_eq!(names(&h, "his", CODE).iter().map(|n| n.title.clone()).collect::<Vec<_>>(), vec![NAME.to_string()]);
+    assert_eq!(
+        names(&h, "his", CODE)
+            .iter()
+            .map(|n| n.title.clone())
+            .collect::<Vec<_>>(),
+        vec![NAME.to_string()]
+    );
 }
 
 #[test]
 fn a_newly_submitted_document_that_carries_the_code_adds_its_heading() {
     let h = seeded();
-    document(&h, "quy-trinh.md", &format!("# Quy trình kê đơn\n\nBước đầu của {CODE}.\n"));
+    document(
+        &h,
+        "quy-trinh.md",
+        &format!("# Quy trình kê đơn\n\nBước đầu của {CODE}.\n"),
+    );
     assert!(codes(&h, "his", "quy trinh").contains(&CODE.to_string()));
 }
 
@@ -241,20 +363,31 @@ fn deleting_the_submission_removes_its_name() {
     delete_submission(&h.store, h.data_dir(), submission_id).unwrap();
     assert!(!codes(&h, "his", "ke don thuoc").contains(&CODE.to_string()));
 
-    let doc = document(&h, "quy-trinh.md", &format!("# Quy trình kê đơn\n\nBước đầu của {CODE}.\n"));
+    let doc = document(
+        &h,
+        "quy-trinh.md",
+        &format!("# Quy trình kê đơn\n\nBước đầu của {CODE}.\n"),
+    );
     assert!(codes(&h, "his", "quy trinh").contains(&CODE.to_string()));
     delete_submission(&h.store, h.data_dir(), doc).unwrap();
     assert!(!codes(&h, "his", "quy trinh").contains(&CODE.to_string()));
-    assert!(text_of(&h.store, "his", CODE).unwrap().contains("prescription"));
+    assert!(text_of(&h.store, "his", CODE)
+        .unwrap()
+        .contains("prescription"));
 }
 
 #[test]
 fn deleting_the_newest_version_brings_the_older_title_back() {
     let h = seeded();
     put(&h, "his", json!({ "title": NAME, "key": "ten-a" }));
-    put(&h, "his", json!({ "title": "Đơn ngoại trú", "key": "ten-a" }));
+    put(
+        &h,
+        "his",
+        json!({ "title": "Đơn ngoại trú", "key": "ten-a" }),
+    );
     assert!(!codes(&h, "his", "thuoc").contains(&CODE.to_string()));
-    let newest: i64 = h.count("SELECT submission_id FROM knowledge WHERE key = 'ten-a' AND version = 2");
+    let newest: i64 =
+        h.count("SELECT submission_id FROM knowledge WHERE key = 'ten-a' AND version = 2");
     delete_submission(&h.store, h.data_dir(), newest).unwrap();
     assert!(codes(&h, "his", "thuoc").contains(&CODE.to_string()));
     assert!(!codes(&h, "his", "ngoai tru").contains(&CODE.to_string()));

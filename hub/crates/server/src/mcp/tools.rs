@@ -22,7 +22,11 @@ pub struct ToolDef {
 
 impl ToolDef {
     pub fn full_description(&self) -> String {
-        if self.empty_hint { format!("{}{EMPTY_HINT}", self.description) } else { self.description.to_string() }
+        if self.empty_hint {
+            format!("{}{EMPTY_HINT}", self.description)
+        } else {
+            self.description.to_string()
+        }
     }
 
     pub fn schema(&self) -> Value {

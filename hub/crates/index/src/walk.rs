@@ -9,7 +9,10 @@ use std::sync::LazyLock;
 
 /// Every extension of a registered language, plus the non-code kinds the index also reads.
 pub static EXTENSIONS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
-    let mut v: Vec<&'static str> = lang::all().iter().flat_map(|l| l.exts.iter().copied()).collect();
+    let mut v: Vec<&'static str> = lang::all()
+        .iter()
+        .flat_map(|l| l.exts.iter().copied())
+        .collect();
     v.extend([".sql", ".md", ".repx"]);
     v.sort_unstable();
     v.dedup();
@@ -53,10 +56,16 @@ fn glob_source(pattern: &str) -> String {
             }
             '*' => out.push_str("[^/]*"),
             '?' => out.push_str("[^/]"),
-            '[' => match chars[i + 1..].iter().position(|c| *c == ']').filter(|p| *p > 0) {
+            '[' => match chars[i + 1..]
+                .iter()
+                .position(|c| *c == ']')
+                .filter(|p| *p > 0)
+            {
                 Some(len) => {
                     let class: String = chars[i + 1..i + 1 + len].iter().collect();
-                    let class = class.strip_prefix('!').map_or(class.clone(), |rest| format!("^{rest}"));
+                    let class = class
+                        .strip_prefix('!')
+                        .map_or(class.clone(), |rest| format!("^{rest}"));
                     out.push_str(&format!("[{}]", class.replace('\\', "\\\\")));
                     i += len + 1;
                 }
@@ -92,12 +101,22 @@ pub fn compile_exclude(patterns: &[String]) -> Matcher {
     let matchers: Vec<(bool, Regex)> = patterns
         .iter()
         .filter_map(|p| {
-            let re = if p.contains('/') { format!("^(?:(?:.*/)?{})$", glob_source(p)) } else { format!("^(?:{})$", glob_source(p)) };
+            let re = if p.contains('/') {
+                format!("^(?:(?:.*/)?{})$", glob_source(p))
+            } else {
+                format!("^(?:{})$", glob_source(p))
+            };
             Regex::new(&re).ok().map(|r| (p.contains('/'), r))
         })
         .collect();
     Box::new(move |rel| {
-        matchers.iter().any(|(path_pattern, re)| re.is_match(if *path_pattern { rel } else { rel.rsplit('/').next().unwrap_or(rel) }))
+        matchers.iter().any(|(path_pattern, re)| {
+            re.is_match(if *path_pattern {
+                rel
+            } else {
+                rel.rsplit('/').next().unwrap_or(rel)
+            })
+        })
     })
 }
 
@@ -110,12 +129,24 @@ pub fn walk(repo_root: &Path, cfg: &CtxhubConfig, all_extensions: bool) -> Resul
     Ok(out)
 }
 
-fn visit(root: &Path, rel: &str, excluded: &Matcher, all_extensions: bool, out: &mut Vec<String>) -> Result<()> {
+fn visit(
+    root: &Path,
+    rel: &str,
+    excluded: &Matcher,
+    all_extensions: bool,
+    out: &mut Vec<String>,
+) -> Result<()> {
     let dir = root.join(rel);
-    for entry in std::fs::read_dir(&dir).with_context(|| format!("cannot read {}", dir.display()))? {
+    for entry in
+        std::fs::read_dir(&dir).with_context(|| format!("cannot read {}", dir.display()))?
+    {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        let child = if rel.is_empty() { name } else { format!("{rel}/{name}") };
+        let child = if rel.is_empty() {
+            name
+        } else {
+            format!("{rel}/{name}")
+        };
         let kind = entry.file_type()?;
         if kind.is_dir() {
             // a directory is pruned when a file directly inside it would be excluded (e.g. "bin/**")

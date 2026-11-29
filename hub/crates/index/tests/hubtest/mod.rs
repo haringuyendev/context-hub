@@ -20,7 +20,10 @@ pub struct Tmp(Vec<TempDir>);
 
 impl Tmp {
     pub fn dir(&mut self) -> PathBuf {
-        let d = tempfile::Builder::new().prefix("ctxhub-").tempdir().unwrap();
+        let d = tempfile::Builder::new()
+            .prefix("ctxhub-")
+            .tempdir()
+            .unwrap();
         let path = d.path().to_path_buf();
         self.0.push(d);
         path
@@ -47,11 +50,15 @@ pub fn binary() -> &'static Path {
         let profile_dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
         let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-        cmd.args(["build", "-q", "-p", "ctxhub", "--manifest-path"]).arg(manifest);
+        cmd.args(["build", "-q", "-p", "ctxhub", "--manifest-path"])
+            .arg(manifest);
         if profile_dir.file_name().is_some_and(|n| n == "release") {
             cmd.arg("--release");
         }
-        assert!(cmd.status().unwrap().success(), "cargo build -p ctxhub failed");
+        assert!(
+            cmd.status().unwrap().success(),
+            "cargo build -p ctxhub failed"
+        );
         profile_dir.join("ctxhub")
     })
 }
@@ -59,7 +66,11 @@ pub fn binary() -> &'static Path {
 /// Runs `ctxhub` with a clean hub environment: no token, no URL, no workdir; `env` adds to it.
 pub fn ctxhub(args: &[&str], cwd: Option<&Path>, env: &[(&str, &str)]) -> Out {
     let mut cmd = Command::new(binary());
-    cmd.args(args).env_remove("CTXHUB_TOKEN").env_remove("CTXHUB_URL").env_remove("CTXHUB_WORKDIR").stdin(Stdio::null());
+    cmd.args(args)
+        .env_remove("CTXHUB_TOKEN")
+        .env_remove("CTXHUB_URL")
+        .env_remove("CTXHUB_WORKDIR")
+        .stdin(Stdio::null());
     if let Some(cwd) = cwd {
         cmd.current_dir(cwd);
     }
@@ -90,9 +101,16 @@ impl Hub {
         let store = Arc::new(Store::open_memory().unwrap());
         let token = create_user(&store, "owner", Role::Admin).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        let state = AppState { store: store.clone(), data_dir };
+        let state = AppState {
+            store: store.clone(),
+            data_dir,
+        };
         std::thread::spawn(move || {
-            let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .unwrap();
             rt.block_on(async move {
                 let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
                 tx.send(listener.local_addr().unwrap().port()).unwrap();
@@ -100,14 +118,27 @@ impl Hub {
             });
         });
         let url = format!("http://127.0.0.1:{}", rx.recv().unwrap());
-        let hub = Hub { store, url, token, config_dir, home, _dirs: dirs };
+        let hub = Hub {
+            store,
+            url,
+            token,
+            config_dir,
+            home,
+            _dirs: dirs,
+        };
         hub.write_config(&hub.url);
         std::fs::write(hub.config_dir.join("token"), &hub.token).unwrap();
         hub
     }
 
     pub fn write_config(&self, url: &str) {
-        std::fs::write(self.config_dir.join("config.json"), format!("{{\"server_url\":\"{url}\",\"mode\":\"local\",\"install_dir\":\"/nonexistent\"}}")).unwrap();
+        std::fs::write(
+            self.config_dir.join("config.json"),
+            format!(
+                "{{\"server_url\":\"{url}\",\"mode\":\"local\",\"install_dir\":\"/nonexistent\"}}"
+            ),
+        )
+        .unwrap();
     }
 
     /// `ctxhub index <args>` against this hub.
@@ -116,8 +147,14 @@ impl Hub {
     }
 
     pub fn index_in(&self, cwd: Option<&Path>, args: &[&str], env: &[(&str, &str)]) -> Out {
-        let (config, home) = (self.config_dir.to_string_lossy().into_owned(), self.home.to_string_lossy().into_owned());
-        let mut all = vec![("CTXHUB_CONFIG_DIR", config.as_str()), ("HOME", home.as_str())];
+        let (config, home) = (
+            self.config_dir.to_string_lossy().into_owned(),
+            self.home.to_string_lossy().into_owned(),
+        );
+        let mut all = vec![
+            ("CTXHUB_CONFIG_DIR", config.as_str()),
+            ("HOME", home.as_str()),
+        ];
         all.extend_from_slice(env);
         let mut argv = vec!["index"];
         argv.extend_from_slice(args);
@@ -140,8 +177,17 @@ impl Hub {
 }
 
 pub fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git").args(args).current_dir(dir).output().unwrap();
-    assert!(out.status.success(), "git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {}: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 

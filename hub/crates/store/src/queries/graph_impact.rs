@@ -1,5 +1,7 @@
 //! Who is affected if a symbol changes, read from the code graph of the latest submission of each repo (src/queries/graph-impact.ts).
-use super::common::{empty, find_project, json_list, select_states, sym_row, Empty, RepoState, SymRow, SYM_COLUMNS};
+use super::common::{
+    empty, find_project, json_list, select_states, sym_row, Empty, RepoState, SymRow, SYM_COLUMNS,
+};
 use super::flows::{has_graph, step_of, FlowStep};
 use anyhow::Result;
 use rusqlite::{params, Connection};
@@ -103,36 +105,66 @@ pub fn risk_of(n: &RiskInput) -> Risk {
     }
 }
 
-pub fn staleness(c: &Connection, project_id: i64, state: &RepoState, head: Option<&str>) -> Result<&'static str> {
-    let Some(head) = head.filter(|h| !h.is_empty()) else { return Ok("unknown") };
+pub fn staleness(
+    c: &Connection,
+    project_id: i64,
+    state: &RepoState,
+    head: Option<&str>,
+) -> Result<&'static str> {
+    let Some(head) = head.filter(|h| !h.is_empty()) else {
+        return Ok("unknown");
+    };
     if head == state.commit {
         return Ok("current");
     }
     // A head the hub never received (local commits) says nothing: unknown. A known head is behind-of when its ancestors hold the indexed commit.
     let mut q = c.prepare("SELECT ancestors_json FROM submissions WHERE project_id = ?1 AND repo = ?2 AND \"commit\" = ?3")?;
-    let known: Vec<String> = q.query_map(params![project_id, state.repo, head], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let known: Vec<String> = q
+        .query_map(params![project_id, state.repo, head], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
     if known.is_empty() {
         return Ok("unknown");
     }
-    let holds = |json: &String| serde_json::from_str::<Vec<String>>(json).is_ok_and(|a| a.contains(&state.commit));
-    Ok(if known.iter().any(holds) { "behind" } else { "diverged" })
+    let holds = |json: &String| {
+        serde_json::from_str::<Vec<String>>(json).is_ok_and(|a| a.contains(&state.commit))
+    };
+    Ok(if known.iter().any(holds) {
+        "behind"
+    } else {
+        "diverged"
+    })
 }
 
 /// How current the index behind a code answer is against `head`; "unknown" without a head, without an index, or when repos disagree
 /// (src/hub-tool.ts stalenessFor).
-pub fn staleness_for(c: &Connection, project: &str, repo: Option<&str>, branch: Option<&str>, head: Option<&str>) -> Result<&'static str> {
+pub fn staleness_for(
+    c: &Connection,
+    project: &str,
+    repo: Option<&str>,
+    branch: Option<&str>,
+    head: Option<&str>,
+) -> Result<&'static str> {
     if head.is_none_or(str::is_empty) {
         return Ok("unknown");
     }
-    let Some(p) = super::common::find_project(c, project)? else { return Ok("unknown") };
+    let Some(p) = super::common::find_project(c, project)? else {
+        return Ok("unknown");
+    };
     let mut values: Vec<&'static str> = Vec::new();
-    for s in super::common::select_states(c, &p, branch)?.iter().filter(|s| repo.is_none_or(|r| s.repo == r)) {
+    for s in super::common::select_states(c, &p, branch)?
+        .iter()
+        .filter(|s| repo.is_none_or(|r| s.repo == r))
+    {
         let v = staleness(c, p.id, s, head)?;
         if !values.contains(&v) {
             values.push(v);
         }
     }
-    Ok(if values.len() == 1 { values[0] } else { "unknown" })
+    Ok(if values.len() == 1 {
+        values[0]
+    } else {
+        "unknown"
+    })
 }
 
 #[derive(Default)]
@@ -150,8 +182,15 @@ fn step(state: &RepoState, r: &SymRow) -> FlowStep {
 /// set, 30 symbols per level), the flows, modules and routes they touch, and the consumers in other repos linked to a
 /// provider route that was reached. `NoGraph` when the target does not resolve in a submission with a graph; repos in scope
 /// without a graph make the answer a lower bound. A class or interface stands for itself and its members.
-pub fn graph_impact(c: &Connection, project: &str, target: &str, opts: &ImpactOptions) -> Result<GraphImpactResult> {
-    let Some(p) = find_project(c, project)? else { return Ok(GraphImpactResult::Empty(empty("project_not_found"))) };
+pub fn graph_impact(
+    c: &Connection,
+    project: &str,
+    target: &str,
+    opts: &ImpactOptions,
+) -> Result<GraphImpactResult> {
+    let Some(p) = find_project(c, project)? else {
+        return Ok(GraphImpactResult::Empty(empty("project_not_found")));
+    };
     let all = select_states(c, &p, opts.branch)?;
     let mut states: Vec<&RepoState> = Vec::new();
     let mut bare: Vec<String> = Vec::new();
@@ -177,13 +216,25 @@ pub fn graph_impact(c: &Connection, project: &str, target: &str, opts: &ImpactOp
             hits.push((state, row?));
         }
     }
-    let exact: Vec<usize> = (0..hits.len()).filter(|i| hits[*i].1.qualified.as_deref() == Some(target)).collect();
-    let found: Vec<usize> = if exact.is_empty() { (0..hits.len()).collect() } else { exact };
+    let exact: Vec<usize> = (0..hits.len())
+        .filter(|i| hits[*i].1.qualified.as_deref() == Some(target))
+        .collect();
+    let found: Vec<usize> = if exact.is_empty() {
+        (0..hits.len()).collect()
+    } else {
+        exact
+    };
     if found.is_empty() {
         return Ok(GraphImpactResult::NoGraph);
     }
     if found.len() > 1 {
-        return Ok(GraphImpactResult::Ambiguous(GraphAmbiguous { candidates: found.iter().map(|i| step(hits[*i].0, &hits[*i].1)).collect(), reason: "ambiguous" }));
+        return Ok(GraphImpactResult::Ambiguous(GraphAmbiguous {
+            candidates: found
+                .iter()
+                .map(|i| step(hits[*i].0, &hits[*i].1))
+                .collect(),
+            reason: "ambiguous",
+        }));
     }
     let (state, root) = (&hits[found[0]].0, &hits[found[0]].1);
     let rsk = &state.rsk;
@@ -194,7 +245,9 @@ pub fn graph_impact(c: &Connection, project: &str, target: &str, opts: &ImpactOp
         let mut q = c.prepare(&format!(
             "SELECT n.id, n.key FROM node n WHERE {GRAPH_SYMBOL} AND n.rsk = ?1 AND (n.id = ?2 OR (n.file = ?3 AND substr(n.qualified, 1, length(?4) + 1) = ?4 || '.'))"
         ))?;
-        let rows = q.query_map(params![rsk, root.id, root.file, root_q], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let rows = q.query_map(params![rsk, root.id, root.file, root_q], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
     let mut key_of: HashMap<i64, String> = seeds.iter().cloned().collect();
@@ -213,15 +266,26 @@ pub fn graph_impact(c: &Connection, project: &str, target: &str, opts: &ImpactOp
     let mut depth = 1;
     while depth <= max_depth && !frontier.is_empty() {
         let mut via: Vec<(i64, String)> = Vec::new();
-        let edges: Vec<(i64, String)> = reached_q.query_map(params![json_list(&frontier), KINDS], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let edges: Vec<(i64, String)> = reached_q
+            .query_map(params![json_list(&frontier), KINDS], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
         for (src, kind) in edges {
             if !visited.contains(&src) && !via.iter().any(|v| v.0 == src) {
                 via.push((src, kind));
             }
         }
         let ids: Vec<i64> = via.iter().map(|v| v.0).collect();
-        let mut rows: Vec<SymRow> = symbols_q.query_map(params![rsk, json_list(&ids)], sym_row)?.collect::<rusqlite::Result<_>>()?;
-        rows.sort_by(|a, b| a.file.cmp(&b.file).then(a.line.cmp(&b.line)).then_with(|| a.sym_id.cmp(&b.sym_id)));
+        let mut rows: Vec<SymRow> = symbols_q
+            .query_map(params![rsk, json_list(&ids)], sym_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        rows.sort_by(|a, b| {
+            a.file
+                .cmp(&b.file)
+                .then(a.line.cmp(&b.line))
+                .then_with(|| a.sym_id.cmp(&b.sym_id))
+        });
         for r in &rows {
             visited.insert(r.id);
             key_of.insert(r.id, r.sym_id.clone());
@@ -233,7 +297,14 @@ pub fn graph_impact(c: &Connection, project: &str, target: &str, opts: &ImpactOp
         let kind_of: HashMap<i64, &str> = via.iter().map(|v| (v.0, v.1.as_str())).collect();
         levels.push(GraphLevel {
             depth,
-            symbols: rows.iter().take(MAX_PER_LEVEL).map(|r| Reached { step: step(state, r), via: kind_of[&r.id].to_string() }).collect(),
+            symbols: rows
+                .iter()
+                .take(MAX_PER_LEVEL)
+                .map(|r| Reached {
+                    step: step(state, r),
+                    via: kind_of[&r.id].to_string(),
+                })
+                .collect(),
             truncated: rows.len().saturating_sub(MAX_PER_LEVEL),
         });
         frontier = rows.iter().map(|r| r.id).collect();
@@ -245,7 +316,12 @@ pub fn graph_impact(c: &Connection, project: &str, target: &str, opts: &ImpactOp
     }
 
     let touched_ids = json_list(&visited.iter().copied().collect::<Vec<_>>());
-    let touched_keys = json_list(&visited.iter().map(|i| key_of[i].as_str()).collect::<Vec<_>>());
+    let touched_keys = json_list(
+        &visited
+            .iter()
+            .map(|i| key_of[i].as_str())
+            .collect::<Vec<_>>(),
+    );
     let flows: Vec<String> = {
         let mut q = c.prepare(
             "SELECT DISTINCT f.name FROM edge e JOIN node f ON f.id = e.src WHERE e.kind = 'step' AND f.kind = 'flow' AND substr(f.key, 1, 10) <> 'discovery:' AND f.rsk = ?1
@@ -254,14 +330,25 @@ pub fn graph_impact(c: &Connection, project: &str, target: &str, opts: &ImpactOp
         let rows = q.query_map(params![rsk, touched_ids], |r| r.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    let mut modules: Vec<String> = affected.iter().map(|r| r.module.clone().unwrap_or_default()).collect::<HashSet<_>>().into_iter().collect();
+    let mut modules: Vec<String> = affected
+        .iter()
+        .map(|r| r.module.clone().unwrap_or_default())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
     modules.sort();
     let routes: Vec<RouteRef> = {
         let mut q = c.prepare(
             "SELECT DISTINCT json_extract(n.attrs, '$.verb'), json_extract(n.attrs, '$.path') FROM node n WHERE n.kind = 'route' AND substr(n.key, 1, 10) <> 'discovery:' AND n.rsk = ?1
                AND json_extract(n.attrs, '$.handler') IN (SELECT value FROM json_each(?2)) ORDER BY 2, 1",
         )?;
-        let rows = q.query_map(params![rsk, touched_keys], |r| Ok(RouteRef { verb: r.get(0)?, path: r.get(1)?, repo: state.repo.clone() }))?;
+        let rows = q.query_map(params![rsk, touched_keys], |r| {
+            Ok(RouteRef {
+                verb: r.get(0)?,
+                path: r.get(1)?,
+                repo: state.repo.clone(),
+            })
+        })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
 
@@ -284,11 +371,25 @@ pub fn graph_impact(c: &Connection, project: &str, target: &str, opts: &ImpactOp
                AND json_extract(p.attrs, '$.symbol') IN (SELECT value FROM json_each(?2))",
         )?;
         let rows = q.query_map(params![rsk, touched_keys, p.id], |r| {
-            Ok(Linked { verb: r.get(0)?, path: r.get(1)?, repo: r.get(2)?, branch: r.get(3)?, sub: r.get(4)?, rsk: r.get(5)?, symbol: r.get(6)? })
+            Ok(Linked {
+                verb: r.get(0)?,
+                path: r.get(1)?,
+                repo: r.get(2)?,
+                branch: r.get(3)?,
+                sub: r.get(4)?,
+                rsk: r.get(5)?,
+                symbol: r.get(6)?,
+            })
         })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    let rank = |l: &Linked| (if l.branch == p.default_branch { 1_000_000_000i64 } else { 0 }) + l.sub;
+    let rank = |l: &Linked| {
+        (if l.branch == p.default_branch {
+            1_000_000_000i64
+        } else {
+            0
+        }) + l.sub
+    };
     let mut best: Vec<(String, Linked)> = Vec::new();
     for l in linked {
         let key = format!("{}|{} {}|{}", l.repo, l.verb, l.path, l.symbol);
@@ -301,13 +402,26 @@ pub fn graph_impact(c: &Connection, project: &str, target: &str, opts: &ImpactOp
             None => best.push((key, l)),
         }
     }
-    let mut name_q = c.prepare("SELECT qualified FROM node WHERE rsk = ?1 AND kind = 'symbol' AND key = ?2")?;
+    let mut name_q =
+        c.prepare("SELECT qualified FROM node WHERE rsk = ?1 AND kind = 'symbol' AND key = ?2")?;
     let mut cross_repo: Vec<CrossRepo> = Vec::new();
     for (_, l) in &best {
-        let name: Option<String> = name_q.query_row(params![l.rsk, l.symbol], |r| r.get(0)).ok().flatten();
-        cross_repo.push(CrossRepo { repo: l.repo.clone(), route: format!("{} {}", l.verb, l.path), consumer: name.unwrap_or_else(|| l.symbol.clone()) });
+        let name: Option<String> = name_q
+            .query_row(params![l.rsk, l.symbol], |r| r.get(0))
+            .ok()
+            .flatten();
+        cross_repo.push(CrossRepo {
+            repo: l.repo.clone(),
+            route: format!("{} {}", l.verb, l.path),
+            consumer: name.unwrap_or_else(|| l.symbol.clone()),
+        });
     }
-    cross_repo.sort_by(|a, b| a.repo.cmp(&b.repo).then_with(|| a.route.cmp(&b.route)).then_with(|| a.consumer.cmp(&b.consumer)));
+    cross_repo.sort_by(|a, b| {
+        a.repo
+            .cmp(&b.repo)
+            .then_with(|| a.route.cmp(&b.route))
+            .then_with(|| a.consumer.cmp(&b.consumer))
+    });
 
     let mut reasons: Vec<String> = Vec::new();
     if root.kind == "interface" {
@@ -329,18 +443,36 @@ pub fn graph_impact(c: &Connection, project: &str, target: &str, opts: &ImpactOp
         }
     }
     if unresolved {
-        reasons.push("repo có lời gọi chưa phân giải (g_unresolved): có thể còn nơi gọi chưa thấy".into());
+        reasons.push(
+            "repo có lời gọi chưa phân giải (g_unresolved): có thể còn nơi gọi chưa thấy".into(),
+        );
     }
     if !bare.is_empty() {
-        reasons.push(format!("repo chưa có đồ thị: {}; nơi dùng ở đó chưa được tính", bare.join(", ")));
+        reasons.push(format!(
+            "repo chưa có đồ thị: {}; nơi dùng ở đó chưa được tính",
+            bare.join(", ")
+        ));
     }
 
     let total: usize = counts.iter().sum();
     Ok(GraphImpactResult::Impact(Box::new(GraphImpact {
         target: step(state, root),
-        risk: risk_of(&RiskInput { direct: counts[0], flows: flows.len(), modules: modules.len(), total }),
-        counts, levels, flows, modules, routes, cross_repo,
-        epistemic: Epistemic { bound: if reasons.is_empty() { "exact" } else { "lower" }, reasons },
+        risk: risk_of(&RiskInput {
+            direct: counts[0],
+            flows: flows.len(),
+            modules: modules.len(),
+            total,
+        }),
+        counts,
+        levels,
+        flows,
+        modules,
+        routes,
+        cross_repo,
+        epistemic: Epistemic {
+            bound: if reasons.is_empty() { "exact" } else { "lower" },
+            reasons,
+        },
         staleness: staleness(c, p.id, state, opts.head)?,
     })))
 }
@@ -354,8 +486,15 @@ pub struct NoGraphMarks {
 }
 
 /// Marks of the by-name answer given when `graph_impact` found no graph answer: no graph behind it, so it is a lower bound.
-pub fn no_graph_marks(c: &Connection, project: &str, branch: Option<&str>, head: Option<&str>) -> Result<Option<NoGraphMarks>> {
-    let Some(p) = find_project(c, project)? else { return Ok(None) };
+pub fn no_graph_marks(
+    c: &Connection,
+    project: &str,
+    branch: Option<&str>,
+    head: Option<&str>,
+) -> Result<Option<NoGraphMarks>> {
+    let Some(p) = find_project(c, project)? else {
+        return Ok(None);
+    };
     let all = select_states(c, &p, branch)?;
     let mut bare = Vec::new();
     for s in &all {
@@ -370,11 +509,22 @@ pub fn no_graph_marks(c: &Connection, project: &str, branch: Option<&str>, head:
             values.push(v);
         }
     }
-    let reason = if bare.is_empty() { "đích không có trong đồ thị của repo nào".to_string() } else { format!("repo chưa có đồ thị: {}", bare.join(", ")) };
+    let reason = if bare.is_empty() {
+        "đích không có trong đồ thị của repo nào".to_string()
+    } else {
+        format!("repo chưa có đồ thị: {}", bare.join(", "))
+    };
     Ok(Some(NoGraphMarks {
         graph: "absent",
         reason: "chưa có đồ thị",
-        epistemic: Epistemic { bound: "lower", reasons: vec![reason] },
-        staleness: if values.len() == 1 { values[0] } else { "unknown" },
+        epistemic: Epistemic {
+            bound: "lower",
+            reasons: vec![reason],
+        },
+        staleness: if values.len() == 1 {
+            values[0]
+        } else {
+            "unknown"
+        },
     }))
 }

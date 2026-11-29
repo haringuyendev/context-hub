@@ -57,7 +57,10 @@ pub struct HttpError {
 
 impl HttpError {
     pub fn new(status: u16, message: impl Into<String>) -> HttpError {
-        HttpError { status, message: message.into() }
+        HttpError {
+            status,
+            message: message.into(),
+        }
     }
 }
 
@@ -89,7 +92,10 @@ fn generate_token() -> Result<String> {
 
 /// SHA-256 of the token as lowercase hex (the only form stored).
 pub fn hash_token(token: &str) -> String {
-    Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Creates a user and returns its token (the only time it is visible).
@@ -101,7 +107,9 @@ pub fn create_user(store: &Store, name: &str, role: Role) -> Result<String> {
             rusqlite::params![name, role.as_str(), hash_token(&token)],
         ) {
             Ok(_) => Ok(()),
-            Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
                 bail!("user {name} đã tồn tại")
             }
             Err(e) => Err(e.into()),
@@ -114,7 +122,10 @@ pub fn create_user(store: &Store, name: &str, role: Role) -> Result<String> {
 pub fn rotate_token(store: &Store, name: &str) -> Result<String> {
     let token = generate_token()?;
     let changed = store.write(|c| {
-        Ok(c.execute("UPDATE users SET token_hash = ?1 WHERE name = ?2 AND revoked_at IS NULL", rusqlite::params![hash_token(&token), name])?)
+        Ok(c.execute(
+            "UPDATE users SET token_hash = ?1 WHERE name = ?2 AND revoked_at IS NULL",
+            rusqlite::params![hash_token(&token), name],
+        )?)
     })?;
     if changed == 0 {
         bail!("không có user {name} đang hoạt động");
@@ -145,11 +156,24 @@ pub fn user_by_token(store: &Store, token: &str) -> Result<Option<User>> {
         Ok(c.query_row(
             "SELECT id, name, role FROM users WHERE token_hash = ?1 AND revoked_at IS NULL",
             [hash_token(raw)],
-            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
         )
         .optional()?)
     })?;
-    row.map(|(id, name, role)| Ok(User { id, name, role: role.parse()? })).transpose()
+    row.map(|(id, name, role)| {
+        Ok(User {
+            id,
+            name,
+            role: role.parse()?,
+        })
+    })
+    .transpose()
 }
 
 pub fn require_role(user: &User, roles: &[Role]) -> Result<()> {

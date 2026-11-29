@@ -7,18 +7,30 @@ const EDGE_LINES: usize = 20;
 const ERROR_LINES: usize = 20;
 const MAX_LINE_CHARS: usize = 300;
 
-static ERROR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)error|fail|exception|panic").unwrap());
+static ERROR_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)error|fail|exception|panic").unwrap());
 static SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}_-]+").unwrap());
 
 fn tokens(q: &str) -> Vec<String> {
-    SPLIT.split(&q.to_lowercase()).filter(|t| t.encode_utf16().count() > 1).map(String::from).collect()
+    SPLIT
+        .split(&q.to_lowercase())
+        .filter(|t| t.encode_utf16().count() > 1)
+        .map(String::from)
+        .collect()
 }
 
 fn match_lines(lines: &[&str], toks: &[String]) -> Vec<String> {
     if toks.is_empty() {
         return vec![];
     }
-    lines.iter().filter(|l| { let x = l.to_lowercase(); toks.iter().any(|t| x.contains(t.as_str())) }).map(|l| l.to_string()).collect()
+    lines
+        .iter()
+        .filter(|l| {
+            let x = l.to_lowercase();
+            toks.iter().any(|t| x.contains(t.as_str()))
+        })
+        .map(|l| l.to_string())
+        .collect()
 }
 
 /// `line` cut to its first `n` characters.
@@ -34,8 +46,18 @@ fn fill_excerpt(fits: &dyn Fn(&str) -> bool, sections: &[Vec<String>]) -> String
     let mut excerpt = String::new();
     for section in sections {
         for raw in section {
-            let line: String = if raw.chars().count() > MAX_LINE_CHARS { format!("{}…", prefix(raw, MAX_LINE_CHARS)) } else { raw.clone() };
-            let join = |part: &str| if excerpt.is_empty() { part.to_string() } else { format!("{excerpt}\n{part}") };
+            let line: String = if raw.chars().count() > MAX_LINE_CHARS {
+                format!("{}…", prefix(raw, MAX_LINE_CHARS))
+            } else {
+                raw.clone()
+            };
+            let join = |part: &str| {
+                if excerpt.is_empty() {
+                    part.to_string()
+                } else {
+                    format!("{excerpt}\n{part}")
+                }
+            };
             let next = join(&line);
             if fits(&next) {
                 excerpt = next;
@@ -78,8 +100,25 @@ pub fn build_excerpt(text: &str, intent: &str, budget: usize, pool: Option<&[Str
     let to_vec = |s: &[&str]| s.iter().map(|l| l.to_string()).collect::<Vec<_>>();
     let head = to_vec(&lines[..n.min(EDGE_LINES)]);
     let mid_end = EDGE_LINES.max(n.saturating_sub(EDGE_LINES));
-    let errors: Vec<String> = if n > EDGE_LINES { lines[EDGE_LINES..mid_end].iter().filter(|l| ERROR_RE.is_match(l)).take(ERROR_LINES).map(|l| l.to_string()).collect() } else { vec![] };
-    let tail = if n > mid_end { to_vec(&lines[mid_end..]) } else { vec![] };
-    let sections = if intent_lines.is_empty() { vec![head, errors, tail] } else { vec![intent_lines, head, errors, tail] };
+    let errors: Vec<String> = if n > EDGE_LINES {
+        lines[EDGE_LINES..mid_end]
+            .iter()
+            .filter(|l| ERROR_RE.is_match(l))
+            .take(ERROR_LINES)
+            .map(|l| l.to_string())
+            .collect()
+    } else {
+        vec![]
+    };
+    let tail = if n > mid_end {
+        to_vec(&lines[mid_end..])
+    } else {
+        vec![]
+    };
+    let sections = if intent_lines.is_empty() {
+        vec![head, errors, tail]
+    } else {
+        vec![intent_lines, head, errors, tail]
+    };
     fill_excerpt(&|e| e.len() <= budget, &sections)
 }

@@ -42,7 +42,11 @@ impl BridgeProc {
                 }
             }
         });
-        BridgeProc { child, stdin, lines }
+        BridgeProc {
+            child,
+            stdin,
+            lines,
+        }
     }
 
     pub fn send(&mut self, line: &str) {

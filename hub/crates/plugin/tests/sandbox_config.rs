@@ -11,12 +11,19 @@ struct Env {
 }
 
 fn setup() -> Env {
-    let base = tempfile::Builder::new().prefix("ctxhub-sbx-").tempdir().unwrap();
+    let base = tempfile::Builder::new()
+        .prefix("ctxhub-sbx-")
+        .tempdir()
+        .unwrap();
     let repo = base.path().join("repo");
     let home = base.path().join("home");
     std::fs::create_dir_all(repo.join(".git")).unwrap();
     std::fs::create_dir_all(home.join(".claude")).unwrap();
-    Env { _base: base, repo, home }
+    Env {
+        _base: base,
+        repo,
+        home,
+    }
 }
 
 fn write_json(file: &Path, value: Value) {
@@ -25,13 +32,19 @@ fn write_json(file: &Path, value: Value) {
 }
 
 fn env(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
 }
 
 #[test]
 fn ctxhub_sandbox_0_turns_it_off() {
     let e = setup();
-    assert_eq!(sandbox_mode(&e.repo, &env(&[("CTXHUB_SANDBOX", "0")]), &e.home), Mode::Off);
+    assert_eq!(
+        sandbox_mode(&e.repo, &env(&[("CTXHUB_SANDBOX", "0")]), &e.home),
+        Mode::Off
+    );
 }
 
 #[test]
@@ -44,28 +57,43 @@ fn ctxhub_json_sandbox_false_turns_it_off_for_that_repo() {
 #[test]
 fn context_mode_enabled_in_user_settings_stands_the_sandbox_down() {
     let e = setup();
-    write_json(&e.home.join(".claude/settings.json"), json!({"enabledPlugins": {"context-mode@context-mode": true}}));
+    write_json(
+        &e.home.join(".claude/settings.json"),
+        json!({"enabledPlugins": {"context-mode@context-mode": true}}),
+    );
     assert_eq!(sandbox_mode(&e.repo, &env(&[]), &e.home), Mode::Off);
 }
 
 #[test]
 fn context_mode_enabled_in_repo_settings_local_json_stands_the_sandbox_down() {
     let e = setup();
-    write_json(&e.repo.join(".claude/settings.local.json"), json!({"enabledPlugins": {"context-mode@x": true}}));
+    write_json(
+        &e.repo.join(".claude/settings.local.json"),
+        json!({"enabledPlugins": {"context-mode@x": true}}),
+    );
     assert_eq!(sandbox_mode(&e.repo, &env(&[]), &e.home), Mode::Off);
 }
 
 #[test]
 fn ctxhub_sandbox_force_wins_over_context_mode() {
     let e = setup();
-    write_json(&e.home.join(".claude/settings.json"), json!({"enabledPlugins": {"context-mode@context-mode": true}}));
-    assert_eq!(sandbox_mode(&e.repo, &env(&[("CTXHUB_SANDBOX", "force")]), &e.home), Mode::On);
+    write_json(
+        &e.home.join(".claude/settings.json"),
+        json!({"enabledPlugins": {"context-mode@context-mode": true}}),
+    );
+    assert_eq!(
+        sandbox_mode(&e.repo, &env(&[("CTXHUB_SANDBOX", "force")]), &e.home),
+        Mode::On
+    );
 }
 
 #[test]
 fn context_mode_present_but_false_does_not_count() {
     let e = setup();
-    write_json(&e.home.join(".claude/settings.json"), json!({"enabledPlugins": {"context-mode@context-mode": false}}));
+    write_json(
+        &e.home.join(".claude/settings.json"),
+        json!({"enabledPlugins": {"context-mode@context-mode": false}}),
+    );
     assert_eq!(sandbox_mode(&e.repo, &env(&[]), &e.home), Mode::On);
 }
 

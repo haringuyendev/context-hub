@@ -15,23 +15,52 @@ pub struct ImpactReplyOptions<'a> {
 }
 
 fn list_of<T: serde::Serialize>(xs: &[T]) -> Vec<Value> {
-    xs.iter().map(|x| serde_json::to_value(x).unwrap_or(Value::Null)).collect()
+    xs.iter()
+        .map(|x| serde_json::to_value(x).unwrap_or(Value::Null))
+        .collect()
 }
 
 fn take_list(page: &mut Map<String, Value>, key: &str) -> Value {
     page.remove(key).unwrap_or_else(|| json!([]))
 }
 
-pub fn impact_reply(c: &rusqlite::Connection, project: &str, target: &str, opts: ImpactReplyOptions, call: &Call, start: usize, cap: usize) -> Result<Value> {
-    let g = graph_impact(c, project, target, &ImpactOptions { branch: opts.branch, depth: opts.depth, head: opts.head })?;
+pub fn impact_reply(
+    c: &rusqlite::Connection,
+    project: &str,
+    target: &str,
+    opts: ImpactReplyOptions,
+    call: &Call,
+    start: usize,
+    cap: usize,
+) -> Result<Value> {
+    let g = graph_impact(
+        c,
+        project,
+        target,
+        &ImpactOptions {
+            branch: opts.branch,
+            depth: opts.depth,
+            head: opts.head,
+        },
+    )?;
     match g {
         GraphImpactResult::Empty(e) => return Ok(serde_json::to_value(e)?),
         GraphImpactResult::Ambiguous(a) => {
-            return Ok(page_object(&json!({ "reason": a.reason }), &[("candidates".into(), list_of(&a.candidates))], call, start, cap));
+            return Ok(page_object(
+                &json!({ "reason": a.reason }),
+                &[("candidates".into(), list_of(&a.candidates))],
+                call,
+                start,
+                cap,
+            ));
         }
         GraphImpactResult::Impact(g) => {
             // The sent shape is measured: level skeletons sit in the base and only the flat symbol keys are moved into them afterwards.
-            let mut lists: Vec<(String, Vec<Value>)> = g.levels.iter().map(|l| (format!("{}.symbols", l.depth), list_of(&l.symbols))).collect();
+            let mut lists: Vec<(String, Vec<Value>)> = g
+                .levels
+                .iter()
+                .map(|l| (format!("{}.symbols", l.depth), list_of(&l.symbols)))
+                .collect();
             lists.push(("routes".into(), list_of(&g.routes)));
             lists.push(("cross_repo".into(), list_of(&g.cross_repo)));
             lists.push(("flows".into(), list_of(&g.flows)));
@@ -40,12 +69,24 @@ pub fn impact_reply(c: &rusqlite::Connection, project: &str, target: &str, opts:
                 "target": g.target, "resolution": "by-name", "counts": g.counts, "risk": g.risk, "epistemic": g.epistemic, "staleness": g.staleness,
                 "levels": g.levels.iter().map(|l| json!({ "depth": l.depth, "symbols": [], "truncated": l.truncated })).collect::<Vec<_>>(),
             });
-            let Value::Object(mut page) = page_object(&base, &lists, call, start, cap) else { unreachable!() };
+            let Value::Object(mut page) = page_object(&base, &lists, call, start, cap) else {
+                unreachable!()
+            };
             let levels = page.remove("levels").unwrap_or_else(|| json!([]));
             let mut out = Map::new();
-            let symbol_keys: Vec<String> = g.levels.iter().map(|l| format!("{}.symbols", l.depth)).collect();
+            let symbol_keys: Vec<String> = g
+                .levels
+                .iter()
+                .map(|l| format!("{}.symbols", l.depth))
+                .collect();
             let mut by_level: Vec<Value> = Vec::new();
-            for (l, k) in levels.as_array().cloned().unwrap_or_default().into_iter().zip(&symbol_keys) {
+            for (l, k) in levels
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .zip(&symbol_keys)
+            {
                 let mut l = l;
                 l["symbols"] = page.get(k).cloned().unwrap_or_else(|| json!([]));
                 by_level.push(l);
@@ -67,8 +108,14 @@ pub fn impact_reply(c: &rusqlite::Connection, project: &str, target: &str, opts:
     // `levels` afterwards, which can only shorten the page.
     let mut lists: Vec<(String, Vec<Value>)> = Vec::new();
     for l in &result.levels {
-        lists.push((format!("{}.symbols", l.depth), l.symbols.iter().map(with_ref).collect()));
-        lists.push((format!("{}.endpoints", l.depth), l.endpoints.iter().map(with_ref).collect()));
+        lists.push((
+            format!("{}.symbols", l.depth),
+            l.symbols.iter().map(with_ref).collect(),
+        ));
+        lists.push((
+            format!("{}.endpoints", l.depth),
+            l.endpoints.iter().map(with_ref).collect(),
+        ));
         lists.push((format!("{}.features", l.depth), list_of(&l.features)));
     }
     let marks = no_graph_marks(c, project, opts.branch, opts.head)?;
@@ -80,8 +127,20 @@ pub fn impact_reply(c: &rusqlite::Connection, project: &str, target: &str, opts:
             base.extend(mm);
         }
     }
-    base.insert("levels".into(), Value::Array(result.levels.iter().map(|l| json!({ "depth": l.depth })).collect()));
-    let Value::Object(mut page) = page_object(&Value::Object(base), &lists, call, start, cap) else { unreachable!() };
+    base.insert(
+        "levels".into(),
+        Value::Array(
+            result
+                .levels
+                .iter()
+                .map(|l| json!({ "depth": l.depth }))
+                .collect(),
+        ),
+    );
+    let Value::Object(mut page) = page_object(&Value::Object(base), &lists, call, start, cap)
+    else {
+        unreachable!()
+    };
     let more = page.remove("more");
     let truncated = page.remove("truncated");
     let mut out = Map::new();

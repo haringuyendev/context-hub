@@ -8,7 +8,9 @@ use crate::adapters::{adapter, AgentAdapter};
 use crate::events::record::record_signals;
 use crate::events::session_start::NO_SESSION;
 use crate::hook::HookOutput;
-use crate::journal::{load_journal, outbox_add, outbox_flush, safe_session_id, update_journal, Journal};
+use crate::journal::{
+    load_journal, outbox_add, outbox_flush, safe_session_id, update_journal, Journal,
+};
 use crate::repo::{folder_root, git, real_path, resolve, resolve_repo, RepoContext};
 use crate::session_index::session_roots;
 use crate::session_log::set_agent;
@@ -50,16 +52,32 @@ fn template(name: &str) -> PathBuf {
 }
 
 pub fn pending_note_file(ctx: &RepoContext, session_id: &str) -> PathBuf {
-    ctx.workdir.join("notes").join(format!("{}.md", safe_session_id(session_id)))
+    ctx.workdir
+        .join("notes")
+        .join(format!("{}.md", safe_session_id(session_id)))
 }
 
 fn sections_to_array(s: &NoteSections) -> [String; 6] {
-    [s.doing.clone(), s.done.clone(), s.decisions.clone(), s.abandoned.clone(), s.pointers.clone(), s.next.clone()]
+    [
+        s.doing.clone(),
+        s.done.clone(),
+        s.decisions.clone(),
+        s.abandoned.clone(),
+        s.pointers.clone(),
+        s.next.clone(),
+    ]
 }
 
 fn sections_from_array(a: [String; 6]) -> NoteSections {
     let [doing, done, decisions, abandoned, pointers, next] = a;
-    NoteSections { doing, done, decisions, abandoned, pointers, next }
+    NoteSections {
+        doing,
+        done,
+        decisions,
+        abandoned,
+        pointers,
+        next,
+    }
 }
 
 /// Sections found by title anywhere in raw (order and missing titles do not matter, a repeated title replaces); None when all are empty.
@@ -69,8 +87,13 @@ fn read_sections(raw: &str) -> Option<NoteSections> {
     let mut lines: [Vec<&str>; 6] = Default::default();
     let mut current: Option<usize> = None;
     let cleaned = COMMENT.replace_all(raw, "");
-    for line in cleaned.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)) {
-        let key = HEADING.captures(line).and_then(|c| SECTION_TITLES.iter().position(|(_, t)| *t == &c[1]));
+    for line in cleaned
+        .split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+    {
+        let key = HEADING
+            .captures(line)
+            .and_then(|c| SECTION_TITLES.iter().position(|(_, t)| *t == &c[1]));
         match (key, current) {
             (Some(k), _) => {
                 current = Some(k);
@@ -81,7 +104,10 @@ fn read_sections(raw: &str) -> Option<NoteSections> {
         }
     }
     let sections: [String; 6] = std::array::from_fn(|i| lines[i].join("\n").trim().to_string());
-    sections.iter().any(|s| !s.is_empty()).then(|| sections_from_array(sections))
+    sections
+        .iter()
+        .any(|s| !s.is_empty())
+        .then(|| sections_from_array(sections))
 }
 
 /// Whole sections up to the limit; the first one that does not fit and everything after it are left empty. A first section alone over the
@@ -110,7 +136,13 @@ pub fn submit_note(ctx: &RepoContext, note: &WorkNoteInput) {
 }
 
 /// The fields every note of this session shares; agent is the id of the adapter in use.
-pub fn note_base(ctx: &RepoContext, j: &Journal, work: &SessionWork, refs: NoteRefs, agent: Option<&str>) -> WorkNoteInput {
+pub fn note_base(
+    ctx: &RepoContext,
+    j: &Journal,
+    work: &SessionWork,
+    refs: NoteRefs,
+    agent: Option<&str>,
+) -> WorkNoteInput {
     WorkNoteInput {
         project: ctx.cfg.project.clone(),
         repo: ctx.cfg.repo.clone(),
@@ -151,16 +183,26 @@ pub fn mark_noted(ctx: &RepoContext, j: &Journal, work: &SessionWork) {
 
 /// Submits the note file the agent wrote for this session: its sections plus the mechanical references, secrets masked, cut to the limit.
 /// True when a note was queued or sent.
-pub fn collect_pending_note(ctx: &RepoContext, j: &Journal, flush: bool, agent: Option<&str>) -> bool {
+pub fn collect_pending_note(
+    ctx: &RepoContext,
+    j: &Journal,
+    flush: bool,
+    agent: Option<&str>,
+) -> bool {
     let file = pending_note_file(ctx, &j.session_id);
-    let Ok(raw) = std::fs::read_to_string(&file) else { return false };
+    let Ok(raw) = std::fs::read_to_string(&file) else {
+        return false;
+    };
     let Some(sections) = read_sections(&raw) else {
         let _ = std::fs::remove_file(&file);
         return false;
     };
     let work = session_work(ctx, j);
     let refs = note_refs(ctx, &work);
-    let masked = sections_from_array(sections_to_array(&sections).map(|s| redact_lines(&s, |rule| format!("[ctxhub: redacted {rule}]")).text));
+    let masked = sections_from_array(
+        sections_to_array(&sections)
+            .map(|s| redact_lines(&s, |rule| format!("[ctxhub: redacted {rule}]")).text),
+    );
     let mut note = note_base(ctx, j, &work, clean_refs(refs), agent);
     note.sections = Some(fit_to_limit(&masked));
     outbox_add(ctx, &note);
@@ -182,19 +224,34 @@ pub struct DueNote {
 }
 
 fn parse_ms(s: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(s).map(|t| t.timestamp_millis()).ok()
+    chrono::DateTime::parse_from_rfc3339(s)
+        .map(|t| t.timestamp_millis())
+        .ok()
 }
 
 /// Whether this repo has un-noted work and its last ask is 30 minutes or more ago. Writes nothing.
-pub fn due_note(ctx: &RepoContext, j: &Journal, now: chrono::DateTime<chrono::Utc>) -> Option<DueNote> {
-    if j.last_note_at.as_deref().and_then(parse_ms).is_some_and(|last| now.timestamp_millis() - last < NOTE_INTERVAL_MS) {
+pub fn due_note(
+    ctx: &RepoContext,
+    j: &Journal,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Option<DueNote> {
+    if j.last_note_at
+        .as_deref()
+        .and_then(parse_ms)
+        .is_some_and(|last| now.timestamp_millis() - last < NOTE_INTERVAL_MS)
+    {
         return None;
     }
     let work = unnoted(&session_work(ctx, j), j);
     if work.files.is_empty() && work.commits.is_empty() {
         return None;
     }
-    Some(DueNote { ctx: ctx.clone(), session_id: j.session_id.clone(), files: work.files.len(), commits: work.commits.len() })
+    Some(DueNote {
+        ctx: ctx.clone(),
+        session_id: j.session_id.clone(),
+        files: work.files.len(),
+        commits: work.commits.len(),
+    })
 }
 
 /// One ask naming every due repo, each with its own note file; records the ask in each named repo's journal.
@@ -203,11 +260,17 @@ pub fn work_note_ask_for(due: &[DueNote], now: chrono::DateTime<chrono::Utc>) ->
         return None;
     }
     for d in due {
-        update_journal(&d.ctx, &d.session_id, |cur| cur.last_note_at = Some(now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)));
+        update_journal(&d.ctx, &d.session_id, |cur| {
+            cur.last_note_at = Some(now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        });
     }
     let tpl = template("work-note.md").to_string_lossy().into_owned();
     let tail = [format!("   {NOTE_RULE}"), "2. Không cần gọi tool để nộp: file được nộp ở lần dừng lượt kế tiếp. Danh sách file đã sửa do hook tự ghi.".to_string(), KNOWLEDGE_ASK.to_string()];
-    let path = |d: &DueNote| pending_note_file(&d.ctx, &d.session_id).to_string_lossy().into_owned();
+    let path = |d: &DueNote| {
+        pending_note_file(&d.ctx, &d.session_id)
+            .to_string_lossy()
+            .into_owned()
+    };
     if let [d] = due {
         let mut lines = vec![
             format!("Phiên này có việc chưa ghi chú ({} file, {} commit). Trước khi dừng, hãy viết ghi chú làm việc cho phiên sau:", d.files, d.commits),
@@ -217,8 +280,18 @@ pub fn work_note_ask_for(due: &[DueNote], now: chrono::DateTime<chrono::Utc>) ->
         return Some(lines.join("\n"));
     }
     let mut lines = vec![format!("Phiên này có việc chưa ghi chú ở {} repo. Trước khi dừng, hãy viết ghi chú làm việc cho phiên sau, mỗi repo một file:", due.len())];
-    lines.extend(due.iter().map(|d| format!("- {}/{}: {} file → {}", d.ctx.cfg.project, d.ctx.cfg.repo, d.files, path(d))));
-    lines.push(format!("1. Mỗi file theo mẫu {tpl}, chỉ ghi việc của repo đó: đủ 6 mục, tổng tối đa 2.000 ký tự."));
+    lines.extend(due.iter().map(|d| {
+        format!(
+            "- {}/{}: {} file → {}",
+            d.ctx.cfg.project,
+            d.ctx.cfg.repo,
+            d.files,
+            path(d)
+        )
+    }));
+    lines.push(format!(
+        "1. Mỗi file theo mẫu {tpl}, chỉ ghi việc của repo đó: đủ 6 mục, tổng tối đa 2.000 ký tự."
+    ));
     lines.extend(tail);
     Some(lines.join("\n"))
 }
@@ -233,27 +306,51 @@ struct Touched {
 
 /// Only the workdir is needed to read a journal or find a note file; same rule as repo.rs.
 fn light_context(t: &Touched) -> RepoContext {
-    RepoContext { root: t.root.clone(), workdir: t.workdir.clone(), git: false, branch: String::new(), head: String::new(), cfg: RepoConfig::default() }
+    RepoContext {
+        root: t.root.clone(),
+        workdir: t.workdir.clone(),
+        git: false,
+        branch: String::new(),
+        head: String::new(),
+        cfg: RepoConfig::default(),
+    }
 }
 
 /// The session folder's repo (already resolved, may be None) and every existing root in the session index, each once.
 fn touched_roots(own: Option<&RepoContext>, session_id: &str) -> Vec<Touched> {
-    let index: Vec<(PathBuf, String)> = session_roots(session_id).into_iter().map(|(r, at)| (real_path(Path::new(&r)), at)).collect();
+    let index: Vec<(PathBuf, String)> = session_roots(session_id)
+        .into_iter()
+        .map(|(r, at)| (real_path(Path::new(&r)), at))
+        .collect();
     let mut out: Vec<Touched> = vec![];
     let mut seen: Vec<PathBuf> = vec![];
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut add = |root: PathBuf, touched_at: String, resolved: Option<RepoContext>| {
-        let workdir = resolve(&cwd, &resolved.as_ref().map_or_else(|| workdir_of(&root), |c| c.workdir.clone()));
+        let workdir = resolve(
+            &cwd,
+            &resolved
+                .as_ref()
+                .map_or_else(|| workdir_of(&root), |c| c.workdir.clone()),
+        );
         if seen.contains(&root) || seen.contains(&workdir) || !root.exists() {
             return; // a shared workdir is one journal
         }
         seen.push(root.clone());
         seen.push(workdir.clone());
-        out.push(Touched { root, workdir, touched_at, resolved });
+        out.push(Touched {
+            root,
+            workdir,
+            touched_at,
+            resolved,
+        });
     };
     if let Some(own) = own {
         let root = real_path(&own.root);
-        let at = index.iter().find(|(r, _)| *r == root).map(|(_, at)| at.clone()).unwrap_or_default();
+        let at = index
+            .iter()
+            .find(|(r, _)| *r == root)
+            .map(|(_, at)| at.clone())
+            .unwrap_or_default();
         add(root, at, Some(own.clone()));
     }
     for (r, at) in index {
@@ -281,7 +378,10 @@ fn has_unnoted_edits(j: &Journal) -> bool {
 }
 
 fn asked_at(j: &Journal) -> i64 {
-    j.last_note_at.as_deref().and_then(parse_ms).unwrap_or(i64::MIN)
+    j.last_note_at
+        .as_deref()
+        .and_then(parse_ms)
+        .unwrap_or(i64::MIN)
 }
 
 /// The repos whose pending note files were queued by a stop; sending them is left to `flush`.
@@ -305,7 +405,13 @@ impl StopWork {
 /// - unless active, finds the repos due for an ask, at most MAX_REPOS_PER_STOP: repos with un-noted edits (and the session folder's repo,
 ///   which may have only commits) whose last ask is 30 minutes or more ago, never asked first, then the longest ago, then the most recent
 ///   work. A session commit in another repo without an edit is left to the automatic note at session end.
-pub fn stop_work(cwd: &str, session_id: &str, active: bool, now: chrono::DateTime<chrono::Utc>, agent: Option<&str>) -> StopWork {
+pub fn stop_work(
+    cwd: &str,
+    session_id: &str,
+    active: bool,
+    now: chrono::DateTime<chrono::Utc>,
+    agent: Option<&str>,
+) -> StopWork {
     let own = resolve_repo(Path::new(cwd));
     let mut roots = touched_roots(own.as_ref(), session_id);
     let mut collected = vec![];
@@ -321,7 +427,10 @@ pub fn stop_work(cwd: &str, session_id: &str, active: bool, now: chrono::DateTim
         }
     }
     if active {
-        return StopWork { due: vec![], collected };
+        return StopWork {
+            due: vec![],
+            collected,
+        };
     }
     let own_root = own.as_ref().map(|c| real_path(&c.root));
     let mut candidates: Vec<(usize, Journal)> = roots
@@ -331,7 +440,11 @@ pub fn stop_work(cwd: &str, session_id: &str, active: bool, now: chrono::DateTim
         .filter(|(i, j)| Some(&roots[*i].root) == own_root.as_ref() || has_unnoted_edits(j))
         .filter(|(_, j)| now.timestamp_millis().saturating_sub(asked_at(j)) >= NOTE_INTERVAL_MS)
         .collect();
-    candidates.sort_by(|(ai, a), (bi, b)| asked_at(a).cmp(&asked_at(b)).then_with(|| roots[*bi].touched_at.cmp(&roots[*ai].touched_at)));
+    candidates.sort_by(|(ai, a), (bi, b)| {
+        asked_at(a)
+            .cmp(&asked_at(b))
+            .then_with(|| roots[*bi].touched_at.cmp(&roots[*ai].touched_at))
+    });
     // batches of at most the room left, each repo of a batch on its own thread (the TS Promise.all), so a slow hub costs one wait
     let mut due: Vec<DueNote> = vec![];
     let mut next = 0;
@@ -339,10 +452,23 @@ pub fn stop_work(cwd: &str, session_id: &str, active: bool, now: chrono::DateTim
         let end = (next + MAX_REPOS_PER_STOP - due.len()).min(candidates.len());
         let batch: Vec<usize> = candidates[next..end].iter().map(|(i, _)| *i).collect();
         next = end;
-        let contexts: Vec<RepoContext> = batch.iter().filter_map(|i| context_of(&mut roots[*i])).collect();
+        let contexts: Vec<RepoContext> = batch
+            .iter()
+            .filter_map(|i| context_of(&mut roots[*i]))
+            .collect();
         let found: Vec<Option<DueNote>> = std::thread::scope(|s| {
-            let handles: Vec<_> = contexts.iter().map(|ctx| s.spawn(move || load_journal(ctx, session_id).and_then(|j| due_note(ctx, &j, now)))).collect();
-            handles.into_iter().map(|h| h.join().ok().flatten()).collect()
+            let handles: Vec<_> = contexts
+                .iter()
+                .map(|ctx| {
+                    s.spawn(move || {
+                        load_journal(ctx, session_id).and_then(|j| due_note(ctx, &j, now))
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().ok().flatten())
+                .collect()
         });
         due.extend(found.into_iter().flatten());
     }
@@ -361,11 +487,22 @@ fn shq(s: &str) -> String {
 
 /// Same rule as the engine: last segment of the origin URL, else ctxhub.json repo, else the folder name.
 fn repo_name(root: &Path, cfg_repo: Option<&str>) -> String {
-    let last = git_text(root, &["config", "--get", "remote.origin.url"]).and_then(|u| u.split(['/', ':']).rfind(|s| !s.is_empty()).map(String::from));
+    let last = git_text(root, &["config", "--get", "remote.origin.url"]).and_then(|u| {
+        u.split(['/', ':'])
+            .rfind(|s| !s.is_empty())
+            .map(String::from)
+    });
     if let Some(last) = last {
         return last.strip_suffix(".git").unwrap_or(&last).to_string();
     }
-    cfg_repo.filter(|r| !r.is_empty()).map(String::from).unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+    cfg_repo
+        .filter(|r| !r.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| {
+            root.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
 }
 
 /// The ask for a session-note for BAs when the repo has commits newer than the last one.
@@ -375,8 +512,10 @@ fn ba_note_reason(cwd: &str) -> Option<String> {
     if folder_root(cwd).is_some() {
         return None; // a folder has no commits and no git to ask
     }
-    let root = PathBuf::from(git_text(cwd, &["rev-parse", "--show-toplevel"]).filter(|r| !r.is_empty())?);
-    let cfg: Value = serde_json::from_str(&std::fs::read_to_string(root.join("ctxhub.json")).ok()?).ok()?;
+    let root =
+        PathBuf::from(git_text(cwd, &["rev-parse", "--show-toplevel"]).filter(|r| !r.is_empty())?);
+    let cfg: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("ctxhub.json")).ok()?).ok()?;
     let head = git_text(&root, &["rev-parse", "HEAD"]).filter(|h| !h.is_empty())?;
     let cwd_now = std::env::current_dir().unwrap_or_default();
     let workdir = resolve(&cwd_now, &workdir_of(&root));
@@ -391,12 +530,23 @@ fn ba_note_reason(cwd: &str) -> Option<String> {
         return None;
     }
     // anything but a full hash counts as unknown: block once and let the agent overwrite it
-    let newer = if COMMIT.is_match(&last) { git_text(&root, &["rev-list", &format!("{last}..HEAD")]) } else { None };
+    let newer = if COMMIT.is_match(&last) {
+        git_text(&root, &["rev-list", &format!("{last}..HEAD")])
+    } else {
+        None
+    };
     if newer.as_deref() == Some("") {
         return None; // HEAD is behind the last note: nothing new
     }
-    let log_cmd = if newer.is_none() { "git log --oneline -20".to_string() } else { format!("git log --oneline {last}..HEAD") };
-    let basename = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let log_cmd = if newer.is_none() {
+        "git log --oneline -20".to_string()
+    } else {
+        format!("git log --oneline {last}..HEAD")
+    };
+    let basename = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let call = json!({
         "kind": "session-note",
         "project": cfg.get("project").and_then(Value::as_str).filter(|p| !p.is_empty()).map(String::from).unwrap_or(basename),
@@ -422,21 +572,40 @@ fn ba_note_reason(cwd: &str) -> Option<String> {
 /// only queues the pending notes and lets the agent stop. The block goes to print before the queued notes are sent, so a slow hub never
 /// costs the ask.
 pub fn run_with(agent: Option<&str>, stdin: &str, print: &mut dyn FnMut(&str)) {
-    let Some(a): Option<&AgentAdapter> = adapter(agent.unwrap_or("claude-code")) else { return }; // an agent this plugin does not know: stay silent
+    let Some(a): Option<&AgentAdapter> = adapter(agent.unwrap_or("claude-code")) else {
+        return;
+    }; // an agent this plugin does not know: stay silent
     set_agent(a.id);
-    let Ok(input) = serde_json::from_str::<Value>(if stdin.trim().is_empty() { "{}" } else { stdin }) else { return };
+    let Ok(input) =
+        serde_json::from_str::<Value>(if stdin.trim().is_empty() { "{}" } else { stdin })
+    else {
+        return;
+    };
     let cwd = match input.get("cwd").and_then(Value::as_str) {
         Some(c) => c.to_string(),
-        None => Some(a.cwd(&input)).filter(|c| !c.is_empty()).unwrap_or_else(|| std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()),
+        None => Some(a.cwd(&input))
+            .filter(|c| !c.is_empty())
+            .unwrap_or_else(|| {
+                std::env::current_dir()
+                    .map(|d| d.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            }),
     };
-    let active = a.stop_continued(&input).unwrap_or_else(|| input.get("stop_hook_active") == Some(&json!(true)));
+    let active = a
+        .stop_continued(&input)
+        .unwrap_or_else(|| input.get("stop_hook_active") == Some(&json!(true)));
     record_signals(a, &input, true); // the answer's last paragraph, before the ask below
-    let session_id = Some(a.session_id(&input)).filter(|s| !s.is_empty()).unwrap_or_else(|| NO_SESSION.to_string());
+    let session_id = Some(a.session_id(&input))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| NO_SESSION.to_string());
     let work = stop_work(&cwd, &session_id, active, chrono::Utc::now(), Some(a.id));
     if !active {
         let ba = ba_note_reason(&cwd);
         // no wait from here on: the repos named in the ask are marked only when the block is printed
-        let reasons: Vec<String> = work_note_ask_for(&work.due, chrono::Utc::now()).into_iter().chain(ba).collect();
+        let reasons: Vec<String> = work_note_ask_for(&work.due, chrono::Utc::now())
+            .into_iter()
+            .chain(ba)
+            .collect();
         if !reasons.is_empty() {
             print(&(a.block(&reasons.join("\n\n")) + "\n"));
         }

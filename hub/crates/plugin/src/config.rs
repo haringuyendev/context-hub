@@ -22,15 +22,31 @@ pub struct HubConfig {
 
 /// `config.json` of `dir`; None when it is missing, unreadable, not an object or has no `server_url`.
 pub fn read_config_in(dir: &Path) -> Option<HubConfig> {
-    let raw: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("config.json")).ok()?).ok()?;
+    let raw: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("config.json")).ok()?).ok()?;
     let o = raw.as_object()?;
-    let server_url = o.get("server_url")?.as_str().filter(|s| !s.is_empty())?.to_string();
+    let server_url = o
+        .get("server_url")?
+        .as_str()
+        .filter(|s| !s.is_empty())?
+        .to_string();
     Some(HubConfig {
         server_url,
-        mode: if o.get("mode").and_then(Value::as_str) == Some("remote") { Mode::Remote } else { Mode::Local },
+        mode: if o.get("mode").and_then(Value::as_str) == Some("remote") {
+            Mode::Remote
+        } else {
+            Mode::Local
+        },
         data_dir: o.get("data_dir").and_then(Value::as_str).map(String::from),
-        install_dir: o.get("install_dir").and_then(Value::as_str).unwrap_or("").to_string(),
-        fetch_allow: o.get("fetch_allow").and_then(Value::as_array).map(|a| normalize_fetch_allow(a)),
+        install_dir: o
+            .get("install_dir")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        fetch_allow: o
+            .get("fetch_allow")
+            .and_then(Value::as_array)
+            .map(|a| normalize_fetch_allow(a)),
     })
 }
 
@@ -44,7 +60,13 @@ pub fn read_token_in(dir: &Path, env_token: Option<&str>) -> Option<String> {
     if let Some(t) = env_token.map(str::trim).filter(|t| !t.is_empty()) {
         return Some(t.to_string());
     }
-    Some(std::fs::read_to_string(dir.join("token")).ok()?.trim().to_string()).filter(|t| !t.is_empty())
+    Some(
+        std::fs::read_to_string(dir.join("token"))
+            .ok()?
+            .trim()
+            .to_string(),
+    )
+    .filter(|t| !t.is_empty())
 }
 
 pub fn read_token() -> Option<String> {

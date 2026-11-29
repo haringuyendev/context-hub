@@ -14,7 +14,11 @@ const PAYLOADS: &str = "submissions";
 
 /// `path.resolve`: absolute (against the working directory) with `.` and `..` folded, symlinks left alone.
 pub fn resolve(path: &Path) -> PathBuf {
-    let full = if path.is_absolute() { path.to_path_buf() } else { std::env::current_dir().unwrap_or_default().join(path) };
+    let full = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().unwrap_or_default().join(path)
+    };
     let mut out = PathBuf::new();
     for part in full.components() {
         match part {
@@ -63,12 +67,17 @@ pub fn backup(data_dir: &Path, out_file: &Path) -> Result<()> {
     let data = resolve(data_dir);
     let out = resolve(out_file);
     if out.starts_with(&data) {
-        bail!("file sao lưu không được nằm trong thư mục dữ liệu {}", data.display());
+        bail!(
+            "file sao lưu không được nằm trong thư mục dữ liệu {}",
+            data.display()
+        );
     }
     if !data.join(DB_FILE).exists() {
         bail!("không có {DB_FILE} trong {}", data.display());
     }
-    let stage = tempfile::Builder::new().prefix("ctxhub-backup-").tempdir()?;
+    let stage = tempfile::Builder::new()
+        .prefix("ctxhub-backup-")
+        .tempdir()?;
     let partial = PathBuf::from(format!("{}.tmp-{}", out.display(), std::process::id()));
     let made = pack(&data, &out, stage.path(), &partial);
     let _ = std::fs::remove_file(&partial);
@@ -77,9 +86,13 @@ pub fn backup(data_dir: &Path, out_file: &Path) -> Result<()> {
 
 fn pack(data: &Path, out: &Path, stage: &Path, partial: &Path) -> Result<()> {
     {
-        let source = Connection::open_with_flags(data.join(DB_FILE), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        let source =
+            Connection::open_with_flags(data.join(DB_FILE), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         source.busy_timeout(std::time::Duration::from_millis(10_000))?;
-        source.execute("VACUUM INTO ?1", [stage.join(DB_FILE).to_string_lossy().as_ref()])?;
+        source.execute(
+            "VACUUM INTO ?1",
+            [stage.join(DB_FILE).to_string_lossy().as_ref()],
+        )?;
     }
     if data.join(PAYLOADS).exists() {
         copy_tree(&data.join(PAYLOADS), &stage.join(PAYLOADS))?;
@@ -90,9 +103,21 @@ fn pack(data: &Path, out: &Path, stage: &Path, partial: &Path) -> Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     // private from the first byte
-    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(partial)?;
-    tar(&[OsStr::new("-czf"), partial.as_os_str(), OsStr::new("-C"), stage.as_os_str(), OsStr::new(DB_FILE), OsStr::new(PAYLOADS)])
-        .map_err(|e| anyhow!("tar không tạo được file sao lưu: {e}"))?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(partial)?;
+    tar(&[
+        OsStr::new("-czf"),
+        partial.as_os_str(),
+        OsStr::new("-C"),
+        stage.as_os_str(),
+        OsStr::new(DB_FILE),
+        OsStr::new(PAYLOADS),
+    ])
+    .map_err(|e| anyhow!("tar không tạo được file sao lưu: {e}"))?;
     std::fs::set_permissions(partial, std::fs::Permissions::from_mode(0o600))?;
     std::fs::rename(partial, out)?;
     Ok(())
@@ -110,7 +135,10 @@ fn require_plain_tree(dir: &Path) -> Result<()> {
         if meta.is_dir() {
             require_plain_tree(&entry.path())?;
         } else if !meta.is_file() || meta.nlink() > 1 {
-            return Err(corrupt(format!("thành viên không phải file thường: {}", entry.file_name().to_string_lossy())));
+            return Err(corrupt(format!(
+                "thành viên không phải file thường: {}",
+                entry.file_name().to_string_lossy()
+            )));
         }
     }
     Ok(())
@@ -119,10 +147,20 @@ fn require_plain_tree(dir: &Path) -> Result<()> {
 /// Unpacks into `into`, refusing entries that would land outside it.
 fn unpack(file: &Path, into: &Path) -> Result<()> {
     let listing = tar(&[OsStr::new("-tzf"), file.as_os_str()]).map_err(corrupt)?;
-    if listing.lines().filter(|n| !n.is_empty()).any(|n| Path::new(n).is_absolute() || n.split('/').any(|s| s == "..")) {
+    if listing
+        .lines()
+        .filter(|n| !n.is_empty())
+        .any(|n| Path::new(n).is_absolute() || n.split('/').any(|s| s == ".."))
+    {
         return Err(corrupt("đường dẫn không an toàn"));
     }
-    tar(&[OsStr::new("-xzf"), file.as_os_str(), OsStr::new("-C"), into.as_os_str()]).map_err(corrupt)?;
+    tar(&[
+        OsStr::new("-xzf"),
+        file.as_os_str(),
+        OsStr::new("-C"),
+        into.as_os_str(),
+    ])
+    .map_err(corrupt)?;
     require_plain_tree(into)?;
     if !into.join(DB_FILE).exists() {
         return Err(corrupt(format!("thiếu {DB_FILE}")));
@@ -141,19 +179,28 @@ pub struct Restored {
 pub fn restore(file: &Path, data_dir: &Path, owner: Option<&str>) -> Result<Restored> {
     let data = resolve(data_dir);
     if data.exists() && (!data.is_dir() || std::fs::read_dir(&data)?.next().is_some()) {
-        bail!("thư mục dữ liệu {} không trống; không ghi gì", data.display());
+        bail!(
+            "thư mục dữ liệu {} không trống; không ghi gì",
+            data.display()
+        );
     }
     if !file.exists() {
         bail!("không thấy file sao lưu {}", file.display());
     }
-    let parent = data.parent().context("thư mục dữ liệu không có thư mục cha")?;
+    let parent = data
+        .parent()
+        .context("thư mục dữ liệu không có thư mục cha")?;
     std::fs::create_dir_all(parent)?;
     // same filesystem as the target, so the final rename is atomic; dropped (and removed) on any early return
-    let stage = tempfile::Builder::new().prefix(".ctxhub-restore-").tempdir_in(parent)?;
+    let stage = tempfile::Builder::new()
+        .prefix(".ctxhub-restore-")
+        .tempdir_in(parent)?;
     unpack(file, stage.path())?;
     let result = {
-        let store = Store::open(&stage.path().join(DB_FILE)).map_err(|e| corrupt(format!("{e:#}")))?;
-        let check: String = store.read(|c| Ok(c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?))?;
+        let store =
+            Store::open(&stage.path().join(DB_FILE)).map_err(|e| corrupt(format!("{e:#}")))?;
+        let check: String =
+            store.read(|c| Ok(c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?))?;
         if check != "ok" {
             return Err(corrupt("db không toàn vẹn"));
         }

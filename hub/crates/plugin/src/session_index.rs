@@ -39,12 +39,17 @@ const UNKNOWN_RETRY_MS: i64 = 10 * 60 * 1000;
 const STATE_RETRY_MS: i64 = 60 * 1000;
 
 fn index_file(session_id: &str) -> PathBuf {
-    config_dir().join("sessions").join(format!("{}.json", safe_session_id(session_id)))
+    config_dir()
+        .join("sessions")
+        .join(format!("{}.json", safe_session_id(session_id)))
 }
 
 fn load(session_id: &str) -> SessionIndex {
     // none yet, or unreadable: start empty
-    std::fs::read_to_string(index_file(session_id)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    std::fs::read_to_string(index_file(session_id))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 fn iso(now: chrono::DateTime<chrono::Utc>) -> String {
@@ -52,7 +57,9 @@ fn iso(now: chrono::DateTime<chrono::Utc>) -> String {
 }
 
 fn parse_ms(s: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(s).ok().map(|t| t.timestamp_millis())
+    chrono::DateTime::parse_from_rfc3339(s)
+        .ok()
+        .map(|t| t.timestamp_millis())
 }
 
 /// Reloads the index, applies a small change and writes it back atomically, all synchronously (no wait between the read and the write),
@@ -63,9 +70,21 @@ fn update<T>(session_id: &str, change: impl FnOnce(&mut SessionIndex) -> T) -> T
     let _ = (|| -> std::io::Result<()> {
         let file = index_file(session_id);
         let dir = file.parent().unwrap().to_path_buf();
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
-        let tmp = PathBuf::from(format!("{}.{}.{}.tmp", file.display(), std::process::id(), rand_base36(6)));
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)?;
+        let tmp = PathBuf::from(format!(
+            "{}.{}.{}.tmp",
+            file.display(),
+            std::process::id(),
+            rand_base36(6)
+        ));
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)?;
         f.write_all(serde_json::to_string(&ix)?.as_bytes())?;
         drop(f);
         std::fs::rename(&tmp, &file).inspect_err(|_| {
@@ -81,7 +100,14 @@ pub fn touch_repo(session_id: &str, root: &str, now: chrono::DateTime<chrono::Ut
         let entry = ix.roots.get(root).cloned();
         let first = entry.is_none();
         let e = entry.unwrap_or_default();
-        ix.roots.insert(root.to_string(), Entry { touched_at: iso(now), state_shown: e.state_shown, state_tried_at: e.state_tried_at });
+        ix.roots.insert(
+            root.to_string(),
+            Entry {
+                touched_at: iso(now),
+                state_shown: e.state_shown,
+                state_tried_at: e.state_tried_at,
+            },
+        );
         if let Some(u) = ix.unknown.as_mut() {
             u.remove(root);
         }
@@ -91,16 +117,28 @@ pub fn touch_repo(session_id: &str, root: &str, now: chrono::DateTime<chrono::Ut
 
 /// The roots the session touched, the most recent first.
 pub fn session_roots(session_id: &str) -> Vec<(String, String)> {
-    let mut v: Vec<(String, String)> = load(session_id).roots.into_iter().map(|(root, e)| (root, e.touched_at)).collect();
+    let mut v: Vec<(String, String)> = load(session_id)
+        .roots
+        .into_iter()
+        .map(|(root, e)| (root, e.touched_at))
+        .collect();
     v.sort_by(|a, b| b.1.cmp(&a.1));
     v
 }
 
 /// Whether the state block of root is due (not shown yet, no try in the last minute); when it is, the try is recorded in the same write,
 /// so two hooks at once do not both fetch it.
-pub fn claim_state_attempt(session_id: &str, root: &str, now: chrono::DateTime<chrono::Utc>) -> bool {
+pub fn claim_state_attempt(
+    session_id: &str,
+    root: &str,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
     let due = |ix: &SessionIndex| match ix.roots.get(root) {
-        Some(e) if !e.state_shown => e.state_tried_at.as_deref().and_then(parse_ms).is_none_or(|t| now.timestamp_millis() - t >= STATE_RETRY_MS),
+        Some(e) if !e.state_shown => e
+            .state_tried_at
+            .as_deref()
+            .and_then(parse_ms)
+            .is_none_or(|t| now.timestamp_millis() - t >= STATE_RETRY_MS),
         _ => false,
     };
     if !due(&load(session_id)) {
@@ -127,24 +165,33 @@ pub fn mark_state_shown(session_id: &str, root: &str) {
 
 /// Whether the hub was asked about root in this session a short while ago and did not know it.
 pub fn recently_unknown(session_id: &str, root: &str, now: chrono::DateTime<chrono::Utc>) -> bool {
-    load(session_id).unknown.and_then(|u| u.get(root).and_then(|t| parse_ms(t))).is_some_and(|at| now.timestamp_millis() - at < UNKNOWN_RETRY_MS)
+    load(session_id)
+        .unknown
+        .and_then(|u| u.get(root).and_then(|t| parse_ms(t)))
+        .is_some_and(|at| now.timestamp_millis() - at < UNKNOWN_RETRY_MS)
 }
 
 pub fn mark_unknown(session_id: &str, root: &str, now: chrono::DateTime<chrono::Utc>) {
     update(session_id, |ix| {
-        ix.unknown.get_or_insert_with(BTreeMap::new).insert(root.to_string(), iso(now));
+        ix.unknown
+            .get_or_insert_with(BTreeMap::new)
+            .insert(root.to_string(), iso(now));
     });
 }
 
 /// Which handoff packets this session was already shown, by kind: previous (the last session at session start) and compact:<n> (its own
 /// packet after its n-th compaction). Kept beside the roots, per session.
 pub fn handoff_shown(session_id: &str, kind: &str) -> bool {
-    load(session_id).handoff_shown.is_some_and(|m| m.get(kind) == Some(&true))
+    load(session_id)
+        .handoff_shown
+        .is_some_and(|m| m.get(kind) == Some(&true))
 }
 
 pub fn mark_handoff_shown(session_id: &str, kind: &str) {
     update(session_id, |ix| {
-        ix.handoff_shown.get_or_insert_with(BTreeMap::new).insert(kind.to_string(), true);
+        ix.handoff_shown
+            .get_or_insert_with(BTreeMap::new)
+            .insert(kind.to_string(), true);
     });
 }
 

@@ -3,11 +3,13 @@
 use super::reply::{cut_text, decode_cursor, page_object_sourced, Call, Reply};
 use anyhow::Result;
 use ctxhub_store::auth::{require_role, HttpError, Role, User};
-use ctxhub_store::handoff::{build_handoff, latest_handoff, render_handoff, LatestQuery};
 use ctxhub_store::feature_search::feature_names;
+use ctxhub_store::handoff::{build_handoff, latest_handoff, render_handoff, LatestQuery};
 use ctxhub_store::queries::code::list_features;
 use ctxhub_store::queries::common::{empty, find_project, project_of, Answer};
-use ctxhub_store::queries::feature_overview::{feature_summary_overview, feature_view, FeatureViewResult};
+use ctxhub_store::queries::feature_overview::{
+    feature_summary_overview, feature_view, FeatureViewResult,
+};
 use ctxhub_store::queries::flows::{find_flows, FlowOptions};
 use ctxhub_store::queries::graph_impact::staleness_for;
 use ctxhub_store::queries::history::{timeline, TimelineFilter};
@@ -16,7 +18,9 @@ use ctxhub_store::queries::memory::{file_history, FileView};
 use ctxhub_store::queries::r#ref::{decode_ref, with_ref};
 use ctxhub_store::queries::search::{search, SearchKind, SearchOptions};
 use ctxhub_store::queries::source::get_source_lines;
-use ctxhub_store::queries::symbol_overview::{overview_parts, symbol_overview, OverviewResult, OverviewScope};
+use ctxhub_store::queries::symbol_overview::{
+    overview_parts, symbol_overview, OverviewResult, OverviewScope,
+};
 use ctxhub_store::queries::symbols::{get_symbol, SymbolResult};
 use ctxhub_store::sessions::{can_read_sessions, now_ms, purge_store_if_due};
 use ctxhub_store::Store;
@@ -42,8 +46,16 @@ pub enum HubMode {
     Overview,
 }
 
-pub const HUB_MODES: [HubMode; 8] =
-    [HubMode::Find, HubMode::Symbol, HubMode::Impact, HubMode::Changes, HubMode::Recall, HubMode::Get, HubMode::Feature, HubMode::Overview];
+pub const HUB_MODES: [HubMode; 8] = [
+    HubMode::Find,
+    HubMode::Symbol,
+    HubMode::Impact,
+    HubMode::Changes,
+    HubMode::Recall,
+    HubMode::Get,
+    HubMode::Feature,
+    HubMode::Overview,
+];
 
 impl HubMode {
     pub fn as_str(self) -> &'static str {
@@ -92,22 +104,35 @@ fn refuse(status: u16, message: &str) -> anyhow::Error {
 
 /// Other names an agent may use for a mode.
 pub fn mode_of(raw: Option<&str>) -> Result<HubMode> {
-    let Some(raw) = raw.filter(|r| !r.is_empty()) else { return Err(refuse(422, "missing_field:mode")) };
+    let Some(raw) = raw.filter(|r| !r.is_empty()) else {
+        return Err(refuse(422, "missing_field:mode"));
+    };
     let mode = match raw {
         "search" => "find",
         "read" => "get",
         "history" => "changes",
         other => other,
     };
-    HUB_MODES.iter().copied().find(|m| m.as_str() == mode).ok_or_else(|| refuse(422, "invalid_field:mode"))
+    HUB_MODES
+        .iter()
+        .copied()
+        .find(|m| m.as_str() == mode)
+        .ok_or_else(|| refuse(422, "invalid_field:mode"))
 }
 
 fn need<'a>(value: &'a Option<String>, name: &str) -> Result<&'a str> {
-    value.as_deref().filter(|v| !v.is_empty()).ok_or_else(|| refuse(422, &format!("missing_field:{name}")))
+    value
+        .as_deref()
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| refuse(422, &format!("missing_field:{name}")))
 }
 
 fn check_q(q: &str) -> Result<()> {
-    if q.chars().count() > MAX_Q_CHARS { Err(refuse(422, "invalid_field:q")) } else { Ok(()) }
+    if q.chars().count() > MAX_Q_CHARS {
+        Err(refuse(422, "invalid_field:q"))
+    } else {
+        Ok(())
+    }
 }
 
 /// An empty answer or a reply, as the JSON the tool sends.
@@ -126,7 +151,9 @@ fn marked(mut reply: Value, staleness: &str) -> Value {
 }
 
 fn list_of<T: Serialize>(xs: &[T]) -> Vec<Value> {
-    xs.iter().map(|x| serde_json::to_value(x).unwrap_or(Value::Null)).collect()
+    xs.iter()
+        .map(|x| serde_json::to_value(x).unwrap_or(Value::Null))
+        .collect()
 }
 
 fn refs_of<T: Serialize>(xs: &[T]) -> Vec<Value> {
@@ -134,7 +161,10 @@ fn refs_of<T: Serialize>(xs: &[T]) -> Vec<Value> {
 }
 
 fn plain(value: Value) -> Reply {
-    Reply { reply: value, source_bytes: None }
+    Reply {
+        reply: value,
+        source_bytes: None,
+    }
 }
 
 /// The call `more` points at: this tool, this mode, the arguments that make the answer.
@@ -149,24 +179,36 @@ fn call_of(mode: HubMode, args: &HubArgs, extra: Vec<(&str, Option<Value>)>) -> 
     if let Some(h) = &args.head {
         m.insert("head".into(), json!(h));
     }
-    Call { tool: "hub".into(), key: Some(format!("hub:{}", mode.as_str())), args: m }
+    Call {
+        tool: "hub".into(),
+        key: Some(format!("hub:{}", mode.as_str())),
+        args: m,
+    }
 }
 
 fn some(s: &Option<String>) -> Option<Value> {
     s.as_ref().map(|v| json!(v))
 }
 
-static SOURCE_EXT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\.(cs|ts|tsx|js|jsx|mjs|cjs|json|sql|md|cshtml|razor|csproj|sln|xml|yml|yaml|config|py|go|java|vue|html|css|scss)$").unwrap());
+static SOURCE_EXT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\.(cs|ts|tsx|js|jsx|mjs|cjs|json|sql|md|cshtml|razor|csproj|sln|xml|yml|yaml|config|py|go|java|vue|html|css|scss)$").unwrap()
+});
 
 /// A `q` that reads as a repo file path: one word with a slash, or ending in a known source extension.
 fn looks_like_path(q: &str) -> bool {
     let t = q.trim();
-    !t.is_empty() && !t.chars().any(char::is_whitespace) && (t.contains('/') || SOURCE_EXT.is_match(t))
+    !t.is_empty()
+        && !t.chars().any(char::is_whitespace)
+        && (t.contains('/') || SOURCE_EXT.is_match(t))
 }
 
 /// The hub_file view of `path` in the named repo, else in the first repo of the project that knows it; None when none does.
-fn file_for(c: &Connection, project: &str, repo: Option<&str>, path: &str) -> Result<Option<(String, FileView)>> {
+fn file_for(
+    c: &Connection,
+    project: &str,
+    repo: Option<&str>,
+    path: &str,
+) -> Result<Option<(String, FileView)>> {
     let clean = path.trim();
     let clean = clean.strip_prefix("./").unwrap_or(clean);
     let repos: Vec<String> = match repo {
@@ -228,14 +270,24 @@ pub fn hit_value(hit: &ctxhub_store::queries::search::SearchHit) -> Value {
 pub fn run(store: &Store, data_dir: &Path, user: &User, args: &HubArgs) -> Result<Reply> {
     let mode = mode_of(args.mode.as_deref())?;
     let key = format!("hub:{}", mode.as_str());
-    let start = if mode == HubMode::Get { 0 } else { decode_cursor(&key, args.cursor.as_deref())? };
+    let start = if mode == HubMode::Get {
+        0
+    } else {
+        decode_cursor(&key, args.cursor.as_deref())?
+    };
     if mode == HubMode::Recall {
         return recall(store, user, args, start);
     }
     store.read(|c| read_mode(c, data_dir, mode, args, start))
 }
 
-fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, start: usize) -> Result<Reply> {
+fn read_mode(
+    c: &Connection,
+    data_dir: &Path,
+    mode: HubMode,
+    args: &HubArgs,
+    start: usize,
+) -> Result<Reply> {
     let cap = mode.bytes();
     let key = format!("hub:{}", mode.as_str());
 
@@ -254,7 +306,9 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
             )
             .ok();
         let staleness = match row {
-            Some((repo, branch, slug)) => staleness_for(c, &slug, Some(&repo), Some(&branch), args.head.as_deref())?,
+            Some((repo, branch, slug)) => {
+                staleness_for(c, &slug, Some(&repo), Some(&branch), args.head.as_deref())?
+            }
             None => "unknown",
         };
         let call = call_of(mode, args, vec![("ref", Some(json!(reference)))]);
@@ -263,10 +317,21 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
     }
 
     let project = project_of(c, args.project.as_deref(), args.repo.as_deref())?;
-    let staleness = staleness_for(c, &project, args.repo.as_deref(), args.branch.as_deref(), args.head.as_deref())?;
+    let staleness = staleness_for(
+        c,
+        &project,
+        args.repo.as_deref(),
+        args.branch.as_deref(),
+        args.head.as_deref(),
+    )?;
     let branch = args.branch.as_deref();
     let scope = |q: Option<Value>| -> Vec<(&str, Option<Value>)> {
-        vec![("q", q), ("project", Some(json!(project))), ("repo", some(&args.repo)), ("branch", some(&args.branch))]
+        vec![
+            ("q", q),
+            ("project", Some(json!(project))),
+            ("repo", some(&args.repo)),
+            ("branch", some(&args.branch)),
+        ]
     };
 
     match mode {
@@ -292,16 +357,30 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
                 c,
                 &project,
                 q,
-                &FlowOptions { repo: args.repo.as_deref(), branch, call: Some(flow_call.clone()), max_bytes: Some(usize::MAX), ..Default::default() },
+                &FlowOptions {
+                    repo: args.repo.as_deref(),
+                    branch,
+                    call: Some(flow_call.clone()),
+                    max_bytes: Some(usize::MAX),
+                    ..Default::default()
+                },
             )?;
             let f = match flows_answer {
                 Answer::Found(v) => v,
                 Answer::Empty(_) => json!({}),
             };
-            let items_of = |k: &str| f.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+            let items_of = |k: &str| {
+                f.get(k)
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default()
+            };
             let project_id = find_project(c, &project)?.map(|p| p.id);
             let mut features: Vec<Value> = Vec::new();
-            if let (Answer::Found(listed), Some(pid)) = (list_features(c, &project, None, Some(q), branch)?, project_id) {
+            if let (Answer::Found(listed), Some(pid)) = (
+                list_features(c, &project, None, Some(q), branch)?,
+                project_id,
+            ) {
                 for row in listed {
                     let mut names: Vec<String> = Vec::new();
                     for n in feature_names(c, pid, &row.code)? {
@@ -324,13 +403,29 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
                     features.push(Value::Object(o));
                 }
             }
-            let hits: Vec<Value> = match search(c, q, &SearchOptions { project: Some(&project), branch, limit: Some(10), ..Default::default() })? {
-                Answer::Found(found) => found.iter().filter(|h| h.kind != SearchKind::Feature).map(hit_value).collect(),
+            let hits: Vec<Value> = match search(
+                c,
+                q,
+                &SearchOptions {
+                    project: Some(&project),
+                    branch,
+                    limit: Some(10),
+                    ..Default::default()
+                },
+            )? {
+                Answer::Found(found) => found
+                    .iter()
+                    .filter(|h| h.kind != SearchKind::Feature)
+                    .map(hit_value)
+                    .collect(),
                 Answer::Empty(_) => Vec::new(),
             };
             let (flows, symbols) = (items_of("flows"), items_of("symbols"));
             if flows.is_empty() && symbols.is_empty() && features.is_empty() && hits.is_empty() {
-                return Ok(plain(marked(serde_json::to_value(empty("no_match"))?, staleness)));
+                return Ok(plain(marked(
+                    serde_json::to_value(empty("no_match"))?,
+                    staleness,
+                )));
             }
             let mut base = Map::new();
             base.insert("staleness".into(), json!(staleness));
@@ -346,7 +441,13 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
                 hits.into_iter().map(|x| typed("hit", x)).collect(),
                 symbols.into_iter().map(|x| typed("symbol", x)).collect(),
             ]);
-            Ok(page_object_sourced(&Value::Object(base), &[("items".to_string(), items)], &flow_call, start, cap))
+            Ok(page_object_sourced(
+                &Value::Object(base),
+                &[("items".to_string(), items)],
+                &flow_call,
+                start,
+                cap,
+            ))
         }
 
         HubMode::Feature => {
@@ -354,7 +455,9 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
             check_q(q)?;
             let call = call_of(mode, args, scope(Some(json!(q))));
             match feature_view(c, &project, q, branch, args.repo.as_deref())? {
-                FeatureViewResult::Empty(e) => Ok(plain(marked(serde_json::to_value(e)?, staleness))),
+                FeatureViewResult::Empty(e) => {
+                    Ok(plain(marked(serde_json::to_value(e)?, staleness)))
+                }
                 FeatureViewResult::Ambiguous(candidates) => {
                     let list: Vec<Value> = candidates
                         .into_iter()
@@ -366,7 +469,13 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
                             o
                         })
                         .collect();
-                    Ok(page_object_sourced(&json!({ "staleness": staleness, "reason": "ambiguous" }), &[("candidates".to_string(), list)], &call, start, cap))
+                    Ok(page_object_sourced(
+                        &json!({ "staleness": staleness, "reason": "ambiguous" }),
+                        &[("candidates".to_string(), list)],
+                        &call,
+                        start,
+                        cap,
+                    ))
                 }
                 FeatureViewResult::View(v) => {
                     let mut feature = json!({ "code": v.code });
@@ -386,7 +495,10 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
                         ("callees".to_string(), v.callees.clone()),
                         ("flows".to_string(), v.flows.clone()),
                         ("tables".to_string(), v.tables.clone()),
-                        ("files".to_string(), v.files.iter().map(|f| json!(f)).collect()),
+                        (
+                            "files".to_string(),
+                            v.files.iter().map(|f| json!(f)).collect(),
+                        ),
                     ];
                     Ok(page_object_sourced(&base, &lists, &call, start, cap))
                 }
@@ -397,25 +509,41 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
             let q = need(&args.q, "q")?;
             check_q(q)?;
             let call = call_of(mode, args, scope(Some(json!(q))));
-            let scope_q = OverviewScope { repo: args.repo.as_deref(), branch, head: args.head.as_deref() };
+            let scope_q = OverviewScope {
+                repo: args.repo.as_deref(),
+                branch,
+                head: args.head.as_deref(),
+            };
             match symbol_overview(c, &project, q, &scope_q)? {
                 OverviewResult::Empty(e) => {
                     // A feature code names no symbol: its precomputed summary answers (one row read, never the edges).
                     if e.reason == "symbol_not_found" {
-                        if let Some(summary) = feature_summary_overview(c, &project, q, branch, args.repo.as_deref())? {
+                        if let Some(summary) =
+                            feature_summary_overview(c, &project, q, branch, args.repo.as_deref())?
+                        {
                             let base = json!({ "feature": summary["feature"], "size": summary["size"], "staleness": staleness });
-                            let lists: Vec<(String, Vec<Value>)> = ["top_symbols", "routes", "entities", "docs", "notes"]
-                                .iter()
-                                .map(|k| (k.to_string(), summary[*k].as_array().cloned().unwrap_or_default()))
-                                .collect();
+                            let lists: Vec<(String, Vec<Value>)> =
+                                ["top_symbols", "routes", "entities", "docs", "notes"]
+                                    .iter()
+                                    .map(|k| {
+                                        (
+                                            k.to_string(),
+                                            summary[*k].as_array().cloned().unwrap_or_default(),
+                                        )
+                                    })
+                                    .collect();
                             return Ok(page_object_sourced(&base, &lists, &call, start, cap));
                         }
                     }
                     Ok(plain(marked(serde_json::to_value(e)?, staleness)))
                 }
-                OverviewResult::Ambiguous(a) => {
-                    Ok(page_object_sourced(&json!({ "staleness": staleness, "reason": a.reason }), &[("candidates".to_string(), list_of(&a.candidates))], &call, start, cap))
-                }
+                OverviewResult::Ambiguous(a) => Ok(page_object_sourced(
+                    &json!({ "staleness": staleness, "reason": a.reason }),
+                    &[("candidates".to_string(), list_of(&a.candidates))],
+                    &call,
+                    start,
+                    cap,
+                )),
                 OverviewResult::Overview(view) => {
                     let (base, lists) = overview_parts(&view);
                     let mut merged = Map::new();
@@ -423,7 +551,13 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
                     if let Value::Object(b) = base {
                         merged.extend(b);
                     }
-                    Ok(page_object_sourced(&Value::Object(merged), &lists, &call, start, cap))
+                    Ok(page_object_sourced(
+                        &Value::Object(merged),
+                        &lists,
+                        &call,
+                        start,
+                        cap,
+                    ))
                 }
             }
         }
@@ -435,9 +569,13 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
             let call = call_of(mode, args, scope(Some(json!(q))));
             match answer {
                 SymbolResult::Empty(e) => Ok(plain(marked(serde_json::to_value(e)?, staleness))),
-                SymbolResult::Ambiguous(a) => {
-                    Ok(page_object_sourced(&json!({ "staleness": staleness, "reason": a.reason }), &[("candidates".to_string(), refs_of(&a.candidates))], &call, start, cap))
-                }
+                SymbolResult::Ambiguous(a) => Ok(page_object_sourced(
+                    &json!({ "staleness": staleness, "reason": a.reason }),
+                    &[("candidates".to_string(), refs_of(&a.candidates))],
+                    &call,
+                    start,
+                    cap,
+                )),
                 SymbolResult::One(a) => {
                     let mut base = json!({ "staleness": staleness, "symbol": with_ref(&a.symbol) });
                     if let Some(f) = &a.feature {
@@ -457,20 +595,60 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
             let q = need(&args.q, "q")?;
             check_q(q)?;
             let call = call_of(mode, args, scope(Some(json!(q))));
-            let reply = impact_reply(c, &project, q, ImpactReplyOptions { branch, depth: None, head: args.head.as_deref() }, &call, start, cap)?;
+            let reply = impact_reply(
+                c,
+                &project,
+                q,
+                ImpactReplyOptions {
+                    branch,
+                    depth: None,
+                    head: args.head.as_deref(),
+                },
+                &call,
+                start,
+                cap,
+            )?;
             Ok(plain(marked(reply, staleness)))
         }
 
         // changes: the submissions and commits of the project, newest first; q narrows to a feature code.
         _ => {
             let feature = args.q.clone().filter(|q| !q.is_empty());
-            let result = timeline(c, &project, &TimelineFilter { feature: feature.clone(), ..Default::default() })?;
-            let Answer::Found(t) = result else { return Ok(plain(marked(val(&result)?, staleness))) };
+            let result = timeline(
+                c,
+                &project,
+                &TimelineFilter {
+                    feature: feature.clone(),
+                    ..Default::default()
+                },
+            )?;
+            let Answer::Found(t) = result else {
+                return Ok(plain(marked(val(&result)?, staleness)));
+            };
             let repo = args.repo.as_deref();
-            let submissions: Vec<Value> = t.submissions.iter().filter(|s| repo.is_none_or(|r| s.repo == r)).map(|s| serde_json::to_value(s).unwrap_or(Value::Null)).collect();
-            let commits: Vec<Value> = t.commits.iter().filter(|s| repo.is_none_or(|r| s.repo == r)).map(|s| serde_json::to_value(s).unwrap_or(Value::Null)).collect();
+            let submissions: Vec<Value> = t
+                .submissions
+                .iter()
+                .filter(|s| repo.is_none_or(|r| s.repo == r))
+                .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
+                .collect();
+            let commits: Vec<Value> = t
+                .commits
+                .iter()
+                .filter(|s| repo.is_none_or(|r| s.repo == r))
+                .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
+                .collect();
             let call = call_of(mode, args, scope(feature.map(|f| json!(f))));
-            Ok(page_object_sourced(&json!({ "staleness": staleness }), &[("submissions".to_string(), submissions), ("commits".to_string(), commits)], &call, start, cap))
+            Ok(page_object_sourced(
+                &json!({ "staleness": staleness }),
+                &[
+                    ("submissions".to_string(), submissions),
+                    ("commits".to_string(), commits),
+                ],
+                &call,
+                start,
+                cap,
+            ))
         }
     }
 }
@@ -479,7 +657,11 @@ fn read_mode(c: &Connection, data_dir: &Path, mode: HubMode, args: &HubArgs, sta
 const RECORD_TEXT_BYTES: usize = 300;
 
 fn cut_record(mut r: Value) -> Value {
-    if let Some(t) = r.get("text").and_then(Value::as_str).map(|t| cut_text(t, RECORD_TEXT_BYTES)) {
+    if let Some(t) = r
+        .get("text")
+        .and_then(Value::as_str)
+        .map(|t| cut_text(t, RECORD_TEXT_BYTES))
+    {
         r["text"] = json!(t);
     }
     r
@@ -508,7 +690,9 @@ fn recall(store: &Store, user: &User, args: &HubArgs, start: usize) -> Result<Re
             )
             .ok())
         })?;
-        let Some((sid, agent, repo, branch, started_at, last_at, slug)) = session else { return Ok(plain(serde_json::to_value(empty("session_not_found"))?)) };
+        let Some((sid, agent, repo, branch, started_at, last_at, slug)) = session else {
+            return Ok(plain(serde_json::to_value(empty("session_not_found"))?));
+        };
         if args.project.as_deref().is_some_and(|p| p != slug) {
             return Ok(plain(serde_json::to_value(empty("session_not_found"))?));
         }
@@ -529,7 +713,13 @@ fn recall(store: &Store, user: &User, args: &HubArgs, start: usize) -> Result<Re
             base["handoff"] = json!(render_handoff(&h, packet_bytes));
         }
         let cut: Vec<Value> = records.into_iter().map(cut_record).collect();
-        return Ok(page_object_sourced(&base, &[("records".to_string(), cut)], &call_of(mode, args, vec![("q", Some(json!(q)))]), start, cap));
+        return Ok(page_object_sourced(
+            &base,
+            &[("records".to_string(), cut)],
+            &call_of(mode, args, vec![("q", Some(json!(q)))]),
+            start,
+            cap,
+        ));
     }
 
     let (project, default_branch) = store.read(|c| {
@@ -542,7 +732,13 @@ fn recall(store: &Store, user: &User, args: &HubArgs, start: usize) -> Result<Re
         (Some(repo), Some(branch)) => latest_handoff(
             store,
             user,
-            &LatestQuery { project: &project, repo, branch, head: args.head.as_deref(), ..Default::default() },
+            &LatestQuery {
+                project: &project,
+                repo,
+                branch,
+                head: args.head.as_deref(),
+                ..Default::default()
+            },
             now_ms(),
         )?,
         _ => None,
@@ -575,6 +771,21 @@ fn recall(store: &Store, user: &User, args: &HubArgs, start: usize) -> Result<Re
         Some(h) => json!({ "handoff": render_handoff(h, packet_bytes) }),
         None => json!({}),
     };
-    let call = call_of(mode, args, vec![("q", (!q.is_empty()).then(|| json!(q))), ("project", Some(json!(project))), ("repo", some(&args.repo)), ("branch", some(&args.branch))]);
-    Ok(page_object_sourced(&base, &[("hits".to_string(), hits)], &call, start, cap))
+    let call = call_of(
+        mode,
+        args,
+        vec![
+            ("q", (!q.is_empty()).then(|| json!(q))),
+            ("project", Some(json!(project))),
+            ("repo", some(&args.repo)),
+            ("branch", some(&args.branch)),
+        ],
+    );
+    Ok(page_object_sourced(
+        &base,
+        &[("hits".to_string(), hits)],
+        &call,
+        start,
+        cap,
+    ))
 }

@@ -11,7 +11,12 @@ fn rsk(s: &ctxhub_store::Store) -> String {
 }
 
 fn strs(v: &Value, key: &str) -> Vec<String> {
-    v[key].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect()
+    v[key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_str().unwrap().to_string())
+        .collect()
 }
 
 #[test]
@@ -20,10 +25,17 @@ fn summary_lists_feature_routes() {
     let idx = mini_his();
     let code = idx.endpoints[0].feature.clone();
     ingest(&s, 1, &idx);
-    let body = get(&s, &rsk(&s), "feature", &code).unwrap().expect("summary of the feature");
+    let body = get(&s, &rsk(&s), "feature", &code)
+        .unwrap()
+        .expect("summary of the feature");
     assert!(!strs(&body, "routes").is_empty(), "{body}");
     assert!(body["size"].as_u64().unwrap() > 0);
-    assert!(body["top_symbols"].is_array() && body["entities"].is_array() && body["docs"].is_array() && body["notes"].is_array());
+    assert!(
+        body["top_symbols"].is_array()
+            && body["entities"].is_array()
+            && body["docs"].is_array()
+            && body["notes"].is_array()
+    );
     assert!(get(&s, &rsk(&s), "feature", "NO_SUCH").unwrap().is_none());
 }
 
@@ -40,8 +52,17 @@ fn ingest_recomputes_summary() {
     second.commit = "b1".into();
     second.ancestors = vec!["a1".into()];
     second.endpoints.push(Endpoint {
-        verb: "POST".into(), route: "/api/new".into(), controller: "KhamController".into(), method: "Post".into(), sends: None, feature: "KB01".into(),
-        loc: Loc { file: "a.cs".into(), line: 9, end_line: None },
+        verb: "POST".into(),
+        route: "/api/new".into(),
+        controller: "KhamController".into(),
+        method: "Post".into(),
+        sends: None,
+        feature: "KB01".into(),
+        loc: Loc {
+            file: "a.cs".into(),
+            line: 9,
+            end_line: None,
+        },
     });
     ingest(&s, 1, &second);
     let after = get(&s, &r, "feature", "KB01").unwrap().unwrap();
@@ -60,9 +81,18 @@ fn recompute_keeps_discovery_summary_and_drops_stale_scopes() {
     })
     .unwrap();
     recompute(&s, &r).unwrap();
-    assert_eq!(get(&s, &r, "discovery", "meta").unwrap().unwrap()["producer"], "x");
+    assert_eq!(
+        get(&s, &r, "discovery", "meta").unwrap().unwrap()["producer"],
+        "x"
+    );
     assert!(get(&s, &r, "feature", "GONE").unwrap().is_none());
-    assert_eq!(count(&s, "SELECT count(*) FROM summary WHERE scope_kind = 'feature'"), 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM summary WHERE scope_kind = 'feature'"
+        ),
+        1
+    );
 }
 
 #[test]
@@ -72,8 +102,18 @@ fn community_summary_exists_for_each_code_community() {
     let r = rsk(&s);
     let n = count(&s, "SELECT count(*) FROM node WHERE kind = 'community'");
     assert!(n > 0);
-    assert_eq!(count(&s, "SELECT count(*) FROM summary WHERE scope_kind = 'community'"), n);
-    let id = strings(&s, "SELECT key FROM node WHERE kind = 'community' ORDER BY id").remove(0);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM summary WHERE scope_kind = 'community'"
+        ),
+        n
+    );
+    let id = strings(
+        &s,
+        "SELECT key FROM node WHERE kind = 'community' ORDER BY id",
+    )
+    .remove(0);
     let body = get(&s, &r, "community", &id).unwrap().unwrap();
     assert!(body["size"].as_u64().unwrap() >= 2);
 }

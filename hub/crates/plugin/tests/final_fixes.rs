@@ -18,12 +18,34 @@ struct Fix {
 }
 
 fn fix() -> Fix {
-    let (c, w) = (tempfile::Builder::new().prefix("ctxhub-cfg-").tempdir().unwrap(), tempfile::Builder::new().prefix("ctxhub-work-").tempdir().unwrap());
-    let (cfg, work) = (std::fs::canonicalize(c.path()).unwrap(), std::fs::canonicalize(w.path()).unwrap());
-    std::fs::write(cfg.join("config.json"), json!({"server_url": "http://127.0.0.1:1", "mode": "remote", "install_dir": ""}).to_string()).unwrap();
+    let (c, w) = (
+        tempfile::Builder::new()
+            .prefix("ctxhub-cfg-")
+            .tempdir()
+            .unwrap(),
+        tempfile::Builder::new()
+            .prefix("ctxhub-work-")
+            .tempdir()
+            .unwrap(),
+    );
+    let (cfg, work) = (
+        std::fs::canonicalize(c.path()).unwrap(),
+        std::fs::canonicalize(w.path()).unwrap(),
+    );
+    std::fs::write(
+        cfg.join("config.json"),
+        json!({"server_url": "http://127.0.0.1:1", "mode": "remote", "install_dir": ""})
+            .to_string(),
+    )
+    .unwrap();
     let env = sdk::EnvGuard::new(&cfg, &cfg.join("home"));
     let st = Store::open(&cfg.join("sandbox")).unwrap();
-    Fix { _env: env, _dirs: (c, w), work, st }
+    Fix {
+        _env: env,
+        _dirs: (c, w),
+        work,
+        st,
+    }
 }
 
 impl Fix {
@@ -47,15 +69,38 @@ impl Fix {
     /// `findTool(args, ctx)` (no hub call: the TS ctx has no `callHub`).
     fn find_tool(&self, args: Value) -> ctxhub_plugin::tools::ToolResult {
         let get = || Some(&self.st as &dyn ToolStore);
-        ctxhub_plugin::tools::find::find_tool(&args, &ToolCtx::new(&self.work, &self.work, "s", &get))
+        ctxhub_plugin::tools::find::find_tool(
+            &args,
+            &ToolCtx::new(&self.work, &self.work, "s", &get),
+        )
     }
 
-    fn find(&self, q: &str, id: &str, max_bytes: Option<usize>) -> Vec<ctxhub_plugin::output_store::StoreHit> {
+    fn find(
+        &self,
+        q: &str,
+        id: &str,
+        max_bytes: Option<usize>,
+    ) -> Vec<ctxhub_plugin::output_store::StoreHit> {
         self.find_in(q, Some(id), max_bytes)
     }
 
-    fn find_in(&self, q: &str, id: Option<&str>, max_bytes: Option<usize>) -> Vec<ctxhub_plugin::output_store::StoreHit> {
-        self.st.search(q, &FindOpts { id: id.map(String::from), max_bytes, ..Default::default() }).unwrap().hits
+    fn find_in(
+        &self,
+        q: &str,
+        id: Option<&str>,
+        max_bytes: Option<usize>,
+    ) -> Vec<ctxhub_plugin::output_store::StoreHit> {
+        self.st
+            .search(
+                q,
+                &FindOpts {
+                    id: id.map(String::from),
+                    max_bytes,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .hits
     }
 }
 
@@ -81,11 +126,22 @@ mod f1_an_over_budget_hit_keeps_the_matched_term {
     fn hub_find_output_cuts_a_window_around_the_term_with_and_without_id_find_tool_half() {
         let f = fix();
         let id = f.id_of(sh_intent(NEEDLE_SCRIPT, "x"));
-        for args in [json!({"q": "needle-xyz"}), json!({"q": "needle-xyz", "id": id})] {
+        for args in [
+            json!({"q": "needle-xyz"}),
+            json!({"q": "needle-xyz", "id": id}),
+        ] {
             let found = f.find_tool(args);
             assert!(!found.is_error, "{}", found.text);
             let v: Value = serde_json::from_str(&found.text).unwrap();
-            assert!(v["output"]["hits"].as_array().unwrap().iter().any(|h| h["text"].as_str().unwrap().contains("needle-xyz")), "{}", found.text);
+            assert!(
+                v["output"]["hits"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|h| h["text"].as_str().unwrap().contains("needle-xyz")),
+                "{}",
+                found.text
+            );
         }
     }
 
@@ -95,7 +151,12 @@ mod f1_an_over_budget_hit_keeps_the_matched_term {
         let id = f.id_of(sh_intent(NEEDLE_SCRIPT, "x"));
         let hit = f.find("needle-xyz", &id, Some(600)).remove(0);
         assert!(hit.text.contains("needle-xyz"));
-        assert!(serde_json::to_string(&json!({"hits": [hit]})).unwrap().len() <= 600);
+        assert!(
+            serde_json::to_string(&json!({"hits": [hit]}))
+                .unwrap()
+                .len()
+                <= 600
+        );
         let head = f.find("padding", &id, Some(600)).remove(0);
         assert!(!head.text.is_empty());
     }
@@ -107,19 +168,34 @@ mod f2_a_long_script_does_not_become_a_long_label {
     #[test]
     fn five_thousand_char_script_exec_then_find_with_and_without_id_stay_within_4096_bytes() {
         let f = fix();
-        let code = format!("# {}\nfor i in $(seq 1 3000); do echo line-$i; done", "x".repeat(5000));
+        let code = format!(
+            "# {}\nfor i in $(seq 1 3000); do echo line-$i; done",
+            "x".repeat(5000)
+        );
         let id = f.id_of(sh_intent(&code, "line-2999"));
         let label = f.find("line-2999", &id, None)[0].label.clone();
         assert!(label.encode_utf16().count() <= 160, "{}", label.len());
-        assert!(regex::Regex::new(r"^hub_exec shell \[[0-9a-f]{8}\] # x+").unwrap().is_match(&label), "{label}");
+        assert!(
+            regex::Regex::new(r"^hub_exec shell \[[0-9a-f]{8}\] # x+")
+                .unwrap()
+                .is_match(&label),
+            "{label}"
+        );
     }
 
     #[test]
-    fn five_thousand_char_script_exec_then_find_with_and_without_id_stay_within_4096_bytes_find_tool_half() {
+    fn five_thousand_char_script_exec_then_find_with_and_without_id_stay_within_4096_bytes_find_tool_half(
+    ) {
         let f = fix();
-        let code = format!("# {}\nfor i in $(seq 1 3000); do echo line-$i; done", "x".repeat(5000));
+        let code = format!(
+            "# {}\nfor i in $(seq 1 3000); do echo line-$i; done",
+            "x".repeat(5000)
+        );
         let id = f.id_of(sh_intent(&code, "line-2999"));
-        for args in [json!({"q": "line-2999", "id": id}), json!({"q": "line-2999"})] {
+        for args in [
+            json!({"q": "line-2999", "id": id}),
+            json!({"q": "line-2999"}),
+        ] {
             let found = f.find_tool(args);
             assert!(!found.is_error, "{}", found.text);
             assert!(found.text.len() <= 4096, "{}", found.text.len());
@@ -138,7 +214,12 @@ mod f2_a_long_script_does_not_become_a_long_label {
         assert!(at + token.len() > 120);
         let id = f.id_of(sh_intent(&format!("{first}\nseq 1 3000"), "x"));
         let label = f.find("1", &id, None)[0].label.clone();
-        assert!(!regex::Regex::new(r"eyJ|AbCdEf|Zz").unwrap().is_match(&label), "{label}");
+        assert!(
+            !regex::Regex::new(r"eyJ|AbCdEf|Zz")
+                .unwrap()
+                .is_match(&label),
+            "{label}"
+        );
         assert!(label.encode_utf16().count() <= 150);
     }
 
@@ -156,7 +237,12 @@ mod f2_a_long_script_does_not_become_a_long_label {
     #[test]
     fn find_clips_an_old_long_label() {
         let f = fix();
-        f.st.put(&Put::new("s", &"L".repeat(5000), &"needle-label ".repeat(900))).unwrap();
+        f.st.put(&Put::new(
+            "s",
+            &"L".repeat(5000),
+            &"needle-label ".repeat(900),
+        ))
+        .unwrap();
         let found = f.find_tool(json!({"q": "needle-label"}));
         assert!(!found.is_error, "{}", found.text);
         assert!(found.text.len() <= 4096, "{}", found.text.len());

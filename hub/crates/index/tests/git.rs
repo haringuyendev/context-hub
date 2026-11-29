@@ -22,7 +22,11 @@ fn init(branch: &str, copy_fixture: bool) -> tempfile::TempDir {
 fn commit(dir: &Path, file: &str, message: &str) -> String {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static N: AtomicUsize = AtomicUsize::new(0);
-    std::fs::write(dir.join(file), format!("{message}\n{}\n", N.fetch_add(1, Ordering::Relaxed))).unwrap();
+    std::fs::write(
+        dir.join(file),
+        format!("{message}\n{}\n", N.fetch_add(1, Ordering::Relaxed)),
+    )
+    .unwrap();
     commit_all(dir, message);
     git(dir, &["rev-parse", "HEAD"])
 }
@@ -39,7 +43,10 @@ fn three_commits_on_a_feature_branch_with_no_default_branch() {
     assert!(info.ancestors.contains(&first));
     assert_eq!(info.commit, git(dir.path(), &["rev-parse", "HEAD"]));
     assert_eq!(
-        info.commits.iter().map(|c| c.message.as_str()).collect::<Vec<_>>(),
+        info.commits
+            .iter()
+            .map(|c| c.message.as_str())
+            .collect::<Vec<_>>(),
         vec!["chore: c", "fix(PROJ-2498): b", "feat(M02F00720): a"]
     );
     assert_eq!(info.commits[1].jira, vec!["PROJ-2498"]);
@@ -52,7 +59,10 @@ fn three_commits_on_a_feature_branch_with_no_default_branch() {
     let shape = regex::Regex::new(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$").unwrap();
     assert!(shape.is_match(date), "{date}");
     assert_eq!(info.commits[0].files, vec!["c.txt"]);
-    assert_eq!(changed_files_since(dir.path(), &first).unwrap(), vec!["b.txt", "c.txt"]);
+    assert_eq!(
+        changed_files_since(dir.path(), &first).unwrap(),
+        vec!["b.txt", "c.txt"]
+    );
 }
 
 #[test]
@@ -83,9 +93,25 @@ fn single_commit_no_ancestors_no_remote_uses_directory_name_pipe_in_subject() {
 fn repo_name_from_remote_url_ssh_and_https() {
     let dir = init("main", false);
     commit(dir.path(), "a.txt", "chore: a");
-    git(dir.path(), &["remote", "add", "origin", "git@gitlab.com:dhs-backend/his-server.git"]);
+    git(
+        dir.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "git@gitlab.com:dhs-backend/his-server.git",
+        ],
+    );
     assert_eq!(git_info(dir.path(), &cfg()).unwrap().repo, "his-server");
-    git(dir.path(), &["remote", "set-url", "origin", "https://gitlab.com/a/b/his-server.git"]);
+    git(
+        dir.path(),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://gitlab.com/a/b/his-server.git",
+        ],
+    );
     assert_eq!(git_info(dir.path(), &cfg()).unwrap().repo, "his-server");
 }
 
@@ -105,7 +131,10 @@ fn merge_commit_has_no_files_and_does_not_break_parsing() {
     commit(dir.path(), "b.txt", "chore: b");
     git(dir.path(), &["checkout", "-q", "main"]);
     commit(dir.path(), "c.txt", "chore: c");
-    git(dir.path(), &["merge", "-q", "--no-ff", "-m", "Merge side", "side"]);
+    git(
+        dir.path(),
+        &["merge", "-q", "--no-ff", "-m", "Merge side", "side"],
+    );
     let commits = git_info(dir.path(), &cfg()).unwrap().commits;
     assert_eq!(commits[0].message, "Merge side");
     assert!(commits[0].files.is_empty());
@@ -115,6 +144,9 @@ fn merge_commit_has_no_files_and_does_not_break_parsing() {
 #[test]
 fn git_failure_throws_with_stderr() {
     let dir = tempfile::tempdir().unwrap();
-    let err = git_info(dir.path(), &cfg()).unwrap_err().to_string().to_lowercase();
+    let err = git_info(dir.path(), &cfg())
+        .unwrap_err()
+        .to_string()
+        .to_lowercase();
     assert!(err.contains("not a git repository"), "{err}");
 }

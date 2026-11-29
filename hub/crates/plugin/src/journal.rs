@@ -69,7 +69,9 @@ pub fn safe_session_id(id: &str) -> String {
 }
 
 fn journal_file(ctx: &RepoContext, session_id: &str) -> PathBuf {
-    ctx.workdir.join("sessions").join(format!("{}.json", safe_session_id(session_id)))
+    ctx.workdir
+        .join("sessions")
+        .join(format!("{}.json", safe_session_id(session_id)))
 }
 
 fn outbox_dir(ctx: &RepoContext) -> PathBuf {
@@ -81,13 +83,18 @@ pub(crate) fn now_iso() -> String {
 }
 
 fn now_ms() -> u128 {
-    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
 }
 
 pub(crate) fn rand_base36(n: usize) -> String {
     let mut b = vec![0u8; n];
     let _ = getrandom::fill(&mut b);
-    b.iter().map(|x| char::from_digit((*x % 36) as u32, 36).unwrap_or('0')).collect()
+    b.iter()
+        .map(|x| char::from_digit((*x % 36) as u32, 36).unwrap_or('0'))
+        .collect()
 }
 
 pub fn load_journal(ctx: &RepoContext, session_id: &str) -> Option<Journal> {
@@ -104,7 +111,10 @@ pub fn save_journal(ctx: &RepoContext, j: &Journal) -> bool {
 
 /// Plain repo-relative paths git reports as modified or untracked right now (NUL-separated, so no quoting).
 pub fn dirty_files(root: &Path) -> Vec<String> {
-    let Some(out) = git(root, &["status", "--porcelain", "-z", "-uall"]).filter(|o| !o.is_empty()) else { return vec![] };
+    let Some(out) = git(root, &["status", "--porcelain", "-z", "-uall"]).filter(|o| !o.is_empty())
+    else {
+        return vec![];
+    };
     let records: Vec<&str> = out.split('\0').collect();
     let mut paths = vec![];
     let mut i = 0;
@@ -125,7 +135,11 @@ pub fn dirty_files(root: &Path) -> Vec<String> {
 /// Reloads the journal, applies a small change and writes it back, all synchronously: no network wait sits between the read and the write,
 /// and a concurrent hook's entries are kept, not overwritten. Hooks are separate processes, so the read-modify-write runs under a lock
 /// file (see `with_lock`); when the lock cannot be taken within ~200 ms the change is skipped, never waited for.
-pub fn update_journal(ctx: &RepoContext, session_id: &str, change: impl FnOnce(&mut Journal)) -> Option<Journal> {
+pub fn update_journal(
+    ctx: &RepoContext,
+    session_id: &str,
+    change: impl FnOnce(&mut Journal),
+) -> Option<Journal> {
     let lock = PathBuf::from(format!("{}.lock", journal_file(ctx, session_id).display()));
     with_lock(&lock, || {
         let mut j = load_journal(ctx, session_id)?;
@@ -154,7 +168,11 @@ pub fn with_lock<T>(lock: &Path, f: impl FnOnce() -> Option<T>) -> Option<T> {
     let token = format!("{}.{}.{}", std::process::id(), rand_base36(8), now_ms());
     std::fs::create_dir_all(lock.parent()?).ok()?;
     loop {
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(lock) {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(lock)
+        {
             Ok(mut fd) => {
                 let _ = fd.write_all(token.as_bytes());
                 break;
@@ -166,7 +184,9 @@ pub fn with_lock<T>(lock: &Path, f: impl FnOnce() -> Option<T>) -> Option<T> {
         if Instant::now() >= end {
             return None;
         }
-        std::thread::sleep(Duration::from_millis(2 + u64::from(rand_base36(1).as_bytes()[0] % 6)));
+        std::thread::sleep(Duration::from_millis(
+            2 + u64::from(rand_base36(1).as_bytes()[0] % 6),
+        ));
     }
     let out = f();
     if std::fs::read_to_string(lock).is_ok_and(|t| t == token) {
@@ -177,11 +197,21 @@ pub fn with_lock<T>(lock: &Path, f: impl FnOnce() -> Option<T>) -> Option<T> {
 
 /// Removes `lock` when it is older than the stale limit; the winner of the rename is the only one who removes it.
 fn reap_stale(lock: &Path) {
-    let age = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    let age = |p: &Path| {
+        std::fs::metadata(p)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+    };
     if age(lock).is_none_or(|a| a <= LOCK_STALE) {
         return;
     }
-    let aside = PathBuf::from(format!("{}.stale.{}.{}", lock.display(), std::process::id(), rand_base36(6)));
+    let aside = PathBuf::from(format!(
+        "{}.stale.{}.{}",
+        lock.display(),
+        std::process::id(),
+        rand_base36(6)
+    ));
     if std::fs::rename(lock, &aside).is_err() {
         return; // gone, or another waiter won the rename
     }
@@ -202,7 +232,11 @@ pub fn start_journal(ctx: &RepoContext, session_id: &str) -> Journal {
         started_at: now_iso(),
         start_head: ctx.head.clone(),
         epoch: Some(new_epoch()),
-        start_dirty: if ctx.git { dirty_files(&ctx.root) } else { vec![] },
+        start_dirty: if ctx.git {
+            dirty_files(&ctx.root)
+        } else {
+            vec![]
+        },
         ..Default::default()
     };
     if let Some(raced) = load_journal(ctx, session_id) {
@@ -215,7 +249,10 @@ pub fn start_journal(ctx: &RepoContext, session_id: &str) -> Journal {
 pub fn outbox_add(ctx: &RepoContext, note: &WorkNoteInput) {
     // a lost note must not break a hook
     if let Ok(text) = serde_json::to_string(note) {
-        let _ = write_atomic(&outbox_dir(ctx).join(format!("{}-{}.json", now_ms(), rand_base36(6))), &text);
+        let _ = write_atomic(
+            &outbox_dir(ctx).join(format!("{}-{}.json", now_ms(), rand_base36(6))),
+            &text,
+        );
     }
 }
 
@@ -229,8 +266,14 @@ pub fn outbox_flush(ctx: &RepoContext) -> usize {
 }
 
 fn flush_notes(ctx: &RepoContext, started: Instant) -> usize {
-    let Ok(dir) = std::fs::read_dir(outbox_dir(ctx)) else { return 0 };
-    let mut names: Vec<String> = dir.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".json")).collect();
+    let Ok(dir) = std::fs::read_dir(outbox_dir(ctx)) else {
+        return 0;
+    };
+    let mut names: Vec<String> = dir
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".json"))
+        .collect();
     names.sort();
     let mut sent = 0;
     for name in names {
@@ -239,7 +282,12 @@ fn flush_notes(ctx: &RepoContext, started: Instant) -> usize {
             break;
         }
         let file = outbox_dir(ctx).join(&name);
-        let Some(note) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
+        let Some(note) = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        else {
+            continue;
+        };
         if hub(Method::Post, "/api/note", Some(&note), left).is_none() {
             continue;
         }

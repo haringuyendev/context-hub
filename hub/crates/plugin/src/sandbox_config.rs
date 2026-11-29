@@ -24,8 +24,14 @@ fn read_json(file: &Path) -> Option<Value> {
 
 /// True when the settings file enables a plugin named `context-mode@...`.
 pub fn context_mode_on(file: &Path) -> bool {
-    let Some(Value::Object(plugins)) = read_json(file).and_then(|v| v.get("enabledPlugins").cloned()) else { return false };
-    plugins.iter().any(|(key, value)| key.starts_with("context-mode@") && *value == Value::Bool(true))
+    let Some(Value::Object(plugins)) =
+        read_json(file).and_then(|v| v.get("enabledPlugins").cloned())
+    else {
+        return false;
+    };
+    plugins
+        .iter()
+        .any(|(key, value)| key.starts_with("context-mode@") && *value == Value::Bool(true))
 }
 
 /// Order: env 0 -> off; env force -> on; ctxhub.json sandbox:false -> off; context-mode enabled -> off; else on.
@@ -36,7 +42,11 @@ pub fn sandbox_mode(cwd: &Path, env: &HashMap<String, String>, home: &Path) -> M
         _ => {}
     }
     let root = root_of_dir(cwd);
-    if root.as_ref().and_then(|r| read_json(&r.join("ctxhub.json"))).is_some_and(|v| v.get("sandbox") == Some(&Value::Bool(false))) {
+    if root
+        .as_ref()
+        .and_then(|r| read_json(&r.join("ctxhub.json")))
+        .is_some_and(|v| v.get("sandbox") == Some(&Value::Bool(false)))
+    {
         return Mode::Off;
     }
     let mut files = vec![home.join(".claude").join("settings.json")];
@@ -53,11 +63,17 @@ pub fn sandbox_mode(cwd: &Path, env: &HashMap<String, String>, home: &Path) -> M
 
 /// The user's home directory (`HOME`).
 pub fn home_dir() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
 }
 
 /// `sandbox_mode` for the running process: its environment and its home.
 pub fn current_mode(cwd: &Path) -> Mode {
-    let env: HashMap<String, String> = std::env::var("CTXHUB_SANDBOX").ok().map(|v| ("CTXHUB_SANDBOX".to_string(), v)).into_iter().collect();
+    let env: HashMap<String, String> = std::env::var("CTXHUB_SANDBOX")
+        .ok()
+        .map(|v| ("CTXHUB_SANDBOX".to_string(), v))
+        .into_iter()
+        .collect();
     sandbox_mode(cwd, &env, &home_dir())
 }

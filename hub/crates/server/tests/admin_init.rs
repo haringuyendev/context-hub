@@ -2,7 +2,10 @@
 mod common;
 
 use common::Cli;
-use ctxhub_server::allow_run_tool::{allow_run_tool, claude_settings_path, legacy_preallowed_tools, preallowed_tools, Allowed, EXEC_TOOL, FIND_TOOL};
+use ctxhub_server::allow_run_tool::{
+    allow_run_tool, claude_settings_path, legacy_preallowed_tools, preallowed_tools, Allowed,
+    EXEC_TOOL, FIND_TOOL,
+};
 use ctxhub_server::local::{init, InitOptions};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -15,7 +18,12 @@ fn read_json(p: &Path) -> Value {
 }
 
 fn allow_of(p: &Path) -> Vec<String> {
-    read_json(p)["permissions"]["allow"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect()
+    read_json(p)["permissions"]["allow"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect()
 }
 
 fn sorted(mut v: Vec<String>) -> Vec<String> {
@@ -33,7 +41,12 @@ fn write_json(p: &Path, v: &Value) {
 
 /// The plugin's TS sources, while they exist: the names in them are what the Rust constants must equal.
 fn plugin_source(file: &str) -> Option<String> {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugin/core").join(file)).ok()
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../plugin/core")
+            .join(file),
+    )
+    .ok()
 }
 
 #[test]
@@ -52,10 +65,22 @@ fn preallowed_tools_match_plugin_tool_names() {
     if let Some(local) = plugin_source("local-tools.ts") {
         for n in &pre {
             let name = n.strip_prefix(FULL_PREFIX).unwrap();
-            assert!(local.contains(&format!("name: \"{name}\"")), "{name} is not a plugin tool");
+            assert!(
+                local.contains(&format!("name: \"{name}\"")),
+                "{name} is not a plugin tool"
+            );
         }
     }
-    let want: Vec<String> = ["hub_find_output", "hub_resume", "hub_stats", "hub_doctor", "hub_index"].iter().map(|n| format!("{FULL_PREFIX}{n}")).collect();
+    let want: Vec<String> = [
+        "hub_find_output",
+        "hub_resume",
+        "hub_stats",
+        "hub_doctor",
+        "hub_index",
+    ]
+    .iter()
+    .map(|n| format!("{FULL_PREFIX}{n}"))
+    .collect();
     assert_eq!(sorted(pre.clone()), sorted(want));
     for never in ["hub_exec", "hub_fetch", "hub_purge", "hub_batch"] {
         assert!(!pre.contains(&format!("{FULL_PREFIX}{never}")));
@@ -75,7 +100,10 @@ fn init_pre_allows_exactly_the_five_tools() {
 fn adds_the_five_tools_only_once_and_keeps_other_keys() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("settings.json");
-    write_json(&p, &json!({ "model": "x", "permissions": { "allow": ["Bash(git:*)"] } }));
+    write_json(
+        &p,
+        &json!({ "model": "x", "permissions": { "allow": ["Bash(git:*)"] } }),
+    );
     assert_eq!(allow_run_tool(&p).unwrap(), Allowed::Added);
     assert_eq!(allow_run_tool(&p).unwrap(), Allowed::Present);
     let s = read_json(&p);
@@ -85,7 +113,10 @@ fn adds_the_five_tools_only_once_and_keeps_other_keys() {
     assert_eq!(allow_of(&p), want);
     assert!(!allow_of(&p).contains(&EXEC_TOOL.to_string()));
     assert!(bak(&p).exists());
-    assert_eq!(read_json(&bak(&p))["permissions"]["allow"], json!(["Bash(git:*)"]));
+    assert_eq!(
+        read_json(&bak(&p))["permissions"]["allow"],
+        json!(["Bash(git:*)"])
+    );
 }
 
 #[test]
@@ -171,7 +202,10 @@ fn permissions_is_a_string_file_stays_byte_identical_no_backup() {
 
 #[test]
 fn permissions_allow_is_a_string_file_stays_byte_identical_no_backup() {
-    wrong_typed_stays_byte_identical("permissions_allow_is_a_string", json!({ "permissions": { "allow": "Bash" } }));
+    wrong_typed_stays_byte_identical(
+        "permissions_allow_is_a_string",
+        json!({ "permissions": { "allow": "Bash" } }),
+    );
 }
 
 #[test]
@@ -196,38 +230,86 @@ fn leaves_no_temp_file_behind() {
 
 #[test]
 fn claude_settings_path_claude_settings_path_wins_then_claude_config_dir_then_dot_claude() {
-    let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+    let env = |pairs: &'static [(&'static str, &'static str)]| {
+        move |k: &str| {
+            pairs
+                .iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| v.to_string())
+        }
+    };
     let home = Path::new("/home/u");
-    assert_eq!(claude_settings_path(&env(&[("CLAUDE_SETTINGS_PATH", "/a/s.json"), ("CLAUDE_CONFIG_DIR", "/b")]), home), PathBuf::from("/a/s.json"));
-    assert_eq!(claude_settings_path(&env(&[("CLAUDE_CONFIG_DIR", "/b")]), home), PathBuf::from("/b/settings.json"));
-    assert_eq!(claude_settings_path(&env(&[]), home), PathBuf::from("/home/u/.claude/settings.json"));
+    assert_eq!(
+        claude_settings_path(
+            &env(&[
+                ("CLAUDE_SETTINGS_PATH", "/a/s.json"),
+                ("CLAUDE_CONFIG_DIR", "/b")
+            ]),
+            home
+        ),
+        PathBuf::from("/a/s.json")
+    );
+    assert_eq!(
+        claude_settings_path(&env(&[("CLAUDE_CONFIG_DIR", "/b")]), home),
+        PathBuf::from("/b/settings.json")
+    );
+    assert_eq!(
+        claude_settings_path(&env(&[]), home),
+        PathBuf::from("/home/u/.claude/settings.json")
+    );
     // the TS test blanks CLAUDE_SETTINGS_PATH to reach CLAUDE_CONFIG_DIR: an empty value counts as unset
-    assert_eq!(claude_settings_path(&env(&[("CLAUDE_SETTINGS_PATH", ""), ("CLAUDE_CONFIG_DIR", "/b")]), home), PathBuf::from("/b/settings.json"));
+    assert_eq!(
+        claude_settings_path(
+            &env(&[("CLAUDE_SETTINGS_PATH", ""), ("CLAUDE_CONFIG_DIR", "/b")]),
+            home
+        ),
+        PathBuf::from("/b/settings.json")
+    );
 }
 
 #[test]
-fn a_second_init_keeps_the_hub_and_token_and_still_renames_the_old_name_allow_rules_in_claude_config_dir() {
+fn a_second_init_keeps_the_hub_and_token_and_still_renames_the_old_name_allow_rules_in_claude_config_dir(
+) {
     let cli = Cli::new();
     let root = cli.root.path();
     let claude_dir = root.join("claude-dir");
     std::fs::create_dir_all(&claude_dir).unwrap();
     let data = root.join("data");
     // CLAUDE_SETTINGS_PATH blank, CLAUDE_CONFIG_DIR set: the settings file is the one in the Claude config dir
-    let env = [("CLAUDE_SETTINGS_PATH", ""), ("CLAUDE_CONFIG_DIR", claude_dir.to_str().unwrap())];
+    let env = [
+        ("CLAUDE_SETTINGS_PATH", ""),
+        ("CLAUDE_CONFIG_DIR", claude_dir.to_str().unwrap()),
+    ];
     let first = cli.admin_env(&data, &env, &["init", "--port", "7931"]);
     assert_eq!(first.code, 0, "{}", first.both());
     let token = std::fs::read_to_string(cli.config_dir().join("token")).unwrap();
     let settings = claude_dir.join("settings.json");
-    write_json(&settings, &json!({ "permissions": { "allow": legacy_preallowed_tools() } }));
+    write_json(
+        &settings,
+        &json!({ "permissions": { "allow": legacy_preallowed_tools() } }),
+    );
     let second = cli.admin_env(&data, &env, &["init", "--port", "7931"]);
     assert_eq!(second.code, 0, "{}", second.both());
-    assert!(second.both().contains("đã khởi tạo (đã có user)"), "{}", second.both());
-    assert_eq!(std::fs::read_to_string(cli.config_dir().join("token")).unwrap(), token);
+    assert!(
+        second.both().contains("đã khởi tạo (đã có user)"),
+        "{}",
+        second.both()
+    );
+    assert_eq!(
+        std::fs::read_to_string(cli.config_dir().join("token")).unwrap(),
+        token
+    );
     assert_eq!(allow_of(&settings), preallowed_tools());
 }
 
 fn opts<'a>(data: &'a Path, cfg: &'a Path, port: Option<u16>) -> InitOptions<'a> {
-    InitOptions { data_dir: data, config_dir: cfg, owner: "hai", port, install_dir: Path::new("/x") }
+    InitOptions {
+        data_dir: data,
+        config_dir: cfg,
+        owner: "hai",
+        port,
+        install_dir: Path::new("/x"),
+    }
 }
 
 #[test]
@@ -235,7 +317,10 @@ fn init_local_config_json_keeps_an_existing_fetch_allow_array_and_drops_other_st
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("cfg1");
     std::fs::create_dir_all(&cfg).unwrap();
-    write_json(&cfg.join("config.json"), &json!({ "server_url": "http://old", "fetch_allow": ["gitlab.medviet.local"], "junk": 1 }));
+    write_json(
+        &cfg.join("config.json"),
+        &json!({ "server_url": "http://old", "fetch_allow": ["gitlab.medviet.local"], "junk": 1 }),
+    );
     init(&opts(&dir.path().join("data1"), &cfg, Some(7911))).unwrap();
     let c = read_json(&cfg.join("config.json"));
     assert_eq!(c["fetch_allow"], json!(["gitlab.medviet.local"]));
@@ -248,14 +333,21 @@ fn init_local_config_json_a_wrong_typed_or_unreadable_fetch_allow_is_not_carried
     let dir = tempfile::tempdir().unwrap();
     let cfg2 = dir.path().join("cfg2");
     std::fs::create_dir_all(&cfg2).unwrap();
-    write_json(&cfg2.join("config.json"), &json!({ "fetch_allow": "gitlab" }));
+    write_json(
+        &cfg2.join("config.json"),
+        &json!({ "fetch_allow": "gitlab" }),
+    );
     init(&opts(&dir.path().join("data2"), &cfg2, None)).unwrap();
-    assert!(read_json(&cfg2.join("config.json")).get("fetch_allow").is_none());
+    assert!(read_json(&cfg2.join("config.json"))
+        .get("fetch_allow")
+        .is_none());
     let cfg3 = dir.path().join("cfg3");
     std::fs::create_dir_all(&cfg3).unwrap();
     std::fs::write(cfg3.join("config.json"), "{ not json").unwrap();
     init(&opts(&dir.path().join("data3"), &cfg3, None)).unwrap();
-    assert!(read_json(&cfg3.join("config.json")).get("fetch_allow").is_none());
+    assert!(read_json(&cfg3.join("config.json"))
+        .get("fetch_allow")
+        .is_none());
 }
 
 #[test]
@@ -267,7 +359,10 @@ fn an_existing_0600_settings_file_stays_0600_and_a_0644_one_is_not_widened() {
         write_json(&p, &json!({ "a": 1 }));
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
         assert_eq!(allow_run_tool(&p).unwrap(), Allowed::Added);
-        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, mode);
+        assert_eq!(
+            std::fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+            mode
+        );
     }
 }
 
@@ -296,6 +391,16 @@ fn a_pre_existing_0644_token_file_ends_0600() {
     std::fs::write(cfg.join("token"), "old-token\n").unwrap();
     std::fs::set_permissions(cfg.join("token"), std::fs::Permissions::from_mode(0o644)).unwrap();
     let report = init(&opts(&dir.path().join("data"), &cfg, None)).unwrap();
-    assert_eq!(std::fs::metadata(cfg.join("token")).unwrap().permissions().mode() & 0o777, 0o600);
-    assert_eq!(std::fs::read_to_string(cfg.join("token")).unwrap(), format!("{}\n", report.token));
+    assert_eq!(
+        std::fs::metadata(cfg.join("token"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    assert_eq!(
+        std::fs::read_to_string(cfg.join("token")).unwrap(),
+        format!("{}\n", report.token)
+    );
 }

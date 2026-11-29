@@ -83,7 +83,9 @@ fn first_line(text: &str) -> String {
 fn normalize_import(raw: &str) -> String {
     let s = raw.trim();
     let s = s.strip_prefix("import ").unwrap_or(s);
-    s.trim().trim_matches(|c| matches!(c, '"' | '\'' | '`' | '<' | '>' | ';')).to_string()
+    s.trim()
+        .trim_matches(|c| matches!(c, '"' | '\'' | '`' | '<' | '>' | ';'))
+        .to_string()
 }
 
 pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, SkipReason> {
@@ -93,7 +95,9 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
     let text = std::str::from_utf8(src).map_err(|_| SkipReason::NotUtf8)?;
     let language = (lang.language)();
     let mut parser = Parser::new();
-    parser.set_language(&language).map_err(|_| SkipReason::ParseFailed)?;
+    parser
+        .set_language(&language)
+        .map_err(|_| SkipReason::ParseFailed)?;
     let tree = parser.parse(text, None).ok_or(SkipReason::ParseFailed)?;
     let query = lang.query().ok_or(SkipReason::ParseFailed)?;
     let names = query.capture_names();
@@ -124,16 +128,26 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
                 }
                 "receiver" => receiver = Some(text_of()),
                 "container" => container = Some(text_of()),
-                "import" => import = Some((normalize_import(&text_of()), c.node.start_position().row as u32 + 1)),
+                "import" => {
+                    import = Some((
+                        normalize_import(&text_of()),
+                        c.node.start_position().row as u32 + 1,
+                    ))
+                }
                 "import.name" => import_names.push(text_of()),
                 "reference.call" => call = Some(c.node),
-                n if n.starts_with("definition.") => def = Some((n["definition.".len()..].to_string(), c.node)),
+                n if n.starts_with("definition.") => {
+                    def = Some((n["definition.".len()..].to_string(), c.node))
+                }
                 n if n.starts_with("reference.") => other_ref = true,
                 _ => {}
             }
         }
         if let Some((module, line)) = import {
-            match imports.iter_mut().find(|i| i.module == module && i.line == line) {
+            match imports
+                .iter_mut()
+                .find(|i| i.module == module && i.line == line)
+            {
                 Some(existing) => {
                     for n in import_names {
                         if !existing.names.contains(&n) {
@@ -141,7 +155,11 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
                         }
                     }
                 }
-                None => imports.push(Import { module, names: import_names, line }),
+                None => imports.push(Import {
+                    module,
+                    names: import_names,
+                    line,
+                }),
             }
         }
         if let (Some((kind, node)), Some(name)) = (def, name.clone()) {
@@ -166,7 +184,10 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
                 line: node.start_position().row as u32 + 1,
             });
         } else if let (true, Some(name)) = (other_ref, name) {
-            refs.push(Ref { name, line: ref_line });
+            refs.push(Ref {
+                name,
+                line: ref_line,
+            });
         }
     }
     defs.sort_by_key(|d| (d.start, std::cmp::Reverse(d.end)));
@@ -189,10 +210,24 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
         .iter()
         .zip(&containers)
         .map(|(d, c)| {
-            let container = d.container.clone().or_else(|| c.map(|i| defs[i].name.clone()));
-            let kind = if d.kind == "function" && container.is_some() { "method" } else { d.kind.as_str() };
+            let container = d
+                .container
+                .clone()
+                .or_else(|| c.map(|i| defs[i].name.clone()));
+            let kind = if d.kind == "function" && container.is_some() {
+                "method"
+            } else {
+                d.kind.as_str()
+            };
             Symbol {
-                id: format!("{path}#{}{}", container.as_ref().map(|c| format!("{c}.")).unwrap_or_default(), d.name),
+                id: format!(
+                    "{path}#{}{}",
+                    container
+                        .as_ref()
+                        .map(|c| format!("{c}."))
+                        .unwrap_or_default(),
+                    d.name
+                ),
                 kind: kind.to_string(),
                 name: d.name.clone(),
                 container,
@@ -202,7 +237,11 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
                 attr_args: None,
                 feature: None,
                 module: None,
-                loc: Loc { file: path.to_string(), line: d.line, end_line: Some(d.end_line) },
+                loc: Loc {
+                    file: path.to_string(),
+                    line: d.line,
+                    end_line: Some(d.end_line),
+                },
             }
         })
         .collect();
@@ -213,11 +252,26 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
             let from = enclosing(p.at, p.at, None, &|d| is_callable(&d.kind))
                 .map(|i| all[i].id.clone())
                 .unwrap_or_else(|| path.to_string());
-            RawCall { from, callee: p.callee, receiver: p.receiver, line: p.line }
+            RawCall {
+                from,
+                callee: p.callee,
+                receiver: p.receiver,
+                line: p.line,
+            }
         })
         .collect();
 
     // an `impl` block only names the container of its methods
-    let symbols = defs.iter().zip(all).filter(|(d, _)| d.kind != "impl").map(|(_, s)| s).collect();
-    Ok(FileFacts { symbols, imports, calls, refs })
+    let symbols = defs
+        .iter()
+        .zip(all)
+        .filter(|(d, _)| d.kind != "impl")
+        .map(|(_, s)| s)
+        .collect();
+    Ok(FileFacts {
+        symbols,
+        imports,
+        calls,
+        refs,
+    })
 }

@@ -15,8 +15,24 @@ use std::time::{Duration, Instant};
 fn holding(hold: Duration) -> (Arc<Store>, std::thread::JoinHandle<()>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&dir.path().join("hub.sqlite")).unwrap());
-    store.write(|c| Ok(c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('medviet', 'M', 'main')", []).map(|_| ())?)).unwrap();
-    store.write(|c| Ok(c.execute("INSERT INTO users(name, role, token_hash) VALUES ('dev1', 'dev', 'h')", []).map(|_| ())?)).unwrap();
+    store
+        .write(|c| {
+            Ok(c.execute(
+                "INSERT INTO projects(slug, name, default_branch) VALUES ('medviet', 'M', 'main')",
+                [],
+            )
+            .map(|_| ())?)
+        })
+        .unwrap();
+    store
+        .write(|c| {
+            Ok(c.execute(
+                "INSERT INTO users(name, role, token_hash) VALUES ('dev1', 'dev', 'h')",
+                [],
+            )
+            .map(|_| ())?)
+        })
+        .unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     let s = store.clone();
     let t = std::thread::spawn(move || {
@@ -32,18 +48,30 @@ fn holding(hold: Duration) -> (Arc<Store>, std::thread::JoinHandle<()>, tempfile
 }
 
 fn dev() -> User {
-    User { id: 1, name: "dev1".into(), role: Role::Dev }
+    User {
+        id: 1,
+        name: "dev1".into(),
+        role: Role::Dev,
+    }
 }
 
 #[test]
 fn a_handoff_read_does_not_wait_for_a_long_write() {
     let (store, writer, _dir) = holding(Duration::from_millis(3000));
-    let q = LatestQuery { project: "medviet", repo: "his", branch: "main", ..LatestQuery::default() };
+    let q = LatestQuery {
+        project: "medviet",
+        repo: "his",
+        branch: "main",
+        ..LatestQuery::default()
+    };
     let started = Instant::now();
     let got = latest_handoff(&store, &dev(), &q, now_ms()).unwrap();
     let took = started.elapsed();
     assert!(got.is_none());
-    assert!(took < Duration::from_millis(1500), "the read waited {took:?} for the writer");
+    assert!(
+        took < Duration::from_millis(1500),
+        "the read waited {took:?} for the writer"
+    );
     writer.join().unwrap();
 }
 
@@ -51,10 +79,27 @@ fn a_handoff_read_does_not_wait_for_a_long_write() {
 fn a_usage_line_does_not_wait_for_a_long_write_and_is_stored_when_the_writer_is_free() {
     let (store, writer, _dir) = holding(Duration::from_millis(2000));
     let started = Instant::now();
-    record_usage(&store, &UsageRecord { user: 1, session: None, tool: "hub", mode: Some("find"), served: 10, source: 20 });
+    record_usage(
+        &store,
+        &UsageRecord {
+            user: 1,
+            session: None,
+            tool: "hub",
+            mode: Some("find"),
+            served: 10,
+            source: 20,
+        },
+    );
     let took = started.elapsed();
-    assert!(took < Duration::from_millis(1000), "the call waited {took:?} for the writer");
-    let count = || store.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM usage", [], |r| r.get::<_, i64>(0))?)).unwrap();
+    assert!(
+        took < Duration::from_millis(1000),
+        "the call waited {took:?} for the writer"
+    );
+    let count = || {
+        store
+            .read(|c| Ok(c.query_row("SELECT COUNT(*) FROM usage", [], |r| r.get::<_, i64>(0))?))
+            .unwrap()
+    };
     assert_eq!(count(), 0, "nothing is written while the writer is held");
     writer.join().unwrap(); // the end of the long write runs what waited
     assert_eq!(count(), 1);
@@ -64,9 +109,29 @@ fn a_usage_line_does_not_wait_for_a_long_write_and_is_stored_when_the_writer_is_
 fn a_usage_line_with_a_free_writer_is_stored_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("hub.sqlite")).unwrap();
-    store.write(|c| Ok(c.execute("INSERT INTO users(name, role, token_hash) VALUES ('dev1', 'dev', 'h')", []).map(|_| ())?)).unwrap();
-    record_usage(&store, &UsageRecord { user: 1, session: Some("s"), tool: "hub", mode: None, served: 1, source: 2 });
-    let n: i64 = store.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM usage", [], |r| r.get(0))?)).unwrap();
+    store
+        .write(|c| {
+            Ok(c.execute(
+                "INSERT INTO users(name, role, token_hash) VALUES ('dev1', 'dev', 'h')",
+                [],
+            )
+            .map(|_| ())?)
+        })
+        .unwrap();
+    record_usage(
+        &store,
+        &UsageRecord {
+            user: 1,
+            session: Some("s"),
+            tool: "hub",
+            mode: None,
+            served: 1,
+            source: 2,
+        },
+    );
+    let n: i64 = store
+        .read(|c| Ok(c.query_row("SELECT COUNT(*) FROM usage", [], |r| r.get(0))?))
+        .unwrap();
     assert_eq!(n, 1);
 }
 
@@ -75,9 +140,18 @@ fn a_symbol_lookup_by_name_qualified_name_or_file_uses_an_index_not_a_scan_of_th
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("hub.sqlite")).unwrap();
     for (sql, index) in [
-        ("SELECT id FROM node WHERE rsk = '1|r|b' AND kind = 'symbol' AND name = 'x'", "idx_node_name"),
-        ("SELECT id FROM node WHERE rsk = '1|r|b' AND kind = 'symbol' AND qualified = 'x'", "idx_node_qualified"),
-        ("SELECT id FROM node WHERE rsk = '1|r|b' AND file = 'a.cs'", "idx_node_file"),
+        (
+            "SELECT id FROM node WHERE rsk = '1|r|b' AND kind = 'symbol' AND name = 'x'",
+            "idx_node_name",
+        ),
+        (
+            "SELECT id FROM node WHERE rsk = '1|r|b' AND kind = 'symbol' AND qualified = 'x'",
+            "idx_node_qualified",
+        ),
+        (
+            "SELECT id FROM node WHERE rsk = '1|r|b' AND file = 'a.cs'",
+            "idx_node_file",
+        ),
     ] {
         let plan: String = store
             .read(|c| {
@@ -106,8 +180,13 @@ fn a_line_parked_in_the_last_moment_of_a_hold_is_stored_without_any_further_writ
         Ok(())
     });
     writer.join().unwrap(); // the holder's own write ends here; nothing else writes after it
-    let n: i64 = store.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM usage", [], |r| r.get(0))?)).unwrap();
-    assert_eq!(n, 2, "the line parked during the final drain was left waiting");
+    let n: i64 = store
+        .read(|c| Ok(c.query_row("SELECT COUNT(*) FROM usage", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(
+        n, 2,
+        "the line parked during the final drain was left waiting"
+    );
 }
 
 #[test]
@@ -116,11 +195,24 @@ fn a_panic_in_a_parked_line_does_not_stop_the_others_or_poison_the_writer() {
     let store = Store::open(&dir.path().join("hub.sqlite")).unwrap();
     store.write_or_defer(|_c| panic!("boom"));
     store.write_or_defer(|c| {
-        c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('p', 'P', 'main')", [])?;
+        c.execute(
+            "INSERT INTO projects(slug, name, default_branch) VALUES ('p', 'P', 'main')",
+            [],
+        )?;
         Ok(())
     });
-    store.write(|c| Ok(c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('q', 'Q', 'main')", []).map(|_| ())?)).unwrap();
-    let n: i64 = store.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM projects", [], |r| r.get(0))?)).unwrap();
+    store
+        .write(|c| {
+            Ok(c.execute(
+                "INSERT INTO projects(slug, name, default_branch) VALUES ('q', 'Q', 'main')",
+                [],
+            )
+            .map(|_| ())?)
+        })
+        .unwrap();
+    let n: i64 = store
+        .read(|c| Ok(c.query_row("SELECT COUNT(*) FROM projects", [], |r| r.get(0))?))
+        .unwrap();
     assert_eq!(n, 2);
 }
 
@@ -141,12 +233,23 @@ fn what_is_parked_when_the_store_is_dropped_is_written() {
     });
     rx.recv().unwrap();
     store.write_or_defer(|c| {
-        c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('late', 'L', 'main')", [])?;
+        c.execute(
+            "INSERT INTO projects(slug, name, default_branch) VALUES ('late', 'L', 'main')",
+            [],
+        )?;
         Ok(())
     });
     holder.join().unwrap();
     drop(store);
     let again = Store::open(&path).unwrap();
-    let n: i64 = again.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM projects WHERE slug = 'late'", [], |r| r.get(0))?)).unwrap();
+    let n: i64 = again
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT COUNT(*) FROM projects WHERE slug = 'late'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
     assert_eq!(n, 1);
 }

@@ -1,6 +1,8 @@
 //! Flows whose steps hold a symbol matching a keyword query (src/queries/flows.ts), read from the flow, step and symbol
 //! nodes of the graph.
-use super::common::{code_source, find_project, select_states, Answer, RepoState, Source, SourceKind};
+use super::common::{
+    code_source, find_project, select_states, Answer, RepoState, Source, SourceKind,
+};
 use super::r#ref::{at_of, encode_ref};
 use crate::reply::{decode_cursor, page_object, Call, MAX_REPLY_BYTES};
 use anyhow::Result;
@@ -66,11 +68,20 @@ pub fn has_graph(c: &Connection, rsk: &str) -> Result<bool> {
     .exists([rsk])?)
 }
 
-pub fn step_of(state: &RepoState, name: &str, file: &str, line: Option<i64>, guess: Option<(&str, &str)>) -> FlowStep {
+pub fn step_of(
+    state: &RepoState,
+    name: &str,
+    file: &str,
+    line: Option<i64>,
+    guess: Option<(&str, &str)>,
+) -> FlowStep {
     let source: Source = code_source(state, file, line, None, SourceKind::Code);
     FlowStep {
-        name: name.to_string(), at: at_of(&source), reference: encode_ref(&source),
-        confidence: guess.map(|g| g.0.to_string()), reason: guess.map(|g| g.1.to_string()),
+        name: name.to_string(),
+        at: at_of(&source),
+        reference: encode_ref(&source),
+        confidence: guess.map(|g| g.0.to_string()),
+        reason: guess.map(|g| g.1.to_string()),
     }
 }
 
@@ -89,8 +100,15 @@ pub struct FlowOptions<'a> {
 /// Flows whose steps hold a symbol matching `query` (FTS over name, qualified name, summary and routes), best total match
 /// first, plus matching symbols that lie on no flow. Reads the latest submission of each repo-branch in scope; a repo
 /// without a graph yields `graph: "absent"` and a reason. The answer is the JSON of a `FlowAnswer`.
-pub fn find_flows(c: &Connection, project: &str, query: &str, opts: &FlowOptions) -> Result<Answer<Value>> {
-    let Some(p) = find_project(c, project)? else { return Ok(Answer::empty("project_not_found")) };
+pub fn find_flows(
+    c: &Connection,
+    project: &str,
+    query: &str,
+    opts: &FlowOptions,
+) -> Result<Answer<Value>> {
+    let Some(p) = find_project(c, project)? else {
+        return Ok(Answer::empty("project_not_found"));
+    };
     let call = opts.call.clone().unwrap_or_else(|| {
         let mut args = json!({ "mode": "find", "q": query, "project": project });
         if let Some(r) = opts.repo {
@@ -103,7 +121,10 @@ pub fn find_flows(c: &Connection, project: &str, query: &str, opts: &FlowOptions
     });
     let key = call.key.clone().unwrap_or_else(|| call.tool.clone());
     let start = decode_cursor(&key, opts.cursor)?;
-    let states: Vec<RepoState> = select_states(c, &p, opts.branch)?.into_iter().filter(|s| opts.repo.is_none_or(|r| s.repo == r)).collect();
+    let states: Vec<RepoState> = select_states(c, &p, opts.branch)?
+        .into_iter()
+        .filter(|s| opts.repo.is_none_or(|r| s.repo == r))
+        .collect();
     if states.is_empty() {
         return Ok(Answer::empty("no_index"));
     }
@@ -117,11 +138,15 @@ pub fn find_flows(c: &Connection, project: &str, query: &str, opts: &FlowOptions
         }
     }
     if graphed.is_empty() {
-        return Ok(Answer::Found(json!({ "flows": [], "symbols": [], "graph": "absent", "reason": "chưa có đồ thị" })));
+        return Ok(Answer::Found(
+            json!({ "flows": [], "symbols": [], "graph": "absent", "reason": "chưa có đồ thị" }),
+        ));
     }
     let limit = opts.limit.unwrap_or(MATCH_LIMIT);
     let mut capped = false;
-    let Some(m) = fts_terms(query) else { return Ok(Answer::empty("no_match")) };
+    let Some(m) = fts_terms(query) else {
+        return Ok(Answer::empty("no_match"));
+    };
 
     let mut found: Vec<(f64, FlowHit)> = Vec::new();
     let mut loose: Vec<(f64, FlowStep)> = Vec::new();
@@ -131,7 +156,15 @@ pub fn find_flows(c: &Connection, project: &str, query: &str, opts: &FlowOptions
              WHERE node_fts MATCH ?1 AND n.rsk = ?2 AND n.kind = 'symbol' AND substr(n.key, 1, 10) <> 'discovery:' ORDER BY bm25(node_fts), n.id LIMIT ?3",
         )?;
         let mut hits: Vec<(String, String, String, Option<i64>, f64)> = q
-            .query_map(params![m, state.rsk, limit as i64 + 1], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<String>>(2)?.unwrap_or_default(), r.get(3)?, r.get(4)?)))?
+            .query_map(params![m, state.rsk, limit as i64 + 1], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    r.get(3)?,
+                    r.get(4)?,
+                ))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         if hits.len() > limit {
             capped = true;
@@ -151,8 +184,11 @@ pub fn find_flows(c: &Connection, project: &str, query: &str, opts: &FlowOptions
                    SELECT 1 FROM edge u JOIN node t ON t.id = u.dst WHERE u.src = s.id AND u.kind = 'uses_entity' AND t.key IN (SELECT value FROM json_each(?2)))))
              ORDER BY f.key",
         )?;
-        let flow_rows: Vec<(i64, String, String, Option<String>)> =
-            flows_q.query_map(params![state.rsk, matched], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
+        let flow_rows: Vec<(i64, String, String, Option<String>)> = flows_q
+            .query_map(params![state.rsk, matched], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
         let mut steps_q = c.prepare_cached(
             "SELECT s.key, s.name, s.file, s.line FROM edge st JOIN node s ON s.id = st.dst WHERE st.src = ?1 AND st.kind = 'step' ORDER BY st.weight",
         )?;
@@ -163,14 +199,25 @@ pub fn find_flows(c: &Connection, project: &str, query: &str, opts: &FlowOptions
         )?;
         for (flow_id, flow_key, label, kind) in flow_rows {
             let steps: Vec<StepRow> = steps_q
-                .query_map([flow_id], |r| Ok(StepRow { key: r.get(0)?, name: r.get(1)?, file: r.get::<_, Option<String>>(2)?.unwrap_or_default(), line: r.get(3)? }))?
+                .query_map([flow_id], |r| {
+                    Ok(StepRow {
+                        key: r.get(0)?,
+                        name: r.get(1)?,
+                        file: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                        line: r.get(3)?,
+                    })
+                })?
                 .collect::<rusqlite::Result<_>>()?;
             let in_flow: HashSet<&str> = steps.iter().map(|s| s.key.as_str()).collect();
             let entities: Vec<EntityRow> = ent_q
                 .query_map(params![matched, flow_id], |r| {
                     Ok(EntityRow {
-                        key: r.get(0)?, name: r.get(1)?, file: r.get::<_, Option<String>>(2)?.unwrap_or_default(), line: r.get(3)?,
-                        confidence: r.get::<_, Option<String>>(4)?.unwrap_or_default(), reason: r.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                        key: r.get(0)?,
+                        name: r.get(1)?,
+                        file: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                        line: r.get(3)?,
+                        confidence: r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                        reason: r.get::<_, Option<String>>(5)?.unwrap_or_default(),
                     })
                 })?
                 .collect::<rusqlite::Result<_>>()?;
@@ -195,9 +242,30 @@ pub fn find_flows(c: &Connection, project: &str, query: &str, opts: &FlowOptions
             if count == 0 && guessed.is_empty() {
                 continue;
             }
-            let mut out: Vec<FlowStep> = steps.iter().map(|st| step_of(state, &st.name, &st.file, st.line, None)).collect();
-            out.extend(guessed.iter().map(|e| step_of(state, &e.name, &e.file, e.line, Some((&e.confidence, &e.reason)))));
-            found.push((score, FlowHit { id: flow_key, label, kind: kind.unwrap_or_default(), repo: state.repo.clone(), steps: out, hits: count }));
+            let mut out: Vec<FlowStep> = steps
+                .iter()
+                .map(|st| step_of(state, &st.name, &st.file, st.line, None))
+                .collect();
+            out.extend(guessed.iter().map(|e| {
+                step_of(
+                    state,
+                    &e.name,
+                    &e.file,
+                    e.line,
+                    Some((&e.confidence, &e.reason)),
+                )
+            }));
+            found.push((
+                score,
+                FlowHit {
+                    id: flow_key,
+                    label,
+                    kind: kind.unwrap_or_default(),
+                    repo: state.repo.clone(),
+                    steps: out,
+                    hits: count,
+                },
+            ));
         }
         for h in &hits {
             if !on_flow.contains(&h.0) {
@@ -218,8 +286,26 @@ pub fn find_flows(c: &Connection, project: &str, query: &str, opts: &FlowOptions
         base["truncated"] = json!(true);
     }
     let lists = vec![
-        ("flows".to_string(), found.iter().map(|f| serde_json::to_value(&f.1)).collect::<Result<Vec<_>, _>>()?),
-        ("symbols".to_string(), loose.iter().map(|l| serde_json::to_value(&l.1)).collect::<Result<Vec<_>, _>>()?),
+        (
+            "flows".to_string(),
+            found
+                .iter()
+                .map(|f| serde_json::to_value(&f.1))
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        (
+            "symbols".to_string(),
+            loose
+                .iter()
+                .map(|l| serde_json::to_value(&l.1))
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
     ];
-    Ok(Answer::Found(page_object(&base, &lists, &call, start, opts.max_bytes.unwrap_or(MAX_REPLY_BYTES))))
+    Ok(Answer::Found(page_object(
+        &base,
+        &lists,
+        &call,
+        start,
+        opts.max_bytes.unwrap_or(MAX_REPLY_BYTES),
+    )))
 }

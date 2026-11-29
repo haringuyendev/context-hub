@@ -39,25 +39,39 @@ fn is_class(kind: &str) -> bool {
 }
 
 fn is_function_decl(kind: &str) -> bool {
-    matches!(kind, "function_declaration" | "generator_function_declaration")
+    matches!(
+        kind,
+        "function_declaration" | "generator_function_declaration"
+    )
 }
 
 fn is_function_value(kind: &str) -> bool {
-    matches!(kind, "arrow_function" | "function_expression" | "generator_function")
+    matches!(
+        kind,
+        "arrow_function" | "function_expression" | "generator_function"
+    )
 }
 
 /// TSX grammar for `.tsx` and for JavaScript (JSX allowed); the TypeScript grammar otherwise.
 fn is_tsx(path: &str) -> bool {
     let p = path.to_ascii_lowercase();
-    [".tsx", ".jsx", ".js", ".mjs", ".cjs"].iter().any(|e| p.ends_with(e))
+    [".tsx", ".jsx", ".js", ".mjs", ".cjs"]
+        .iter()
+        .any(|e| p.ends_with(e))
 }
 
 /// Symbols (classes, interfaces, functions, methods), unresolved calls, imports and exports of one
 /// TypeScript, TSX or JavaScript file. A file with syntax errors still yields what could be read, plus a warning.
 pub fn parse_ts(path: &str, src: &str) -> TsFile {
-    let warn = |reason: &str| Warning { file: path.to_string(), reason: reason.to_string() };
+    let warn = |reason: &str| Warning {
+        file: path.to_string(),
+        reason: reason.to_string(),
+    };
     if src.len() > MAX_BYTES {
-        return TsFile { warning: Some(warn("too_large")), ..TsFile::default() };
+        return TsFile {
+            warning: Some(warn("too_large")),
+            ..TsFile::default()
+        };
     }
     let language = if is_tsx(path) {
         tree_sitter_typescript::LANGUAGE_TSX
@@ -66,12 +80,22 @@ pub fn parse_ts(path: &str, src: &str) -> TsFile {
     };
     let mut parser = Parser::new();
     if parser.set_language(&language.into()).is_err() {
-        return TsFile { warning: Some(warn("parse_error")), ..TsFile::default() };
+        return TsFile {
+            warning: Some(warn("parse_error")),
+            ..TsFile::default()
+        };
     }
     let Some(tree) = parser.parse(src, None) else {
-        return TsFile { warning: Some(warn("parse_error")), ..TsFile::default() };
+        return TsFile {
+            warning: Some(warn("parse_error")),
+            ..TsFile::default()
+        };
     };
-    let mut w = Walker { file: path, source: src, out: TsFile::default() };
+    let mut w = Walker {
+        file: path,
+        source: src,
+        out: TsFile::default(),
+    };
     w.visit(tree.root_node(), &Ctx::new());
     if tree.root_node().has_error() {
         w.out.warning = Some(warn("parse_error"));
@@ -96,11 +120,20 @@ struct Ctx<'t> {
 
 impl Ctx<'_> {
     fn new() -> Self {
-        Ctx { containers: Vec::new(), from: None, wrapper: None, types: Types::default(), module: Rc::default() }
+        Ctx {
+            containers: Vec::new(),
+            from: None,
+            wrapper: None,
+            types: Types::default(),
+            module: Rc::default(),
+        }
     }
 
     fn without_wrapper(&self) -> Self {
-        Ctx { wrapper: None, ..self.clone() }
+        Ctx {
+            wrapper: None,
+            ..self.clone()
+        }
     }
 }
 
@@ -160,19 +193,36 @@ impl<'s> Walker<'s> {
             // `@Body()` is metadata, not a call made by the decorated code
             "decorator" => return,
             "interface_declaration" | "enum_declaration" => {
-                self.add_symbol(node, if kind == "interface_declaration" { "interface" } else { "class" }, ctx, None, node, &[]);
+                self.add_symbol(
+                    node,
+                    if kind == "interface_declaration" {
+                        "interface"
+                    } else {
+                        "class"
+                    },
+                    ctx,
+                    None,
+                    node,
+                    &[],
+                );
                 return;
             }
             "lexical_declaration" | "variable_declaration" if ctx.from.is_none() => {
                 self.visit_declarators(node, ctx);
                 return;
             }
-            "method_definition" | "public_field_definition" if !ctx.containers.is_empty() && ctx.from.is_none() => {
+            "method_definition" | "public_field_definition"
+                if !ctx.containers.is_empty() && ctx.from.is_none() =>
+            {
                 self.visit_member(node, ctx);
                 return;
             }
             "expression_statement" if ctx.from.is_none() && ctx.containers.is_empty() => {
-                let inner = Ctx { from: Some(self.module_symbol(node, ctx)), wrapper: None, ..ctx.clone() };
+                let inner = Ctx {
+                    from: Some(self.module_symbol(node, ctx)),
+                    wrapper: None,
+                    ..ctx.clone()
+                };
                 self.visit_children(node, &inner);
                 return;
             }
@@ -208,7 +258,12 @@ impl<'s> Walker<'s> {
 
     /// The context inside function `fn_node` that is symbol `id`.
     fn body_ctx<'t>(&self, id: &str, fn_node: Node<'t>, ctx: &Ctx<'t>) -> Ctx<'t> {
-        Ctx { from: Some(id.to_string()), wrapper: None, types: self.with_params(fn_node, &ctx.types), ..ctx.clone() }
+        Ctx {
+            from: Some(id.to_string()),
+            wrapper: None,
+            types: self.with_params(fn_node, &ctx.types),
+            ..ctx.clone()
+        }
     }
 
     fn visit_export<'t>(&mut self, node: Node<'t>, ctx: &Ctx<'t>) {
@@ -219,7 +274,10 @@ impl<'s> Walker<'s> {
         if let Some(reexport) = self.reexport_of(node) {
             self.out.imports.push(reexport);
         }
-        for clause in kids(node).into_iter().filter(|c| c.kind() == "export_clause") {
+        for clause in kids(node)
+            .into_iter()
+            .filter(|c| c.kind() == "export_clause")
+        {
             for spec in named_kids(clause) {
                 if let Some(name) = field(spec, "alias").or_else(|| field(spec, "name")) {
                     self.out.exports.push(self.text(name).to_string());
@@ -229,7 +287,13 @@ impl<'s> Walker<'s> {
         if let Some(decl) = declaration {
             let names = self.declared_names(decl);
             self.out.exports.extend(names);
-            self.visit(decl, &Ctx { wrapper: Some(node), ..ctx.clone() });
+            self.visit(
+                decl,
+                &Ctx {
+                    wrapper: Some(node),
+                    ..ctx.clone()
+                },
+            );
             return;
         }
         for child in kids(node) {
@@ -239,7 +303,10 @@ impl<'s> Walker<'s> {
 
     /// Names a declaration introduces: `class A` -> A; `const a = 1, b = 2` -> a, b.
     fn declared_names(&self, declaration: Node) -> Vec<String> {
-        if matches!(declaration.kind(), "lexical_declaration" | "variable_declaration") {
+        if matches!(
+            declaration.kind(),
+            "lexical_declaration" | "variable_declaration"
+        ) {
             return named_kids(declaration)
                 .into_iter()
                 .filter(|c| c.kind() == "variable_declarator")
@@ -248,12 +315,16 @@ impl<'s> Walker<'s> {
                 .map(|n| self.text(n).to_string())
                 .collect();
         }
-        self.field_text(declaration, "name").map(|n| vec![n.to_string()]).unwrap_or_default()
+        self.field_text(declaration, "name")
+            .map(|n| vec![n.to_string()])
+            .unwrap_or_default()
     }
 
     fn visit_class<'t>(&mut self, node: Node<'t>, ctx: &Ctx<'t>) {
         let sym = self.add_symbol(node, "class", ctx, None, node, &[]);
-        let (Some((_, name)), Some(body)) = (sym, field(node, "body")) else { return };
+        let (Some((_, name)), Some(body)) = (sym, field(node, "body")) else {
+            return;
+        };
         let mut containers = ctx.containers.clone();
         containers.push(name);
         let inner = Ctx {
@@ -279,7 +350,9 @@ impl<'s> Walker<'s> {
             if let (Some(name), Some(value)) = (name, value) {
                 if name.kind() == "identifier" && is_function_value(value.kind()) {
                     let explicit = self.text(name);
-                    if let Some((id, _)) = self.add_symbol(node, "function", ctx, Some(explicit), value, &[]) {
+                    if let Some((id, _)) =
+                        self.add_symbol(node, "function", ctx, Some(explicit), value, &[])
+                    {
                         let inner = self.body_ctx(&id, value, ctx);
                         self.visit(value, &inner);
                         continue;
@@ -295,13 +368,21 @@ impl<'s> Walker<'s> {
     /// A method, or a class field holding an arrow function.
     fn visit_member<'t>(&mut self, node: Node<'t>, ctx: &Ctx<'t>) {
         let is_field = node.kind() == "public_field_definition";
-        let value = if is_field { field(node, "value") } else { Some(node) };
+        let value = if is_field {
+            field(node, "value")
+        } else {
+            Some(node)
+        };
         let Some(value) = value else { return };
         if is_field && !is_function_value(value.kind()) {
             return;
         }
         let name = self.field_text(node, "name");
-        let kind = if name == Some("constructor") { "ctor" } else { "method" };
+        let kind = if name == Some("constructor") {
+            "ctor"
+        } else {
+            "method"
+        };
         let leading = decorators_before(node);
         if let Some((id, _)) = self.add_symbol(node, kind, ctx, name, value, &leading) {
             let inner = self.body_ctx(&id, value, ctx);
@@ -319,7 +400,9 @@ impl<'s> Walker<'s> {
         body_holder: Node<'t>,
         leading: &[Node<'t>],
     ) -> Option<(String, String)> {
-        let name = explicit_name.or_else(|| self.field_text(node, "name")).unwrap_or("");
+        let name = explicit_name
+            .or_else(|| self.field_text(node, "name"))
+            .unwrap_or("");
         if name.is_empty() {
             return None;
         }
@@ -329,7 +412,15 @@ impl<'s> Walker<'s> {
         decorators.extend(child_decorators(outer));
         decorators.extend(child_decorators(node));
         let (attributes, attr_args) = self.decorators_of(&decorators);
-        let id = format!("{}#{}{}", self.file, container.as_ref().map(|c| format!("{c}.")).unwrap_or_default(), name);
+        let id = format!(
+            "{}#{}{}",
+            self.file,
+            container
+                .as_ref()
+                .map(|c| format!("{c}."))
+                .unwrap_or_default(),
+            name
+        );
         self.out.symbols.push(Symbol {
             id: id.clone(),
             kind: kind.to_string(),
@@ -351,13 +442,22 @@ impl<'s> Walker<'s> {
     }
 
     /// `@Controller("orders")` -> name `Controller`; first string argument per decorator.
-    fn decorators_of(&self, decorators: &[Node]) -> (Vec<String>, Option<BTreeMap<String, String>>) {
+    fn decorators_of(
+        &self,
+        decorators: &[Node],
+    ) -> (Vec<String>, Option<BTreeMap<String, String>>) {
         let mut attributes = Vec::new();
         let mut args = BTreeMap::new();
         for d in decorators {
-            let Some(expr) = named_kids(*d).into_iter().next() else { continue };
+            let Some(expr) = named_kids(*d).into_iter().next() else {
+                continue;
+            };
             let is_call = expr.kind() == "call_expression";
-            let callee = if is_call { field(expr, "function") } else { Some(expr) };
+            let callee = if is_call {
+                field(expr, "function")
+            } else {
+                Some(expr)
+            };
             let name = callee.map(|c| {
                 if c.kind() == "member_expression" {
                     self.field_text(c, "property")
@@ -378,8 +478,14 @@ impl<'s> Walker<'s> {
 
     fn first_string_arg(&self, call: Node) -> Option<String> {
         let args = field(call, "arguments")?;
-        let lit = named_kids(args).into_iter().find(|c| matches!(c.kind(), "string" | "template_string"))?;
-        if lit.kind() == "template_string" && named_kids(lit).iter().any(|c| c.kind() == "template_substitution") {
+        let lit = named_kids(args)
+            .into_iter()
+            .find(|c| matches!(c.kind(), "string" | "template_string"))?;
+        if lit.kind() == "template_string"
+            && named_kids(lit)
+                .iter()
+                .any(|c| c.kind() == "template_substitution")
+        {
             return None;
         }
         Some(unquote(self.text(lit)))
@@ -387,7 +493,9 @@ impl<'s> Walker<'s> {
 
     /// Declaration text after the decorators up to the body, collapsed to one line.
     fn signature_of(&self, outer: Node, body_holder: Node) -> String {
-        let first = kids(outer).into_iter().find(|c| c.kind() != "decorator" && c.kind() != "comment");
+        let first = kids(outer)
+            .into_iter()
+            .find(|c| c.kind() != "decorator" && c.kind() != "comment");
         let start = first.map_or(outer.start_byte(), |f| f.start_byte());
         let end = match field(body_holder, "body") {
             Some(body) if body.start_byte() >= start => body.start_byte(),
@@ -397,9 +505,17 @@ impl<'s> Walker<'s> {
     }
 
     fn import_of(&self, node: Node) -> TsImport {
-        let spec = field(node, "source").map(|s| unquote(self.text(s))).unwrap_or_default();
-        let mut imp = TsImport { file: self.file.to_string(), spec, ..TsImport::default() };
-        let clause = named_kids(node).into_iter().find(|c| c.kind() == "import_clause");
+        let spec = field(node, "source")
+            .map(|s| unquote(self.text(s)))
+            .unwrap_or_default();
+        let mut imp = TsImport {
+            file: self.file.to_string(),
+            spec,
+            ..TsImport::default()
+        };
+        let clause = named_kids(node)
+            .into_iter()
+            .find(|c| c.kind() == "import_clause");
         for part in clause.map(named_kids).unwrap_or_default() {
             match part.kind() {
                 "identifier" => imp.default = Some(self.text(part).to_string()),
@@ -419,9 +535,13 @@ impl<'s> Walker<'s> {
 
     fn record_call(&mut self, node: Node, ctx: &Ctx) {
         let Some(from) = &ctx.from else { return };
-        let Some(callee) = self.callee_of(node) else { return };
+        let Some(callee) = self.callee_of(node) else {
+            return;
+        };
         let receiver = self.receiver_of(node);
-        let receiver_type = receiver.as_ref().and_then(|r| ctx.types.borrow().get(r).cloned());
+        let receiver_type = receiver
+            .as_ref()
+            .and_then(|r| ctx.types.borrow().get(r).cloned());
         self.out.raw_calls.push(RawCall {
             from: from.clone(),
             callee,
@@ -433,7 +553,11 @@ impl<'s> Walker<'s> {
     }
 
     fn loc_of(&self, node: Node) -> Loc {
-        Loc { file: self.file.to_string(), line: node.start_position().row as u32 + 1, end_line: None }
+        Loc {
+            file: self.file.to_string(),
+            line: node.start_position().row as u32 + 1,
+            end_line: None,
+        }
     }
 
     /// `a.b.send(` -> `send`; `fetch(` -> `fetch`; `new A.B(` -> `A.B`.
@@ -483,7 +607,11 @@ impl<'s> Walker<'s> {
             attr_args: None,
             feature: None,
             module: None,
-            loc: Loc { file: self.file.to_string(), line: 1, end_line: Some(root.end_position().row as u32 + 1) },
+            loc: Loc {
+                file: self.file.to_string(),
+                line: 1,
+                end_line: Some(root.end_position().row as u32 + 1),
+            },
         });
         *ctx.module.borrow_mut() = Some(id.clone());
         id
@@ -493,10 +621,14 @@ impl<'s> Walker<'s> {
     /// `<file>#<module>.get /x:<line>` and its calls are its own. False when `node` is no such call.
     fn visit_route_call<'t>(&mut self, node: Node<'t>, ctx: &Ctx<'t>) -> bool {
         let f = field(node, "function");
-        let verb = f.filter(|f| f.kind() == "member_expression").and_then(|f| self.field_text(f, "property"));
+        let verb = f
+            .filter(|f| f.kind() == "member_expression")
+            .and_then(|f| self.field_text(f, "property"));
         let args = field(node, "arguments");
         let path = self.first_string_arg(node);
-        let (Some(verb), Some(args), Some(path)) = (verb, args, path) else { return false };
+        let (Some(verb), Some(args), Some(path)) = (verb, args, path) else {
+            return false;
+        };
         if !ROUTE_VERBS.contains(&verb) {
             return false;
         }
@@ -526,9 +658,17 @@ impl<'s> Walker<'s> {
                 attr_args: None,
                 feature: None,
                 module: None,
-                loc: Loc { file: self.file.to_string(), line, end_line: Some(arg.end_position().row as u32 + 1) },
+                loc: Loc {
+                    file: self.file.to_string(),
+                    line,
+                    end_line: Some(arg.end_position().row as u32 + 1),
+                },
             });
-            let inner = Ctx { from: Some(id), types: self.with_params(arg, &ctx.types), ..ctx.clone() };
+            let inner = Ctx {
+                from: Some(id),
+                types: self.with_params(arg, &ctx.types),
+                ..ctx.clone()
+            };
             self.visit_children(arg, &inner);
         }
         true
@@ -536,7 +676,9 @@ impl<'s> Walker<'s> {
 
     /// `const s: Store = ...` or `const h = new Helper()` inside a body: remember the local's type.
     fn note_local_type(&self, decl: Node, ctx: &Ctx) {
-        let Some(name) = field(decl, "name").filter(|n| n.kind() == "identifier") else { return };
+        let Some(name) = field(decl, "name").filter(|n| n.kind() == "identifier") else {
+            return;
+        };
         let value = field(decl, "value");
         let ty = self.type_name(field(decl, "type")).or_else(|| {
             value
@@ -545,14 +687,19 @@ impl<'s> Walker<'s> {
                 .map(str::to_string)
         });
         if let Some(ty) = ty {
-            ctx.types.borrow_mut().insert(self.text(name).to_string(), ty);
+            ctx.types
+                .borrow_mut()
+                .insert(self.text(name).to_string(), ty);
         }
     }
 
     /// The receiver types inside a function: the outer ones plus its typed parameters.
     fn with_params(&self, fn_node: Node, outer: &Types) -> Types {
         let mut types = outer.borrow().clone();
-        for p in field(fn_node, "parameters").map(named_kids).unwrap_or_default() {
+        for p in field(fn_node, "parameters")
+            .map(named_kids)
+            .unwrap_or_default()
+        {
             let name = field(p, "pattern").filter(|n| n.kind() == "identifier");
             if let (Some(name), Some(ty)) = (name, self.type_name(field(p, "type"))) {
                 types.insert(self.text(name).to_string(), ty);
@@ -571,9 +718,16 @@ impl<'s> Walker<'s> {
                     types.insert(format!("this.{name}"), ty);
                 }
             }
-            if member.kind() == "method_definition" && self.field_text(member, "name") == Some("constructor") {
-                for p in field(member, "parameters").map(named_kids).unwrap_or_default() {
-                    let is_property = kids(p).iter().any(|c| c.kind() == "accessibility_modifier" || self.text(*c) == "readonly");
+            if member.kind() == "method_definition"
+                && self.field_text(member, "name") == Some("constructor")
+            {
+                for p in field(member, "parameters")
+                    .map(named_kids)
+                    .unwrap_or_default()
+                {
+                    let is_property = kids(p).iter().any(|c| {
+                        c.kind() == "accessibility_modifier" || self.text(*c) == "readonly"
+                    });
                     if !is_property {
                         continue;
                     }
@@ -590,7 +744,11 @@ impl<'s> Walker<'s> {
     /// `: Box<Item>` -> `Box`; unions, literals and object types have no single name.
     fn type_name(&self, annotation: Option<Node>) -> Option<String> {
         let a = annotation?;
-        let t = if a.kind() == "type_annotation" { named_kids(a).into_iter().next()? } else { a };
+        let t = if a.kind() == "type_annotation" {
+            named_kids(a).into_iter().next()?
+        } else {
+            a
+        };
         match t.kind() {
             "type_identifier" | "nested_type_identifier" => Some(self.text(t).to_string()),
             "generic_type" => self.field_text(t, "name").map(str::to_string),
@@ -601,16 +759,24 @@ impl<'s> Walker<'s> {
     /// `export { a, b as c } from "./x"` -> names a, b; `export * from "./y"` -> `*`.
     fn reexport_of(&self, node: Node) -> Option<TsImport> {
         let source = field(node, "source")?;
-        let mut imp = TsImport { file: self.file.to_string(), spec: unquote(self.text(source)), ..TsImport::default() };
+        let mut imp = TsImport {
+            file: self.file.to_string(),
+            spec: unquote(self.text(source)),
+            ..TsImport::default()
+        };
         let clause = kids(node).into_iter().find(|c| c.kind() == "export_clause");
         if clause.is_none() {
             imp.names.push("*".to_string());
         }
         for spec in clause.map(named_kids).unwrap_or_default() {
-            let Some(name) = self.field_text(spec, "name") else { continue };
+            let Some(name) = self.field_text(spec, "name") else {
+                continue;
+            };
             imp.names.push(name.to_string());
             if let Some(alias) = self.field_text(spec, "alias") {
-                imp.aliases.get_or_insert_with(BTreeMap::new).insert(alias.to_string(), name.to_string());
+                imp.aliases
+                    .get_or_insert_with(BTreeMap::new)
+                    .insert(alias.to_string(), name.to_string());
             }
         }
         Some(imp)
@@ -618,7 +784,10 @@ impl<'s> Walker<'s> {
 }
 
 fn child_decorators(node: Node) -> Vec<Node> {
-    kids(node).into_iter().filter(|c| c.kind() == "decorator").collect()
+    kids(node)
+        .into_iter()
+        .filter(|c| c.kind() == "decorator")
+        .collect()
 }
 
 /// Decorators written just before a class member are siblings of the member in the class body.

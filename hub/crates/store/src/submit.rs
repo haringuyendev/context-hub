@@ -52,16 +52,32 @@ fn http(status: u16, message: &str) -> anyhow::Error {
 }
 
 fn project_id_of(store: &Store, slug: &str) -> Result<i64> {
-    store.read(|c| Ok(c.query_row("SELECT id FROM projects WHERE slug = ?1", [slug], |r| r.get(0)).optional()?)).and_then(|p| p.ok_or_else(|| http(404, "project_not_found")))
+    store
+        .read(|c| {
+            Ok(
+                c.query_row("SELECT id FROM projects WHERE slug = ?1", [slug], |r| {
+                    r.get(0)
+                })
+                .optional()?,
+            )
+        })
+        .and_then(|p| p.ok_or_else(|| http(404, "project_not_found")))
 }
 
 fn major(version: &str) -> &str {
-    version.strip_prefix("rust-").unwrap_or(version).split('.').next().unwrap_or("")
+    version
+        .strip_prefix("rust-")
+        .unwrap_or(version)
+        .split('.')
+        .next()
+        .unwrap_or("")
 }
 
 fn parse_index(gz: &[u8]) -> Result<IndexJson> {
     let mut json = Vec::new();
-    flate2::read::GzDecoder::new(gz).read_to_end(&mut json).map_err(|_| http(422, "invalid_index"))?;
+    flate2::read::GzDecoder::new(gz)
+        .read_to_end(&mut json)
+        .map_err(|_| http(422, "invalid_index"))?;
     let value: Value = serde_json::from_slice(&json).map_err(|_| http(422, "invalid_index"))?;
     if !is_valid_index(&value) {
         return Err(http(422, "invalid_index"));
@@ -91,12 +107,18 @@ fn assert_no_secrets(idx: &IndexJson, summary: &str) -> Result<()> {
 }
 
 fn ancestry(idx: &IndexJson, state: Option<(String, String)>) -> IngestStatus {
-    let Some((commit, ancestors_json)) = state else { return IngestStatus::Replaced };
+    let Some((commit, ancestors_json)) = state else {
+        return IngestStatus::Replaced;
+    };
     if commit == idx.commit || idx.ancestors.contains(&commit) {
         return IngestStatus::Replaced;
     }
     let theirs: Vec<String> = serde_json::from_str(&ancestors_json).unwrap_or_default();
-    if theirs.contains(&idx.commit) { IngestStatus::Stale } else { IngestStatus::Divergent }
+    if theirs.contains(&idx.commit) {
+        IngestStatus::Stale
+    } else {
+        IngestStatus::Divergent
+    }
 }
 
 fn remove_quietly(dir: &Path) {
@@ -104,13 +126,19 @@ fn remove_quietly(dir: &Path) {
 }
 
 /// Writes the payload files of submission `id` under data_dir/submissions/<id>; returns the dataDir-relative path.
-fn write_payload(data_dir: &Path, id: i64, files: &[(&str, &[u8])], created: &mut Option<PathBuf>) -> Result<String> {
+fn write_payload(
+    data_dir: &Path,
+    id: i64,
+    files: &[(&str, &[u8])],
+    created: &mut Option<PathBuf>,
+) -> Result<String> {
     let rel = format!("submissions/{id}");
     let dir = data_dir.join(&rel);
     *created = Some(dir.clone());
     std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
     for (name, data) in files {
-        std::fs::write(dir.join(name), data).with_context(|| format!("write {}", dir.join(name).display()))?;
+        std::fs::write(dir.join(name), data)
+            .with_context(|| format!("write {}", dir.join(name).display()))?;
     }
     Ok(rel)
 }
@@ -118,7 +146,11 @@ fn write_payload(data_dir: &Path, id: i64, files: &[(&str, &[u8])], created: &mu
 /// The single entry point for code submissions. Validates everything first (shape, project, engine major, secrets), then in one
 /// transaction records the submission and, unless it is stale, replaces the repo-branch data. Payload files are written inside that
 /// transaction; if it fails they are removed and every row rolls back.
-pub fn ingest_code_index(store: &Store, data_dir: &Path, sub: &CodeIndexSubmission) -> Result<IngestResult> {
+pub fn ingest_code_index(
+    store: &Store,
+    data_dir: &Path,
+    sub: &CodeIndexSubmission,
+) -> Result<IngestResult> {
     let idx = parse_index(sub.index_gz)?;
     let project_id = project_id_of(store, sub.project)?;
     if major(&idx.engine_version) != major(SERVER_VERSION) {
@@ -146,14 +178,35 @@ pub fn ingest_code_index(store: &Store, data_dir: &Path, sub: &CodeIndexSubmissi
     if let Err(e) = prune_payloads(store, data_dir, project_id, &idx.repo, &idx.branch) {
         let kind = match e.downcast_ref::<std::io::Error>() {
             Some(io) => format!("io:{:?}", io.kind()),
-            None => if e.downcast_ref::<rusqlite::Error>().is_some() { "sqlite".to_string() } else { "other".to_string() },
+            None => {
+                if e.downcast_ref::<rusqlite::Error>().is_some() {
+                    "sqlite".to_string()
+                } else {
+                    "other".to_string()
+                }
+            }
         };
         eprintln!("ctxhub: prune_payloads failed after submission {id}: {kind}");
     }
-    Ok(IngestResult { id, status, warnings: idx.warnings.iter().map(|w| format!("{}: {}", w.file, w.reason)).collect() })
+    Ok(IngestResult {
+        id,
+        status,
+        warnings: idx
+            .warnings
+            .iter()
+            .map(|w| format!("{}: {}", w.file, w.reason))
+            .collect(),
+    })
 }
 
-fn record(tx: &Transaction, data_dir: &Path, project_id: i64, idx: &IndexJson, sub: &CodeIndexSubmission, created: &mut Option<PathBuf>) -> Result<(i64, IngestStatus)> {
+fn record(
+    tx: &Transaction,
+    data_dir: &Path,
+    project_id: i64,
+    idx: &IndexJson,
+    sub: &CodeIndexSubmission,
+    created: &mut Option<PathBuf>,
+) -> Result<(i64, IngestStatus)> {
     let state: Option<(String, String)> = tx
         .query_row("SELECT \"commit\", ancestors_json FROM repo_state WHERE project_id = ?1 AND repo = ?2 AND branch = ?3", params![project_id, idx.repo, idx.branch], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?;
@@ -166,12 +219,32 @@ fn record(tx: &Transaction, data_dir: &Path, project_id: i64, idx: &IndexJson, s
         params![project_id, sub.user_id, idx.repo, idx.branch, idx.commit, json!(idx.ancestors).to_string(), idx.engine_version, sub.summary, (status == IngestStatus::Divergent) as i64, meta.to_string()],
     )?;
     let id = tx.last_insert_rowid();
-    let path = write_payload(data_dir, id, &[("index.json.gz", sub.index_gz), ("summary.md", sub.summary.as_bytes())], created)?;
-    tx.execute("UPDATE submissions SET payload_path = ?1 WHERE id = ?2", params![path, id])?;
+    let path = write_payload(
+        data_dir,
+        id,
+        &[
+            ("index.json.gz", sub.index_gz),
+            ("summary.md", sub.summary.as_bytes()),
+        ],
+        created,
+    )?;
+    tx.execute(
+        "UPDATE submissions SET payload_path = ?1 WHERE id = ?2",
+        params![path, id],
+    )?;
     if status == IngestStatus::Stale {
         return Ok((id, status));
     }
-    ingest_tx(tx, project_id, id, idx, IngestOptions { skip_discovery: false, summary: Some(sub.summary) })?;
+    ingest_tx(
+        tx,
+        project_id,
+        id,
+        idx,
+        IngestOptions {
+            skip_discovery: false,
+            summary: Some(sub.summary),
+        },
+    )?;
     tx.execute(
         "INSERT INTO repo_state(project_id, repo, branch, submission_id, \"commit\", ancestors_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(project_id, repo, branch) DO UPDATE SET submission_id = excluded.submission_id, \"commit\" = excluded.\"commit\",
@@ -182,7 +255,13 @@ fn record(tx: &Transaction, data_dir: &Path, project_id: i64, idx: &IndexJson, s
 }
 
 /// Older payloads beyond the newest KEEP_PAYLOADS lose their files; their rows stay.
-fn prune_payloads(store: &Store, data_dir: &Path, project_id: i64, repo: &str, branch: &str) -> Result<()> {
+fn prune_payloads(
+    store: &Store,
+    data_dir: &Path,
+    project_id: i64,
+    repo: &str,
+    branch: &str,
+) -> Result<()> {
     let old: Vec<(i64, String)> = store.read(|c| {
         let mut q = c.prepare(
             "SELECT id, payload_path FROM (
@@ -195,7 +274,13 @@ fn prune_payloads(store: &Store, data_dir: &Path, project_id: i64, repo: &str, b
     })?;
     for (id, path) in old {
         remove_quietly(&data_dir.join(path));
-        store.write(|c| Ok(c.execute("UPDATE submissions SET payload_path = NULL, payload_pruned = 1 WHERE id = ?1", [id]).map(|_| ())?))?;
+        store.write(|c| {
+            Ok(c.execute(
+                "UPDATE submissions SET payload_path = NULL, payload_pruned = 1 WHERE id = ?1",
+                [id],
+            )
+            .map(|_| ())?)
+        })?;
     }
     Ok(())
 }
@@ -226,7 +311,8 @@ pub struct DocumentResult {
 }
 
 /// Chunking needs only the feature regex, so the defaults (no ctxhub.json) are enough.
-static DOC_CONFIG: LazyLock<CtxhubConfig> = LazyLock::new(|| load_repo_config(Path::new("/nonexistent")).expect("default config"));
+static DOC_CONFIG: LazyLock<CtxhubConfig> =
+    LazyLock::new(|| load_repo_config(Path::new("/nonexistent")).expect("default config"));
 
 pub(crate) struct PendingChunk {
     pub file: String,
@@ -266,10 +352,25 @@ pub(crate) fn store_submission_in(
     )?;
     let id = tx.last_insert_rowid();
     let path = write_payload(data_dir, id, &n.files, created)?;
-    tx.execute("UPDATE submissions SET payload_path = ?1 WHERE id = ?2", params![path, id])?;
+    tx.execute(
+        "UPDATE submissions SET payload_path = ?1 WHERE id = ?2",
+        params![path, id],
+    )?;
     let rsk = rsk_of(n.project_id, n.repo, n.branch);
     for ch in &n.chunks {
-        add_chunk(tx, &rsk, id, &NewChunk { file: &ch.file, heading: &ch.heading, text: &ch.text, features: &ch.features, line: ch.line }, n.origin)?;
+        add_chunk(
+            tx,
+            &rsk,
+            id,
+            &NewChunk {
+                file: &ch.file,
+                heading: &ch.heading,
+                text: &ch.text,
+                features: &ch.features,
+                line: ch.line,
+            },
+            n.origin,
+        )?;
     }
     extra(tx, id)?;
     Ok(id)
@@ -283,7 +384,12 @@ pub(crate) fn discard_payload(created: Option<PathBuf>) {
 }
 
 /// Submission row, payload files and chunks in one transaction; files are removed if it fails. `extra` runs inside it.
-pub(crate) fn store_submission_with(store: &Store, data_dir: &Path, n: NewSubmission, extra: impl FnOnce(&Transaction, i64) -> Result<()>) -> Result<i64> {
+pub(crate) fn store_submission_with(
+    store: &Store,
+    data_dir: &Path,
+    n: NewSubmission,
+    extra: impl FnOnce(&Transaction, i64) -> Result<()>,
+) -> Result<i64> {
     let mut created: Option<PathBuf> = None;
     let result = store.write(|c| {
         let tx = c.transaction()?;
@@ -303,9 +409,18 @@ fn store_submission(store: &Store, data_dir: &Path, n: NewSubmission) -> Result<
 
 /// Stores a spec file dropped into chat. Text is extracted and checked for secrets before anything is written; a file with no
 /// text layer is stored with 0 chunks and `reason: NoText`.
-pub fn ingest_document(store: &Store, data_dir: &Path, sub: &DocumentSubmission) -> Result<DocumentResult> {
+pub fn ingest_document(
+    store: &Store,
+    data_dir: &Path,
+    sub: &DocumentSubmission,
+) -> Result<DocumentResult> {
     let project_id = project_id_of(store, sub.project)?;
-    let filename = sub.filename.rsplit(['/', '\\']).next().filter(|f| !f.is_empty()).unwrap_or("document");
+    let filename = sub
+        .filename
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|f| !f.is_empty())
+        .unwrap_or("document");
     let extracted = extract(filename, sub.bytes)?;
     if extracted.reason == Some(Reason::Unsupported) {
         return Err(http(422, "unsupported"));
@@ -318,7 +433,13 @@ pub fn ingest_document(store: &Store, data_dir: &Path, sub: &DocumentSubmission)
     } else {
         chunk_markdown(filename, &extracted.text, &DOC_CONFIG)
             .into_iter()
-            .map(|c| PendingChunk { file: filename.to_string(), heading: c.heading, text: c.text, features: c.features, line: c.loc.line as i64 })
+            .map(|c| PendingChunk {
+                file: filename.to_string(),
+                heading: c.heading,
+                text: c.text,
+                features: c.features,
+                line: c.loc.line as i64,
+            })
             .collect()
     };
     let mut meta = json!({ "filename": filename, "bytes": sub.bytes.len() });
@@ -326,29 +447,74 @@ pub fn ingest_document(store: &Store, data_dir: &Path, sub: &DocumentSubmission)
         meta["note"] = json!(note);
     }
     let count = chunks.len();
-    let mut codes: Vec<String> = chunks.iter().flat_map(|c| c.features.iter().cloned()).collect();
+    let mut codes: Vec<String> = chunks
+        .iter()
+        .flat_map(|c| c.features.iter().cloned())
+        .collect();
     codes.sort();
     codes.dedup();
     let id = store_submission_with(
         store,
         data_dir,
-        NewSubmission { project_id, kind: "document", user_id: sub.user_id, repo: "", branch: "", commit: "", meta: Some(meta), files: vec![(filename, sub.bytes)], chunks, origin: "document" },
+        NewSubmission {
+            project_id,
+            kind: "document",
+            user_id: sub.user_id,
+            repo: "",
+            branch: "",
+            commit: "",
+            meta: Some(meta),
+            files: vec![(filename, sub.bytes)],
+            chunks,
+            origin: "document",
+        },
         // A heading of the document now names the features it carries.
-        |tx, _| if codes.is_empty() { Ok(()) } else { crate::feature_search::rebuild_feature_search(tx, project_id, Some(&codes)) },
+        |tx, _| {
+            if codes.is_empty() {
+                Ok(())
+            } else {
+                crate::feature_search::rebuild_feature_search(tx, project_id, Some(&codes))
+            }
+        },
     )?;
-    Ok(DocumentResult { id, chunks: count, reason: extracted.reason })
+    Ok(DocumentResult {
+        id,
+        chunks: count,
+        reason: extracted.reason,
+    })
 }
 
 /// Stores a dev's end-of-session note as a single searchable chunk.
-pub fn ingest_session_note(store: &Store, data_dir: &Path, sub: &SessionNoteSubmission) -> Result<i64> {
+pub fn ingest_session_note(
+    store: &Store,
+    data_dir: &Path,
+    sub: &SessionNoteSubmission,
+) -> Result<i64> {
     let project_id = project_id_of(store, sub.project)?;
     if contains_secret(sub.text) {
         return Err(http(422, "secret_found"));
     }
-    let chunk = PendingChunk { file: "note.md".into(), heading: String::new(), text: sub.text.to_string(), features: extract_feature_codes(sub.text, &DOC_CONFIG), line: 1 };
+    let chunk = PendingChunk {
+        file: "note.md".into(),
+        heading: String::new(),
+        text: sub.text.to_string(),
+        features: extract_feature_codes(sub.text, &DOC_CONFIG),
+        line: 1,
+    };
     store_submission(
         store,
         data_dir,
-        NewSubmission { project_id, kind: "session-note", user_id: sub.user_id, repo: sub.repo, branch: sub.branch, commit: sub.commit, meta: None, files: vec![("note.md", sub.text.as_bytes())], chunks: vec![chunk], origin: "note" },
+        NewSubmission {
+            project_id,
+            kind: "session-note",
+            user_id: sub.user_id,
+            repo: sub.repo,
+            branch: sub.branch,
+            commit: sub.commit,
+            meta: None,
+            files: vec![("note.md", sub.text.as_bytes())],
+            chunks: vec![chunk],
+            origin: "note",
+        },
     )
 }

@@ -70,7 +70,12 @@ pub struct Put<'a> {
 
 impl<'a> Put<'a> {
     pub fn new(session: &'a str, label: &'a str, text: &'a str) -> Self {
-        Put { session, label, text, kind: OutputKind::Exec }
+        Put {
+            session,
+            label,
+            text,
+            kind: OutputKind::Exec,
+        }
     }
 
     pub fn kind(mut self, kind: OutputKind) -> Self {
@@ -145,7 +150,10 @@ pub struct Saved {
 }
 
 fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 /// Cuts on line boundaries into pieces of at most STORE_CHUNK_BYTES; a longer line is cut hard (on a character boundary).
@@ -155,7 +163,10 @@ pub fn chunk_text(text: &str) -> Vec<String> {
     let mut out = vec![];
     let (mut start, mut line_start) = (0, 0);
     while line_start < buf.len() {
-        let line_end = buf[line_start..].iter().position(|&b| b == b'\n').map_or(buf.len(), |p| line_start + p + 1);
+        let line_end = buf[line_start..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(buf.len(), |p| line_start + p + 1);
         if line_end - start > STORE_CHUNK_BYTES {
             if line_start > start {
                 out.push(piece(start, line_start));
@@ -189,7 +200,8 @@ fn marker_for(rule: &str) -> String {
 
 fn rule_of(masked: &str) -> String {
     static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[REDACTED:([^\]]*)\]").unwrap());
-    RE.captures(masked).map_or_else(|| "secret".to_string(), |c| c[1].to_string())
+    RE.captures(masked)
+        .map_or_else(|| "secret".to_string(), |c| c[1].to_string())
 }
 
 fn mask(text: &str) -> String {
@@ -217,7 +229,12 @@ fn mask_line(line: &str, keys: &[String]) -> String {
 /// other lines, a secret key is renamed to a marker.
 fn mask_value(v: &Value, keys: &[String]) -> Value {
     match v {
-        Value::String(s) => Value::String(s.split('\n').map(|l| mask_line(l, keys)).collect::<Vec<_>>().join("\n")),
+        Value::String(s) => Value::String(
+            s.split('\n')
+                .map(|l| mask_line(l, keys))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
         Value::Number(_) | Value::Bool(_) => {
             let shown = match v {
                 Value::Number(n) => n.to_string(),
@@ -237,7 +254,11 @@ fn mask_value(v: &Value, keys: &[String]) -> Value {
             let mut out = Map::new();
             for (k, x) in m {
                 let kk = mask(k);
-                let mut out_key = if kk != *k { marker_for(&rule_of(&kk)) } else { k.clone() };
+                let mut out_key = if kk != *k {
+                    marker_for(&rule_of(&kk))
+                } else {
+                    k.clone()
+                };
                 if out.contains_key(&out_key) {
                     let mut i = 2;
                     while out.contains_key(&format!("{out_key}#{i}")) {
@@ -245,7 +266,13 @@ fn mask_value(v: &Value, keys: &[String]) -> Value {
                     }
                     out_key = format!("{out_key}#{i}");
                 }
-                let inner: Vec<String> = if kk != *k { keys.to_vec() } else { std::iter::once(k.clone()).chain(keys.iter().cloned()).collect() };
+                let inner: Vec<String> = if kk != *k {
+                    keys.to_vec()
+                } else {
+                    std::iter::once(k.clone())
+                        .chain(keys.iter().cloned())
+                        .collect()
+                };
                 out.insert(out_key, mask_value(x, &inner));
             }
             Value::Object(out)
@@ -255,7 +282,10 @@ fn mask_value(v: &Value, keys: &[String]) -> Value {
 }
 
 fn valid_name(name: &str) -> bool {
-    (1..=80).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+    (1..=80).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
 /// The project key is its real path, so a symlinked and a plain spelling of one directory share their saved results.
@@ -302,27 +332,51 @@ impl Store {
     }
 
     fn open_with(dir: &Path, retention: bool) -> Result<Store> {
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
         let file = dir.join("outputs.db");
         if !file.exists() {
-            match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file) {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&file)
+            {
                 Ok(_) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e.into()),
             }
         }
         let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)); // best effort
-        // two openers on a fresh file (the hook's session note and an output being stored) race to set up the tables and the journal mode:
-        // SQLite answers the loser "busy" at once, without waiting, so setting up is retried for as long as a busy timeout would have waited
+                                                                                         // two openers on a fresh file (the hook's session note and an output being stored) race to set up the tables and the journal mode:
+                                                                                         // SQLite answers the loser "busy" at once, without waiting, so setting up is retried for as long as a busy timeout would have waited
         let deadline = std::time::Instant::now() + Duration::from_millis(2000);
         let conn = loop {
             match Self::set_up(&file) {
-                Err(e) if std::time::Instant::now() < deadline && matches!(e.sqlite_error_code(), Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)) => std::thread::sleep(Duration::from_millis(10)),
+                Err(e)
+                    if std::time::Instant::now() < deadline
+                        && matches!(
+                            e.sqlite_error_code(),
+                            Some(
+                                rusqlite::ErrorCode::DatabaseBusy
+                                    | rusqlite::ErrorCode::DatabaseLocked
+                            )
+                        ) =>
+                {
+                    std::thread::sleep(Duration::from_millis(10))
+                }
                 other => break other?,
             }
         };
         let store = Store { conn: Some(conn) };
-        if retention && SWEPT.lock().map(|mut s| s.insert(file.clone())).unwrap_or(false) {
+        if retention
+            && SWEPT
+                .lock()
+                .map(|mut s| s.insert(file.clone()))
+                .unwrap_or(false)
+        {
             let _ = store.cleanup(now_ms(), None); // busy or read-only: retention is best effort
         }
         Ok(store)
@@ -343,10 +397,18 @@ impl Store {
             conn.execute(sql, [])?;
         }
         // 0.3.0 stores have no kind column
-        let has_kind = conn.prepare("PRAGMA table_info(outputs)")?.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?.iter().any(|c| c == "kind");
+        let has_kind = conn
+            .prepare("PRAGMA table_info(outputs)")?
+            .query_map([], |r| r.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|c| c == "kind");
         if !has_kind {
             // another opener may have added it since the check above
-            match conn.execute("ALTER TABLE outputs ADD COLUMN kind TEXT DEFAULT 'exec'", []) {
+            match conn.execute(
+                "ALTER TABLE outputs ADD COLUMN kind TEXT DEFAULT 'exec'",
+                [],
+            ) {
                 Err(e) if e.to_string().contains("duplicate column name") => {}
                 other => {
                     other?;
@@ -370,7 +432,12 @@ impl Store {
 
     /// The directory of the open store file (what the SDK server reopens per call); None once closed.
     pub fn dir(&self) -> Option<PathBuf> {
-        self.conn.as_ref()?.path().map(|p| Path::new(p).parent().map(Path::to_path_buf).unwrap_or_default())
+        self.conn.as_ref()?.path().map(|p| {
+            Path::new(p)
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_default()
+        })
     }
 
     /// Closes the database: every later call fails.
@@ -379,7 +446,9 @@ impl Store {
     }
 
     fn conn(&self) -> Result<&Connection> {
-        self.conn.as_ref().ok_or_else(|| anyhow!("the store is closed"))
+        self.conn
+            .as_ref()
+            .ok_or_else(|| anyhow!("the store is closed"))
     }
 
     /// Runs `f` in one write transaction (BEGIN IMMEDIATE), rolled back on an error.
@@ -399,19 +468,31 @@ impl Store {
     }
 
     fn total_bytes(&self) -> Result<i64> {
-        Ok(self.conn()?.query_row("SELECT COALESCE(SUM(bytes),0) FROM outputs", [], |r| r.get(0))?)
+        Ok(self
+            .conn()?
+            .query_row("SELECT COALESCE(SUM(bytes),0) FROM outputs", [], |r| {
+                r.get(0)
+            })?)
     }
 
     fn drop_output(c: &Connection, id: &str) -> Result<()> {
-        c.execute("DELETE FROM chunks_words WHERE rowid IN (SELECT rowid FROM chunks WHERE output_id=?)", [id])?;
-        c.execute("DELETE FROM chunks_frag WHERE rowid IN (SELECT rowid FROM chunks WHERE output_id=?)", [id])?;
+        c.execute(
+            "DELETE FROM chunks_words WHERE rowid IN (SELECT rowid FROM chunks WHERE output_id=?)",
+            [id],
+        )?;
+        c.execute(
+            "DELETE FROM chunks_frag WHERE rowid IN (SELECT rowid FROM chunks WHERE output_id=?)",
+            [id],
+        )?;
         c.execute("DELETE FROM chunks WHERE output_id=?", [id])?;
         c.execute("DELETE FROM outputs WHERE id=?", [id])?;
         Ok(())
     }
 
     fn ids(c: &Connection, sql: &str, args: impl rusqlite::Params) -> Result<Vec<String>> {
-        Ok(c.prepare(sql)?.query_map(args, |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?)
+        Ok(c.prepare(sql)?
+            .query_map(args, |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?)
     }
 
     /// Drops outputs and named rows past 7 days, then enforces the size cap, in transactions of at most 20 rows; `max_batches` stops early
@@ -422,7 +503,11 @@ impl Store {
         // each batch is its own short transaction: a killed process keeps every finished batch and never holds the write lock for long
         while more(batches) {
             let n = self.immediate(|c| {
-                let old = Self::ids(c, "SELECT id FROM outputs WHERE created_at < ? LIMIT ?", params![now - STORE_KEEP_DAYS * DAY_MS, RETENTION_BATCH])?;
+                let old = Self::ids(
+                    c,
+                    "SELECT id FROM outputs WHERE created_at < ? LIMIT ?",
+                    params![now - STORE_KEEP_DAYS * DAY_MS, RETENTION_BATCH],
+                )?;
                 for id in &old {
                     Self::drop_output(c, id)?;
                 }
@@ -436,7 +521,11 @@ impl Store {
         }
         while more(batches) && self.total_bytes()? > STORE_MAX_BYTES {
             let n = self.immediate(|c| {
-                let oldest = Self::ids(c, "SELECT id FROM outputs ORDER BY created_at ASC, rowid ASC LIMIT ?", [RETENTION_BATCH])?;
+                let oldest = Self::ids(
+                    c,
+                    "SELECT id FROM outputs ORDER BY created_at ASC, rowid ASC LIMIT ?",
+                    [RETENTION_BATCH],
+                )?;
                 for id in &oldest {
                     Self::drop_output(c, id)?;
                 }
@@ -448,7 +537,10 @@ impl Store {
             removed += n;
             batches += 1;
         }
-        for (table, col, days) in [("usage_local", "created_at", USAGE_KEEP_DAYS), ("named", "updated_at", STORE_KEEP_DAYS)] {
+        for (table, col, days) in [
+            ("usage_local", "created_at", USAGE_KEEP_DAYS),
+            ("named", "updated_at", STORE_KEEP_DAYS),
+        ] {
             let cutoff = now - days * DAY_MS;
             while more(batches) {
                 let changes = self.conn()?.execute(&format!("DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} WHERE {col} < ? LIMIT ?)"), params![cutoff, RETENTION_BATCH * 25])?;
@@ -466,7 +558,8 @@ impl Store {
         if !valid_name(name) {
             bail!("tên phải dài 1-80 ký tự, chỉ gồm chữ, số, _ . -");
         }
-        let json = serde_json::to_string(value).map_err(|_| anyhow!("giá trị không chuyển được sang JSON"))?;
+        let json = serde_json::to_string(value)
+            .map_err(|_| anyhow!("giá trị không chuyển được sang JSON"))?;
         if json.len() > NAMED_MAX_BYTES {
             bail!("giá trị quá lớn: tối đa 1 MB JSON");
         }
@@ -481,24 +574,42 @@ impl Store {
 
     /// Named rows older than STORE_KEEP_DAYS are dropped when touched, so a long-running process never serves a stale one.
     fn drop_stale_named(&self) -> Result<()> {
-        self.conn()?.execute("DELETE FROM named WHERE updated_at < ?", [now_ms() - STORE_KEEP_DAYS * DAY_MS])?;
+        self.conn()?.execute(
+            "DELETE FROM named WHERE updated_at < ?",
+            [now_ms() - STORE_KEEP_DAYS * DAY_MS],
+        )?;
         Ok(())
     }
 
     /// The saved value; None when absent. Fails if the stored text is not JSON (corrupt).
     pub fn load(&self, project: &str, name: &str) -> Result<Option<Value>> {
         self.drop_stale_named()?;
-        let text: Option<String> = self.conn()?.query_row("SELECT value FROM named WHERE project=? AND name=?", params![project_key(project), name], |r| r.get(0)).optional()?;
+        let text: Option<String> = self
+            .conn()?
+            .query_row(
+                "SELECT value FROM named WHERE project=? AND name=?",
+                params![project_key(project), name],
+                |r| r.get(0),
+            )
+            .optional()?;
         match text {
             None => Ok(None),
-            Some(t) => serde_json::from_str(&t).map(Some).map_err(|_| anyhow!("kết quả đã lưu \"{name}\" bị hỏng, hãy lưu lại")),
+            Some(t) => serde_json::from_str(&t)
+                .map(Some)
+                .map_err(|_| anyhow!("kết quả đã lưu \"{name}\" bị hỏng, hãy lưu lại")),
         }
     }
 
     pub fn list(&self, project: &str) -> Result<Vec<NamedRow>> {
         self.drop_stale_named()?;
         let mut st = self.conn()?.prepare("SELECT name, bytes, updated_at FROM named WHERE project=? ORDER BY updated_at DESC, name ASC")?;
-        let rows = st.query_map([project_key(project)], |r| Ok(NamedRow { name: r.get(0)?, bytes: r.get(1)?, updated_at: r.get(2)? }))?;
+        let rows = st.query_map([project_key(project)], |r| {
+            Ok(NamedRow {
+                name: r.get(0)?,
+                bytes: r.get(1)?,
+                updated_at: r.get(2)?,
+            })
+        })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -528,15 +639,24 @@ impl Store {
         if self.total_bytes()? > STORE_MAX_BYTES {
             self.cleanup(now_ms(), None)?;
         }
-        Ok(PutResult { id, bytes, chunks: pieces.len() })
+        Ok(PutResult {
+            id,
+            bytes,
+            chunks: pieces.len(),
+        })
     }
 
     /// Chunks that match `q` (its words, or the whole text as a fragment), newest first, as many as fit in `max_bytes` of JSON; `next` is
     /// the cursor of the following page. Only a malformed FTS query counts as "no match": a busy, corrupt or closed store is an error.
     pub fn search(&self, q: &str, opts: &FindOpts) -> Result<FindResult> {
         static TERMS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}_]+").unwrap());
-        static SYNTAX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)fts5: syntax error|malformed MATCH|unterminated string|no such column|unknown special query").unwrap());
-        let none = || FindResult { hits: vec![], next: None };
+        static SYNTAX: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?i)fts5: syntax error|malformed MATCH|unterminated string|no such column|unknown special query").unwrap()
+        });
+        let none = || FindResult {
+            hits: vec![],
+            next: None,
+        };
         let page_rows = opts.limit.unwrap_or(PAGE_ROWS).clamp(1, 100);
         let max_bytes = opts.max_bytes.unwrap_or(STORE_CHUNK_BYTES) as i64;
         let terms: Vec<&str> = TERMS.find_iter(q).map(|m| m.as_str()).collect();
@@ -544,7 +664,9 @@ impl Store {
         let mut params: Vec<Sql> = vec![];
         if !terms.is_empty() {
             matches.push("c.rowid IN (SELECT rowid FROM chunks_words WHERE chunks_words MATCH ?)");
-            params.push(Sql::Text(terms.iter().map(|t| quote(t)).collect::<Vec<_>>().join(" ")));
+            params.push(Sql::Text(
+                terms.iter().map(|t| quote(t)).collect::<Vec<_>>().join(" "),
+            ));
         }
         let raw = q.trim();
         if raw.chars().count() >= 3 {
@@ -566,14 +688,30 @@ impl Store {
             sql += &format!(" AND c.output_id IN ({})", vec!["?"; ids.len()].join(","));
             params.extend(ids.iter().map(|i| Sql::Text(i.clone())));
         }
-        if let Some(cursor) = opts.cursor.as_deref().and_then(|c| c.trim().parse::<f64>().ok()).filter(|c| c.is_finite()) {
+        if let Some(cursor) = opts
+            .cursor
+            .as_deref()
+            .and_then(|c| c.trim().parse::<f64>().ok())
+            .filter(|c| c.is_finite())
+        {
             sql += " AND c.rowid < ?";
             params.push(Sql::Real(cursor));
         }
         sql += &format!(" ORDER BY c.rowid DESC LIMIT {}", page_rows + 1);
         let conn = self.conn()?;
         let rows: Vec<(i64, StoreHit)> = match conn.prepare(&sql).and_then(|mut st| {
-            st.query_map(params_from_iter(params.iter()), |r| Ok((r.get(0)?, StoreHit { id: r.get(1)?, label: r.get(2)?, seq: r.get(3)?, text: r.get(4)? }))).and_then(|m| m.collect())
+            st.query_map(params_from_iter(params.iter()), |r| {
+                Ok((
+                    r.get(0)?,
+                    StoreHit {
+                        id: r.get(1)?,
+                        label: r.get(2)?,
+                        seq: r.get(3)?,
+                        text: r.get(4)?,
+                    },
+                ))
+            })
+            .and_then(|m| m.collect())
         }) {
             Ok(rows) => rows,
             Err(e) if SYNTAX.is_match(&e.to_string()) => return Ok(none()),
@@ -586,7 +724,10 @@ impl Store {
             next: Option<&'a str>,
         }
         let size = |hits: &[StoreHit], extra: Option<&StoreHit>, next: Option<&str>| -> i64 {
-            let wire = Wire { hits: hits.iter().chain(extra).collect(), next };
+            let wire = Wire {
+                hits: hits.iter().chain(extra).collect(),
+                next,
+            };
             serde_json::to_string(&wire).map_or(0, |s| s.len() as i64)
         };
         let mut hits: Vec<StoreHit> = vec![];
@@ -600,14 +741,26 @@ impl Store {
             // leave room for a cursor in case more rows follow
             let probe = rid.to_string();
             if size(&hits, Some(&hit), Some(&probe)) > max_bytes {
-                let blank = StoreHit { text: String::new(), ..hit.clone() };
+                let blank = StoreHit {
+                    text: String::new(),
+                    ..hit.clone()
+                };
                 let room = max_bytes - size(&hits, Some(&blank), Some(&probe));
                 if !hits.is_empty() && room < 64 {
                     more = true;
                     break;
                 }
                 let base = hit.clone();
-                hit.text = clip_around(&row.text, q, room, |t| size(&hits, Some(&StoreHit { text: t.to_string(), ..base.clone() }), Some(&probe)) <= max_bytes);
+                hit.text = clip_around(&row.text, q, room, |t| {
+                    size(
+                        &hits,
+                        Some(&StoreHit {
+                            text: t.to_string(),
+                            ..base.clone()
+                        }),
+                        Some(&probe),
+                    ) <= max_bytes
+                });
                 hits.push(hit);
                 last = *rid;
                 more = i < rows.len() - 1;
@@ -616,16 +769,33 @@ impl Store {
             hits.push(hit);
             last = *rid;
         }
-        Ok(if more && !hits.is_empty() { FindResult { hits, next: Some(last.to_string()) } } else { FindResult { hits, next: None } })
+        Ok(if more && !hits.is_empty() {
+            FindResult {
+                hits,
+                next: Some(last.to_string()),
+            }
+        } else {
+            FindResult { hits, next: None }
+        })
     }
 
     /// Chunk `seq` of output `id`.
     pub fn get(&self, id: &str, seq: i64) -> Result<Option<String>> {
-        Ok(self.conn()?.query_row("SELECT text FROM chunks WHERE output_id=? AND seq=?", params![id, seq], |r| r.get(0)).optional()?)
+        Ok(self
+            .conn()?
+            .query_row(
+                "SELECT text FROM chunks WHERE output_id=? AND seq=?",
+                params![id, seq],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
 
     pub fn record_usage(&self, session: &str, tool: &str, served: i64, source: i64) -> Result<()> {
-        self.conn()?.execute("INSERT INTO usage_local(session, tool, served, source, created_at) VALUES (?,?,?,?,?)", params![session, tool, served, source, now_ms()])?;
+        self.conn()?.execute(
+            "INSERT INTO usage_local(session, tool, served, source, created_at) VALUES (?,?,?,?,?)",
+            params![session, tool, served, source, now_ms()],
+        )?;
         Ok(())
     }
 
@@ -635,10 +805,21 @@ impl Store {
             if session.is_some() { " AND session = ?" } else { "" }
         );
         let mut st = self.conn()?.prepare(&sql)?;
-        let map = |r: &rusqlite::Row| Ok(UsageRow { tool: r.get(0)?, calls: r.get(1)?, served: r.get(2)?, source: r.get(3)? });
+        let map = |r: &rusqlite::Row| {
+            Ok(UsageRow {
+                tool: r.get(0)?,
+                calls: r.get(1)?,
+                served: r.get(2)?,
+                source: r.get(3)?,
+            })
+        };
         let rows = match session {
-            Some(s) => st.query_map(params![since_ms, s], map)?.collect::<rusqlite::Result<Vec<_>>>()?,
-            None => st.query_map(params![since_ms], map)?.collect::<rusqlite::Result<Vec<_>>>()?,
+            Some(s) => st
+                .query_map(params![since_ms, s], map)?
+                .collect::<rusqlite::Result<Vec<_>>>()?,
+            None => st
+                .query_map(params![since_ms], map)?
+                .collect::<rusqlite::Result<Vec<_>>>()?,
         };
         Ok(rows)
     }
@@ -652,7 +833,14 @@ impl Store {
     }
 
     pub fn current_session(&self, repo_root: &str) -> Result<Option<String>> {
-        Ok(self.conn()?.query_row("SELECT session FROM current_session WHERE repo=?", [repo_root], |r| r.get(0)).optional()?)
+        Ok(self
+            .conn()?
+            .query_row(
+                "SELECT session FROM current_session WHERE repo=?",
+                [repo_root],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
 
     /// Removes outputs by session, by label or all; only a full purge clears named results (they belong to a project, not a session).
@@ -677,11 +865,22 @@ impl Store {
     pub fn stats(&self) -> Result<Stats> {
         let c = self.conn()?;
         let mut by_kind = BTreeMap::new();
-        for r in c.prepare("SELECT COALESCE(kind,'exec') AS kind, COUNT(*) AS n FROM outputs GROUP BY 1")?.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
+        for r in c
+            .prepare("SELECT COALESCE(kind,'exec') AS kind, COUNT(*) AS n FROM outputs GROUP BY 1")?
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+        {
             let (kind, n) = r?;
             by_kind.insert(kind, n);
         }
-        let (outputs, bytes) = c.query_row("SELECT COUNT(*), COALESCE(SUM(bytes),0) FROM outputs", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(Stats { outputs, bytes, by_kind })
+        let (outputs, bytes) = c.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(bytes),0) FROM outputs",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(Stats {
+            outputs,
+            bytes,
+            by_kind,
+        })
     }
 }

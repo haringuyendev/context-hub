@@ -20,13 +20,27 @@ fn fx() -> &'static Fixtures {
         std::env::remove_var("CTXHUB_WORKDIR");
         let his_dir = tempfile::tempdir().unwrap();
         copy_dir(&fixtures().join("mini-his"), his_dir.path());
-        init_repo(his_dir.path(), "his-server", "feat(M02F00720): kê đơn", None);
+        init_repo(
+            his_dir.path(),
+            "his-server",
+            "feat(M02F00720): kê đơn",
+            None,
+        );
         let his = index_dir(his_dir.path());
 
         let web_dir = tempfile::tempdir().unwrap();
         copy_dir(&fixtures().join("mini-web"), web_dir.path());
-        std::fs::write(web_dir.path().join("ctxhub.json"), r#"{"conventions":"generic"}"#).unwrap();
-        init_repo(web_dir.path(), "mini-web", "chore: import", Some("ctxhub.json")); // config stays untracked: the file list is the fixture's 5
+        std::fs::write(
+            web_dir.path().join("ctxhub.json"),
+            r#"{"conventions":"generic"}"#,
+        )
+        .unwrap();
+        init_repo(
+            web_dir.path(),
+            "mini-web",
+            "chore: import",
+            Some("ctxhub.json"),
+        ); // config stays untracked: the file list is the fixture's 5
         let web = index_dir(web_dir.path());
         std::fs::remove_file(web_dir.path().join("src/cart/total.test.ts")).unwrap();
         git(web_dir.path(), &["commit", "-q", "-am", "chore: drop test"]);
@@ -72,7 +86,10 @@ fn a_symbol_is_found_by_part_of_its_name() {
     let s = store();
     ingest(&s, 1, &fx().his);
     let found = common::strings(&s, "SELECT n.name FROM node_trigram t JOIN node n ON n.id = t.rowid WHERE node_trigram MATCH 'f00720serv' AND n.kind = 'symbol'");
-    assert!(found.iter().any(|n| n.contains("M02F00720Service")), "{found:?}");
+    assert!(
+        found.iter().any(|n| n.contains("M02F00720Service")),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -81,7 +98,10 @@ fn a_file_is_found_by_part_of_its_path() {
     let web = &fx().web;
     ingest(&s, 1, web);
     let found = common::strings(&s, "SELECT n.file || '@' || n.rsk FROM node_trigram t JOIN node n ON n.id = t.rowid WHERE node_trigram MATCH '\"cart/tot\"' AND n.kind = 'file'");
-    assert!(found.contains(&format!("src/cart/total.ts@1|{}|main", web.repo)), "{found:?}");
+    assert!(
+        found.contains(&format!("src/cart/total.ts@1|{}|main", web.repo)),
+        "{found:?}"
+    );
     assert_eq!(web.branch, "main");
 }
 
@@ -90,9 +110,27 @@ fn replacing_an_index_replaces_its_files_and_paths() {
     let s = store();
     let f = fx();
     ingest(&s, 1, &f.web);
-    assert_eq!(count(&s, "SELECT count(*) FROM node WHERE kind = 'file' AND key = 'src/cart/total.test.ts'"), 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node WHERE kind = 'file' AND key = 'src/cart/total.test.ts'"
+        ),
+        1
+    );
     ingest(&s, 1, &f.web2);
     assert_eq!(files(&s), 4);
-    assert_eq!(count(&s, "SELECT count(*) FROM node WHERE key = 'src/cart/total.test.ts'"), 0);
-    assert_eq!(count(&s, "SELECT count(*) FROM node_trigram WHERE node_trigram MATCH '\"total.test\"'"), 0);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node WHERE key = 'src/cart/total.test.ts'"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_trigram WHERE node_trigram MATCH '\"total.test\"'"
+        ),
+        0
+    );
 }

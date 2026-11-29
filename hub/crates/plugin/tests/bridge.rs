@@ -2,9 +2,9 @@
 //! The TS cases run the bridge as a process; so do these (the built `ctxhub bridge`). Task 26's own cases follow: the merged list of 15 + 9 tools,
 //! a forwarded call, a local tool that never reaches the hub, the server started when it is down. (The reply paths of `call_hub_tool` are in
 //! tests/hub_call.rs: they set the process environment, which these tests must not share.)
-mod common;
 #[path = "common/bridge.rs"]
 mod bridge;
+mod common;
 #[path = "common/sdk.rs"]
 mod sdk;
 
@@ -28,7 +28,12 @@ fn list_msg(id: u64) -> Value {
 }
 
 fn names(list: &Value) -> Vec<String> {
-    list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
+    list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect()
 }
 
 fn local_names() -> Vec<String> {
@@ -58,13 +63,23 @@ fn bridge_answers_a_malformed_line_with_a_parse_error_and_keeps_going() {
     let bad: Value = serde_json::from_str(&b.next_line(15).unwrap()).unwrap();
     assert_eq!(bad["error"]["code"], json!(-32700));
     assert!(bad["id"].is_null());
-    assert_eq!(b.ask(&list_msg(7))["result"]["tools"].as_array().unwrap().len(), 24);
+    assert_eq!(
+        b.ask(&list_msg(7))["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .len(),
+        24
+    );
 }
 
 #[test]
 fn bridge_returns_a_json_rpc_error_when_the_hub_is_unreachable_and_does_not_exit() {
     let token = "tok-secret-1";
-    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let dead = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let (_c, cfg) = dir("ctxhub-bridge-cfg-");
     let (_w, work) = dir("ctxhub-bridge-work-");
     // remote mode: the bridge must not try to start anything, only report
@@ -93,7 +108,10 @@ fn lists_server_and_local_tools() {
     assert_eq!(all.len(), 24);
     let (server, local) = all.split_at(15);
     assert_eq!(local, local_names().as_slice());
-    assert!(server.contains(&"hub".to_string()) && server.contains(&"fast_search".to_string()), "{server:?}");
+    assert!(
+        server.contains(&"hub".to_string()) && server.contains(&"fast_search".to_string()),
+        "{server:?}"
+    );
     assert!(server.iter().all(|n| !local.contains(n)));
 }
 
@@ -109,13 +127,19 @@ fn fake_hub() -> (sdk::FakeHttp, Seen) {
         }
         let body: Value = serde_json::from_str(&req.body).unwrap_or(Value::Null);
         log.lock().unwrap().push((req.auth.clone(), body.clone()));
-        Some(sdk::json_response(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"content": [{"type": "text", "text": "from hub"}]}})))
+        Some(sdk::json_response(
+            &json!({"jsonrpc": "2.0", "id": body["id"], "result": {"content": [{"type": "text", "text": "from hub"}]}}),
+        ))
     });
     (hub, seen)
 }
 
 fn remote_config(cfg: &Path, url: &str) {
-    std::fs::write(cfg.join("config.json"), json!({"server_url": url, "mode": "remote", "install_dir": ""}).to_string()).unwrap();
+    std::fs::write(
+        cfg.join("config.json"),
+        json!({"server_url": url, "mode": "remote", "install_dir": ""}).to_string(),
+    )
+    .unwrap();
     std::fs::write(cfg.join("token"), "tok-test").unwrap();
 }
 
@@ -147,19 +171,38 @@ fn local_tool_never_hits_server() {
     std::fs::write(work.join("hi.txt"), "hello-local\n").unwrap();
     let r = b.ask(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "hub_exec", "arguments": {"language": "shell", "code": "cat hi.txt"}}}));
     assert_eq!(r["id"], json!(3));
-    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("hello-local"), "{r}");
+    assert!(
+        r["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("hello-local"),
+        "{r}"
+    );
     let s = b.ask(&json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "hub_stats", "arguments": {}}}));
     assert!(s["result"]["content"][0]["text"].is_string(), "{s}");
     assert_eq!(seen.lock().unwrap().len(), 0);
 }
 
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 
 fn listeners(port: u16) -> Vec<u32> {
     let spec = format!("-iTCP:{port}");
-    String::from_utf8_lossy(&Command::new("lsof").args(["-t", &spec, "-sTCP:LISTEN"]).output().unwrap().stdout).lines().filter_map(|l| l.trim().parse().ok()).collect()
+    String::from_utf8_lossy(
+        &Command::new("lsof")
+            .args(["-t", &spec, "-sTCP:LISTEN"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .lines()
+    .filter_map(|l| l.trim().parse().ok())
+    .collect()
 }
 
 /// Kills the `<binary> serve` process that listens on `port` when the test ends, also when an assertion fails: the server the bridge started
@@ -170,7 +213,15 @@ impl Drop for KillOurServer {
     fn drop(&mut self) {
         let ours = format!("{} serve", binary().display());
         for pid in listeners(self.0) {
-            let command = String::from_utf8_lossy(&Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output().unwrap().stdout).trim().to_string();
+            let command = String::from_utf8_lossy(
+                &Command::new("ps")
+                    .args(["-o", "command=", "-p", &pid.to_string()])
+                    .output()
+                    .unwrap()
+                    .stdout,
+            )
+            .trim()
+            .to_string();
             if command == ours {
                 let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
             }
@@ -184,7 +235,14 @@ fn starts_server_when_down() {
     let (_d, data) = dir("ctxhub-bridge-data-");
     let (_w, work) = dir("ctxhub-bridge-work-");
     let port = free_port();
-    ctxhub_server::local::init(&ctxhub_server::local::InitOptions { data_dir: &data, config_dir: &cfg, owner: "hai", port: Some(port), install_dir: binary().parent().unwrap() }).unwrap();
+    ctxhub_server::local::init(&ctxhub_server::local::InitOptions {
+        data_dir: &data,
+        config_dir: &cfg,
+        owner: "hai",
+        port: Some(port),
+        install_dir: binary().parent().unwrap(),
+    })
+    .unwrap();
     assert!(listeners(port).is_empty());
     let _kill_server = KillOurServer(port); // after the assert: from here on a listener on the port is the one the bridge started
     let mut b = BridgeProc::start(binary(), &cfg, &work);
@@ -197,11 +255,22 @@ fn starts_server_when_down() {
     let _ = Command::new("kill").args(["-9", &pid]).status();
     let started = Instant::now();
     loop {
-        let stat = String::from_utf8_lossy(&Command::new("ps").args(["-o", "stat=", "-p", &pid]).output().unwrap().stdout).trim().to_string();
+        let stat = String::from_utf8_lossy(
+            &Command::new("ps")
+                .args(["-o", "stat=", "-p", &pid])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .trim()
+        .to_string();
         if stat.is_empty() {
             break;
         }
-        assert!(!stat.starts_with('Z') || started.elapsed() < Duration::from_secs(3), "the server is a zombie: {stat}");
+        assert!(
+            !stat.starts_with('Z') || started.elapsed() < Duration::from_secs(3),
+            "the server is a zombie: {stat}"
+        );
         if !stat.starts_with('Z') && started.elapsed() > Duration::from_secs(3) {
             break;
         }
@@ -220,6 +289,15 @@ fn records_idle_rss() {
     b.ask(&initialize());
     std::thread::sleep(Duration::from_secs(2));
     let pid = b.child.id().to_string();
-    let rss = String::from_utf8_lossy(&Command::new("ps").args(["-o", "rss=", "-p", &pid]).output().unwrap().stdout).trim().parse::<u64>().unwrap();
+    let rss = String::from_utf8_lossy(
+        &Command::new("ps")
+            .args(["-o", "rss=", "-p", &pid])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .trim()
+    .parse::<u64>()
+    .unwrap();
     println!("bridge idle RSS: {rss} KB");
 }

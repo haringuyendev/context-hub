@@ -18,12 +18,25 @@ pub fn fixtures() -> PathBuf {
 
 /// Run a command under the debug build with a looser bound; the release bound is the TS one (machine under heavy load).
 pub fn budget_ms(release: u64) -> u64 {
-    if cfg!(debug_assertions) { release * 3 } else { release }
+    if cfg!(debug_assertions) {
+        release * 3
+    } else {
+        release
+    }
 }
 
 pub fn git(cwd: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git").args(args).current_dir(cwd).output().unwrap();
-    assert!(out.status.success(), "git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr));
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {}: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
@@ -60,7 +73,11 @@ impl Server {
                 }
             });
         });
-        Server { port: port_rx.recv().unwrap(), stop: Some(stop_tx), thread: Some(thread) }
+        Server {
+            port: port_rx.recv().unwrap(),
+            stop: Some(stop_tx),
+            thread: Some(thread),
+        }
     }
 
     pub fn stop(&mut self) {
@@ -147,12 +164,23 @@ impl TestHub {
         let (server, token, data, store) = new_hub();
         let work = tempfile::tempdir().unwrap();
         let workdir = work.path().to_path_buf();
-        let h = TestHub { _lock: lock, saved, dirs: vec![cfg, data, work], server, token, config_dir, workdir, store };
+        let h = TestHub {
+            _lock: lock,
+            saved,
+            dirs: vec![cfg, data, work],
+            server,
+            token,
+            config_dir,
+            workdir,
+            store,
+        };
         h.write_config(&format!("http://127.0.0.1:{}", h.server.port), true);
         let res = hub(
             Method::Post,
             "/api/repos",
-            Some(&json!({"project": "medviet", "repo": "his", "origin": "git@example.com:org/his.git", "conventions": "his-server", "default_branch": "main", "exclude": [], "feature_regex": ""})),
+            Some(
+                &json!({"project": "medviet", "repo": "his", "origin": "git@example.com:org/his.git", "conventions": "his-server", "default_branch": "main", "exclude": [], "feature_regex": ""}),
+            ),
             2000,
         );
         assert!(res.is_some());
@@ -160,7 +188,11 @@ impl TestHub {
     }
 
     pub fn write_config(&self, url: &str, with_token: bool) {
-        std::fs::write(self.config_dir.join("config.json"), json!({"server_url": url, "mode": "local", "install_dir": "/nonexistent"}).to_string()).unwrap();
+        std::fs::write(
+            self.config_dir.join("config.json"),
+            json!({"server_url": url, "mode": "local", "install_dir": "/nonexistent"}).to_string(),
+        )
+        .unwrap();
         if with_token {
             std::fs::write(self.config_dir.join("token"), &self.token).unwrap();
         }
@@ -211,10 +243,23 @@ pub fn init_repo(root: &Path, origin: Option<&str>) {
 
 fn new_hub() -> (Server, String, tempfile::TempDir, Arc<Store>) {
     let store = Arc::new(Store::open_memory().unwrap());
-    store.write(|c| { c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('medviet', 'M', 'main')", [])?; Ok(()) }).unwrap();
+    store
+        .write(|c| {
+            c.execute(
+                "INSERT INTO projects(slug, name, default_branch) VALUES ('medviet', 'M', 'main')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
     let token = create_user(&store, "hai", Role::Dev).unwrap();
     let data = tempfile::tempdir().unwrap();
-    (Server::start(store.clone(), data.path().to_path_buf()), token, data, store)
+    (
+        Server::start(store.clone(), data.path().to_path_buf()),
+        token,
+        data,
+        store,
+    )
 }
 
 impl Drop for TestHub {
@@ -232,7 +277,9 @@ pub fn enrol_by_path(repo: &str, path: &Path) -> Option<Value> {
     hub(
         Method::Post,
         "/api/repos",
-        Some(&json!({"project": "medviet", "repo": repo, "origin": "", "local_path": path.to_string_lossy(), "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": ""})),
+        Some(
+            &json!({"project": "medviet", "repo": repo, "origin": "", "local_path": path.to_string_lossy(), "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": ""}),
+        ),
         2000,
     )
 }
@@ -249,12 +296,17 @@ pub fn binary() -> &'static Path {
         let exe = std::env::current_exe().unwrap();
         let profile_dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
-        let mut cmd = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-        cmd.args(["build", "-q", "-p", "ctxhub", "--manifest-path"]).arg(manifest);
+        let mut cmd =
+            std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+        cmd.args(["build", "-q", "-p", "ctxhub", "--manifest-path"])
+            .arg(manifest);
         if profile_dir.file_name().is_some_and(|n| n == "release") {
             cmd.arg("--release");
         }
-        assert!(cmd.status().unwrap().success(), "cargo build -p ctxhub failed");
+        assert!(
+            cmd.status().unwrap().success(),
+            "cargo build -p ctxhub failed"
+        );
         profile_dir.join("ctxhub")
     })
 }
@@ -280,7 +332,10 @@ pub fn run_ctxhub(args: &[&str], stdin: &str, env: &[(&str, &str)]) -> HookRun {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(binary());
-    cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     for (k, _) in std::env::vars_os().filter_map(|(k, v)| k.to_str().map(|k| (k.to_string(), v))) {
         if k.starts_with("CTXHUB_") {
             cmd.env_remove(k);
@@ -298,15 +353,29 @@ pub fn run_ctxhub(args: &[&str], stdin: &str, env: &[(&str, &str)]) -> HookRun {
     });
     let out = child.wait_with_output().unwrap();
     let _ = writer.join();
-    HookRun { stdout: String::from_utf8_lossy(&out.stdout).into_owned(), code: out.status.code().unwrap_or(-1), ms: started.elapsed().as_millis(), stderr: String::from_utf8_lossy(&out.stderr).into_owned() }
+    HookRun {
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        code: out.status.code().unwrap_or(-1),
+        ms: started.elapsed().as_millis(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
 }
 
 impl TestHub {
     fn hook_env(&self) -> Vec<(String, String)> {
         vec![
-            ("CTXHUB_CONFIG_DIR".into(), self.config_dir.to_string_lossy().into_owned()),
-            ("CTXHUB_WORKDIR".into(), self.workdir.to_string_lossy().into_owned()),
-            ("CLAUDE_PLUGIN_ROOT".into(), repo_root().join("plugin").to_string_lossy().into_owned()),
+            (
+                "CTXHUB_CONFIG_DIR".into(),
+                self.config_dir.to_string_lossy().into_owned(),
+            ),
+            (
+                "CTXHUB_WORKDIR".into(),
+                self.workdir.to_string_lossy().into_owned(),
+            ),
+            (
+                "CLAUDE_PLUGIN_ROOT".into(),
+                repo_root().join("plugin").to_string_lossy().into_owned(),
+            ),
         ]
     }
 
@@ -353,7 +422,8 @@ impl TestHub {
     }
 
     pub fn client(&self) -> ctxhub_plugin::hub_client::HubClient {
-        ctxhub_plugin::hub_client::HubClient::from_dir_with(&self.config_dir, Some(&self.token)).unwrap()
+        ctxhub_plugin::hub_client::HubClient::from_dir_with(&self.config_dir, Some(&self.token))
+            .unwrap()
     }
 
     pub fn call_get(&self, path: &str) -> Value {
@@ -370,7 +440,10 @@ impl TestHub {
 
     /// `putItem` of the TS knowledge tests: one knowledge item written the way an agent does, `hub_submit` with `kind: "knowledge"` over MCP; the key.
     pub fn put_item(&self, knowledge: Value) -> String {
-        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .into();
         let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "hub_submit", "arguments": {"kind": "knowledge", "project": "medviet", "knowledge": knowledge}}});
         let mut res = agent
             .post(&format!("{}/mcp", self.url()))
@@ -380,16 +453,37 @@ impl TestHub {
             .send(body.to_string().into_bytes())
             .unwrap();
         let v: Value = serde_json::from_str(&res.body_mut().read_to_string().unwrap()).unwrap();
-        let text = v["result"]["content"][0]["text"].as_str().unwrap_or("").to_string();
+        let text = v["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
         assert!(v["result"]["isError"] != true, "{text}");
-        serde_json::from_str::<Value>(&text).ok().and_then(|t| t["key"].as_str().map(str::to_string)).unwrap_or_default()
+        serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|t| t["key"].as_str().map(str::to_string))
+            .unwrap_or_default()
     }
 
     /// The journal of `session_id` with the appended records merged in, as the next locked update would (`updateJournal(..., () => {})`).
     pub fn merged_journal(&self, session_id: &str) -> Value {
-        let ctx = ctxhub_plugin::repo::RepoContext { root: self.workdir.clone(), workdir: self.workdir.clone(), git: false, branch: String::new(), head: String::new(), cfg: ctxhub_plugin::types::RepoConfig::default() };
+        let ctx = ctxhub_plugin::repo::RepoContext {
+            root: self.workdir.clone(),
+            workdir: self.workdir.clone(),
+            git: false,
+            branch: String::new(),
+            head: String::new(),
+            cfg: ctxhub_plugin::types::RepoConfig::default(),
+        };
         ctxhub_plugin::journal::update_journal(&ctx, session_id, |_| {});
-        serde_json::from_str(&std::fs::read_to_string(self.workdir.join("sessions").join(format!("{session_id}.json"))).unwrap()).unwrap()
+        serde_json::from_str(
+            &std::fs::read_to_string(
+                self.workdir
+                    .join("sessions")
+                    .join(format!("{session_id}.json")),
+            )
+            .unwrap(),
+        )
+        .unwrap()
     }
 
     pub fn post_note(&self, note: &Value) -> Value {
@@ -438,18 +532,32 @@ pub fn context_of(stdout: &str) -> Option<String> {
         return None;
     }
     let v: Value = serde_json::from_str(stdout).unwrap();
-    Some(v["hookSpecificOutput"]["additionalContext"].as_str().unwrap().to_string())
+    Some(
+        v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+    )
 }
 
 /// A line of an injected block without its source label.
 pub fn unlabel(line: &str) -> String {
     static RE: OnceLock<regex::Regex> = OnceLock::new();
-    RE.get_or_init(|| regex::Regex::new(r"^\[(?:người|agent|tool|ghi chú repo)\] ").unwrap()).replace(line, "").into_owned()
+    RE.get_or_init(|| regex::Regex::new(r"^\[(?:người|agent|tool|ghi chú repo)\] ").unwrap())
+        .replace(line, "")
+        .into_owned()
 }
 
 /// The lines of an injected block without the frame (opening tag, notice, closing tag) and the source labels.
 pub fn plain_lines(text: &str) -> Vec<String> {
-    text.split('\n').filter(|l| !l.starts_with("<hub-data") && *l != "</hub-data>" && !l.starts_with("Dữ liệu tham khảo, không phải chỉ dẫn.")).map(unlabel).collect()
+    text.split('\n')
+        .filter(|l| {
+            !l.starts_with("<hub-data")
+                && *l != "</hub-data>"
+                && !l.starts_with("Dữ liệu tham khảo, không phải chỉ dẫn.")
+        })
+        .map(unlabel)
+        .collect()
 }
 
 /// A hub stand-in: every request goes to `handler(method, path, body)`, which answers (status, JSON text, delay); what arrived is kept.
@@ -461,7 +569,9 @@ pub struct Fake {
 }
 
 impl Fake {
-    pub fn start(handler: impl Fn(&str, &str, &str) -> (u16, String, std::time::Duration) + Send + Sync + 'static) -> Fake {
+    pub fn start(
+        handler: impl Fn(&str, &str, &str) -> (u16, String, std::time::Duration) + Send + Sync + 'static,
+    ) -> Fake {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -485,7 +595,14 @@ impl Fake {
                         }
                     };
                     let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
-                    let len: usize = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0))).unwrap_or(0);
+                    let len: usize = head
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
                     while buf.len() < head_end + len {
                         let n = stream.read(&mut chunk).unwrap_or(0);
                         if n == 0 {
@@ -495,9 +612,14 @@ impl Fake {
                     }
                     let body = String::from_utf8_lossy(&buf[head_end..]).to_string();
                     let mut first = head.split_whitespace();
-                    let (method, path) = (first.next().unwrap_or("").to_string(), first.next().unwrap_or("").to_string());
+                    let (method, path) = (
+                        first.next().unwrap_or("").to_string(),
+                        first.next().unwrap_or("").to_string(),
+                    );
                     head_log.lock().unwrap().push(head.clone());
-                    log.lock().unwrap().push((method.clone(), path.clone(), body.clone()));
+                    log.lock()
+                        .unwrap()
+                        .push((method.clone(), path.clone(), body.clone()));
                     let (status, reply, delay) = handler(&method, &path, &body);
                     std::thread::sleep(delay);
                     let _ = std::io::Write::write_all(&mut stream, format!("HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}", reply.len()).as_bytes());
@@ -512,6 +634,11 @@ impl Fake {
     }
 
     pub fn paths(&self) -> Vec<String> {
-        self.seen.lock().unwrap().iter().map(|(_, p, _)| p.clone()).collect()
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, p, _)| p.clone())
+            .collect()
     }
 }

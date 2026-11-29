@@ -23,7 +23,9 @@ impl TableLinks {
     /// Tables of `code` in this repo_state.
     pub fn tables(&self, state: &RepoState, code: &str) -> &HashSet<String> {
         static EMPTY: OnceLock<HashSet<String>> = OnceLock::new();
-        self.links.get(&(state.rsk.clone(), code.to_string())).unwrap_or_else(|| EMPTY.get_or_init(HashSet::new))
+        self.links
+            .get(&(state.rsk.clone(), code.to_string()))
+            .unwrap_or_else(|| EMPTY.get_or_init(HashSet::new))
     }
 
     /// Entity table names mentioned (whole word) in `text`.
@@ -34,7 +36,10 @@ impl TableLinks {
                 found.push(t.to_string());
             }
         };
-        for token in text.split(|c: char| !is_word_char(c)).filter(|t| !t.is_empty()) {
+        for token in text
+            .split(|c: char| !is_word_char(c))
+            .filter(|t| !t.is_empty())
+        {
             if self.words.contains(token) {
                 add(token);
             }
@@ -54,7 +59,11 @@ impl TableLinks {
 
     /// Number of entity rows per table name in this repo_state.
     pub fn entity_count(&self, state: &RepoState, table: &str) -> i64 {
-        self.counts.get(&state.rsk).and_then(|m| m.get(table)).copied().unwrap_or(0)
+        self.counts
+            .get(&state.rsk)
+            .and_then(|m| m.get(table))
+            .copied()
+            .unwrap_or(0)
     }
 }
 
@@ -80,7 +89,12 @@ pub fn table_links(c: &Connection, scope: &Scope, code: Option<&str>) -> Result<
     let mut others: Vec<String> = names.into_iter().filter(|n| !is_word(n)).collect();
     others.sort_by_key(|n| std::cmp::Reverse(n.len()));
 
-    let mut out = TableLinks { counts, words, others, links: HashMap::new() };
+    let mut out = TableLinks {
+        counts,
+        words,
+        others,
+        links: HashMap::new(),
+    };
     let mut q = c.prepare(&format!(
         "SELECT n.rsk, n.feature, json_extract(n.attrs, '$.body') FROM node n
          WHERE n.kind = 'symbol' AND n.rsk {IN_JSON} AND {INDEX_NODE} AND n.feature IS NOT NULL AND json_extract(n.attrs, '$.body') IS NOT NULL
@@ -89,8 +103,14 @@ pub fn table_links(c: &Connection, scope: &Scope, code: Option<&str>) -> Result<
     let mut rows = q.query(params![scope.rsks, code])?;
     while let Some(r) = rows.next()? {
         let (rsk, feature, body): (String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
-        let Some(own) = out.counts.get(&rsk) else { continue };
-        let hit: Vec<String> = out.mentioned(&body).into_iter().filter(|t| own.contains_key(t)).collect();
+        let Some(own) = out.counts.get(&rsk) else {
+            continue;
+        };
+        let hit: Vec<String> = out
+            .mentioned(&body)
+            .into_iter()
+            .filter(|t| own.contains_key(t))
+            .collect();
         out.links.entry((rsk, feature)).or_default().extend(hit);
     }
     Ok(out)
@@ -108,7 +128,13 @@ pub struct DocRow {
 
 /// Chunks a feature can cite: documents of the project and the current repo-docs of the scope.
 fn doc_rows(c: &Connection, scope: &Scope) -> Result<Vec<DocRow>> {
-    let sids = json_list(&scope.states.iter().map(|s| s.submission_id).collect::<Vec<_>>());
+    let sids = json_list(
+        &scope
+            .states
+            .iter()
+            .map(|s| s.submission_id)
+            .collect::<Vec<_>>(),
+    );
     let mut q = c.prepare(&format!(
         "SELECT c.submission_id, c.file, c.heading, c.text, c.features, c.line, s.repo, s.branch, s.\"commit\"
          FROM chunk c JOIN submissions s ON s.id = c.submission_id
@@ -123,7 +149,9 @@ fn doc_rows(c: &Connection, scope: &Scope) -> Result<Vec<DocRow>> {
             file: file.clone(),
             heading: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
             text: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
-            features: features.and_then(|f| serde_json::from_str(&f).ok()).unwrap_or_default(),
+            features: features
+                .and_then(|f| serde_json::from_str(&f).ok())
+                .unwrap_or_default(),
             source: Source {
                 submission_id: r.get(0)?,
                 repo: nonempty(r.get(6)?),
@@ -141,7 +169,10 @@ fn doc_rows(c: &Connection, scope: &Scope) -> Result<Vec<DocRow>> {
 
 /// Doc chunks carrying `code` in their features.
 pub fn docs_of(c: &Connection, scope: &Scope, code: &str) -> Result<Vec<DocRow>> {
-    Ok(doc_rows(c, scope)?.into_iter().filter(|r| r.features.iter().any(|f| f == code)).collect())
+    Ok(doc_rows(c, scope)?
+        .into_iter()
+        .filter(|r| r.features.iter().any(|f| f == code))
+        .collect())
 }
 
 /// Number of doc chunks per feature code, in one pass.

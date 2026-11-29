@@ -23,11 +23,36 @@ struct Shape {
 }
 
 const SHAPES: [Shape; 5] = [
-    Shape { files: 8, cmds: 5, errs: 3, line: LINE_CHARS },
-    Shape { files: 5, cmds: 4, errs: 3, line: LINE_CHARS },
-    Shape { files: 4, cmds: 3, errs: 2, line: 100 },
-    Shape { files: 3, cmds: 2, errs: 1, line: 60 },
-    Shape { files: 2, cmds: 1, errs: 1, line: 40 },
+    Shape {
+        files: 8,
+        cmds: 5,
+        errs: 3,
+        line: LINE_CHARS,
+    },
+    Shape {
+        files: 5,
+        cmds: 4,
+        errs: 3,
+        line: LINE_CHARS,
+    },
+    Shape {
+        files: 4,
+        cmds: 3,
+        errs: 2,
+        line: 100,
+    },
+    Shape {
+        files: 3,
+        cmds: 2,
+        errs: 1,
+        line: 60,
+    },
+    Shape {
+        files: 2,
+        cmds: 1,
+        errs: 1,
+        line: 40,
+    },
 ];
 
 /// A journal record as far as hub_resume reads it; a malformed one reads as an empty record.
@@ -53,7 +78,13 @@ struct Numbered {
 fn numbered(j: &Journal) -> Vec<Numbered> {
     let recs = j.records.as_deref().unwrap_or(&[]);
     let base = j.next_seq.map_or(recs.len() as i64, |n| n as i64) - recs.len() as i64;
-    recs.iter().enumerate().map(|(i, v)| Numbered { seq: base + i as i64 + 1, rec: serde_json::from_value(v.clone()).unwrap_or_default() }).collect()
+    recs.iter()
+        .enumerate()
+        .map(|(i, v)| Numbered {
+            seq: base + i as i64 + 1,
+            rec: serde_json::from_value(v.clone()).unwrap_or_default(),
+        })
+        .collect()
 }
 
 fn js_trim(s: &str) -> &str {
@@ -72,7 +103,8 @@ fn first_line(s: &str) -> &str {
 /// The key a later command must share to close an open error: the command or label itself, without a stored-output id.
 fn key_of(r: &Rec) -> String {
     static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" #\S+$").unwrap());
-    ID.replace(first_line(r.text.as_deref().unwrap_or("")), "").into_owned()
+    ID.replace(first_line(r.text.as_deref().unwrap_or("")), "")
+        .into_owned()
 }
 
 /// Cuts to at most `bytes` bytes without splitting a character.
@@ -118,7 +150,12 @@ fn saved_lines(saved: &[NamedRow], now: i64) -> Vec<String> {
         }
     };
     let mut lines = vec!["Đã lưu:".to_string()];
-    lines.extend(saved.iter().take(SAVED_MAX).map(|r| format!("- {} ({}, {})", r.name, size(r.bytes), age(r.updated_at))));
+    lines.extend(
+        saved
+            .iter()
+            .take(SAVED_MAX)
+            .map(|r| format!("- {} ({}, {})", r.name, size(r.bytes), age(r.updated_at))),
+    );
     if saved.len() > SAVED_MAX {
         lines.push(format!("+{} khác", saved.len() - SAVED_MAX));
     }
@@ -127,8 +164,16 @@ fn saved_lines(saved: &[NamedRow], now: i64) -> Vec<String> {
 
 fn state_block(items: &[Numbered], j: &Journal, shape: &Shape, saved: &[NamedRow]) -> String {
     let last = |kind: &str| items.iter().rev().find(|n| n.rec.kind == kind);
-    let doing = last("user").or_else(|| last("compaction")).or_else(|| last("conclusion"));
-    let doing_line = doing.map_or("(chưa có yêu cầu nào trong sổ)".to_string(), |d| with_seq(&one_line(d.rec.text.as_deref().unwrap_or("")), Some(d.seq), shape.line));
+    let doing = last("user")
+        .or_else(|| last("compaction"))
+        .or_else(|| last("conclusion"));
+    let doing_line = doing.map_or("(chưa có yêu cầu nào trong sổ)".to_string(), |d| {
+        with_seq(
+            &one_line(d.rec.text.as_deref().unwrap_or("")),
+            Some(d.seq),
+            shape.line,
+        )
+    });
 
     let mut files: Vec<&str> = vec![];
     for n in items.iter().rev() {
@@ -149,21 +194,44 @@ fn state_block(items: &[Numbered], j: &Journal, shape: &Shape, saved: &[NamedRow
     let file_line = if files.is_empty() {
         "(chưa sửa file nào)".to_string()
     } else {
-        let more = if files.len() > shown.len() { format!(" +{} file nữa", files.len() - shown.len()) } else { String::new() };
+        let more = if files.len() > shown.len() {
+            format!(" +{} file nữa", files.len() - shown.len())
+        } else {
+            String::new()
+        };
         with_seq(&format!("{}{more}", shown.join(", ")), None, shape.line)
     };
 
     let cmds: Vec<&Numbered> = items.iter().filter(|n| n.rec.kind == "command").collect();
     let exit_of = |r: &Rec| r.exit_code.map_or("?".to_string(), |c| c.to_string());
-    let cmd_lines: Vec<String> =
-        cmds[cmds.len().saturating_sub(shape.cmds)..].iter().rev().map(|n| format!("- {}", with_seq(&format!("{} → {}", one_line(first_line(n.rec.text.as_deref().unwrap_or(""))), exit_of(&n.rec)), Some(n.seq), shape.line))).collect();
+    let cmd_lines: Vec<String> = cmds[cmds.len().saturating_sub(shape.cmds)..]
+        .iter()
+        .rev()
+        .map(|n| {
+            format!(
+                "- {}",
+                with_seq(
+                    &format!(
+                        "{} → {}",
+                        one_line(first_line(n.rec.text.as_deref().unwrap_or(""))),
+                        exit_of(&n.rec)
+                    ),
+                    Some(n.seq),
+                    shape.line
+                )
+            )
+        })
+        .collect();
 
     // an error stays open while the newest run of that command (same label or command) still failed
     let mut newest: std::collections::HashMap<String, &Numbered> = std::collections::HashMap::new();
     for n in &cmds {
         newest.insert(key_of(&n.rec), n);
     }
-    let mut open: Vec<&Numbered> = newest.into_values().filter(|n| n.rec.exit_code.is_some_and(|c| c != 0)).collect();
+    let mut open: Vec<&Numbered> = newest
+        .into_values()
+        .filter(|n| n.rec.exit_code.is_some_and(|c| c != 0))
+        .collect();
     open.sort_by(|a, b| b.seq.cmp(&a.seq));
     let err_lines: Vec<String> = open
         .iter()
@@ -172,16 +240,42 @@ fn state_block(items: &[Numbered], j: &Journal, shape: &Shape, saved: &[NamedRow
             let text = n.rec.text.as_deref().unwrap_or("");
             let error = text.split('\n').nth(1).filter(|e| !e.is_empty());
             let tail = error.map_or(String::new(), |e| format!(" · {}", one_line(e)));
-            format!("- {}", with_seq(&format!("{} → {}{tail}", one_line(first_line(text)), exit_of(&n.rec)), Some(n.seq), shape.line))
+            format!(
+                "- {}",
+                with_seq(
+                    &format!("{} → {}{tail}", one_line(first_line(text)), exit_of(&n.rec)),
+                    Some(n.seq),
+                    shape.line
+                )
+            )
         })
         .collect();
 
-    let mut lines = vec!["Đang làm:".to_string(), format!("- {doing_line}"), "File đã sửa:".to_string(), format!("- {file_line}"), "Lệnh gần nhất:".to_string()];
-    lines.extend(if cmd_lines.is_empty() { vec!["- (chưa có)".to_string()] } else { cmd_lines });
+    let mut lines = vec![
+        "Đang làm:".to_string(),
+        format!("- {doing_line}"),
+        "File đã sửa:".to_string(),
+        format!("- {file_line}"),
+        "Lệnh gần nhất:".to_string(),
+    ];
+    lines.extend(if cmd_lines.is_empty() {
+        vec!["- (chưa có)".to_string()]
+    } else {
+        cmd_lines
+    });
     lines.push("Lỗi đang mở:".to_string());
-    lines.extend(if err_lines.is_empty() { vec!["- (không)".to_string()] } else { err_lines });
+    lines.extend(if err_lines.is_empty() {
+        vec!["- (không)".to_string()]
+    } else {
+        err_lines
+    });
     if !saved.is_empty() {
-        lines.extend(saved_lines(saved, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)));
+        lines.extend(saved_lines(
+            saved,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as i64),
+        ));
     }
     lines.join("\n")
 }
@@ -222,9 +316,18 @@ fn record_view(n: &Numbered, cursor: usize) -> String {
             }
         }
     }
-    let head = if head0.len() <= 300 { head0 } else { format!("{}…", cut_bytes(&head0, 299)) }; // a very long file path must not eat the page
+    let head = if head0.len() <= 300 {
+        head0
+    } else {
+        format!("{}…", cut_bytes(&head0, 299))
+    }; // a very long file path must not eat the page
     let chars: Vec<char> = r.text.as_deref().unwrap_or("").chars().collect();
-    let tail = |next: usize| format!("\n… còn tiếp: hub_resume {}", json!({"seq": n.seq, "cursor": next.to_string()}));
+    let tail = |next: usize| {
+        format!(
+            "\n… còn tiếp: hub_resume {}",
+            json!({"seq": n.seq, "cursor": next.to_string()})
+        )
+    };
     let budget = LIMIT as i64 - head.len() as i64 - 1 - tail(chars.len()).len() as i64;
     let (mut end, mut used) = (cursor.min(chars.len()), 0i64);
     if end < chars.len() {
@@ -240,7 +343,14 @@ fn record_view(n: &Numbered, cursor: usize) -> String {
         end += 1;
     }
     let body: String = chars[cursor.min(chars.len())..end].iter().collect();
-    format!("{head}\n{body}{}", if end < chars.len() { tail(end) } else { String::new() })
+    format!(
+        "{head}\n{body}{}",
+        if end < chars.len() {
+            tail(end)
+        } else {
+            String::new()
+        }
+    )
 }
 
 pub fn resume_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
@@ -249,7 +359,9 @@ pub fn resume_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     let (Some(root), Some(repo)) = (root, repo) else {
         return ok("Thư mục này chưa ghi danh với hub (không có .ctxhub/repo.json), nên chưa có sổ phiên để đọc lại.");
     };
-    let Some(j) = pick_journal(&repo, &root, ctx) else { return ok("Repo này chưa có sổ phiên nào (chưa có phiên nào chạy hook ở đây).") };
+    let Some(j) = pick_journal(&repo, &root, ctx) else {
+        return ok("Repo này chưa có sổ phiên nào (chưa có phiên nào chạy hook ở đây).");
+    };
     let items = numbered(&j);
     let seq = match args.get("seq") {
         None | Some(Value::Null) => None,
@@ -259,7 +371,9 @@ pub fn resume_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
         },
     };
     let Some(seq) = seq else {
-        let saved = (ctx.store)().and_then(|s| s.list_named(&ctx.project_dir.to_string_lossy()).ok()).unwrap_or_default();
+        let saved = (ctx.store)()
+            .and_then(|s| s.list_named(&ctx.project_dir.to_string_lossy()).ok())
+            .unwrap_or_default();
         // when space is tight the saved list goes first: each shape is tried with it, then without it, before the next (tighter) shape
         for shape in &SHAPES {
             if !saved.is_empty() {
@@ -273,7 +387,10 @@ pub fn resume_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
                 return ok(block);
             }
         }
-        return ok(cut_bytes(&state_block(&items, &j, &SHAPES[SHAPES.len() - 1], &[]), LIMIT));
+        return ok(cut_bytes(
+            &state_block(&items, &j, &SHAPES[SHAPES.len() - 1], &[]),
+            LIMIT,
+        ));
     };
     let Some(hit) = items.iter().find(|n| n.seq == seq) else {
         let range = match (items.first(), items.last()) {
@@ -284,7 +401,11 @@ pub fn resume_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     };
     let cursor = match args.get("cursor") {
         None | Some(Value::Null) => Some(0.0),
-        Some(Value::String(s)) => Some(if s.trim().is_empty() { 0.0 } else { s.trim().parse::<f64>().unwrap_or(f64::NAN) }),
+        Some(Value::String(s)) => Some(if s.trim().is_empty() {
+            0.0
+        } else {
+            s.trim().parse::<f64>().unwrap_or(f64::NAN)
+        }),
         Some(v) => v.as_f64(),
     };
     match cursor.filter(|c| c.fract() == 0.0 && *c >= 0.0) {

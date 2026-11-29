@@ -1,7 +1,10 @@
 //! Port of tests/plugin-multi-repo.test.ts
 mod common;
 
-use common::{context_of, git, init_repo, note_input, plain_lines, prompt, put, session_start, tool, HookRun, Silent, TestHub, FEATURE, ORIGIN};
+use common::{
+    context_of, git, init_repo, note_input, plain_lines, prompt, put, session_start, tool, HookRun,
+    Silent, TestHub, FEATURE, ORIGIN,
+};
 use ctxhub_plugin::repo::repo_root_of;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -10,7 +13,14 @@ use std::time::Duration;
 const KHO_ORIGIN: &str = "git@example.com:org/kho.git";
 const STATE_BYTES: usize = 4096;
 const FILE_HINT_BYTES: usize = 1024;
-const TITLES: [&str; 6] = ["Đang làm dở", "Đã xong", "Quyết định và lý do", "Đã thử rồi bỏ", "Chỗ cần biết", "Bước tiếp theo"];
+const TITLES: [&str; 6] = [
+    "Đang làm dở",
+    "Đã xong",
+    "Quyết định và lý do",
+    "Đã thử rồi bỏ",
+    "Chỗ cần biết",
+    "Bước tiếp theo",
+];
 
 /// Each repo keeps its own `.ctxhub/` (no CTXHUB_WORKDIR), as on the owner's machine with many checkouts under one folder.
 const ENV: [(&str, &str); 1] = [("CTXHUB_WORKDIR", "")];
@@ -37,8 +47,15 @@ fn child(parent: &Path, name: &str, origin: Option<&str>) -> PathBuf {
 
 fn lock_index(root: &Path) {
     std::fs::create_dir_all(root.join(".ctxhub")).unwrap();
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
-    std::fs::write(root.join(".ctxhub").join("indexing.json"), json!({"head": "x", "at": now}).to_string()).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    std::fs::write(
+        root.join(".ctxhub").join("indexing.json"),
+        json!({"head": "x", "at": now}).to_string(),
+    )
+    .unwrap();
 }
 
 fn fx() -> Fx {
@@ -47,7 +64,12 @@ fn fx() -> Fx {
     let parent = h.tmp();
     let his = child(&parent, "his", Some(ORIGIN));
     let kho = child(&parent, "kho", Some(KHO_ORIGIN));
-    Fx { h, parent, his, kho }
+    Fx {
+        h,
+        parent,
+        his,
+        kho,
+    }
 }
 
 fn edit(h: &TestHub, cwd: &Path, file: &Path) -> HookRun {
@@ -75,11 +97,18 @@ fn has_journal(root: &Path) -> bool {
 }
 
 fn note_on(repo: &str, file: &str, n: i64) -> Value {
-    note_input(n, json!({"repo": repo, "refs": {"files": [file], "symbols": [], "features": [], "tickets": []}, "sections": {"doing": "đang làm", "done": "", "decisions": format!("Giữ nguyên chữ ký hàm số {n}"), "abandoned": "", "pointers": "", "next": ""}}))
+    note_input(
+        n,
+        json!({"repo": repo, "refs": {"files": [file], "symbols": [], "features": [], "tickets": []}, "sections": {"doing": "đang làm", "done": "", "decisions": format!("Giữ nguyên chữ ký hàm số {n}"), "abandoned": "", "pointers": "", "next": ""}}),
+    )
 }
 
 fn files(v: &Value) -> Vec<String> {
-    v.as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect()
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_str().unwrap().to_string())
+        .collect()
 }
 
 fn ctx(run: &HookRun) -> String {
@@ -102,20 +131,31 @@ fn repo_root_of_finds_the_nearest_root_nested_repo_folder_root_none() {
     init_repo(&his, Some("git@example.com:org/his.git"));
     std::fs::create_dir_all(his.join("inner").join(".git")).unwrap();
     std::fs::create_dir_all(his.join("inner").join("src")).unwrap();
-    assert_eq!(repo_root_of(&his.join("inner").join("src").join("x.cs")), Some(his.join("inner")));
-    assert_eq!(repo_root_of(&his.join("src").join("a.cs")), Some(his.clone())); // a directory that does not exist yet
+    assert_eq!(
+        repo_root_of(&his.join("inner").join("src").join("x.cs")),
+        Some(his.join("inner"))
+    );
+    assert_eq!(
+        repo_root_of(&his.join("src").join("a.cs")),
+        Some(his.clone())
+    ); // a directory that does not exist yet
     let folder = parent.join("docs");
     put(&folder, ".ctxhub/repo.json", "{}");
     assert_eq!(repo_root_of(&folder.join("a").join("b.txt")), Some(folder));
     assert_eq!(repo_root_of(&parent.join("loose.txt")), None);
 }
 
-
 #[test]
 fn a_session_in_the_parent_folder_journals_each_edit_in_the_repo_that_holds_the_file() {
     let f = fx();
-    assert_eq!(edit(&f.h, &f.parent, &f.his.join("src").join("a.cs")).code, 0);
-    assert_eq!(edit(&f.h, &f.parent, &f.kho.join("lib").join("b.ts")).code, 0);
+    assert_eq!(
+        edit(&f.h, &f.parent, &f.his.join("src").join("a.cs")).code,
+        0
+    );
+    assert_eq!(
+        edit(&f.h, &f.parent, &f.kho.join("lib").join("b.ts")).code,
+        0
+    );
     assert_eq!(journal_of(&f.his)["edited"], json!(["src/a.cs"]));
     assert_eq!(journal_of(&f.kho)["edited"], json!(["lib/b.ts"]));
 }
@@ -126,12 +166,17 @@ fn the_first_touch_of_another_repo_injects_its_state_block_once() {
     let first = read(&f.h, &f.parent, &f.his.join("a.txt"));
     assert_eq!(first.code, 0);
     let text = ctx(&first);
-    assert!(text.contains("# Context Hub: medviet/his nhánh main"), "{text}");
+    assert!(
+        text.contains("# Context Hub: medviet/his nhánh main"),
+        "{text}"
+    );
     assert!(text.contains("ghi chú làm việc của phiên này"), "{text}");
     assert!(text.len() <= STATE_BYTES);
     assert_eq!(read(&f.h, &f.parent, &f.his.join("b.txt")).stdout, "");
     // another repo has its own first touch
-    assert!(ctx(&read(&f.h, &f.parent, &f.kho.join("a.txt"))).contains("# Context Hub: medviet/kho"));
+    assert!(
+        ctx(&read(&f.h, &f.parent, &f.kho.join("a.txt"))).contains("# Context Hub: medviet/kho")
+    );
 }
 
 #[test]
@@ -177,12 +222,19 @@ fn a_file_outside_every_known_root_prints_nothing_and_writes_nothing() {
     let loose = f.parent.join("notes");
     std::fs::create_dir(&loose).unwrap();
     let names = |d: &Path| -> Vec<String> {
-        let mut v: Vec<String> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let mut v: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         v.sort();
         v
     };
     let before = names(&f.h.config_dir);
-    for run in [edit(&f.h, &f.parent, &loose.join("x.md")), read(&f.h, &f.parent, &loose.join("x.md")), edit(&f.h, &f.parent, Path::new("/x.md"))] {
+    for run in [
+        edit(&f.h, &f.parent, &loose.join("x.md")),
+        read(&f.h, &f.parent, &loose.join("x.md")),
+        edit(&f.h, &f.parent, Path::new("/x.md")),
+    ] {
         assert_eq!(run.code, 0);
         assert_eq!(run.stdout, "");
     }
@@ -193,10 +245,16 @@ fn a_file_outside_every_known_root_prints_nothing_and_writes_nothing() {
 }
 
 #[test]
-fn prompt_recall_in_the_parent_folder_searches_the_last_touched_repo_and_nothing_before_any_touch() {
+fn prompt_recall_in_the_parent_folder_searches_the_last_touched_repo_and_nothing_before_any_touch()
+{
     let f = fx();
     f.h.post_note(&note_input(1, json!({"repo": "kho", "refs": {"files": ["F1.cs"], "symbols": [], "features": [FEATURE], "tickets": []}, "sections": {"doing": format!("Làm xong {FEATURE} ở kho"), "done": "", "decisions": "", "abandoned": "", "pointers": "", "next": ""}})));
-    let ask = || f.h.run_hook_env(&prompt(&f.parent, &format!("Sửa tiếp {FEATURE} giúp tôi"), "sess-a"), &ENV);
+    let ask = || {
+        f.h.run_hook_env(
+            &prompt(&f.parent, &format!("Sửa tiếp {FEATURE} giúp tôi"), "sess-a"),
+            &ENV,
+        )
+    };
     let none = ask();
     assert_eq!(none.code, 0);
     assert_eq!(none.stdout, "");
@@ -206,14 +264,20 @@ fn prompt_recall_in_the_parent_folder_searches_the_last_touched_repo_and_nothing
     assert_eq!(ask().stdout, "");
     f.h.post_note(&note_input(2, json!({"repo": "his", "refs": {"files": ["F2.cs"], "symbols": [], "features": [FEATURE], "tickets": []}, "sections": {"doing": format!("Làm xong {FEATURE} ở his"), "done": "", "decisions": "", "abandoned": "", "pointers": "", "next": ""}})));
     let his_only = ctx(&ask());
-    assert!(his_only.contains(&format!("Làm xong {FEATURE} ở his")), "{his_only}");
+    assert!(
+        his_only.contains(&format!("Làm xong {FEATURE} ở his")),
+        "{his_only}"
+    );
     assert!(!his_only.contains("ở kho"));
     assert_eq!(journal_of(&f.his)["injected"].as_array().unwrap().len(), 1);
 
     read(&f.h, &f.parent, &f.kho.join("a.txt"));
     // both are touched now: kho's item comes, his item is not shown twice
     let both = ctx(&ask());
-    assert!(both.contains(&format!("Làm xong {FEATURE} ở kho")), "{both}");
+    assert!(
+        both.contains(&format!("Làm xong {FEATURE} ở kho")),
+        "{both}"
+    );
     assert!(!both.contains("ở his"));
     assert_eq!(journal_of(&f.kho)["injected"].as_array().unwrap().len(), 1);
     assert_eq!(journal_of(&f.his)["injected"].as_array().unwrap().len(), 1);
@@ -230,17 +294,27 @@ fn a_state_block_whose_fetch_failed_comes_on_a_later_touch_at_most_one_try_a_min
     assert_eq!(down.code, 0);
     assert_eq!(down.stdout, "");
     f.h.write_config(&f.h.url(), true);
-    assert_eq!(read_s(&f.h, &f.parent, &f.his.join("c.txt"), "sess-b").stdout, ""); // tried less than a minute ago
+    assert_eq!(
+        read_s(&f.h, &f.parent, &f.his.join("c.txt"), "sess-b").stdout,
+        ""
+    ); // tried less than a minute ago
     let mut ix: Value = serde_json::from_str(&std::fs::read_to_string(&later).unwrap()).unwrap();
-    let two_minutes_ago = (chrono::Utc::now() - chrono::Duration::minutes(2)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let two_minutes_ago = (chrono::Utc::now() - chrono::Duration::minutes(2))
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     for (_, e) in ix["roots"].as_object_mut().unwrap() {
         if e.get("state_tried_at").is_some_and(|v| !v.is_null()) {
             e["state_tried_at"] = json!(two_minutes_ago);
         }
     }
     std::fs::write(&later, ix.to_string()).unwrap();
-    assert!(ctx(&read_s(&f.h, &f.parent, &f.his.join("d.txt"), "sess-b")).contains("# Context Hub: medviet/his"));
-    assert_eq!(read_s(&f.h, &f.parent, &f.his.join("e.txt"), "sess-b").stdout, "");
+    assert!(
+        ctx(&read_s(&f.h, &f.parent, &f.his.join("d.txt"), "sess-b"))
+            .contains("# Context Hub: medviet/his")
+    );
+    assert_eq!(
+        read_s(&f.h, &f.parent, &f.his.join("e.txt"), "sess-b").stdout,
+        ""
+    );
 }
 
 #[test]
@@ -260,7 +334,11 @@ fn with_the_hub_down_a_repo_never_resolved_is_not_silenced_and_a_cached_repo_sti
     let cached = edit(&f.h, &f.parent, &f.his.join("z.cs"));
     assert_eq!(cached.code, 0);
     assert_eq!(cached.stdout, "");
-    assert!(cached.ms < common::budget_ms(2000) as u128, "{} ms", cached.ms);
+    assert!(
+        cached.ms < common::budget_ms(2000) as u128,
+        "{} ms",
+        cached.ms
+    );
     assert_eq!(journal_of(&f.his)["edited"], json!(["y.cs", "z.cs"]));
 }
 
@@ -268,21 +346,38 @@ fn with_the_hub_down_a_repo_never_resolved_is_not_silenced_and_a_cached_repo_sti
 fn a_session_opened_inside_a_repo_behaves_as_before() {
     let f = fx();
     f.h.post_note(&note_on("his", "src/x.cs", 1));
-    let start = ctx(&f.h.run_hook_env(&session_start(&f.his, "sess-a", "startup"), &ENV));
+    let start = ctx(&f
+        .h
+        .run_hook_env(&session_start(&f.his, "sess-a", "startup"), &ENV));
     assert!(start.contains("# Context Hub: medviet/his"), "{start}");
     let hint = ctx(&read(&f.h, &f.his, &f.his.join("src").join("x.cs")));
-    assert!(plain_lines(&hint)[0].starts_with("# Context Hub: src/x.cs"), "{hint}");
+    assert!(
+        plain_lines(&hint)[0].starts_with("# Context Hub: src/x.cs"),
+        "{hint}"
+    );
     assert!(!hint.contains("medviet/his"));
     assert_eq!(edit(&f.h, &f.his, &f.his.join("b.cs")).stdout, "");
     assert_eq!(journal_of(&f.his)["edited"], json!(["b.cs"]));
     // the session index has the session repo, owner-only
     let dir = f.h.config_dir.join("sessions");
-    assert!(std::fs::read_to_string(dir.join("sess-a.json")).unwrap().contains(&s(&f.his)));
+    assert!(std::fs::read_to_string(dir.join("sess-a.json"))
+        .unwrap()
+        .contains(&s(&f.his)));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
-        assert_eq!(std::fs::metadata(dir.join("sess-a.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            std::fs::metadata(dir.join("sess-a.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
     }
 }
 
@@ -305,16 +400,24 @@ fn note_path(root: &Path) -> PathBuf {
 
 fn write_note(root: &Path, done: &str) {
     std::fs::create_dir_all(root.join(".ctxhub").join("notes")).unwrap();
-    let text = TITLES.iter().map(|t| format!("## {t}\n{}\n", if *t == "Đã xong" { done } else { "" })).collect::<Vec<_>>().join("\n");
+    let text = TITLES
+        .iter()
+        .map(|t| format!("## {t}\n{}\n", if *t == "Đã xong" { done } else { "" }))
+        .collect::<Vec<_>>()
+        .join("\n");
     std::fs::write(note_path(root), text).unwrap();
 }
 
 fn state_of(h: &TestHub, repo: &str) -> Value {
-    h.call_get(&format!("/api/state?project=medviet&repo={repo}&branch=main"))
+    h.call_get(&format!(
+        "/api/state?project=medviet&repo={repo}&branch=main"
+    ))
 }
 
 fn outbox_of(root: &Path) -> usize {
-    std::fs::read_dir(root.join(".ctxhub").join("outbox")).map(|d| d.count()).unwrap_or(0)
+    std::fs::read_dir(root.join(".ctxhub").join("outbox"))
+        .map(|d| d.count())
+        .unwrap_or(0)
 }
 
 fn reason_of(run: &HookRun) -> String {
@@ -340,7 +443,10 @@ fn arr(v: &Value) -> Vec<Value> {
 
 fn set_last_note(root: &Path, ago_minutes: i64) {
     let mut j = journal_of(root);
-    j["last_note_at"] = json!((chrono::Utc::now() - chrono::Duration::minutes(ago_minutes)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+    j["last_note_at"] = json!(
+        (chrono::Utc::now() - chrono::Duration::minutes(ago_minutes))
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    );
     std::fs::write(journal_path(root), j.to_string()).unwrap();
 }
 
@@ -357,8 +463,20 @@ fn one_stop_asks_once_for_two_repos_and_names_both_note_files() {
     let out: Value = serde_json::from_str(lines[0]).unwrap();
     assert_eq!(out["decision"], "block");
     let reason = out["reason"].as_str().unwrap();
-    assert!(reason.contains(&format!("medviet/his: 1 file → {}", note_path(&f.his).display())), "{reason}");
-    assert!(reason.contains(&format!("medviet/kho: 2 file → {}", note_path(&f.kho).display())), "{reason}");
+    assert!(
+        reason.contains(&format!(
+            "medviet/his: 1 file → {}",
+            note_path(&f.his).display()
+        )),
+        "{reason}"
+    );
+    assert!(
+        reason.contains(&format!(
+            "medviet/kho: 2 file → {}",
+            note_path(&f.kho).display()
+        )),
+        "{reason}"
+    );
     assert_eq!(reason.matches("2.000 ký tự").count(), 1); // the shared instructions come once
     assert!(journal_of(&f.his)["last_note_at"].is_string());
     assert!(journal_of(&f.kho)["last_note_at"].is_string());
@@ -378,8 +496,14 @@ fn both_notes_are_submitted_on_the_next_stop_each_with_its_own_files_only() {
     let k1 = state_of(&f.h, "kho")["notes"][0].clone();
     assert_eq!(h1["refs"]["files"], json!(["src/a.cs"]));
     assert_eq!(h1["branch"], "main");
-    assert!(h1["sections"]["done"].as_str().unwrap().contains("xong his"));
-    assert!(!h1["sections"]["done"].as_str().unwrap().contains("Abc12345"));
+    assert!(h1["sections"]["done"]
+        .as_str()
+        .unwrap()
+        .contains("xong his"));
+    assert!(!h1["sections"]["done"]
+        .as_str()
+        .unwrap()
+        .contains("Abc12345"));
     assert_eq!(k1["refs"]["files"], json!(["lib/b.ts"]));
     assert_eq!(k1["sections"]["done"], "xong kho");
     assert!(!note_path(&f.his).exists());
@@ -388,7 +512,8 @@ fn both_notes_are_submitted_on_the_next_stop_each_with_its_own_files_only() {
 }
 
 #[test]
-fn two_checkouts_of_one_origin_on_different_branches_each_keep_their_note_a_new_session_in_each_sees_its_own() {
+fn two_checkouts_of_one_origin_on_different_branches_each_keep_their_note_a_new_session_in_each_sees_its_own(
+) {
     let f = fx();
     let kho_b = child(&f.parent, "kho-b", Some(KHO_ORIGIN));
     git(&kho_b, &["checkout", "-q", "-b", "feat-b"]);
@@ -398,24 +523,54 @@ fn two_checkouts_of_one_origin_on_different_branches_each_keep_their_note_a_new_
     write_note(&kho_b, "xong tren feat-b");
     assert_eq!(stop_in(&f.h, &f.parent, true).stdout, "");
     let all = arr(&state_of(&f.h, "kho")["notes"]);
-    let mut got: Vec<(String, String)> = all.iter().map(|n| (n["branch"].as_str().unwrap().to_string(), n["sections"]["done"].as_str().unwrap().to_string())).collect();
+    let mut got: Vec<(String, String)> = all
+        .iter()
+        .map(|n| {
+            (
+                n["branch"].as_str().unwrap().to_string(),
+                n["sections"]["done"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
     got.sort();
-    assert_eq!(got, vec![("feat-b".to_string(), "xong tren feat-b".to_string()), ("main".to_string(), "xong tren main".to_string())]);
+    assert_eq!(
+        got,
+        vec![
+            ("feat-b".to_string(), "xong tren feat-b".to_string()),
+            ("main".to_string(), "xong tren main".to_string())
+        ]
+    );
 
-    let block_of = |root: &Path, session: &str| context_of(&f.h.run_hook_env(&session_start(root, session, "startup"), &ENV).stdout).unwrap_or_default();
+    let block_of = |root: &Path, session: &str| {
+        context_of(
+            &f.h.run_hook_env(&session_start(root, session, "startup"), &ENV)
+                .stdout,
+        )
+        .unwrap_or_default()
+    };
     // the block lists each note as "- <date> <branch> @<commit>": its own branch's note comes first, the other one after
-    assert_eq!(branch_order(&block_of(&kho_b, "sess-b")), vec!["feat-b", "main"]);
-    assert_eq!(branch_order(&block_of(&f.kho, "sess-c")), vec!["main", "feat-b"]);
+    assert_eq!(
+        branch_order(&block_of(&kho_b, "sess-b")),
+        vec!["feat-b", "main"]
+    );
+    assert_eq!(
+        branch_order(&block_of(&f.kho, "sess-c")),
+        vec!["main", "feat-b"]
+    );
 }
 
 #[test]
-fn a_parent_folder_session_that_edits_the_main_repo_and_its_worktree_files_two_notes_on_two_branches_of_one_repo() {
+fn a_parent_folder_session_that_edits_the_main_repo_and_its_worktree_files_two_notes_on_two_branches_of_one_repo(
+) {
     let f = fx();
     let solo = f.parent.join("solo");
     std::fs::create_dir_all(&solo).unwrap();
     init_repo(&solo, None); // no remote: the hub knows it by its path
     let solo_wt = f.parent.join("solo-wt");
-    git(&solo, &["worktree", "add", "-q", "-b", "feat-w", &s(&solo_wt)]);
+    git(
+        &solo,
+        &["worktree", "add", "-q", "-b", "feat-w", &s(&solo_wt)],
+    );
     for root in [&solo, &solo_wt] {
         lock_index(root);
     }
@@ -428,13 +583,30 @@ fn a_parent_folder_session_that_edits_the_main_repo_and_its_worktree_files_two_n
     write_note(&solo_wt, "xong tren feat-w");
     assert_eq!(stop_in(&f.h, &f.parent, true).stdout, "");
     let notes = arr(&state_of(&f.h, "solo")["notes"]);
-    let mut got: Vec<(String, String, Vec<String>)> = notes.iter().map(|n| (n["branch"].as_str().unwrap().into(), n["sections"]["done"].as_str().unwrap().into(), files(&n["refs"]["files"]))).collect();
+    let mut got: Vec<(String, String, Vec<String>)> = notes
+        .iter()
+        .map(|n| {
+            (
+                n["branch"].as_str().unwrap().into(),
+                n["sections"]["done"].as_str().unwrap().into(),
+                files(&n["refs"]["files"]),
+            )
+        })
+        .collect();
     got.sort();
     assert_eq!(
         got,
         vec![
-            ("feat-w".to_string(), "xong tren feat-w".to_string(), vec!["lib/c.ts".to_string()]),
-            ("main".to_string(), "xong tren main".to_string(), vec!["lib/b.ts".to_string()]),
+            (
+                "feat-w".to_string(),
+                "xong tren feat-w".to_string(),
+                vec!["lib/c.ts".to_string()]
+            ),
+            (
+                "main".to_string(),
+                "xong tren main".to_string(),
+                vec!["lib/b.ts".to_string()]
+            ),
         ]
     );
 }
@@ -442,24 +614,33 @@ fn a_parent_folder_session_that_edits_the_main_repo_and_its_worktree_files_two_n
 #[test]
 fn a_seventh_touched_repo_waits_one_stop_handles_five_repos_newest_first() {
     let f = fx();
-    let roots: Vec<PathBuf> = (1..=7).map(|n| enrolled_child(&f, &format!("r{n}"))).collect();
+    let roots: Vec<PathBuf> = (1..=7)
+        .map(|n| enrolled_child(&f, &format!("r{n}")))
+        .collect();
     for root in &roots {
         edit(&f.h, &f.parent, &root.join("x.cs"));
     }
     let reason = reason_of(&stop_in(&f.h, &f.parent, false));
     for n in [3, 4, 5, 6, 7] {
-        assert!(reason.contains(&format!("medviet/r{n}: 1 file")), "{reason}");
+        assert!(
+            reason.contains(&format!("medviet/r{n}: 1 file")),
+            "{reason}"
+        );
     }
     assert!(!reason.contains("medviet/r1:"));
     assert!(!reason.contains("medviet/r2:"));
     assert!(reason.find("medviet/r7:").unwrap() < reason.find("medviet/r3:").unwrap());
-    assert!(journal_of(&roots[0]).get("last_note_at").is_none_or(|v| v.is_null()));
+    assert!(journal_of(&roots[0])
+        .get("last_note_at")
+        .is_none_or(|v| v.is_null()));
 }
 
 #[test]
 fn five_repos_that_were_only_read_do_not_push_out_the_repo_that_was_edited() {
     let f = fx();
-    let read_only: Vec<PathBuf> = (1..=5).map(|n| enrolled_child(&f, &format!("r{n}"))).collect();
+    let read_only: Vec<PathBuf> = (1..=5)
+        .map(|n| enrolled_child(&f, &format!("r{n}")))
+        .collect();
     edit(&f.h, &f.parent, &f.his.join("src").join("a.cs"));
     for root in &read_only {
         read(&f.h, &f.parent, &root.join("a.txt"));
@@ -475,9 +656,12 @@ fn five_repos_that_were_only_read_do_not_push_out_the_repo_that_was_edited() {
 }
 
 #[test]
-fn a_note_file_written_for_a_repo_outside_the_five_named_ones_is_still_collected_on_the_next_stop() {
+fn a_note_file_written_for_a_repo_outside_the_five_named_ones_is_still_collected_on_the_next_stop()
+{
     let f = fx();
-    let roots: Vec<PathBuf> = (1..=7).map(|n| enrolled_child(&f, &format!("r{n}"))).collect();
+    let roots: Vec<PathBuf> = (1..=7)
+        .map(|n| enrolled_child(&f, &format!("r{n}")))
+        .collect();
     for root in &roots {
         edit(&f.h, &f.parent, &root.join("x.cs"));
     }
@@ -498,7 +682,9 @@ fn a_note_file_written_for_a_repo_outside_the_five_named_ones_is_still_collected
 #[test]
 fn a_sixth_repo_with_un_noted_work_is_asked_about_on_a_later_stop() {
     let f = fx();
-    let roots: Vec<PathBuf> = (1..=7).map(|n| enrolled_child(&f, &format!("r{n}"))).collect();
+    let roots: Vec<PathBuf> = (1..=7)
+        .map(|n| enrolled_child(&f, &format!("r{n}")))
+        .collect();
     for root in &roots {
         edit(&f.h, &f.parent, &root.join("x.cs"));
     }
@@ -510,9 +696,15 @@ fn a_sixth_repo_with_un_noted_work_is_asked_about_on_a_later_stop() {
         set_last_note(root, 31);
     }
     let second = reason_of(&stop_in(&f.h, &f.parent, false));
-    let lines: Vec<&str> = second.split('\n').filter(|l| l.starts_with("- medviet/")).collect();
+    let lines: Vec<&str> = second
+        .split('\n')
+        .filter(|l| l.starts_with("- medviet/"))
+        .collect();
     assert_eq!(lines.len(), 5, "{second}");
-    let mut firsts: Vec<&str> = lines[..2].iter().map(|l| l.split(':').next().unwrap()).collect();
+    let mut firsts: Vec<&str> = lines[..2]
+        .iter()
+        .map(|l| l.split(':').next().unwrap())
+        .collect();
     firsts.sort();
     assert_eq!(firsts, vec!["- medviet/r1", "- medviet/r2"]);
 }
@@ -520,14 +712,19 @@ fn a_sixth_repo_with_un_noted_work_is_asked_about_on_a_later_stop() {
 #[test]
 fn a_repo_asked_less_than_30_minutes_ago_takes_no_slot() {
     let f = fx();
-    let roots: Vec<PathBuf> = (1..=6).map(|n| enrolled_child(&f, &format!("r{n}"))).collect();
+    let roots: Vec<PathBuf> = (1..=6)
+        .map(|n| enrolled_child(&f, &format!("r{n}")))
+        .collect();
     for root in &roots {
         edit(&f.h, &f.parent, &root.join("x.cs"));
     }
     set_last_note(&roots[5], 10);
     let reason = reason_of(&stop_in(&f.h, &f.parent, false));
     for n in [1, 2, 3, 4, 5] {
-        assert!(reason.contains(&format!("medviet/r{n}: 1 file")), "{reason}");
+        assert!(
+            reason.contains(&format!("medviet/r{n}: 1 file")),
+            "{reason}"
+        );
     }
     assert!(!reason.contains("medviet/r6:"));
 }
@@ -558,7 +755,11 @@ fn a_stop_in_a_session_that_touched_nothing_asks_nothing() {
 #[test]
 fn the_work_note_ask_for_two_repos_and_the_ba_ask_give_one_block() {
     let f = fx();
-    put(&f.his, "ctxhub.json", &json!({"project": "medviet", "repo": "his"}).to_string());
+    put(
+        &f.his,
+        "ctxhub.json",
+        &json!({"project": "medviet", "repo": "his"}).to_string(),
+    );
     git(&f.his, &["add", "ctxhub.json"]);
     git(&f.his, &["commit", "-q", "-m", "config"]);
     f.h.run_hook_env(&session_start(&f.his, "sess-a", "startup"), &ENV);

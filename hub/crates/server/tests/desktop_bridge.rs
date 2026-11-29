@@ -9,7 +9,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 fn proxy_present() -> bool {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../desktop/node_modules/mcp-remote/dist/proxy.js").exists()
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../desktop/node_modules/mcp-remote/dist/proxy.js")
+        .exists()
 }
 
 #[test]
@@ -45,12 +47,21 @@ fn unreachable_server_makes_the_bridge_exit_non_zero() {
 /// One request over a real socket: the status line and the body.
 async fn fetch(addr: std::net::SocketAddr, path: &str, token: Option<&str>) -> (u16, String) {
     let mut s = TcpStream::connect(addr).await.unwrap();
-    let auth = token.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();
-    s.write_all(format!("GET {path} HTTP/1.1\r\nHost: hub\r\n{auth}Connection: close\r\n\r\n").as_bytes()).await.unwrap();
+    let auth = token
+        .map(|t| format!("Authorization: Bearer {t}\r\n"))
+        .unwrap_or_default();
+    s.write_all(
+        format!("GET {path} HTTP/1.1\r\nHost: hub\r\n{auth}Connection: close\r\n\r\n").as_bytes(),
+    )
+    .await
+    .unwrap();
     let mut out = String::new();
     s.read_to_string(&mut out).await.unwrap();
     let status = out.split_whitespace().nth(1).unwrap().parse().unwrap();
-    (status, out.split("\r\n\r\n").nth(1).unwrap_or("").to_string())
+    (
+        status,
+        out.split("\r\n\r\n").nth(1).unwrap_or("").to_string(),
+    )
 }
 
 #[tokio::test]
@@ -59,10 +70,19 @@ async fn the_server_listens_on_a_free_port_and_answers_over_a_socket() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     assert_ne!(addr.port(), 0);
-    let state = ctxhub_server::AppState { store: h.store.clone(), data_dir: h.dir.path().to_path_buf() };
+    let state = ctxhub_server::AppState {
+        store: h.store.clone(),
+        data_dir: h.dir.path().to_path_buf(),
+    };
     let server = tokio::spawn(ctxhub_server::serve_on(listener, state));
-    assert_eq!(fetch(addr, "/health", None).await, (200, r#"{"ok":true}"#.to_string()));
-    assert_eq!(fetch(addr, "/api/format", None).await, (401, r#"{"error":401,"reason":"unauthorized"}"#.to_string()));
+    assert_eq!(
+        fetch(addr, "/health", None).await,
+        (200, r#"{"ok":true}"#.to_string())
+    );
+    assert_eq!(
+        fetch(addr, "/api/format", None).await,
+        (401, r#"{"error":401,"reason":"unauthorized"}"#.to_string())
+    );
     let (status, body) = fetch(addr, "/api/format", Some(&h.dev)).await;
     assert_eq!(status, 200);
     assert!(body.contains(r#""format_version":"1""#), "{body}");

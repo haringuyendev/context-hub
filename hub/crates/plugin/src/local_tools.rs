@@ -113,14 +113,28 @@ pub struct LocalCtx {
 }
 
 impl LocalCtx {
-    pub fn new(cwd: impl Into<PathBuf>, project_dir: impl Into<PathBuf>, session: impl Into<String>) -> Self {
-        LocalCtx { cwd: cwd.into(), project_dir: project_dir.into(), session: session.into(), reply_limit: None, call_hub: None, store_dir: None, store: OnceCell::new() }
+    pub fn new(
+        cwd: impl Into<PathBuf>,
+        project_dir: impl Into<PathBuf>,
+        session: impl Into<String>,
+    ) -> Self {
+        LocalCtx {
+            cwd: cwd.into(),
+            project_dir: project_dir.into(),
+            session: session.into(),
+            reply_limit: None,
+            call_hub: None,
+            store_dir: None,
+            store: OnceCell::new(),
+        }
     }
 
     /// Calls the hub of `CTXHUB_CONFIG_DIR` with `call_hub_tool` (never longer than 1.2 s).
     pub fn with_hub(mut self) -> Self {
         let project = self.project_dir.clone();
-        self.call_hub = Some(Box::new(move |args| call_hub_tool(&project, args, HUB_CALL_TIMEOUT)));
+        self.call_hub = Some(Box::new(move |args| {
+            call_hub_tool(&project, args, HUB_CALL_TIMEOUT)
+        }));
         self
     }
 
@@ -133,7 +147,10 @@ impl LocalCtx {
     fn store(&self) -> Option<&Store> {
         // only a successful open is kept: a failed one is tried again on the next call (the TS getStore)
         if self.store.get().is_none() {
-            let store = Store::open_with_retention(&self.store_dir.clone().unwrap_or_else(Store::default_dir)).ok()?;
+            let store = Store::open_with_retention(
+                &self.store_dir.clone().unwrap_or_else(Store::default_dir),
+            )
+            .ok()?;
             let _ = self.store.set(store);
         }
         self.store.get()
@@ -164,7 +181,12 @@ pub fn call(name: &str, args: &Value, ctx: &LocalCtx) -> Result<Value> {
             // resume reads the session journal, not stored output: served and source are the same bytes
             if !r.is_error {
                 if let Some(s) = get() {
-                    let _ = s.record_usage(&ctx.session, "hub_resume", r.text.len() as i64, r.text.len() as i64); // best effort
+                    let _ = s.record_usage(
+                        &ctx.session,
+                        "hub_resume",
+                        r.text.len() as i64,
+                        r.text.len() as i64,
+                    ); // best effort
                 }
             }
             r

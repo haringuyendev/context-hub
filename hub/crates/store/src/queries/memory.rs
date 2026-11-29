@@ -2,12 +2,13 @@
 //! known about one file, the notes that name a symbol, and the items that clearly match a user prompt (recall). Commits, features,
 //! files and symbols of the code index are read from the unified graph (`node` rows).
 use super::common::{
-    code_source, config, find_project, qualified_of, select_states, sym_row, Answer, Project, RepoState, Source, SourceKind, Stale, INDEX_NODE,
-    INDEX_SYMBOL, SYM_COLUMNS,
+    code_source, config, find_project, qualified_of, select_states, sym_row, Answer, Project,
+    RepoState, Source, SourceKind, Stale, INDEX_NODE, INDEX_SYMBOL, SYM_COLUMNS,
 };
 use super::search::SearchKind;
 use crate::knowledge::{
-    knowledge_by_submission, knowledge_for_file, knowledge_lines, knowledge_rejected_for_file, KnowledgeFileLine, KnowledgeLine, RecalledKnowledge,
+    knowledge_by_submission, knowledge_for_file, knowledge_lines, knowledge_rejected_for_file,
+    KnowledgeFileLine, KnowledgeLine, RecalledKnowledge,
 };
 use crate::notes::{NoteRefs, NoteSections};
 use anyhow::Result;
@@ -141,15 +142,18 @@ const MAX_D_VARIANTS: usize = 4;
 static STOP_WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     [
         // Vietnamese
-        "anh", "chi", "em", "toi", "minh", "ban", "oi", "nhe", "nha", "chao", "cam", "xin", "vui", "long", "va", "la", "cua", "cho", "voi", "trong",
-        "tren", "duoi", "mot", "nhung", "cac", "nhieu", "khong", "chua", "co", "duoc", "bi", "boi", "tai", "theo", "ve", "nay", "kia", "do", "day",
-        "thi", "ma", "de", "neu", "khi", "cung", "van", "con", "lai", "nua", "roi", "da", "dang", "se", "can", "muon", "giup", "lam", "hay", "the",
-        "nao", "gi", "sao", "nhu", "tu", "den", "ra", "vao", "len", "xuong", "rat", "hon", "qua", "sua", "them", "xem",
+        "anh", "chi", "em", "toi", "minh", "ban", "oi", "nhe", "nha", "chao", "cam", "xin", "vui",
+        "long", "va", "la", "cua", "cho", "voi", "trong", "tren", "duoi", "mot", "nhung", "cac",
+        "nhieu", "khong", "chua", "co", "duoc", "bi", "boi", "tai", "theo", "ve", "nay", "kia",
+        "do", "day", "thi", "ma", "de", "neu", "khi", "cung", "van", "con", "lai", "nua", "roi",
+        "da", "dang", "se", "can", "muon", "giup", "lam", "hay", "the", "nao", "gi", "sao", "nhu",
+        "tu", "den", "ra", "vao", "len", "xuong", "rat", "hon", "qua", "sua", "them", "xem",
         // English
-        "the", "and", "for", "with", "this", "that", "from", "are", "was", "were", "have", "has", "had", "not", "but", "you", "your", "can", "could",
-        "should", "would", "will", "please", "hello", "thanks", "thank", "how", "what", "why", "when", "where", "which", "who", "there", "their",
-        "then", "than", "into", "out", "about", "just", "also", "some", "any", "all", "get", "got", "let", "need", "want", "help", "fix", "add",
-        "make", "use", "see",
+        "the", "and", "for", "with", "this", "that", "from", "are", "was", "were", "have", "has",
+        "had", "not", "but", "you", "your", "can", "could", "should", "would", "will", "please",
+        "hello", "thanks", "thank", "how", "what", "why", "when", "where", "which", "who", "there",
+        "their", "then", "than", "into", "out", "about", "just", "also", "some", "any", "all",
+        "get", "got", "let", "need", "want", "help", "fix", "add", "make", "use", "see",
     ]
     .into_iter()
     .collect()
@@ -157,7 +161,11 @@ static STOP_WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
 
 fn snippet_of(text: &str) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.chars().count() > SNIPPET_CHARS { format!("{}…", flat.chars().take(SNIPPET_CHARS).collect::<String>()) } else { flat }
+    if flat.chars().count() > SNIPPET_CHARS {
+        format!("{}…", flat.chars().take(SNIPPET_CHARS).collect::<String>())
+    } else {
+        flat
+    }
 }
 
 fn note_source(r: &NoteRow) -> Source {
@@ -210,7 +218,9 @@ fn note_row(r: &rusqlite::Row) -> rusqlite::Result<NoteRow> {
 }
 
 fn notes_of_repo(c: &Connection, project: &Project, repo: &str) -> Result<Vec<NoteRow>> {
-    let mut q = c.prepare(&format!("{NOTE_SELECT} WHERE s.project_id = ?1 AND s.repo = ?2 {NEWEST_FIRST}"))?;
+    let mut q = c.prepare(&format!(
+        "{NOTE_SELECT} WHERE s.project_id = ?1 AND s.repo = ?2 {NEWEST_FIRST}"
+    ))?;
     let rows = q.query_map(params![project.id, repo], note_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -245,8 +255,17 @@ struct NoteViewer<'a> {
 
 impl<'a> NoteViewer<'a> {
     fn new(c: &'a Connection, project: &'a Project, branch: Option<&str>) -> Result<Self> {
-        let states = select_states(c, project, branch)?.into_iter().map(|s| (s.repo.clone(), s)).collect();
-        Ok(NoteViewer { c, project, states, commits: RefCell::new(HashMap::new()), sessions: RefCell::new(HashMap::new()) })
+        let states = select_states(c, project, branch)?
+            .into_iter()
+            .map(|s| (s.repo.clone(), s))
+            .collect();
+        Ok(NoteViewer {
+            c,
+            project,
+            states,
+            commits: RefCell::new(HashMap::new()),
+            sessions: RefCell::new(HashMap::new()),
+        })
     }
 
     fn indexed(&self, state: &RepoState) -> Result<std::rc::Rc<IndexedCommits>> {
@@ -256,22 +275,44 @@ impl<'a> NoteViewer<'a> {
         let mut q = self.c.prepare(&format!(
             "SELECT n.key, json_extract(n.attrs, '$.files') FROM node n WHERE n.kind = 'commit' AND {INDEX_NODE} AND n.rsk = ?1 ORDER BY n.id"
         ))?;
-        let rows: Vec<(String, Option<String>)> = q.query_map([&state.rsk], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let rows: Vec<(String, Option<String>)> = q
+            .query_map([&state.rsk], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         let loaded = std::rc::Rc::new(IndexedCommits {
             hashes: rows.iter().map(|r| r.0.clone()).collect(),
-            files: rows.iter().map(|r| r.1.as_deref().and_then(|j| serde_json::from_str::<Vec<String>>(j).ok()).unwrap_or_default().into_iter().collect()).collect(),
+            files: rows
+                .iter()
+                .map(|r| {
+                    r.1.as_deref()
+                        .and_then(|j| serde_json::from_str::<Vec<String>>(j).ok())
+                        .unwrap_or_default()
+                        .into_iter()
+                        .collect()
+                })
+                .collect(),
         });
-        self.commits.borrow_mut().insert(state.rsk.clone(), loaded.clone());
+        self.commits
+            .borrow_mut()
+            .insert(state.rsk.clone(), loaded.clone());
         Ok(loaded)
     }
 
     /// The index orders commits newest first, so the ones after the note's commit have lower positions.
     fn stale(&self, row: &NoteRow, files: &[String]) -> Result<Stale> {
-        let Some(state) = self.states.get(&row.repo) else { return Ok(Stale::Unknown { unknown: true }) };
+        let Some(state) = self.states.get(&row.repo) else {
+            return Ok(Stale::Unknown { unknown: true });
+        };
         let idx = self.indexed(state)?;
-        let Some(at) = idx.hashes.iter().position(|h| *h == row.commit) else { return Ok(Stale::Unknown { unknown: true }) };
-        let commits = (0..at).filter(|i| files.iter().any(|f| idx.files[*i].contains(f))).count() as i64;
-        Ok(Stale::Commits { commits, index_commit: state.commit.clone() })
+        let Some(at) = idx.hashes.iter().position(|h| *h == row.commit) else {
+            return Ok(Stale::Unknown { unknown: true });
+        };
+        let commits = (0..at)
+            .filter(|i| files.iter().any(|f| idx.files[*i].contains(f)))
+            .count() as i64;
+        Ok(Stale::Commits {
+            commits,
+            index_commit: state.commit.clone(),
+        })
     }
 
     fn later_files(&self, row: &NoteRow, own: &[String]) -> Result<Vec<String>> {
@@ -281,7 +322,9 @@ impl<'a> NoteViewer<'a> {
             Some(a) => a,
             None => {
                 let mut q = self.c.prepare(&format!("{NOTE_SELECT} WHERE s.project_id = ?1 AND s.repo = ?2 AND w.session_id = ?3 {NEWEST_FIRST}"))?;
-                let rows: Vec<NoteRow> = q.query_map(params![self.project.id, row.repo, row.session_id], note_row)?.collect::<rusqlite::Result<_>>()?;
+                let rows: Vec<NoteRow> = q
+                    .query_map(params![self.project.id, row.repo, row.session_id], note_row)?
+                    .collect::<rusqlite::Result<_>>()?;
                 let rc = std::rc::Rc::new(rows);
                 self.sessions.borrow_mut().insert(k, rc.clone());
                 rc
@@ -290,7 +333,8 @@ impl<'a> NoteViewer<'a> {
         let mut out: Vec<String> = Vec::new();
         for n in all.iter().rev() {
             // oldest first, so files keep the order the session touched them
-            let later = n.created_at > row.created_at || (n.created_at == row.created_at && n.id > row.id);
+            let later =
+                n.created_at > row.created_at || (n.created_at == row.created_at && n.id > row.id);
             if !n.auto || !later || n.branch != row.branch {
                 continue; // another checkout's work in the same session is not this note's
             }
@@ -313,7 +357,10 @@ impl<'a> NoteViewer<'a> {
             commit: row.commit.clone(),
             auto: row.auto,
             dirty: row.dirty,
-            sections: row.sections_json.as_deref().and_then(|s| serde_json::from_str(s).ok()),
+            sections: row
+                .sections_json
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok()),
             later_files: self.later_files(row, &refs.files)?,
             stale: self.stale(row, &refs.files)?,
             source: note_source(row),
@@ -329,23 +376,53 @@ impl<'a> NoteViewer<'a> {
 
 /// Is the repo known to the hub: enrolled, or at least one submission names it.
 fn repo_known(c: &Connection, project: &Project, repo: &str) -> Result<bool> {
-    let enrolled = c.query_row("SELECT 1 FROM repos WHERE project_id = ?1 AND name = ?2", params![project.id, repo], |_| Ok(())).optional()?.is_some();
-    Ok(enrolled || c.query_row("SELECT 1 FROM submissions WHERE project_id = ?1 AND repo = ?2 LIMIT 1", params![project.id, repo], |_| Ok(())).optional()?.is_some())
+    let enrolled = c
+        .query_row(
+            "SELECT 1 FROM repos WHERE project_id = ?1 AND name = ?2",
+            params![project.id, repo],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    Ok(enrolled
+        || c.query_row(
+            "SELECT 1 FROM submissions WHERE project_id = ?1 AND repo = ?2 LIMIT 1",
+            params![project.id, repo],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }
 
 /// What a session should know on start: the index the hub holds, up to three prose notes (the newest of each session and branch,
 /// asked branch first), and sessions that left only automatic notes on a branch. Notes are shared across checkouts and branches of
 /// the repo.
-pub fn repo_state(c: &Connection, project: &str, repo: &str, branch: &str) -> Result<Answer<RepoStateView>> {
-    let Some(p) = find_project(c, project)? else { return Ok(Answer::empty("project_not_found")) };
+pub fn repo_state(
+    c: &Connection,
+    project: &str,
+    repo: &str,
+    branch: &str,
+) -> Result<Answer<RepoStateView>> {
+    let Some(p) = find_project(c, project)? else {
+        return Ok(Answer::empty("project_not_found"));
+    };
     if !repo_known(c, &p, repo)? {
         return Ok(Answer::empty("repo_not_found"));
     }
-    let state = select_states(c, &p, Some(branch))?.into_iter().find(|s| s.repo == repo);
+    let state = select_states(c, &p, Some(branch))?
+        .into_iter()
+        .find(|s| s.repo == repo);
     let index = match &state {
         Some(s) => {
-            let at: String = c.query_row("SELECT created_at FROM submissions WHERE id = ?1", [s.submission_id], |r| r.get(0))?;
-            Some(IndexInfo { commit: s.commit.clone(), submitted_at: at })
+            let at: String = c.query_row(
+                "SELECT created_at FROM submissions WHERE id = ?1",
+                [s.submission_id],
+                |r| r.get(0),
+            )?;
+            Some(IndexInfo {
+                commit: s.commit.clone(),
+                submitted_at: at,
+            })
         }
         None => None,
     };
@@ -371,7 +448,11 @@ pub fn repo_state(c: &Connection, project: &str, repo: &str, branch: &str) -> Re
     let viewer = NoteViewer::new(c, &p, Some(branch))?;
     let mut ordered: Vec<&NoteRow> = prose.iter().map(|(_, r)| r).collect();
     ordered.sort_by_key(|r| std::cmp::Reverse(r.branch == branch)); // stable: newest first within a group
-    let notes = ordered.into_iter().take(MAX_NOTES).map(|r| viewer.view(r)).collect::<Result<Vec<_>>>()?;
+    let notes = ordered
+        .into_iter()
+        .take(MAX_NOTES)
+        .map(|r| viewer.view(r))
+        .collect::<Result<Vec<_>>>()?;
     let unwritten = autos
         .iter()
         .filter(|(k, _)| !prose.iter().any(|(pk, _)| pk == k))
@@ -383,7 +464,12 @@ pub fn repo_state(c: &Connection, project: &str, repo: &str, branch: &str) -> Re
                     files.push(f);
                 }
             }
-            Unwritten { session_id: rows[0].session_id.clone(), created_at: rows[0].created_at.clone(), files, source: note_source(&rows[0]) }
+            Unwritten {
+                session_id: rows[0].session_id.clone(),
+                created_at: rows[0].created_at.clone(),
+                files,
+                source: note_source(&rows[0]),
+            }
         })
         .collect();
     Ok(Answer::Found(RepoStateView {
@@ -398,19 +484,35 @@ pub fn repo_state(c: &Connection, project: &str, repo: &str, branch: &str) -> Re
 }
 
 /// Notes of `repo` whose `note_refs` of `kind` has `value` (exact) or a value ending in `suffix` + that value.
-fn notes_referencing(c: &Connection, p: &Project, repo: Option<&str>, kind: &str, value: &str, suffix: Option<&str>) -> Result<Vec<i64>> {
+fn notes_referencing(
+    c: &Connection,
+    p: &Project,
+    repo: Option<&str>,
+    kind: &str,
+    value: &str,
+    suffix: Option<&str>,
+) -> Result<Vec<i64>> {
     let mut q = c.prepare(
         "SELECT DISTINCT r.submission_id FROM note_refs r JOIN submissions s ON s.id = r.submission_id
          WHERE s.project_id = ?1 AND (?2 IS NULL OR r.repo = ?2) AND r.kind = ?3
            AND (r.value = ?4 OR (?5 IS NOT NULL AND length(r.value) > length(?4) + 1
                 AND substr(r.value, -(length(?4) + 1)) = ?5 || ?4))",
     )?;
-    let rows = q.query_map(params![p.id, repo, kind, value, suffix], |r| r.get::<_, i64>(0))?;
+    let rows = q.query_map(params![p.id, repo, kind, value, suffix], |r| {
+        r.get::<_, i64>(0)
+    })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Notes that reference the symbol, by its name or its qualified name.
-pub fn notes_for_symbol(c: &Connection, project: &Project, repo: &str, branch: &str, name: &str, qualified: &str) -> Result<Vec<NoteView>> {
+pub fn notes_for_symbol(
+    c: &Connection,
+    project: &Project,
+    repo: &str,
+    branch: &str,
+    name: &str,
+    qualified: &str,
+) -> Result<Vec<NoteView>> {
     let mut ids: Vec<i64> = Vec::new();
     let mut values = vec![name];
     if qualified != name {
@@ -428,14 +530,27 @@ pub fn notes_for_symbol(c: &Connection, project: &Project, repo: &str, branch: &
 }
 
 /// What the hub knows about one file of a repo: notes that name it, its commits, features and symbols.
-pub fn file_history(c: &Connection, project: &str, repo: &str, path: &str) -> Result<Answer<FileView>> {
-    let Some(p) = find_project(c, project)? else { return Ok(Answer::empty("project_not_found")) };
+pub fn file_history(
+    c: &Connection,
+    project: &str,
+    repo: &str,
+    path: &str,
+) -> Result<Answer<FileView>> {
+    let Some(p) = find_project(c, project)? else {
+        return Ok(Answer::empty("project_not_found"));
+    };
     if !repo_known(c, &p, repo)? {
         return Ok(Answer::empty("repo_not_found"));
     }
     let viewer = NoteViewer::new(c, &p, None)?;
-    let notes = viewer.views(&notes_by_ids(c, &p, &notes_referencing(c, &p, Some(repo), "file", path, None)?)?)?;
-    let state = select_states(c, &p, None)?.into_iter().find(|s| s.repo == repo);
+    let notes = viewer.views(&notes_by_ids(
+        c,
+        &p,
+        &notes_referencing(c, &p, Some(repo), "file", path, None)?,
+    )?)?;
+    let state = select_states(c, &p, None)?
+        .into_iter()
+        .find(|s| s.repo == repo);
     let (mut commits, mut features, mut symbols) = (Vec::new(), Vec::new(), Vec::new());
     if let Some(state) = &state {
         let mut q = c.prepare(&format!(
@@ -447,33 +562,63 @@ pub fn file_history(c: &Connection, project: &str, repo: &str, path: &str) -> Re
             .query_map(params![state.rsk, path, MAX_FILE_COMMITS], |r| {
                 let hash: String = r.get(0)?;
                 let text = |i: usize| r.get::<_, Option<String>>(i).map(Option::unwrap_or_default);
-                Ok(FileCommit { date: text(1)?, author: text(2)?, message: text(3)?, source: code_source(state, &hash, None, None, SourceKind::Commit), hash })
+                Ok(FileCommit {
+                    date: text(1)?,
+                    author: text(2)?,
+                    message: text(3)?,
+                    source: code_source(state, &hash, None, None, SourceKind::Commit),
+                    hash,
+                })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut sq = c.prepare(&format!(
             "SELECT n.name, json_extract(n.attrs, '$.symbol_kind'), n.line, n.feature FROM node n WHERE {INDEX_SYMBOL} AND n.rsk = ?1 AND n.file = ?2 ORDER BY n.line, n.id"
         ))?;
         let syms: Vec<(String, String, i64, Option<String>)> = sq
-            .query_map(params![state.rsk, path], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default(), r.get::<_, Option<i64>>(2)?.unwrap_or(0), r.get(3)?)))?
+            .query_map(params![state.rsk, path], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    r.get::<_, Option<i64>>(2)?.unwrap_or(0),
+                    r.get(3)?,
+                ))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         let mut fq = c.prepare(&format!(
             "SELECT n.key FROM node n WHERE n.kind = 'feature' AND {INDEX_NODE} AND n.rsk = ?1
                AND ?2 IN (SELECT value FROM json_each(json_extract(n.attrs, '$.files'))) ORDER BY n.id"
         ))?;
-        features = fq.query_map(params![state.rsk, path], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        features = fq
+            .query_map(params![state.rsk, path], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         for f in syms.iter().filter_map(|s| s.3.clone()) {
             if !features.contains(&f) {
                 features.push(f);
             }
         }
-        symbols = syms.into_iter().map(|(name, kind, line, _)| FileSymbol { name, kind, line }).collect();
+        symbols = syms
+            .into_iter()
+            .map(|(name, kind, line, _)| FileSymbol { name, kind, line })
+            .collect();
     }
     let mut knowledge = knowledge_for_file(c, p.id, repo, path, state.as_ref())?;
     knowledge.extend(knowledge_rejected_for_file(c, p.id, repo, path)?);
-    if notes.is_empty() && knowledge.is_empty() && commits.is_empty() && features.is_empty() && symbols.is_empty() {
+    if notes.is_empty()
+        && knowledge.is_empty()
+        && commits.is_empty()
+        && features.is_empty()
+        && symbols.is_empty()
+    {
         return Ok(Answer::empty("no_match"));
     }
-    Ok(Answer::Found(FileView { path: path.to_string(), notes, knowledge, commits, features, symbols }))
+    Ok(Answer::Found(FileView {
+        path: path.to_string(),
+        notes,
+        knowledge,
+        commits,
+        features,
+        symbols,
+    }))
 }
 
 /// What one recall asks.
@@ -507,7 +652,13 @@ fn kind_name(k: SearchKind) -> &'static str {
 }
 
 fn key_of(kind: SearchKind, source: &Source) -> String {
-    format!("{}:{}:{}:{}", kind_name(kind), source.submission_id, source.file, source.line.unwrap_or(0))
+    format!(
+        "{}:{}:{}:{}",
+        kind_name(kind),
+        source.submission_id,
+        source.file,
+        source.line.unwrap_or(0)
+    )
 }
 
 struct Recall<'a> {
@@ -519,14 +670,30 @@ struct Recall<'a> {
 
 impl Recall<'_> {
     fn knowledge(&self, ids: &[i64]) -> Result<Vec<Found>> {
-        Ok(knowledge_by_submission(self.c, self.p.id, self.repo, ids)?.into_iter().map(knowledge_item).collect())
+        Ok(knowledge_by_submission(self.c, self.p.id, self.repo, ids)?
+            .into_iter()
+            .map(knowledge_item)
+            .collect())
     }
 
     fn note_item(&self, row: &NoteRow) -> Result<Found> {
         let note = self.viewer.view(row)?;
         let text = match &row.sections_json {
             Some(j) => serde_json::from_str::<NoteSections>(j)
-                .map(|s| [s.doing, s.done, s.decisions, s.abandoned, s.pointers, s.next].into_iter().filter(|x| !x.trim().is_empty()).collect::<Vec<_>>().join(" "))
+                .map(|s| {
+                    [
+                        s.doing,
+                        s.done,
+                        s.decisions,
+                        s.abandoned,
+                        s.pointers,
+                        s.next,
+                    ]
+                    .into_iter()
+                    .filter(|x| !x.trim().is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                })
                 .unwrap_or_default(),
             None => refs_of(row).files.join(" "),
         };
@@ -543,7 +710,12 @@ impl Recall<'_> {
             refs: None,
             updated_at: None,
         };
-        Ok(Found { item, repo: row.repo.clone(), sid: row.id, knowledge: None })
+        Ok(Found {
+            item,
+            repo: row.repo.clone(),
+            sid: row.id,
+            knowledge: None,
+        })
     }
 }
 
@@ -563,7 +735,12 @@ fn knowledge_item(k: RecalledKnowledge) -> Found {
         refs: None,
         updated_at: Some(k.line.updated_at.clone()),
     };
-    Found { sid: k.line.source.submission_id, item, repo, knowledge: Some(k) }
+    Found {
+        sid: k.line.source.submission_id,
+        item,
+        repo,
+        knowledge: Some(k),
+    }
 }
 
 /// Items that clearly match a user prompt, at most three; empty when nothing does. Reads only the first 2,000 characters. With an
@@ -572,13 +749,20 @@ fn knowledge_item(k: RecalledKnowledge) -> Found {
 /// meaningful words of the prompt. Knowledge items (of the repo, then of its project) come first, then same-repo items, notes before
 /// other kinds, newest first; `exclude` lists keys already shown.
 pub fn recall(c: &Connection, q: &RecallQuery) -> Result<Vec<RecallItem>> {
-    let Some(p) = find_project(c, q.project)? else { return Ok(Vec::new()) };
+    let Some(p) = find_project(c, q.project)? else {
+        return Ok(Vec::new());
+    };
     let prompt: String = q.prompt.chars().take(PROMPT_CHARS).collect();
     let viewer = NoteViewer::new(c, &p, None)?;
     let states = select_states(c, &p, None)?;
     let rsks = serde_json::to_string(&states.iter().map(|s| s.rsk.as_str()).collect::<Vec<_>>())?;
     let index_state = states.iter().find(|s| s.repo == q.repo).cloned();
-    let cx = Recall { c, p: &p, viewer: &viewer, repo: q.repo };
+    let cx = Recall {
+        c,
+        p: &p,
+        viewer: &viewer,
+        repo: q.repo,
+    };
     let found = match by_identifier(&cx, &prompt, &states, &rsks)? {
         Some(f) => f,
         None => by_words(&cx, &prompt, &states)?,
@@ -590,7 +774,13 @@ pub fn recall(c: &Connection, q: &RecallQuery) -> Result<Vec<RecallItem>> {
             items.push(f);
         }
     }
-    let rank = |f: &Found| (f.item.kind != SearchKind::Knowledge, f.repo != q.repo, f.item.kind != SearchKind::Note);
+    let rank = |f: &Found| {
+        (
+            f.item.kind != SearchKind::Knowledge,
+            f.repo != q.repo,
+            f.item.kind != SearchKind::Note,
+        )
+    };
     items.sort_by(|a, b| rank(a).cmp(&rank(b)).then(b.sid.cmp(&a.sid)));
     items.truncate(MAX_RECALL);
     items
@@ -607,7 +797,8 @@ pub fn recall(c: &Connection, q: &RecallQuery) -> Result<Vec<RecallItem>> {
 
 /// Splits a prompt into candidate tokens: whitespace and brackets separate, edge punctuation goes.
 fn tokens_of(prompt: &str) -> Vec<String> {
-    static SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[\s,;()\[\]{}"'`<>]+"#).unwrap());
+    static SPLIT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"[\s,;()\[\]{}"'`<>]+"#).unwrap());
     let mut out: Vec<String> = Vec::new();
     for t in SPLIT.split(prompt) {
         let t = t.trim_matches(|c| matches!(c, '.' | ',' | ':' | ';' | '!' | '?'));
@@ -621,15 +812,21 @@ fn tokens_of(prompt: &str) -> Vec<String> {
 
 fn is_identifier(t: &str) -> bool {
     let n = t.chars().count();
-    (3..=100).contains(&n) && t.chars().enumerate().all(|(i, c)| c == '_' || c.is_ascii_alphabetic() || (i > 0 && c.is_ascii_digit()))
+    (3..=100).contains(&n)
+        && t.chars()
+            .enumerate()
+            .all(|(i, c)| c == '_' || c.is_ascii_alphabetic() || (i > 0 && c.is_ascii_digit()))
 }
 
 fn has_file_extension(t: &str) -> bool {
-    t.rsplit_once('.').is_some_and(|(_, e)| (1..=5).contains(&e.len()) && e.chars().all(|c| c.is_ascii_alphanumeric()))
+    t.rsplit_once('.').is_some_and(|(_, e)| {
+        (1..=5).contains(&e.len()) && e.chars().all(|c| c.is_ascii_alphanumeric())
+    })
 }
 
 fn tickets_of(prompt: &str) -> Vec<String> {
-    static TICKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Z][A-Z0-9]+-[0-9]+").unwrap());
+    static TICKET: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[A-Z][A-Z0-9]+-[0-9]+").unwrap());
     let mut out: Vec<String> = Vec::new();
     for m in TICKET.find_iter(prompt) {
         if !out.iter().any(|x| x == m.as_str()) {
@@ -640,7 +837,12 @@ fn tickets_of(prompt: &str) -> Vec<String> {
 }
 
 /// Matches by identifier, or None when the prompt names none (the word rule then applies).
-fn by_identifier(cx: &Recall, prompt: &str, states: &[RepoState], rsks: &str) -> Result<Option<Vec<Found>>> {
+fn by_identifier(
+    cx: &Recall,
+    prompt: &str,
+    states: &[RepoState],
+    rsks: &str,
+) -> Result<Option<Vec<Found>>> {
     let (c, p) = (cx.c, cx.p);
     let by_rsk: HashMap<&str, &RepoState> = states.iter().map(|s| (s.rsk.as_str(), s)).collect();
     let mut note_ids: Vec<i64> = Vec::new();
@@ -665,7 +867,9 @@ fn by_identifier(cx: &Recall, prompt: &str, states: &[RepoState], rsks: &str) ->
                AND NOT (k.status = 'active' AND k.repo IN (?2, '')
                  AND k.version = (SELECT max(m.version) FROM knowledge m WHERE m.project_id = k.project_id AND m.repo = k.repo AND m.key = k.key))",
         )?;
-        let ignored: HashSet<i64> = q.query_map(params![serde_json::to_string(&ids)?, cx.repo], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let ignored: HashSet<i64> = q
+            .query_map(params![serde_json::to_string(&ids)?, cx.repo], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(ids.into_iter().filter(|id| !ignored.contains(id)).collect())
     };
 
@@ -678,17 +882,32 @@ fn by_identifier(cx: &Recall, prompt: &str, states: &[RepoState], rsks: &str) ->
             "SELECT n.rsk, n.key, n.name, json_extract(n.attrs, '$.files') FROM node n
              WHERE n.kind = 'feature' AND {INDEX_NODE} AND n.rsk IN (SELECT value FROM json_each(?1)) AND n.key = ?2 ORDER BY n.id"
         ))?;
-        let rows: Vec<(String, String, String, Option<String>)> =
-            fq.query_map(params![rsks, code], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
+        let rows: Vec<(String, String, String, Option<String>)> = fq
+            .query_map(params![rsks, code], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
         for (rsk, key, name, files) in rows {
             let state = by_rsk[rsk.as_str()];
-            let files: Vec<String> = files.and_then(|f| serde_json::from_str(&f).ok()).unwrap_or_default();
-            let source = code_source(state, files.first().map_or("", String::as_str), None, None, SourceKind::Code);
+            let files: Vec<String> = files
+                .and_then(|f| serde_json::from_str(&f).ok())
+                .unwrap_or_default();
+            let source = code_source(
+                state,
+                files.first().map_or("", String::as_str),
+                None,
+                None,
+                SourceKind::Code,
+            );
             hits.push(Found {
                 item: RecallItem {
                     key: key_of(SearchKind::Feature, &source),
                     kind: SearchKind::Feature,
-                    title: if name != key && !name.is_empty() { format!("{key} {name}") } else { key.clone() },
+                    title: if name != key && !name.is_empty() {
+                        format!("{key} {name}")
+                    } else {
+                        key.clone()
+                    },
                     snippet: format!("{key}: {} file", files.len()),
                     source,
                     note: None,
@@ -716,14 +935,19 @@ fn by_identifier(cx: &Recall, prompt: &str, states: &[RepoState], rsks: &str) ->
     }
 
     let names = tokens_of(prompt);
-    for token in names.iter().filter(|t| t.contains('/') || has_file_extension(t)) {
+    for token in names
+        .iter()
+        .filter(|t| t.contains('/') || has_file_extension(t))
+    {
         let before = note_ids.len();
         add(&mut note_ids, referencing("file", token, Some("/"))?);
         let mut fq = c.prepare(&format!(
             "SELECT n.rsk, n.file FROM node n WHERE n.kind = 'file' AND {INDEX_NODE} AND n.rsk IN (SELECT value FROM json_each(?1))
                AND (n.file = ?2 OR (length(n.file) > length(?2) + 1 AND substr(n.file, -(length(?2) + 1)) = '/' || ?2)) ORDER BY n.id"
         ))?;
-        let files: Vec<(String, String)> = fq.query_map(params![rsks, token], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let files: Vec<(String, String)> = fq
+            .query_map(params![rsks, token], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         // A bare name shared by several files of one repo says nothing about which; only a full path is that precise.
         let mut per_repo: HashMap<&str, usize> = HashMap::new();
         for (rsk, _) in &files {
@@ -765,7 +989,12 @@ fn by_identifier(cx: &Recall, prompt: &str, states: &[RepoState], rsks: &str) ->
         let mut sq = c.prepare(&format!(
             "SELECT {SYM_COLUMNS} FROM node n WHERE {INDEX_SYMBOL} AND n.rsk IN (SELECT value FROM json_each(?1)) AND n.name IN (SELECT value FROM json_each(?2)) ORDER BY n.id"
         ))?;
-        let rows = sq.query_map(params![rsks, serde_json::to_string(&symbol_names)?], sym_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let rows = sq
+            .query_map(
+                params![rsks, serde_json::to_string(&symbol_names)?],
+                sym_row,
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut owners: HashMap<&str, usize> = HashMap::new();
         for r in &rows {
             *owners.entry(r.name.as_str()).or_default() += 1;
@@ -796,9 +1025,15 @@ fn by_identifier(cx: &Recall, prompt: &str, states: &[RepoState], rsks: &str) ->
                 knowledge: None,
             });
             named = true;
-            add(&mut note_ids, notes_referencing(c, p, None, "symbol", &r.name, None)?);
+            add(
+                &mut note_ids,
+                notes_referencing(c, p, None, "symbol", &r.name, None)?,
+            );
             if r.container.as_deref().is_some_and(|x| !x.is_empty()) {
-                add(&mut note_ids, notes_referencing(c, p, None, "symbol", &title, None)?);
+                add(
+                    &mut note_ids,
+                    notes_referencing(c, p, None, "symbol", &title, None)?,
+                );
             }
         }
     }
@@ -823,11 +1058,22 @@ fn quote(w: &str) -> String {
 /// most `MAX_D_VARIANTS` extra.
 fn d_variants(word: &str) -> Vec<String> {
     let chars: Vec<char> = word.chars().collect();
-    let spots: Vec<usize> = chars.iter().enumerate().filter(|(_, c)| **c == 'd').map(|(i, _)| i).collect();
+    let spots: Vec<usize> = chars
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c == 'd')
+        .map(|(i, _)| i)
+        .collect();
     if spots.is_empty() {
         return vec![word.to_string()];
     }
-    let swap = |at: &[usize]| -> String { chars.iter().enumerate().map(|(i, c)| if at.contains(&i) { 'đ' } else { *c }).collect() };
+    let swap = |at: &[usize]| -> String {
+        chars
+            .iter()
+            .enumerate()
+            .map(|(i, c)| if at.contains(&i) { 'đ' } else { *c })
+            .collect()
+    };
     let mut variants: Vec<String> = vec![swap(&spots)];
     variants.extend(spots.iter().map(|i| swap(&[*i])));
     let mut out = vec![word.to_string()];
@@ -843,7 +1089,10 @@ fn d_variants(word: &str) -> Vec<String> {
 /// The distinct words of `s` (folded: lower case, no diacritics, `[a-z0-9]` runs), in the order they first appear.
 fn word_list(s: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for w in fold_text(s).split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit())).filter(|w| !w.is_empty()) {
+    for w in fold_text(s)
+        .split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit()))
+        .filter(|w| !w.is_empty())
+    {
         if !out.iter().any(|x| x == w) {
             out.push(w.to_string());
         }
@@ -858,7 +1107,10 @@ fn word_set(s: &str) -> HashSet<String> {
 /// Matches by meaningful words: an item must contain at least two different ones.
 fn by_words(cx: &Recall, prompt: &str, states: &[RepoState]) -> Result<Vec<Found>> {
     let (c, p) = (cx.c, cx.p);
-    let mut words: Vec<String> = word_list(prompt).into_iter().filter(|w| w.len() >= 3 && !STOP_WORDS.contains(w.as_str())).collect();
+    let mut words: Vec<String> = word_list(prompt)
+        .into_iter()
+        .filter(|w| w.len() >= 3 && !STOP_WORDS.contains(w.as_str()))
+        .collect();
     words.truncate(MAX_WORDS);
     if words.len() < 2 {
         return Ok(Vec::new());
@@ -869,7 +1121,11 @@ fn by_words(cx: &Recall, prompt: &str, states: &[RepoState]) -> Result<Vec<Found
             terms.push(t);
         }
     }
-    let match_expr = terms.iter().map(|t| quote(t)).collect::<Vec<_>>().join(" OR ");
+    let match_expr = terms
+        .iter()
+        .map(|t| quote(t))
+        .collect::<Vec<_>>()
+        .join(" OR ");
     let sids = serde_json::to_string(&states.iter().map(|s| s.submission_id).collect::<Vec<_>>())?;
     let mut q = c.prepare(
         "SELECT c.submission_id, c.file, c.heading, c.line, c.origin, c.text, s.repo, s.branch, s.\"commit\"
@@ -893,19 +1149,46 @@ fn by_words(cx: &Recall, prompt: &str, states: &[RepoState]) -> Result<Vec<Found
     }
     let rows: Vec<Hit> = q
         .query_map(params![match_expr, p.id, sids, cx.repo, CANDIDATES], |r| {
-            Ok(Hit { sid: r.get(0)?, file: r.get(1)?, heading: r.get(2)?, line: r.get(3)?, origin: r.get(4)?, text: r.get(5)?, repo: r.get(6)?, branch: r.get(7)?, commit: r.get(8)? })
+            Ok(Hit {
+                sid: r.get(0)?,
+                file: r.get(1)?,
+                heading: r.get(2)?,
+                line: r.get(3)?,
+                origin: r.get(4)?,
+                text: r.get(5)?,
+                repo: r.get(6)?,
+                branch: r.get(7)?,
+                commit: r.get(8)?,
+            })
         })?
         .collect::<rusqlite::Result<_>>()?;
     let matching: Vec<&Hit> = rows
         .iter()
         .filter(|r| {
-            let have = word_set(&format!("{} {}", r.heading.as_deref().unwrap_or(""), r.text.as_deref().unwrap_or("")));
+            let have = word_set(&format!(
+                "{} {}",
+                r.heading.as_deref().unwrap_or(""),
+                r.text.as_deref().unwrap_or("")
+            ));
             words.iter().filter(|w| have.contains(*w)).count() >= 2
         })
         .collect();
-    let ids_of = |origin: &str| -> Vec<i64> { matching.iter().filter(|r| r.origin == origin).map(|r| r.sid).collect() };
-    let note_rows: HashMap<i64, NoteRow> = notes_by_ids(c, p, &ids_of("note"))?.into_iter().map(|r| (r.id, r)).collect();
-    let items: HashMap<i64, Found> = cx.knowledge(&ids_of("knowledge"))?.into_iter().map(|f| (f.sid, f)).collect();
+    let ids_of = |origin: &str| -> Vec<i64> {
+        matching
+            .iter()
+            .filter(|r| r.origin == origin)
+            .map(|r| r.sid)
+            .collect()
+    };
+    let note_rows: HashMap<i64, NoteRow> = notes_by_ids(c, p, &ids_of("note"))?
+        .into_iter()
+        .map(|r| (r.id, r))
+        .collect();
+    let items: HashMap<i64, Found> = cx
+        .knowledge(&ids_of("knowledge"))?
+        .into_iter()
+        .map(|f| (f.sid, f))
+        .collect();
     let mut out: Vec<Found> = Vec::new();
     for r in matching {
         if r.origin == "knowledge" {
@@ -920,7 +1203,11 @@ fn by_words(cx: &Recall, prompt: &str, states: &[RepoState]) -> Result<Vec<Found
                 continue;
             }
         }
-        let kind = if r.origin == "note" { SearchKind::Note } else { SearchKind::Doc };
+        let kind = if r.origin == "note" {
+            SearchKind::Note
+        } else {
+            SearchKind::Doc
+        };
         let some = |s: &str| (!s.is_empty()).then(|| s.to_string());
         let source = Source {
             submission_id: r.sid,
@@ -930,14 +1217,22 @@ fn by_words(cx: &Recall, prompt: &str, states: &[RepoState]) -> Result<Vec<Found
             file: r.file.clone(),
             line: r.line,
             end_line: None,
-            kind: if kind == SearchKind::Note { SourceKind::Note } else { SourceKind::Doc },
+            kind: if kind == SearchKind::Note {
+                SourceKind::Note
+            } else {
+                SourceKind::Doc
+            },
         };
         let heading = r.heading.clone().unwrap_or_default();
         out.push(Found {
             item: RecallItem {
                 key: key_of(kind, &source),
                 kind,
-                title: if heading.is_empty() { r.file.clone() } else { format!("{} › {heading}", r.file) },
+                title: if heading.is_empty() {
+                    r.file.clone()
+                } else {
+                    format!("{} › {heading}", r.file)
+                },
                 snippet: snippet_of(r.text.as_deref().unwrap_or("")),
                 source,
                 note: None,
@@ -956,5 +1251,10 @@ fn by_words(cx: &Recall, prompt: &str, states: &[RepoState]) -> Result<Vec<Found
 }
 
 fn clone_found(f: &Found) -> Found {
-    Found { item: f.item.clone(), repo: f.repo.clone(), sid: f.sid, knowledge: f.knowledge.clone() }
+    Found {
+        item: f.item.clone(),
+        repo: f.repo.clone(),
+        sid: f.sid,
+        knowledge: f.knowledge.clone(),
+    }
 }

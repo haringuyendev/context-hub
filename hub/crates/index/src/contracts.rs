@@ -11,27 +11,40 @@ use std::sync::LazyLock;
 
 // A bare `fetch(` or window/globalThis/self.fetch; any other receiver (cache.fetch) is not HTTP.
 static TS_CALL: LazyLock<Regex> = LazyLock::new(|| {
-    fre(r"(?:(?<![\w$.])(fetch)|\b(?:window|globalThis|self)\s*\.\s*(fetch)|\baxios\s*\.\s*(get|post|put|patch|delete|head))\s*(?:<[^>(]*>)?\s*\(")
+    fre(
+        r"(?:(?<![\w$.])(fetch)|\b(?:window|globalThis|self)\s*\.\s*(fetch)|\baxios\s*\.\s*(get|post|put|patch|delete|head))\s*(?:<[^>(]*>)?\s*\(",
+    )
 });
-static CS_CALL: LazyLock<Regex> =
-    LazyLock::new(|| fre(r"\.\s*(Get|Post|Put|Patch|Delete)(?:String|FromJson|AsJson|ByteArray|Stream)?Async\s*(?:<[^>(]*>)?\s*\("));
+static CS_CALL: LazyLock<Regex> = LazyLock::new(|| {
+    fre(
+        r"\.\s*(Get|Post|Put|Patch|Delete)(?:String|FromJson|AsJson|ByteArray|Stream)?Async\s*(?:<[^>(]*>)?\s*\(",
+    )
+});
 static TS_CONST: LazyLock<Regex> = LazyLock::new(|| {
-    fre(r#"\bconst\s+([A-Za-z_$][\w$]*)\s*(?::\s*string\s*)?=\s*(["`])((?:\\.|(?!\2)[^\\])*)\2\s*(?:as\s+const\s*)?[;\n]"#)
+    fre(
+        r#"\bconst\s+([A-Za-z_$][\w$]*)\s*(?::\s*string\s*)?=\s*(["`])((?:\\.|(?!\2)[^\\])*)\2\s*(?:as\s+const\s*)?[;\n]"#,
+    )
 });
-static CS_CONST: LazyLock<Regex> =
-    LazyLock::new(|| fre(r#"\b(?:const|static\s+readonly)\s+string\s+([A-Za-z_]\w*)\s*=\s*(\$?@?"(?:[^"\\]|\\.)*")\s*;"#));
+static CS_CONST: LazyLock<Regex> = LazyLock::new(|| {
+    fre(
+        r#"\b(?:const|static\s+readonly)\s+string\s+([A-Za-z_]\w*)\s*=\s*(\$?@?"(?:[^"\\]|\\.)*")\s*;"#,
+    )
+});
 static CS_LITERAL: LazyLock<Regex> = LazyLock::new(|| fre(r#"^([$@]*)"((?:[^"\\]|\\.)*)"$"#));
 static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| fre(r"\$?\{([^{}]*)\}"));
-static DOTTED: LazyLock<Regex> = LazyLock::new(|| fre(r"^[A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*$"));
+static DOTTED: LazyLock<Regex> =
+    LazyLock::new(|| fre(r"^[A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*$"));
 static ENV_DOT: LazyLock<Regex> = LazyLock::new(|| fre(r"^(?:process|import)\."));
 static ENV_WORD: LazyLock<Regex> = LazyLock::new(|| fre(r"^(?:process|import)\b"));
 static PARENS: LazyLock<Regex> = LazyLock::new(|| fre(r"^\(\s*|\s*\)$"));
-static OPERAND_LITERAL: LazyLock<Regex> = LazyLock::new(|| fre(r#"(?s)^([$@]*)(["'`])((?:\\.|(?!\2)[^\\])*)\2$"#));
+static OPERAND_LITERAL: LazyLock<Regex> =
+    LazyLock::new(|| fre(r#"(?s)^([$@]*)(["'`])((?:\\.|(?!\2)[^\\])*)\2$"#));
 static SCHEME_HOST: LazyLock<Regex> = LazyLock::new(|| fre(r"(?i)^[a-z][a-z0-9+.-]*://[^/?#]*"));
 static QUERY: LazyLock<Regex> = LazyLock::new(|| fre(r"[?#].*$"));
 static PATH_CHAR: LazyLock<Regex> = LazyLock::new(|| fre(r"[A-Za-z0-9{}_-]"));
 static ONLY_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| fre(r"^\s*\{\}\s*$"));
-static METHOD_LITERAL: LazyLock<Regex> = LazyLock::new(|| fre(r#"[{,]\s*method\s*:\s*(["'`])(\w+)\1"#));
+static METHOD_LITERAL: LazyLock<Regex> =
+    LazyLock::new(|| fre(r#"[{,]\s*method\s*:\s*(["'`])(\w+)\1"#));
 static METHOD_KEY: LazyLock<Regex> = LazyLock::new(|| fre(r"[{,]\s*method\s*[:,}]"));
 
 fn is_match(re: &Regex, text: &str) -> bool {
@@ -58,7 +71,11 @@ fn blank_comments(text: &str, csharp: bool) -> String {
             let verbatim = csharp && ch == b'"' && i > 0 && b[i - 1] == b'@';
             let mut j = i + 1;
             while j < b.len() && b[j] != ch {
-                let skip_next = if verbatim { b[j] == b'"' && b.get(j + 1) == Some(&b'"') } else { b[j] == b'\\' };
+                let skip_next = if verbatim {
+                    b[j] == b'"' && b.get(j + 1) == Some(&b'"')
+                } else {
+                    b[j] == b'\\'
+                };
                 if skip_next {
                     j += 1;
                 } else if ch != b'`' && b[j] == b'\n' {
@@ -156,7 +173,8 @@ fn literal(raw: &str, interpolated: bool, consts: &Consts) -> Vec<Part> {
             parts.push(Part::Text(raw[last..whole.start()].to_string()));
         }
         let inner = m[1].trim();
-        let name = is_match(&DOTTED, inner).then(|| inner.rsplit('.').next().unwrap_or(inner).trim());
+        let name =
+            is_match(&DOTTED, inner).then(|| inner.rsplit('.').next().unwrap_or(inner).trim());
         match name.and_then(|n| consts.get(n)) {
             Some(known) if !is_match(&ENV_DOT, inner) => parts.push(Part::Text(known.clone())),
             _ => parts.push(Part::Unknown),
@@ -173,7 +191,11 @@ fn operand(expr: &str, consts: &Consts, csharp: bool) -> Vec<Part> {
     let t = PARENS.replace_all(expr.trim(), "");
     let t = t.trim();
     if let Some(lit) = OPERAND_LITERAL.captures(t).ok().flatten() {
-        let interpolated = if csharp { lit[1].contains('$') } else { &lit[2] == "`" };
+        let interpolated = if csharp {
+            lit[1].contains('$')
+        } else {
+            &lit[2] == "`"
+        };
         return literal(&lit[3], interpolated, consts);
     }
     if is_match(&DOTTED, t) && !is_match(&ENV_WORD, t) {
@@ -186,7 +208,10 @@ fn operand(expr: &str, consts: &Consts, csharp: bool) -> Vec<Part> {
 
 /// The path a URL expression denotes, or None when it is not (only) built from constants.
 fn eval_url(expr: &str, consts: &Consts, csharp: bool) -> Option<String> {
-    let pieces: Vec<Part> = split_top_level(expr, b'+').into_iter().flat_map(|p| operand(p, consts, csharp)).collect();
+    let pieces: Vec<Part> = split_top_level(expr, b'+')
+        .into_iter()
+        .flat_map(|p| operand(p, consts, csharp))
+        .collect();
     // An unknown value at the start means the base address is configuration; later unknowns are path parameters.
     if pieces.first().is_none_or(|p| *p == Part::Unknown) {
         return None;
@@ -214,7 +239,9 @@ fn consts_of(text: &str, csharp: bool) -> Consts {
     let mut consts = Consts::new();
     if csharp {
         for m in all_caps(&CS_CONST, text) {
-            let Some(lit) = CS_LITERAL.captures(&m[2]).ok().flatten() else { continue };
+            let Some(lit) = CS_LITERAL.captures(&m[2]).ok().flatten() else {
+                continue;
+            };
             let parts = literal(&lit[2], lit[1].contains('$'), &consts);
             if !parts.contains(&Part::Unknown) {
                 consts.insert(m[1].to_string(), join_text(&parts));
@@ -232,7 +259,16 @@ fn consts_of(text: &str, csharp: bool) -> Consts {
 }
 
 fn join_text(parts: &[Part]) -> String {
-    parts.iter().filter_map(|p| if let Part::Text(t) = p { Some(t.as_str()) } else { None }).collect()
+    parts
+        .iter()
+        .filter_map(|p| {
+            if let Part::Text(t) = p {
+                Some(t.as_str())
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 fn enclosing<'a>(symbols: &[&'a GSymbol], line: u32) -> Option<&'a GSymbol> {
@@ -244,7 +280,10 @@ fn enclosing<'a>(symbols: &[&'a GSymbol], line: u32) -> Option<&'a GSymbol> {
         }
         let better = match best {
             None => true,
-            Some(b) => (callable(s) && !callable(b)) || (callable(s) == callable(b) && s.end_line - s.line < b.end_line - b.line),
+            Some(b) => {
+                (callable(s) && !callable(b))
+                    || (callable(s) == callable(b) && s.end_line - s.line < b.end_line - b.line)
+            }
         };
         if better {
             best = Some(s);
@@ -273,8 +312,15 @@ fn fetch_verb(options: &str, present: bool) -> Option<String> {
 
 pub fn contracts(files: &ParsedFiles, routes: &[GRoute]) -> Vec<GContract> {
     let repo = Repo::new(files);
-    let mut out: Vec<GContract> =
-        routes.iter().map(|r| GContract { role: "provider".into(), verb: r.verb.clone(), path: r.path.clone(), symbol: r.handler.clone() }).collect();
+    let mut out: Vec<GContract> = routes
+        .iter()
+        .map(|r| GContract {
+            role: "provider".into(),
+            verb: r.verb.clone(),
+            path: r.path.clone(),
+            symbol: r.handler.clone(),
+        })
+        .collect();
     let mut by_file: BTreeMap<&str, Vec<&GSymbol>> = BTreeMap::new();
     for s in &repo.symbols {
         by_file.entry(s.file.as_str()).or_default().push(s);
@@ -289,7 +335,9 @@ pub fn contracts(files: &ParsedFiles, routes: &[GRoute]) -> Vec<GContract> {
             let whole = m.get(0).unwrap();
             let start = whole.end();
             let (end, close) = arg_end(&text, start);
-            let Some(path) = eval_url(&text[start..end], &consts, csharp) else { continue };
+            let Some(path) = eval_url(&text[start..end], &consts, csharp) else {
+                continue;
+            };
             let verb = if csharp {
                 Some(m[1].to_uppercase())
             } else if let Some(v) = group(&m, 3) {
@@ -299,9 +347,15 @@ pub fn contracts(files: &ParsedFiles, routes: &[GRoute]) -> Vec<GContract> {
             };
             let Some(verb) = verb else { continue };
             let line = line_at(&text, whole.start());
-            let symbol = enclosing(by_file.get(file).map_or(&[], Vec::as_slice), line).map_or_else(|| file.to_string(), |s| s.id.clone());
+            let symbol = enclosing(by_file.get(file).map_or(&[], Vec::as_slice), line)
+                .map_or_else(|| file.to_string(), |s| s.id.clone());
             if seen.insert(format!("{verb} {path} {symbol}")) {
-                out.push(GContract { role: "consumer".into(), verb, path, symbol });
+                out.push(GContract {
+                    role: "consumer".into(),
+                    verb,
+                    path,
+                    symbol,
+                });
             }
         }
     }

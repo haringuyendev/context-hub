@@ -23,14 +23,29 @@ fn folder_exclude() -> Vec<String> {
 #[test]
 fn list_folder_files_skips_excluded_entries_nested_repos_and_stops_at_the_cap() {
     let root = Tmp::default().dir();
-    for f in ["b.txt", "a.md", "sub dir/Tệp con.txt", ".env", "deep/.env.local", "node_modules/x/index.js", "keys/server.pem", ".ctxhub/repo.json", "nested/inner.txt", "wt/inner.txt", "keep/ok.txt"] {
+    for f in [
+        "b.txt",
+        "a.md",
+        "sub dir/Tệp con.txt",
+        ".env",
+        "deep/.env.local",
+        "node_modules/x/index.js",
+        "keys/server.pem",
+        ".ctxhub/repo.json",
+        "nested/inner.txt",
+        "wt/inner.txt",
+        "keep/ok.txt",
+    ] {
         put(&root, f, if f == "a.md" { "# a" } else { "x" });
     }
     std::fs::create_dir(root.join("nested").join(".git")).unwrap();
     std::fs::write(root.join("wt").join(".git"), "gitdir: /elsewhere").unwrap(); // a worktree has a .git file
 
     let files = list_folder_files(&root, &folder_exclude(), FOLDER_MAX_FILES);
-    assert_eq!(files, vec!["a.md", "b.txt", "keep/ok.txt", "sub dir/Tệp con.txt"]);
+    assert_eq!(
+        files,
+        vec!["a.md", "b.txt", "keep/ok.txt", "sub dir/Tệp con.txt"]
+    );
     let mut sorted = files.clone();
     sorted.sort();
     assert_eq!(files, sorted);
@@ -51,7 +66,10 @@ fn symlinks_are_neither_listed_nor_followed_so_a_loop_ends() {
     std::os::unix::fs::symlink(&root, root.join("real").join("loop")).unwrap();
     std::os::unix::fs::symlink(&outside, root.join("link-out")).unwrap();
     std::os::unix::fs::symlink(outside.join("secret.txt"), root.join("link.txt")).unwrap();
-    assert_eq!(list_folder_files(&root, &folder_exclude(), FOLDER_MAX_FILES), vec!["real/a.txt"]);
+    assert_eq!(
+        list_folder_files(&root, &folder_exclude(), FOLDER_MAX_FILES),
+        vec!["real/a.txt"]
+    );
 }
 
 #[test]
@@ -81,30 +99,59 @@ fn the_folder_excludes_cover_the_generic_ones_and_the_workdir() {
 fn a_folder_index_has_files_and_markdown_docs_and_no_commits() {
     let mut tmp = Tmp::default();
     let root = tmp.dir();
-    put(&root, "readme.md", "# Quy trình\n\nBước một.\npassword = hunter2hunter2\n");
+    put(
+        &root,
+        "readme.md",
+        "# Quy trình\n\nBước một.\npassword = hunter2hunter2\n",
+    );
     put(&root, "src/a.txt", "x");
     put(&root, ".env", "TOKEN=abc");
     put(&root, "cert.pem", "-----BEGIN-----");
-    put(&root, "ctxhub.json", &json!({ "conventions": "folder", "project": "medviet", "exclude": folder_exclude() }).to_string());
+    put(
+        &root,
+        "ctxhub.json",
+        &json!({ "conventions": "folder", "project": "medviet", "exclude": folder_exclude() })
+            .to_string(),
+    );
 
     // no git process may start: a fake git on PATH records every call
     let bin = tmp.dir();
     let calls = bin.join("calls.log");
     let fake = bin.join("git");
-    std::fs::write(&fake, format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 1\n", calls.display())).unwrap();
+    std::fs::write(
+        &fake,
+        format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 1\n", calls.display()),
+    )
+    .unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-    let r = ctxhub(&["index", "run", "--full", "--repo", &s(&root)], None, &[("PATH", &path)]);
+    let r = ctxhub(
+        &["index", "run", "--full", "--repo", &s(&root)],
+        None,
+        &[("PATH", &path)],
+    );
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(!calls.exists());
 
     let mut gz = String::new();
-    flate2::read::GzDecoder::new(std::fs::File::open(root.join(".ctxhub").join("index.json.gz")).unwrap()).read_to_string(&mut gz).unwrap();
+    flate2::read::GzDecoder::new(
+        std::fs::File::open(root.join(".ctxhub").join("index.json.gz")).unwrap(),
+    )
+    .read_to_string(&mut gz)
+    .unwrap();
     let index: serde_json::Value = serde_json::from_str(&gz).unwrap();
-    for (k, v) in [("branch", json!("")), ("commit", json!("")), ("ancestors", json!([])), ("commits", json!([]))] {
+    for (k, v) in [
+        ("branch", json!("")),
+        ("commit", json!("")),
+        ("ancestors", json!([])),
+        ("commits", json!([])),
+    ] {
         assert_eq!(index[k], v, "{k}");
     }
-    assert_eq!(index["files"], json!(["ctxhub.json", "readme.md", "src/a.txt"]));
+    assert_eq!(
+        index["files"],
+        json!(["ctxhub.json", "readme.md", "src/a.txt"])
+    );
     let docs = index["docs"].as_array().unwrap();
     assert!(!docs.is_empty());
     assert!(docs.iter().all(|d| d["loc"]["file"] == "readme.md"));
@@ -145,16 +192,50 @@ fn enroll_registers_a_non_git_folder_with_the_folder_convention() {
     assert_eq!(r.stderr, "");
     assert_eq!(r.code, 0);
     assert!(r.stdout.contains("folder"));
-    let found = ctxhub_store::repos::find_repo_by_path(&hub.store, &s(&real)).unwrap().unwrap();
-    assert_eq!((found.project.as_str(), found.repo.as_str(), found.origin.as_str()), ("medviet", "Thư mục tài liệu", ""));
+    let found = ctxhub_store::repos::find_repo_by_path(&hub.store, &s(&real))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            found.project.as_str(),
+            found.repo.as_str(),
+            found.origin.as_str()
+        ),
+        ("medviet", "Thư mục tài liệu", "")
+    );
     assert_eq!(found.local_path, Some(s(&real)));
     assert_eq!(found.conventions, Conventions::Folder);
     assert_eq!(found.exclude, folder_exclude());
     let cached = read_json(&root.join(".ctxhub").join("repo.json"));
-    assert_eq!((cached["repo"].as_str(), cached["local_path"].as_str(), cached["conventions"].as_str()), (Some("Thư mục tài liệu"), Some(s(&real).as_str()), Some("folder")));
+    assert_eq!(
+        (
+            cached["repo"].as_str(),
+            cached["local_path"].as_str(),
+            cached["conventions"].as_str()
+        ),
+        (
+            Some("Thư mục tài liệu"),
+            Some(s(&real).as_str()),
+            Some("folder")
+        )
+    );
     assert!(!root.join(".git").exists()); // no git repo was made or touched
-    assert!(hub.enroll(&["--project", "medviet", "--repo", &s(&root)]).stdout.contains("cập nhật"));
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&root), "--conventions", "generic"]).code, 1); // a folder is always "folder"
+    assert!(hub
+        .enroll(&["--project", "medviet", "--repo", &s(&root)])
+        .stdout
+        .contains("cập nhật"));
+    assert_eq!(
+        hub.enroll(&[
+            "--project",
+            "medviet",
+            "--repo",
+            &s(&root),
+            "--conventions",
+            "generic"
+        ])
+        .code,
+        1
+    ); // a folder is always "folder"
 }
 
 #[test]
@@ -175,7 +256,12 @@ fn a_folder_inside_a_git_repo_is_refused_and_nothing_is_written() {
 #[test]
 fn a_path_to_a_missing_folder_is_an_error() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
-    let r = hub.enroll(&["--project", "medviet", "--repo", &s(&tmp.dir().join("nope"))]);
+    let r = hub.enroll(&[
+        "--project",
+        "medviet",
+        "--repo",
+        &s(&tmp.dir().join("nope")),
+    ]);
     assert_eq!(r.code, 1);
     assert_eq!(hub.repos().len(), 0);
 }
@@ -199,7 +285,11 @@ fn a_differently_cased_path_to_the_same_folder_is_the_same_repo() {
     if !swapped.exists() {
         return; // a case-sensitive filesystem: two names are two folders
     }
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&root)]).code, 0);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&root)])
+            .code,
+        0
+    );
     let again = hub.enroll(&["--project", "medviet", "--repo", &s(&swapped)]);
     assert_eq!(again.code, 0);
     assert!(again.stdout.contains("cập nhật"));

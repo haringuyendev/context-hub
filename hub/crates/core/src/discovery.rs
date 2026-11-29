@@ -2,10 +2,12 @@
 //! Clustering is a deterministic Louvain over the undirected weighted graph; a Graphify `graph.json` is
 //! normalized into the same shape.
 
+use crate::format::{
+    DiscoveryCommunity, DiscoveryEdge, DiscoveryGraph, DiscoveryNode, DocChunk, Graph,
+};
 use crate::posix::{dirname, join_posix};
-use anyhow::{bail, Result};
-use crate::format::{DiscoveryCommunity, DiscoveryEdge, DiscoveryGraph, DiscoveryNode, DocChunk, Graph};
 use crate::secrets::{redact_lines, scan_secrets};
+use anyhow::{bail, Result};
 use regex::Regex;
 use serde_json::{Number, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -13,20 +15,46 @@ use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
 const DEFAULT_HUB_THRESHOLD: u32 = 50;
-const VALID_KINDS: [&str; 6] = ["code", "document", "section", "endpoint", "entity", "external"];
+const VALID_KINDS: [&str; 6] = [
+    "code", "document", "section", "endpoint", "entity", "external",
+];
 const VALID_CONFIDENCE: [&str; 3] = ["EXTRACTED", "INFERRED", "AMBIGUOUS"];
 
-static MD_LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[[^\]]+\]\(([^)#\s]+)(?:#([^)\s]+))?\)").unwrap());
-static INLINE_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`([A-Za-z_][A-Za-z0-9_.]{2,80})`").unwrap());
-static EXTERNAL_LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(https?:|mailto:|#)").unwrap());
+static MD_LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[[^\]]+\]\(([^)#\s]+)(?:#([^)\s]+))?\)").unwrap());
+static INLINE_CODE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"`([A-Za-z_][A-Za-z0-9_.]{2,80})`").unwrap());
+static EXTERNAL_LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^(https?:|mailto:|#)").unwrap());
 static DOC_FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\.(md|mdx|txt)$").unwrap());
 static LOCATION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^L?(\d+)").unwrap());
 
 fn slugify(s: &str) -> String {
-    let folded: String = s.nfkd().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).collect::<String>().to_lowercase();
-    let slug: String = folded.chars().map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() { c } else { '-' }).collect();
-    let slug = slug.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
-    if slug.is_empty() { "section".into() } else { slug }
+    let folded: String = s
+        .nfkd()
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .collect::<String>()
+        .to_lowercase();
+    let slug: String = folded
+        .chars()
+        .map(|c| {
+            if c.is_ascii_lowercase() || c.is_ascii_digit() {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let slug = slug
+        .split('-')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if slug.is_empty() {
+        "section".into()
+    } else {
+        slug
+    }
 }
 
 fn round3(n: f64) -> f64 {
@@ -89,14 +117,22 @@ impl Adj {
 /// Deterministic Louvain community detection over an undirected weighted graph.
 /// Maps node id to a dense community index (0..K-1, largest community first).
 pub fn cluster_louvain(node_ids: &[String], edges: &[WeightedEdge]) -> BTreeMap<String, u32> {
-    let mut unique: Vec<&String> = node_ids.iter().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    let mut unique: Vec<&String> = node_ids
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
     unique.sort();
     let n0 = unique.len();
     let mut result = BTreeMap::new();
     if n0 == 0 {
         return result;
     }
-    let index: HashMap<&str, usize> = unique.iter().enumerate().map(|(i, id)| (id.as_str(), i)).collect();
+    let index: HashMap<&str, usize> = unique
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (id.as_str(), i))
+        .collect();
 
     let mut num_nodes = n0;
     let mut adj: Vec<Adj> = (0..n0).map(|_| Adj::default()).collect();
@@ -105,7 +141,9 @@ pub fn cluster_louvain(node_ids: &[String], edges: &[WeightedEdge]) -> BTreeMap<
     let mut orig_to_super: Vec<usize> = (0..n0).collect();
 
     for e in edges {
-        let (Some(&u), Some(&v)) = (index.get(e.src.as_str()), index.get(e.dst.as_str())) else { continue };
+        let (Some(&u), Some(&v)) = (index.get(e.src.as_str()), index.get(e.dst.as_str())) else {
+            continue;
+        };
         let w = valid_weight(e.weight).unwrap_or(1.0);
         if u == v {
             self_weight[u] += w;
@@ -117,11 +155,17 @@ pub fn cluster_louvain(node_ids: &[String], edges: &[WeightedEdge]) -> BTreeMap<
 
     let two_m: f64 = (0..num_nodes).map(|i| adj[i].degree(self_weight[i])).sum();
     if two_m <= 0.0 {
-        return unique.iter().enumerate().map(|(i, id)| ((*id).clone(), i as u32)).collect();
+        return unique
+            .iter()
+            .enumerate()
+            .map(|(i, id)| ((*id).clone(), i as u32))
+            .collect();
     }
 
     for _level in 0..10 {
-        let k: Vec<f64> = (0..num_nodes).map(|i| adj[i].degree(self_weight[i])).collect();
+        let k: Vec<f64> = (0..num_nodes)
+            .map(|i| adj[i].degree(self_weight[i]))
+            .collect();
         let mut comm: Vec<usize> = (0..num_nodes).collect();
         let mut tot = k.clone();
 
@@ -138,7 +182,9 @@ pub fn cluster_louvain(node_ids: &[String], edges: &[WeightedEdge]) -> BTreeMap<
                 for &(j, w) in &adj[i].items {
                     *neigh.entry(comm[j]).or_insert(0.0) += w;
                 }
-                let score_of = |c: usize, tot: &[f64]| neigh.get(&c).copied().unwrap_or(0.0) - ki * tot[c] / two_m;
+                let score_of = |c: usize, tot: &[f64]| {
+                    neigh.get(&c).copied().unwrap_or(0.0) - ki * tot[c] / two_m
+                };
                 let mut c_best = c_old;
                 let mut best_score = score_of(c_old, &tot);
                 let mut candidates: Vec<usize> = neigh.keys().copied().collect();
@@ -217,13 +263,30 @@ pub fn cluster_louvain(node_ids: &[String], edges: &[WeightedEdge]) -> BTreeMap<
     result
 }
 
-fn community_summary(id: u32, members: &[&DiscoveryNode], internal_pairs: usize) -> DiscoveryCommunity {
+fn community_summary(
+    id: u32,
+    members: &[&DiscoveryNode],
+    internal_pairs: usize,
+) -> DiscoveryCommunity {
     let n = members.len();
-    let cohesion = if n <= 1 { 1.0 } else { round3((2 * internal_pairs) as f64 / (n * (n - 1)) as f64).min(1.0) };
+    let cohesion = if n <= 1 {
+        1.0
+    } else {
+        round3((2 * internal_pairs) as f64 / (n * (n - 1)) as f64).min(1.0)
+    };
 
     let degree = |m: &DiscoveryNode| m.degree.unwrap_or(0);
-    let mut ranked: Vec<&DiscoveryNode> = members.iter().copied().filter(|m| m.kind.as_deref() != Some("external")).collect();
-    ranked.sort_by(|a, b| degree(b).cmp(&degree(a)).then_with(|| a.label.cmp(&b.label)).then_with(|| a.id.cmp(&b.id)));
+    let mut ranked: Vec<&DiscoveryNode> = members
+        .iter()
+        .copied()
+        .filter(|m| m.kind.as_deref() != Some("external"))
+        .collect();
+    ranked.sort_by(|a, b| {
+        degree(b)
+            .cmp(&degree(a))
+            .then_with(|| a.label.cmp(&b.label))
+            .then_with(|| a.id.cmp(&b.id))
+    });
     let top: Vec<&DiscoveryNode> = if ranked.is_empty() {
         let mut all = members.to_vec();
         all.sort_by(|a, b| degree(b).cmp(&degree(a)).then_with(|| a.id.cmp(&b.id)));
@@ -239,11 +302,18 @@ fn community_summary(id: u32, members: &[&DiscoveryNode], internal_pairs: usize)
         let Some(file) = &m.file else { continue };
         let parts: Vec<&str> = file.split('/').filter(|p| !p.is_empty()).collect();
         if parts.len() > 1 {
-            let seg = if parts[0] == "src" || parts[0] == "Features" { parts[1] } else { parts[0] };
+            let seg = if parts[0] == "src" || parts[0] == "Features" {
+                parts[1]
+            } else {
+                parts[0]
+            };
             *dir_counts.entry(seg).or_insert(0) += 1;
         }
     }
-    let top_dir = dir_counts.iter().max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0))).map(|(d, c)| (*d, *c));
+    let top_dir = dir_counts
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+        .map(|(d, c)| (*d, *c));
     let mut label_names: Vec<&str> = Vec::new();
     for m in &top {
         if !label_names.contains(&m.label.as_str()) {
@@ -253,14 +323,33 @@ fn community_summary(id: u32, members: &[&DiscoveryNode], internal_pairs: usize)
             break;
         }
     }
-    let names = if label_names.is_empty() { format!("community-{id}") } else { label_names.join(", ") };
+    let names = if label_names.is_empty() {
+        format!("community-{id}")
+    } else {
+        label_names.join(", ")
+    };
     let raw_label = match top_dir {
-        Some((dir, count)) if count >= 2.max(ranked.len().div_ceil(2)) && !names.to_lowercase().contains(&dir.to_lowercase()) => format!("{dir}: {names}"),
+        Some((dir, count))
+            if count >= 2.max(ranked.len().div_ceil(2))
+                && !names.to_lowercase().contains(&dir.to_lowercase()) =>
+        {
+            format!("{dir}: {names}")
+        }
         _ => names,
     };
-    let label = if raw_label.chars().count() > 80 { format!("{}...", raw_label.chars().take(77).collect::<String>()) } else { raw_label };
+    let label = if raw_label.chars().count() > 80 {
+        format!("{}...", raw_label.chars().take(77).collect::<String>())
+    } else {
+        raw_label
+    };
 
-    DiscoveryCommunity { id, label, cohesion: js_number(cohesion), node_count: n as u32, top_nodes }
+    DiscoveryCommunity {
+        id,
+        label,
+        cohesion: js_number(cohesion),
+        node_count: n as u32,
+        top_nodes,
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -283,7 +372,13 @@ struct RawEdge {
     weight: Option<f64>,
 }
 
-fn finalize(producer: &str, node_list: Vec<RawNode>, edge_list: Vec<RawEdge>, preserve: bool, explicit_hub: Option<f64>) -> DiscoveryGraph {
+fn finalize(
+    producer: &str,
+    node_list: Vec<RawNode>,
+    edge_list: Vec<RawEdge>,
+    preserve: bool,
+    explicit_hub: Option<f64>,
+) -> DiscoveryGraph {
     let mut node_map: BTreeMap<String, RawNode> = BTreeMap::new();
     for n in node_list.into_iter().filter(|n| !n.id.is_empty()) {
         node_map.entry(n.id.clone()).or_insert(n);
@@ -303,22 +398,51 @@ fn finalize(producer: &str, node_list: Vec<RawNode>, edge_list: Vec<RawEdge>, pr
             } else {
                 "external"
             };
-            let label = if kind == "endpoint" || kind == "entity" { id[id.find(':').map_or(0, |i| i + 1)..].to_string() } else { id.clone() };
-            node_map.insert(id.clone(), RawNode { id: id.clone(), label, kind: Some(kind.into()), ..RawNode::default() });
+            let label = if kind == "endpoint" || kind == "entity" {
+                id[id.find(':').map_or(0, |i| i + 1)..].to_string()
+            } else {
+                id.clone()
+            };
+            node_map.insert(
+                id.clone(),
+                RawNode {
+                    id: id.clone(),
+                    label,
+                    kind: Some(kind.into()),
+                    ..RawNode::default()
+                },
+            );
         }
     }
 
     // one edge per (src, dst, relation): the heaviest
     let mut seen: HashMap<(String, String, String), RawEdge> = HashMap::new();
-    for e in edge_list.into_iter().filter(|e| !e.src.is_empty() && !e.dst.is_empty()) {
+    for e in edge_list
+        .into_iter()
+        .filter(|e| !e.src.is_empty() && !e.dst.is_empty())
+    {
         let weight = valid_weight(e.weight).unwrap_or(1.0);
         let key = (e.src.clone(), e.dst.clone(), e.relation.clone());
-        if seen.get(&key).is_none_or(|prev| weight > prev.weight.unwrap_or(1.0)) {
-            seen.insert(key, RawEdge { weight: (weight != 1.0).then_some(weight), ..e });
+        if seen
+            .get(&key)
+            .is_none_or(|prev| weight > prev.weight.unwrap_or(1.0))
+        {
+            seen.insert(
+                key,
+                RawEdge {
+                    weight: (weight != 1.0).then_some(weight),
+                    ..e
+                },
+            );
         }
     }
     let mut edges: Vec<RawEdge> = seen.into_values().collect();
-    edges.sort_by(|a, b| a.src.cmp(&b.src).then_with(|| a.dst.cmp(&b.dst)).then_with(|| a.relation.cmp(&b.relation)));
+    edges.sort_by(|a, b| {
+        a.src
+            .cmp(&b.src)
+            .then_with(|| a.dst.cmp(&b.dst))
+            .then_with(|| a.relation.cmp(&b.relation))
+    });
 
     // undirected degree over unique neighbour edges (a self-loop counts 1)
     let mut degrees: HashMap<&str, u32> = node_map.keys().map(|k| (k.as_str(), 0)).collect();
@@ -333,7 +457,14 @@ fn finalize(producer: &str, node_list: Vec<RawNode>, edge_list: Vec<RawEdge>, pr
         None
     } else {
         let ids: Vec<String> = node_map.keys().cloned().collect();
-        let weighted: Vec<WeightedEdge> = edges.iter().map(|e| WeightedEdge { src: e.src.clone(), dst: e.dst.clone(), weight: e.weight }).collect();
+        let weighted: Vec<WeightedEdge> = edges
+            .iter()
+            .map(|e| WeightedEdge {
+                src: e.src.clone(),
+                dst: e.dst.clone(),
+                weight: e.weight,
+            })
+            .collect();
         Some(cluster_louvain(&ids, &weighted))
     };
 
@@ -345,17 +476,31 @@ fn finalize(producer: &str, node_list: Vec<RawNode>, edge_list: Vec<RawEdge>, pr
             file: n.file.clone(),
             line: n.line,
             kind: n.kind.clone(),
-            community: louvain.as_ref().map_or_else(|| n.community.unwrap_or(0), |l| l[&n.id]),
-            degree: Some(n.degree.unwrap_or(0).max(degrees.get(n.id.as_str()).copied().unwrap_or(0))),
+            community: louvain
+                .as_ref()
+                .map_or_else(|| n.community.unwrap_or(0), |l| l[&n.id]),
+            degree: Some(
+                n.degree
+                    .unwrap_or(0)
+                    .max(degrees.get(n.id.as_str()).copied().unwrap_or(0)),
+            ),
         })
         .collect();
 
-    let community_of: HashMap<&str, u32> = nodes.iter().map(|n| (n.id.as_str(), n.community)).collect();
+    let community_of: HashMap<&str, u32> =
+        nodes.iter().map(|n| (n.id.as_str(), n.community)).collect();
     let mut pairs: HashMap<u32, HashSet<(&str, &str)>> = HashMap::new();
     for e in edges.iter().filter(|e| e.src != e.dst) {
-        if let (Some(a), Some(b)) = (community_of.get(e.src.as_str()), community_of.get(e.dst.as_str())) {
+        if let (Some(a), Some(b)) = (
+            community_of.get(e.src.as_str()),
+            community_of.get(e.dst.as_str()),
+        ) {
             if a == b {
-                pairs.entry(*a).or_default().insert(if e.src < e.dst { (&e.src, &e.dst) } else { (&e.dst, &e.src) });
+                pairs.entry(*a).or_default().insert(if e.src < e.dst {
+                    (&e.src, &e.dst)
+                } else {
+                    (&e.dst, &e.src)
+                });
             }
         }
     }
@@ -363,15 +508,42 @@ fn finalize(producer: &str, node_list: Vec<RawNode>, edge_list: Vec<RawEdge>, pr
     for n in &nodes {
         by_comm.entry(n.community).or_default().push(n);
     }
-    let communities = by_comm.iter().map(|(cid, members)| community_summary(*cid, members, pairs.get(cid).map_or(0, HashSet::len))).collect();
+    let communities = by_comm
+        .iter()
+        .map(|(cid, members)| {
+            community_summary(*cid, members, pairs.get(cid).map_or(0, HashSet::len))
+        })
+        .collect();
 
-    let computed = compute_hub_threshold(&nodes.iter().map(|n| n.degree.unwrap_or(0)).collect::<Vec<_>>()) as f64;
-    let hub_threshold = js_number(explicit_hub.filter(|h| h.is_finite() && *h >= 1.0).unwrap_or(computed));
+    let computed = compute_hub_threshold(
+        &nodes
+            .iter()
+            .map(|n| n.degree.unwrap_or(0))
+            .collect::<Vec<_>>(),
+    ) as f64;
+    let hub_threshold = js_number(
+        explicit_hub
+            .filter(|h| h.is_finite() && *h >= 1.0)
+            .unwrap_or(computed),
+    );
     let edges = edges
         .into_iter()
-        .map(|e| DiscoveryEdge { src: e.src, dst: e.dst, relation: e.relation, confidence: e.confidence, weight: e.weight.map(js_number) })
+        .map(|e| DiscoveryEdge {
+            src: e.src,
+            dst: e.dst,
+            relation: e.relation,
+            confidence: e.confidence,
+            weight: e.weight.map(js_number),
+        })
         .collect();
-    DiscoveryGraph { version: 1, producer: producer.into(), hub_threshold, nodes, edges, communities }
+    DiscoveryGraph {
+        version: 1,
+        producer: producer.into(),
+        hub_threshold,
+        nodes,
+        edges,
+        communities,
+    }
 }
 
 fn basename(path: &str) -> &str {
@@ -402,7 +574,11 @@ fn markdown_links_and_refs(
         if EXTERNAL_LINK.is_match(target) || (dir == "." && target.starts_with('/')) {
             continue;
         }
-        let resolved = if dir == "." { join_posix(".", target) } else { join_posix(dir, target) };
+        let resolved = if dir == "." {
+            join_posix(".", target)
+        } else {
+            join_posix(dir, target)
+        };
         if resolved.is_empty() || resolved.starts_with("../") {
             continue;
         }
@@ -421,7 +597,12 @@ fn markdown_links_and_refs(
         if !seen_refs.insert(key.clone()) {
             continue;
         }
-        let Some(targets) = symbol_lookup.get(&key).filter(|t| !t.is_empty() && t.len() <= 3) else { continue };
+        let Some(targets) = symbol_lookup
+            .get(&key)
+            .filter(|t| !t.is_empty() && t.len() <= 3)
+        else {
+            continue;
+        };
         for dst in targets {
             edges.push(edge(dst.clone(), "documents", "INFERRED", 0.7));
         }
@@ -430,7 +611,11 @@ fn markdown_links_and_refs(
 
 /// The baseline discovery graph from the code graph plus markdown docs; `None` when there is nothing to show.
 /// `files` are the repo's files: a markdown file with no chunk can still be the target of a link.
-pub fn build_discovery(graph: Option<&Graph>, docs: &[DocChunk], files: &[String]) -> Option<DiscoveryGraph> {
+pub fn build_discovery(
+    graph: Option<&Graph>,
+    docs: &[DocChunk],
+    files: &[String],
+) -> Option<DiscoveryGraph> {
     let mut nodes: Vec<RawNode> = Vec::new();
     let mut edges: Vec<RawEdge> = Vec::new();
     let mut lookup: HashMap<String, Vec<String>> = HashMap::new();
@@ -443,18 +628,37 @@ pub fn build_discovery(graph: Option<&Graph>, docs: &[DocChunk], files: &[String
 
     if let Some(g) = graph {
         for s in &g.symbols {
-            nodes.push(RawNode { id: s.id.clone(), label: s.name.clone(), file: Some(s.file.clone()), line: Some(s.line), kind: Some("code".into()), ..RawNode::default() });
+            nodes.push(RawNode {
+                id: s.id.clone(),
+                label: s.name.clone(),
+                file: Some(s.file.clone()),
+                line: Some(s.line),
+                kind: Some("code".into()),
+                ..RawNode::default()
+            });
             register(&s.name, &s.id);
             if s.qualified != s.name {
                 register(&s.qualified, &s.id);
             }
         }
         for e in &g.entities {
-            nodes.push(RawNode { id: e.id.clone(), label: e.name.clone(), file: Some(e.file.clone()), line: Some(e.line), kind: Some("entity".into()), ..RawNode::default() });
+            nodes.push(RawNode {
+                id: e.id.clone(),
+                label: e.name.clone(),
+                file: Some(e.file.clone()),
+                line: Some(e.line),
+                kind: Some("entity".into()),
+                ..RawNode::default()
+            });
             register(&e.name, &e.id);
         }
         for r in &g.routes {
-            nodes.push(RawNode { id: format!("route:{}:{}", r.verb, r.path), label: format!("{} {}", r.verb, r.path), kind: Some("endpoint".into()), ..RawNode::default() });
+            nodes.push(RawNode {
+                id: format!("route:{}:{}", r.verb, r.path),
+                label: format!("{} {}", r.verb, r.path),
+                kind: Some("endpoint".into()),
+                ..RawNode::default()
+            });
         }
         for e in &g.edges {
             let high = e.confidence == "high";
@@ -473,28 +677,67 @@ pub fn build_discovery(graph: Option<&Graph>, docs: &[DocChunk], files: &[String
     for d in docs {
         docs_by_file.entry(&d.file).or_default().push(d);
     }
-    let known_docs: HashSet<String> = docs_by_file.keys().map(|k| k.to_string()).chain(files.iter().filter(|f| DOC_FILE.is_match(f)).cloned()).collect();
+    let known_docs: HashSet<String> = docs_by_file
+        .keys()
+        .map(|k| k.to_string())
+        .chain(files.iter().filter(|f| DOC_FILE.is_match(f)).cloned())
+        .collect();
     let mut seen_links = HashSet::new();
     let mut used_sections = HashSet::new();
 
     for (doc_file, chunks) in &docs_by_file {
         let doc_id = format!("doc:{doc_file}");
-        nodes.push(RawNode { id: doc_id.clone(), label: basename(doc_file).into(), file: Some(doc_file.to_string()), line: Some(1), kind: Some("document".into()), ..RawNode::default() });
+        nodes.push(RawNode {
+            id: doc_id.clone(),
+            label: basename(doc_file).into(),
+            file: Some(doc_file.to_string()),
+            line: Some(1),
+            kind: Some("document".into()),
+            ..RawNode::default()
+        });
         for chunk in chunks {
             let heading = chunk.heading.trim();
             if !heading.is_empty() && heading != basename(doc_file) {
                 let secret = !scan_secrets(heading).is_empty();
-                let safe = if secret { redact_lines(heading, |rule| format!("[ctxhub: redacted {rule}]")).text } else { heading.to_string() };
-                let slug = if secret { format!("sec-l{}", chunk.loc.line) } else { slugify(heading) };
+                let safe = if secret {
+                    redact_lines(heading, |rule| format!("[ctxhub: redacted {rule}]")).text
+                } else {
+                    heading.to_string()
+                };
+                let slug = if secret {
+                    format!("sec-l{}", chunk.loc.line)
+                } else {
+                    slugify(heading)
+                };
                 let mut sec_id = format!("doc:{doc_file}#{slug}");
                 if used_sections.contains(&sec_id) {
                     sec_id = format!("{sec_id}-l{}", chunk.loc.line);
                 }
                 used_sections.insert(sec_id.clone());
-                nodes.push(RawNode { id: sec_id.clone(), label: safe, file: Some(doc_file.to_string()), line: Some(chunk.loc.line), kind: Some("section".into()), ..RawNode::default() });
-                edges.push(RawEdge { src: doc_id.clone(), dst: sec_id, relation: "defines".into(), confidence: Some("EXTRACTED".into()), weight: Some(1.0) });
+                nodes.push(RawNode {
+                    id: sec_id.clone(),
+                    label: safe,
+                    file: Some(doc_file.to_string()),
+                    line: Some(chunk.loc.line),
+                    kind: Some("section".into()),
+                    ..RawNode::default()
+                });
+                edges.push(RawEdge {
+                    src: doc_id.clone(),
+                    dst: sec_id,
+                    relation: "defines".into(),
+                    confidence: Some("EXTRACTED".into()),
+                    weight: Some(1.0),
+                });
             }
-            markdown_links_and_refs(doc_file, &chunk.text, &known_docs, &lookup, &mut seen_links, &mut edges);
+            markdown_links_and_refs(
+                doc_file,
+                &chunk.text,
+                &known_docs,
+                &lookup,
+                &mut seen_links,
+                &mut edges,
+            );
         }
     }
 
@@ -507,7 +750,8 @@ pub fn build_discovery(graph: Option<&Graph>, docs: &[DocChunk], files: &[String
 /// The discovery graph of a code graph and its docs (no repo file list; see `build_discovery`).
 /// A graph with nothing in it gives a graph with no nodes.
 pub fn discovery_from_graph(g: &Graph, docs: &[DocChunk]) -> DiscoveryGraph {
-    build_discovery(Some(g), docs, &[]).unwrap_or_else(|| finalize("ctxhub-louvain", vec![], vec![], false, None))
+    build_discovery(Some(g), docs, &[])
+        .unwrap_or_else(|| finalize("ctxhub-louvain", vec![], vec![], false, None))
 }
 
 fn str_of(v: Option<&Value>) -> Option<&str> {
@@ -517,7 +761,11 @@ fn str_of(v: Option<&Value>) -> Option<&str> {
 /// A JSON number that is a whole value (`42` and `42.0` alike).
 fn int_of(v: Option<&Value>) -> Option<i64> {
     let n = v?.as_number()?;
-    n.as_i64().or_else(|| n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 9e15).map(|f| f as i64))
+    n.as_i64().or_else(|| {
+        n.as_f64()
+            .filter(|f| f.fract() == 0.0 && f.abs() < 9e15)
+            .map(|f| f as i64)
+    })
 }
 
 fn positive_weight(v: Option<&Value>) -> Option<f64> {
@@ -538,17 +786,27 @@ fn non_empty(s: &str) -> Option<String> {
 }
 
 fn node_kind(v: Option<&Value>) -> Option<String> {
-    str_of(v).filter(|k| VALID_KINDS.contains(k)).map(String::from)
+    str_of(v)
+        .filter(|k| VALID_KINDS.contains(k))
+        .map(String::from)
 }
 
 /// Normalizes a Graphify `graph.json` v1 (`--code-only` or full) or an existing discovery graph.
 pub fn normalize_graphify_json(raw: &Value) -> Result<DiscoveryGraph> {
-    let Some(obj) = raw.as_object() else { bail!("invalid_discovery_graph: expected JSON object") };
-    let producer = str_of(obj.get("producer")).filter(|p| *p == "ctxhub-louvain" || *p == "graphify-v1");
+    let Some(obj) = raw.as_object() else {
+        bail!("invalid_discovery_graph: expected JSON object")
+    };
+    let producer =
+        str_of(obj.get("producer")).filter(|p| *p == "ctxhub-louvain" || *p == "graphify-v1");
     let list = |k: &str| obj.get(k).and_then(Value::as_array);
 
     // already in the normalized shape
-    if let (Some(producer), true, Some(nodes), Some(edges)) = (producer, obj.get("version").and_then(Value::as_f64) == Some(1.0), list("nodes"), list("edges")) {
+    if let (Some(producer), true, Some(nodes), Some(edges)) = (
+        producer,
+        obj.get("version").and_then(Value::as_f64) == Some(1.0),
+        list("nodes"),
+        list("edges"),
+    ) {
         let nodes = nodes
             .iter()
             .filter(|n| n.is_object())
@@ -557,14 +815,20 @@ pub fn normalize_graphify_json(raw: &Value) -> Result<DiscoveryGraph> {
                 if id.is_empty() {
                     return None;
                 }
-                let label = str_of(n.get("label")).and_then(non_empty).unwrap_or_else(|| id.clone());
+                let label = str_of(n.get("label"))
+                    .and_then(non_empty)
+                    .unwrap_or_else(|| id.clone());
                 Some(RawNode {
                     label,
                     file: str_of(n.get("file")).and_then(non_empty),
                     line: int_of(n.get("line")).filter(|l| *l > 0).map(|l| l as u32),
                     kind: Some(node_kind(n.get("kind")).unwrap_or_else(|| "code".into())),
-                    community: int_of(n.get("community")).filter(|c| *c >= 0).map(|c| c as u32),
-                    degree: int_of(n.get("degree")).filter(|d| *d >= 0).map(|d| d as u32),
+                    community: int_of(n.get("community"))
+                        .filter(|c| *c >= 0)
+                        .map(|c| c as u32),
+                    degree: int_of(n.get("degree"))
+                        .filter(|d| *d >= 0)
+                        .map(|d| d as u32),
                     id,
                 })
             })
@@ -573,22 +837,50 @@ pub fn normalize_graphify_json(raw: &Value) -> Result<DiscoveryGraph> {
             .iter()
             .filter(|e| e.is_object())
             .filter_map(|e| {
-                let src = str_of(e.get("src")).map(str::trim).unwrap_or("").to_string();
-                let dst = str_of(e.get("dst")).map(str::trim).unwrap_or("").to_string();
-                let relation = str_of(e.get("relation")).map(str::trim).unwrap_or("").to_string();
+                let src = str_of(e.get("src"))
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_string();
+                let dst = str_of(e.get("dst"))
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_string();
+                let relation = str_of(e.get("relation"))
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_string();
                 if src.is_empty() || dst.is_empty() || relation.is_empty() {
                     return None;
                 }
-                let confidence = str_of(e.get("confidence")).filter(|c| VALID_CONFIDENCE.contains(c)).map(String::from);
-                Some(RawEdge { src, dst, relation, confidence, weight: positive_weight(e.get("weight")) })
+                let confidence = str_of(e.get("confidence"))
+                    .filter(|c| VALID_CONFIDENCE.contains(c))
+                    .map(String::from);
+                Some(RawEdge {
+                    src,
+                    dst,
+                    relation,
+                    confidence,
+                    weight: positive_weight(e.get("weight")),
+                })
             })
             .collect();
-        return Ok(finalize(producer, nodes, edges, true, obj.get("hub_threshold").and_then(Value::as_f64)));
+        return Ok(finalize(
+            producer,
+            nodes,
+            edges,
+            true,
+            obj.get("hub_threshold").and_then(Value::as_f64),
+        ));
     }
 
     // raw Graphify graph.json v1 (NetworkX node-link JSON: nodes + links/edges)
-    let Some(raw_nodes) = list("nodes") else { bail!("invalid_discovery_graph: missing nodes array") };
-    let raw_links = list("links").or_else(|| list("edges")).map(Vec::as_slice).unwrap_or_default();
+    let Some(raw_nodes) = list("nodes") else {
+        bail!("invalid_discovery_graph: missing nodes array")
+    };
+    let raw_links = list("links")
+        .or_else(|| list("edges"))
+        .map(Vec::as_slice)
+        .unwrap_or_default();
 
     let mut nodes = Vec::new();
     for n in raw_nodes.iter().filter(|n| n.is_object()) {
@@ -596,13 +888,25 @@ pub fn normalize_graphify_json(raw: &Value) -> Result<DiscoveryGraph> {
         if id.is_empty() {
             continue;
         }
-        let label = str_of(n.get("label")).or_else(|| str_of(n.get("name"))).and_then(non_empty).unwrap_or_else(|| id.clone());
-        let file = str_of(n.get("source_file")).or_else(|| str_of(n.get("file"))).and_then(non_empty);
+        let label = str_of(n.get("label"))
+            .or_else(|| str_of(n.get("name")))
+            .and_then(non_empty)
+            .unwrap_or_else(|| id.clone());
+        let file = str_of(n.get("source_file"))
+            .or_else(|| str_of(n.get("file")))
+            .and_then(non_empty);
         let line = int_of(n.get("line")).filter(|l| *l > 0).or_else(|| {
-            str_of(n.get("source_location")).and_then(|loc| LOCATION.captures(loc.trim())).and_then(|m| m[1].parse::<i64>().ok())
+            str_of(n.get("source_location"))
+                .and_then(|loc| LOCATION.captures(loc.trim()))
+                .and_then(|m| m[1].parse::<i64>().ok())
         });
-        let file_type = str_of(n.get("file_type")).map(|t| t.trim().to_lowercase()).unwrap_or_default();
-        let kind = if file_type == "external" || str_of(n.get("kind")) == Some("external") || id.starts_with("ext:") {
+        let file_type = str_of(n.get("file_type"))
+            .map(|t| t.trim().to_lowercase())
+            .unwrap_or_default();
+        let kind = if file_type == "external"
+            || str_of(n.get("kind")) == Some("external")
+            || id.starts_with("ext:")
+        {
             "external".to_string()
         } else if ["document", "paper", "markdown"].contains(&file_type.as_str()) {
             "document".to_string()
@@ -615,7 +919,9 @@ pub fn normalize_graphify_json(raw: &Value) -> Result<DiscoveryGraph> {
             file,
             line: line.filter(|l| *l > 0).map(|l| l as u32),
             kind: Some(kind),
-            community: int_of(n.get("community")).filter(|c| *c >= 0).map(|c| c as u32),
+            community: int_of(n.get("community"))
+                .filter(|c| *c >= 0)
+                .map(|c| c as u32),
             degree: None,
         });
     }
@@ -623,18 +929,31 @@ pub fn normalize_graphify_json(raw: &Value) -> Result<DiscoveryGraph> {
     let mut edges = Vec::new();
     for e in raw_links.iter().filter(|e| e.is_object()) {
         let first = |keys: [&str; 3]| keys.iter().find_map(|k| e.get(*k).filter(|v| !v.is_null()));
-        let (src, dst) = (id_of(first(["source", "src", "_src"])), id_of(first(["target", "dst", "_tgt"])));
+        let (src, dst) = (
+            id_of(first(["source", "src", "_src"])),
+            id_of(first(["target", "dst", "_tgt"])),
+        );
         if src.is_empty() || dst.is_empty() {
             continue;
         }
-        let relation = str_of(e.get("relation")).or_else(|| str_of(e.get("kind"))).and_then(non_empty).unwrap_or_else(|| "calls".into());
-        let confidence = str_of(e.get("confidence")).and_then(|c| match c.trim().to_uppercase().as_str() {
-            up if VALID_CONFIDENCE.contains(&up) => Some(up.to_string()),
-            "HIGH" => Some("EXTRACTED".to_string()),
-            "LOW" => Some("INFERRED".to_string()),
-            _ => None,
+        let relation = str_of(e.get("relation"))
+            .or_else(|| str_of(e.get("kind")))
+            .and_then(non_empty)
+            .unwrap_or_else(|| "calls".into());
+        let confidence =
+            str_of(e.get("confidence")).and_then(|c| match c.trim().to_uppercase().as_str() {
+                up if VALID_CONFIDENCE.contains(&up) => Some(up.to_string()),
+                "HIGH" => Some("EXTRACTED".to_string()),
+                "LOW" => Some("INFERRED".to_string()),
+                _ => None,
+            });
+        edges.push(RawEdge {
+            src,
+            dst,
+            relation,
+            confidence,
+            weight: positive_weight(e.get("weight")),
         });
-        edges.push(RawEdge { src, dst, relation, confidence, weight: positive_weight(e.get("weight")) });
     }
     Ok(finalize("graphify-v1", nodes, edges, true, None))
 }

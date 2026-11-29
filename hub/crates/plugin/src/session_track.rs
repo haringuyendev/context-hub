@@ -9,14 +9,21 @@ use serde_json::Value;
 use std::path::Path;
 
 pub fn track_session(a: &AgentAdapter, input: &Value, event: Option<CanonicalEvent>) {
-    if a.id != "claude-code" || !matches!(event, Some(CanonicalEvent::Tool | CanonicalEvent::SessionStart)) {
+    if a.id != "claude-code"
+        || !matches!(
+            event,
+            Some(CanonicalEvent::Tool | CanonicalEvent::SessionStart)
+        )
+    {
         return;
     }
     let (session, cwd) = (a.session_id(input), a.cwd(input));
     if session.is_empty() || cwd.is_empty() {
         return;
     }
-    let Some(root) = root_of_dir(&real_path(Path::new(&cwd))) else { return };
+    let Some(root) = root_of_dir(&real_path(Path::new(&cwd))) else {
+        return;
+    };
     if cached_context(&root).is_none() {
         return;
     }

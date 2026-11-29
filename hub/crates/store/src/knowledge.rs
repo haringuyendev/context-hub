@@ -11,7 +11,9 @@ use anyhow::Result;
 use ctxhub_core::secrets::{redact_lines, scan_secrets};
 use ctxhub_core::text::fold_text;
 use rusqlite::types::Value as Sql;
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{
+    params, params_from_iter, Connection, OptionalExtension, Transaction, TransactionBehavior,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -126,11 +128,16 @@ pub struct Put {
 
 fn key_ok(s: &str) -> bool {
     let n = s.chars().count();
-    (1..=MAX_KEY_CHARS).contains(&n) && s.chars().enumerate().all(|(i, c)| c.is_ascii_lowercase() || c.is_ascii_digit() || (i > 0 && c == '-'))
+    (1..=MAX_KEY_CHARS).contains(&n)
+        && s.chars()
+            .enumerate()
+            .all(|(i, c)| c.is_ascii_lowercase() || c.is_ascii_digit() || (i > 0 && c == '-'))
 }
 
 fn text_field(o: &Map<String, Value>, name: &str, max: usize) -> Result<String> {
-    let Some(Value::String(v)) = o.get(name) else { return Err(missing(name)) };
+    let Some(Value::String(v)) = o.get(name) else {
+        return Err(missing(name));
+    };
     if v.trim().is_empty() || v.chars().count() > max {
         return Err(invalid(name));
     }
@@ -155,7 +162,9 @@ fn ref_list(refs: &Map<String, Value>, name: &str) -> Result<Vec<String>> {
     };
     let mut values: Vec<String> = Vec::new();
     for x in list {
-        let Value::String(s) = x else { return Err(bad()) };
+        let Value::String(s) = x else {
+            return Err(bad());
+        };
         let s = s.trim();
         if !s.is_empty() && !values.iter().any(|v| v == s) {
             values.push(s.to_string());
@@ -184,8 +193,12 @@ struct Checked {
 fn validate(raw: &Value) -> Result<Checked> {
     let empty = Map::new();
     let n = raw.as_object().unwrap_or(&empty);
-    let Some(Value::String(project)) = n.get("project") else { return Err(missing("project")) };
-    let Some(Value::String(kind)) = n.get("kind") else { return Err(missing("kind")) };
+    let Some(Value::String(project)) = n.get("project") else {
+        return Err(missing("project"));
+    };
+    let Some(Value::String(kind)) = n.get("kind") else {
+        return Err(missing("kind"));
+    };
     if !KNOWLEDGE_KINDS.contains(&kind.as_str()) {
         return Err(invalid("kind"));
     }
@@ -200,7 +213,9 @@ fn validate(raw: &Value) -> Result<Checked> {
     let supersedes = optional_key(n, "supersedes")?;
     let status = match n.get("status") {
         None => None,
-        Some(Value::String(s)) if ["active", "retired", "rejected"].contains(&s.as_str()) => Some(s.clone()),
+        Some(Value::String(s)) if ["active", "retired", "rejected"].contains(&s.as_str()) => {
+            Some(s.clone())
+        }
         Some(_) => return Err(invalid("status")),
     };
     if supersedes.is_some() && status.as_deref().is_some_and(|s| s != "active") {
@@ -210,17 +225,40 @@ fn validate(raw: &Value) -> Result<Checked> {
         None | Some(Value::Null) => Value::Object(Map::new()),
         Some(v) => v.clone(),
     };
-    let Value::Object(refs_obj) = &raw_refs else { return Err(invalid("refs")) };
-    let refs = KnowledgeRefs { files: ref_list(refs_obj, "files")?, features: ref_list(refs_obj, "features")?, tickets: ref_list(refs_obj, "tickets")? };
+    let Value::Object(refs_obj) = &raw_refs else {
+        return Err(invalid("refs"));
+    };
+    let refs = KnowledgeRefs {
+        files: ref_list(refs_obj, "files")?,
+        features: ref_list(refs_obj, "features")?,
+        tickets: ref_list(refs_obj, "tickets")?,
+    };
     let agent = agent_field(n)?;
-    Ok(Checked { project: project.clone(), kind: kind.clone(), title, body, repo, key, supersedes, status, refs, agent })
+    Ok(Checked {
+        project: project.clone(),
+        kind: kind.clone(),
+        title,
+        body,
+        repo,
+        key,
+        supersedes,
+        status,
+        refs,
+        agent,
+    })
 }
 
 /// True when redaction left nothing of the title but placeholders: a secret must not become an item's name or key.
 fn is_only_redaction(title: &str) -> bool {
-    title.split('\n').map(str::trim).filter(|l| !l.is_empty()).all(|l| {
-        l.strip_prefix("[ctxhub: redacted ").and_then(|r| r.strip_suffix(']')).is_some_and(|rule| !rule.contains(']'))
-    })
+    title
+        .split('\n')
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .all(|l| {
+            l.strip_prefix("[ctxhub: redacted ")
+                .and_then(|r| r.strip_suffix(']'))
+                .is_some_and(|rule| !rule.contains(']'))
+        })
 }
 
 /// A key from a title: no Vietnamese marks, lower case, runs of other characters as one dash, at most 64 characters.
@@ -267,7 +305,13 @@ fn latest_of(c: &Connection, project_id: i64, scope: &str, key: &str) -> Result<
 /// Writes one version of a knowledge item, with no review. `input` is the JSON of a `KnowledgeInput` (project, repo, key, kind, title,
 /// body, refs, supersedes, status, agent). `title` and every body line are redacted before anything is stored. Row, `note_refs` and
 /// payload file are written in one transaction, so a refused write leaves nothing. Role: dev or admin.
-pub fn put_knowledge(store: &Store, data_dir: &Path, user: &User, input: &Value, source_session: Option<i64>) -> Result<Put> {
+pub fn put_knowledge(
+    store: &Store,
+    data_dir: &Path,
+    user: &User,
+    input: &Value,
+    source_session: Option<i64>,
+) -> Result<Put> {
     let mut created: Option<PathBuf> = None;
     let result = store.write(|c| {
         let tx = c.transaction()?;
@@ -284,11 +328,17 @@ pub fn put_knowledge(store: &Store, data_dir: &Path, user: &User, input: &Value,
 /// `put_knowledge` inside the caller's transaction; the payload directory it makes is left in `created` for the caller to remove
 /// when the transaction does not commit.
 pub fn put_knowledge_in(
-    tx: &Transaction, data_dir: &Path, user: &User, input: &Value, source_session: Option<i64>, created: &mut Option<PathBuf>,
+    tx: &Transaction,
+    data_dir: &Path,
+    user: &User,
+    input: &Value,
+    source_session: Option<i64>,
+    created: &mut Option<PathBuf>,
 ) -> Result<Put> {
     require_role(user, &[Role::Dev, Role::Admin])?;
     let k = validate(input)?;
-    let project = find_project(tx, &k.project)?.ok_or_else(|| HttpError::new(404, "project_not_found"))?;
+    let project =
+        find_project(tx, &k.project)?.ok_or_else(|| HttpError::new(404, "project_not_found"))?;
     if let Some(repo) = &k.repo {
         if !repo_enrolled(tx, &k.project, repo)? {
             return Err(invalid("repo"));
@@ -308,8 +358,17 @@ pub fn put_knowledge_in(
         return Err(invalid("supersedes"));
     }
     let scope = k.repo.clone().unwrap_or_else(|| PROJECT_SCOPE.to_string());
-    let clean = |v: &[String]| -> Vec<String> { v.iter().filter(|x| scan_secrets(x).is_empty()).cloned().collect() };
-    let refs = KnowledgeRefs { files: clean(&k.refs.files), features: clean(&k.refs.features), tickets: clean(&k.refs.tickets) };
+    let clean = |v: &[String]| -> Vec<String> {
+        v.iter()
+            .filter(|x| scan_secrets(x).is_empty())
+            .cloned()
+            .collect()
+    };
+    let refs = KnowledgeRefs {
+        files: clean(&k.refs.files),
+        features: clean(&k.refs.features),
+        tickets: clean(&k.refs.tickets),
+    };
 
     // The payload is one file and the searchable text is the current version only; `features` stays empty so feature lookups never
     // list an item as a document.
@@ -323,7 +382,13 @@ pub fn put_knowledge_in(
         commit: "",
         meta: Some(json!({ "key": key, "kind": k.kind })),
         files: vec![("knowledge.md", payload.as_bytes())],
-        chunks: vec![PendingChunk { file: key.clone(), heading: title.clone(), text: body.clone(), features: Vec::new(), line: 1 }],
+        chunks: vec![PendingChunk {
+            file: key.clone(),
+            heading: title.clone(),
+            text: body.clone(),
+            features: Vec::new(),
+            line: 1,
+        }],
         origin: "knowledge",
     };
     let mut version = 0;
@@ -338,9 +403,19 @@ pub fn put_knowledge_in(
         // A rewrite keeps the item's status unless one is given; "active" brings a retired or replaced item back. A submission
         // that supersedes another item is the replacement: it is written active (validate refuses it with a non-active status).
         let status = k.status.clone().unwrap_or_else(|| {
-            if k.supersedes.is_some() { "active".into() } else { latest.as_ref().map_or("active".into(), |l| l.status.clone()) }
+            if k.supersedes.is_some() {
+                "active".into()
+            } else {
+                latest
+                    .as_ref()
+                    .map_or("active".into(), |l| l.status.clone())
+            }
         });
-        let superseded_by = if status == "superseded" { latest.as_ref().and_then(|l| l.superseded_by.clone()) } else { None };
+        let superseded_by = if status == "superseded" {
+            latest.as_ref().and_then(|l| l.superseded_by.clone())
+        } else {
+            None
+        };
         // Features whose name changes: those the item named before, those the replaced item named, and those it names now.
         let mut affected = latest_feature_refs(tx, project.id, &scope, &key)?;
         if let Some(old) = &k.supersedes {
@@ -356,8 +431,14 @@ pub fn put_knowledge_in(
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![submission_id, project.id, scope, key, version, k.kind, title, body, status, superseded_by, k.agent, serde_json::to_string(&refs)?, source_session],
         )?;
-        let mut add = tx.prepare("INSERT INTO note_refs(submission_id, repo, kind, value) VALUES (?1, ?2, ?3, ?4)")?;
-        for (kind, values) in [("file", &refs.files), ("feature", &refs.features), ("ticket", &refs.tickets)] {
+        let mut add = tx.prepare(
+            "INSERT INTO note_refs(submission_id, repo, kind, value) VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for (kind, values) in [
+            ("file", &refs.files),
+            ("feature", &refs.features),
+            ("ticket", &refs.tickets),
+        ] {
             for value in values {
                 add.execute(params![submission_id, scope, kind, value])?;
             }
@@ -369,7 +450,11 @@ pub fn put_knowledge_in(
         }
         Ok(())
     })?;
-    Ok(Put { key, version, created: version == 1 })
+    Ok(Put {
+        key,
+        version,
+        created: version == 1,
+    })
 }
 
 /// Newest versions with no search chunk; `?1` is a project id, `?2` a scope and `?3` a key, all NULL for every item. An item's chunk is
@@ -393,9 +478,23 @@ type Gap = (i64, i64, String, String, String, String);
 
 fn gaps(c: &Connection, only: Option<&OneItem>) -> Result<Vec<Gap>> {
     let mut q = c.prepare(KNOWLEDGE_GAP_SQL)?;
-    let rows = q.query_map(params![only.map(|o| o.project_id), only.map(|o| o.scope), only.map(|o| o.key)], |r| {
-        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
-    })?;
+    let rows = q.query_map(
+        params![
+            only.map(|o| o.project_id),
+            only.map(|o| o.scope),
+            only.map(|o| o.key)
+        ],
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        },
+    )?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -403,7 +502,19 @@ fn add_missing(c: &Connection, only: Option<&OneItem>) -> Result<()> {
     for (submission_id, project_id, repo, key, title, body) in gaps(c, only)? {
         let rsk = rsk_of(project_id, &repo, "");
         drop_item_chunks(c, project_id, &repo, &key, Some(submission_id))?; // an orphan without a submission goes: no duplicate
-        add_chunk(c, &rsk, submission_id, &NewChunk { file: &key, heading: &title, text: &body, features: &[], line: 1 }, "knowledge")?;
+        add_chunk(
+            c,
+            &rsk,
+            submission_id,
+            &NewChunk {
+                file: &key,
+                heading: &title,
+                text: &body,
+                features: &[],
+                line: 1,
+            },
+            "knowledge",
+        )?;
     }
     Ok(())
 }
@@ -428,7 +539,12 @@ pub fn ensure_knowledge_chunks_in(tx: &Transaction, only: &OneItem) -> Result<()
 }
 
 /// Feature codes the newest version of an item references, as written (empty when there is no such item).
-pub fn latest_feature_refs(c: &Connection, project_id: i64, scope: &str, key: &str) -> Result<Vec<String>> {
+pub fn latest_feature_refs(
+    c: &Connection,
+    project_id: i64,
+    scope: &str,
+    key: &str,
+) -> Result<Vec<String>> {
     let row: Option<String> = c
         .query_row(
             "SELECT refs_json FROM knowledge WHERE project_id = ?1 AND repo = ?2 AND key = ?3 ORDER BY version DESC LIMIT 1",
@@ -436,16 +552,31 @@ pub fn latest_feature_refs(c: &Connection, project_id: i64, scope: &str, key: &s
             |r| r.get(0),
         )
         .optional()?;
-    Ok(row.and_then(|j| serde_json::from_str::<KnowledgeRefs>(&j).ok()).map(|r| r.features).unwrap_or_default())
+    Ok(row
+        .and_then(|j| serde_json::from_str::<KnowledgeRefs>(&j).ok())
+        .map(|r| r.features)
+        .unwrap_or_default())
 }
 
 /// Removes the search chunks of an item (`rsk` of its scope, `file` its key), except the one that submission `keep` brought, so only
 /// the version about to be written can match.
-pub fn drop_item_chunks(c: &Connection, project_id: i64, scope: &str, key: &str, keep: Option<i64>) -> Result<()> {
+pub fn drop_item_chunks(
+    c: &Connection,
+    project_id: i64,
+    scope: &str,
+    key: &str,
+    keep: Option<i64>,
+) -> Result<()> {
     let ours = "SELECT id FROM chunk WHERE origin = 'knowledge' AND rsk = ?1 AND file = ?2 AND (?3 IS NULL OR submission_id IS NOT ?3)";
     let rsk = rsk_of(project_id, scope, "");
-    c.execute(&format!("DELETE FROM chunk_fts WHERE rowid IN ({ours})"), params![rsk, key, keep])?;
-    c.execute(&format!("DELETE FROM chunk WHERE id IN ({ours})"), params![rsk, key, keep])?;
+    c.execute(
+        &format!("DELETE FROM chunk_fts WHERE rowid IN ({ours})"),
+        params![rsk, key, keep],
+    )?;
+    c.execute(
+        &format!("DELETE FROM chunk WHERE id IN ({ours})"),
+        params![rsk, key, keep],
+    )?;
     Ok(())
 }
 
@@ -458,7 +589,9 @@ fn supersede(c: &Connection, project_id: i64, scope: &str, old: &str, new: &str)
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    let Some((submission_id, status)) = current else { return Err(invalid("supersedes")) };
+    let Some((submission_id, status)) = current else {
+        return Err(invalid("supersedes"));
+    };
     if status == "active" {
         c.execute("UPDATE knowledge SET status = 'superseded', superseded_by = ?1 WHERE submission_id = ?2", params![new, submission_id])?;
     }
@@ -466,7 +599,12 @@ fn supersede(c: &Connection, project_id: i64, scope: &str, old: &str, new: &str)
 }
 
 /// The current version of an item and the list of all its versions, oldest first; None when there is no such key in that scope.
-pub fn get_knowledge(c: &Connection, project: &str, repo: Option<&str>, key: &str) -> Result<Option<KnowledgeItem>> {
+pub fn get_knowledge(
+    c: &Connection,
+    project: &str,
+    repo: Option<&str>,
+    key: &str,
+) -> Result<Option<KnowledgeItem>> {
     match find_project(c, project)? {
         Some(p) => read_knowledge(c, p.id, repo.unwrap_or(PROJECT_SCOPE), key),
         None => Ok(None),
@@ -474,20 +612,49 @@ pub fn get_knowledge(c: &Connection, project: &str, repo: Option<&str>, key: &st
 }
 
 /// `get_knowledge` for a project id and a scope (`""` = the project itself).
-pub fn read_knowledge(c: &Connection, project_id: i64, scope: &str, key: &str) -> Result<Option<KnowledgeItem>> {
+pub fn read_knowledge(
+    c: &Connection,
+    project_id: i64,
+    scope: &str,
+    key: &str,
+) -> Result<Option<KnowledgeItem>> {
     let repo = (scope != PROJECT_SCOPE).then(|| scope.to_string());
     let mut q = c.prepare(
         "SELECT k.submission_id, k.version, k.kind, k.title, k.body, k.status, k.superseded_by, k.agent, k.refs_json, s.created_at
          FROM knowledge k JOIN submissions s ON s.id = k.submission_id
          WHERE k.project_id = ?1 AND k.repo = ?2 AND k.key = ?3 ORDER BY k.version",
     )?;
-    type Row = (i64, i64, String, String, String, String, Option<String>, Option<String>, String, String);
+    type Row = (
+        i64,
+        i64,
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        String,
+        String,
+    );
     let rows: Vec<Row> = q
         .query_map(params![project_id, scope, key], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+                r.get(8)?,
+                r.get(9)?,
+            ))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let Some(latest) = rows.last() else { return Ok(None) };
+    let Some(latest) = rows.last() else {
+        return Ok(None);
+    };
     let refs: KnowledgeRefs = serde_json::from_str(&latest.8).unwrap_or_default();
     let view = KnowledgeView {
         key: key.to_string(),
@@ -501,11 +668,26 @@ pub fn read_knowledge(c: &Connection, project_id: i64, scope: &str, key: &str) -
         updated_at: latest.9.clone(),
         agent: latest.7.clone().filter(|s| !s.is_empty()),
         refs,
-        source: Source { submission_id: latest.0, repo, branch: None, commit: None, file: key.to_string(), line: None, end_line: None, kind: SourceKind::Knowledge },
+        source: Source {
+            submission_id: latest.0,
+            repo,
+            branch: None,
+            commit: None,
+            file: key.to_string(),
+            line: None,
+            end_line: None,
+            kind: SourceKind::Knowledge,
+        },
     };
     let versions = rows
         .iter()
-        .map(|r| KnowledgeVersion { version: r.1, updated_at: r.9.clone(), title: r.3.clone(), body: r.4.clone(), agent: r.7.clone().filter(|s| !s.is_empty()) })
+        .map(|r| KnowledgeVersion {
+            version: r.1,
+            updated_at: r.9.clone(),
+            title: r.3.clone(),
+            body: r.4.clone(),
+            agent: r.7.clone().filter(|s| !s.is_empty()),
+        })
         .collect();
     Ok(Some(KnowledgeItem { view, versions }))
 }
@@ -525,7 +707,15 @@ struct ItemRow {
 /// The items a repo sees: the newest version of each key, in `status` (a constant of this module, never user input), whose scope is
 /// the repo or the project. Repo items come before project items, newest first. `?1` is the project id and `?2` the repo; `where_sql`
 /// adds conditions (it may use `?3` and on) and `tail` follows the ordering.
-fn items_with_status(c: &Connection, status: &str, project_id: i64, repo: &str, where_sql: &str, tail: &str, extra: Vec<Sql>) -> Result<Vec<ItemRow>> {
+fn items_with_status(
+    c: &Connection,
+    status: &str,
+    project_id: i64,
+    repo: &str,
+    where_sql: &str,
+    tail: &str,
+    extra: Vec<Sql>,
+) -> Result<Vec<ItemRow>> {
     let mut q = c.prepare(&format!(
         "SELECT k.submission_id, k.repo, k.key, k.kind, k.title, k.body, k.refs_json, s.created_at
          FROM knowledge k JOIN submissions s ON s.id = k.submission_id
@@ -551,7 +741,14 @@ fn items_with_status(c: &Connection, status: &str, project_id: i64, repo: &str, 
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn active_items(c: &Connection, project_id: i64, repo: &str, where_sql: &str, tail: &str, extra: Vec<Sql>) -> Result<Vec<ItemRow>> {
+fn active_items(
+    c: &Connection,
+    project_id: i64,
+    repo: &str,
+    where_sql: &str,
+    tail: &str,
+    extra: Vec<Sql>,
+) -> Result<Vec<ItemRow>> {
     items_with_status(c, "active", project_id, repo, where_sql, tail, extra)
 }
 
@@ -563,18 +760,39 @@ fn line_of(r: &ItemRow) -> KnowledgeLine {
         title: r.title.clone(),
         repo: repo.clone(),
         updated_at: r.created_at.clone(),
-        source: Source { submission_id: r.submission_id, repo, branch: None, commit: None, file: r.key.clone(), line: None, end_line: None, kind: SourceKind::Knowledge },
+        source: Source {
+            submission_id: r.submission_id,
+            repo,
+            branch: None,
+            commit: None,
+            file: r.key.clone(),
+            line: None,
+            end_line: None,
+            kind: SourceKind::Knowledge,
+        },
     }
 }
 
 /// The lines of a repo's state: at most five active items, no body.
 pub fn knowledge_lines(c: &Connection, project_id: i64, repo: &str) -> Result<Vec<KnowledgeLine>> {
-    Ok(active_items(c, project_id, repo, "", "LIMIT ?3", vec![Sql::Integer(MAX_STATE_LINES as i64)])?.iter().map(line_of).collect())
+    Ok(active_items(
+        c,
+        project_id,
+        repo,
+        "",
+        "LIMIT ?3",
+        vec![Sql::Integer(MAX_STATE_LINES as i64)],
+    )?
+    .iter()
+    .map(line_of)
+    .collect())
 }
 
 /// The file refs of an item, from the row already read.
 fn file_refs(r: &ItemRow) -> Vec<String> {
-    serde_json::from_str::<KnowledgeRefs>(&r.refs_json).map(|x| x.files).unwrap_or_default()
+    serde_json::from_str::<KnowledgeRefs>(&r.refs_json)
+        .map(|x| x.files)
+        .unwrap_or_default()
 }
 
 /// How far the files of an item have moved since it was written: commits of the repo's index that touched them and are dated after
@@ -585,7 +803,9 @@ fn stale_of(c: &Connection, state: Option<&RepoState>, r: &ItemRow) -> Result<Op
     if files.is_empty() {
         return Ok(None);
     }
-    let Some(state) = state else { return Ok(Some(Stale::Unknown { unknown: true })) };
+    let Some(state) = state else {
+        return Ok(Some(Stale::Unknown { unknown: true }));
+    };
     let (total, later): (i64, i64) = c.query_row(
         &format!(
             "SELECT count(*), coalesce(sum(julianday(json_extract(n.attrs, '$.date')) > julianday(?2)
@@ -596,43 +816,122 @@ fn stale_of(c: &Connection, state: Option<&RepoState>, r: &ItemRow) -> Result<Op
         params![state.rsk, r.created_at, serde_json::to_string(&files)?],
         |x| Ok((x.get(0)?, x.get(1)?)),
     )?;
-    Ok(Some(if total > 0 { Stale::Commits { commits: later, index_commit: state.commit.clone() } } else { Stale::Unknown { unknown: true } }))
+    Ok(Some(if total > 0 {
+        Stale::Commits {
+            commits: later,
+            index_commit: state.commit.clone(),
+        }
+    } else {
+        Stale::Unknown { unknown: true }
+    }))
 }
 
 fn first_line_of(body: &str) -> String {
-    let line = body.split('\n').map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-    if line.chars().count() > FIRST_LINE_CHARS { format!("{}…", line.chars().take(FIRST_LINE_CHARS).collect::<String>()) } else { line.to_string() }
+    let line = body
+        .split('\n')
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    if line.chars().count() > FIRST_LINE_CHARS {
+        format!(
+            "{}…",
+            line.chars().take(FIRST_LINE_CHARS).collect::<String>()
+        )
+    } else {
+        line.to_string()
+    }
 }
 
 const FILE_REF_FILTER: &str = "AND k.submission_id IN (SELECT submission_id FROM note_refs WHERE repo IN (?2, '') AND kind = 'file' AND value = ?3)";
 
 /// The newest five active items of the repo and its project that name `path` among their file refs. `state` is the repo's index, if any.
-pub fn knowledge_for_file(c: &Connection, project_id: i64, repo: &str, path: &str, state: Option<&RepoState>) -> Result<Vec<KnowledgeFileLine>> {
-    let rows = active_items(c, project_id, repo, FILE_REF_FILTER, "LIMIT ?4", vec![Sql::Text(path.to_string()), Sql::Integer(MAX_FILE_LINES as i64)])?;
+pub fn knowledge_for_file(
+    c: &Connection,
+    project_id: i64,
+    repo: &str,
+    path: &str,
+    state: Option<&RepoState>,
+) -> Result<Vec<KnowledgeFileLine>> {
+    let rows = active_items(
+        c,
+        project_id,
+        repo,
+        FILE_REF_FILTER,
+        "LIMIT ?4",
+        vec![
+            Sql::Text(path.to_string()),
+            Sql::Integer(MAX_FILE_LINES as i64),
+        ],
+    )?;
     rows.iter()
-        .map(|r| Ok(KnowledgeFileLine { line: line_of(r), first_line: first_line_of(&r.body), stale: stale_of(c, state, r)? }))
+        .map(|r| {
+            Ok(KnowledgeFileLine {
+                line: line_of(r),
+                first_line: first_line_of(&r.body),
+                stale: stale_of(c, state, r)?,
+            })
+        })
         .collect()
 }
 
 /// Of the submissions `ids`, the ones that are the newest version of an active item of the repo or its project, with body.
-pub fn knowledge_by_submission(c: &Connection, project_id: i64, repo: &str, ids: &[i64]) -> Result<Vec<RecalledKnowledge>> {
+pub fn knowledge_by_submission(
+    c: &Connection,
+    project_id: i64,
+    repo: &str,
+    ids: &[i64],
+) -> Result<Vec<RecalledKnowledge>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows = active_items(c, project_id, repo, "AND k.submission_id IN (SELECT value FROM json_each(?3))", "", vec![Sql::Text(serde_json::to_string(ids)?)])?;
-    Ok(rows.into_iter().map(|r| RecalledKnowledge { line: line_of(&r), body: r.body.clone(), row: r }).collect())
+    let rows = active_items(
+        c,
+        project_id,
+        repo,
+        "AND k.submission_id IN (SELECT value FROM json_each(?3))",
+        "",
+        vec![Sql::Text(serde_json::to_string(ids)?)],
+    )?;
+    Ok(rows
+        .into_iter()
+        .map(|r| RecalledKnowledge {
+            line: line_of(&r),
+            body: r.body.clone(),
+            row: r,
+        })
+        .collect())
 }
 
 /// Rejected items that name `path` (approaches tried and given up), newest first, at most three, titles only: the caller labels them
 /// "tránh: …".
-pub fn knowledge_rejected_for_file(c: &Connection, project_id: i64, repo: &str, path: &str) -> Result<Vec<KnowledgeFileLine>> {
-    let rows = items_with_status(c, "rejected", project_id, repo, FILE_REF_FILTER, "LIMIT ?4", vec![Sql::Text(path.to_string()), Sql::Integer(MAX_AVOID_LINES as i64)])?;
+pub fn knowledge_rejected_for_file(
+    c: &Connection,
+    project_id: i64,
+    repo: &str,
+    path: &str,
+) -> Result<Vec<KnowledgeFileLine>> {
+    let rows = items_with_status(
+        c,
+        "rejected",
+        project_id,
+        repo,
+        FILE_REF_FILTER,
+        "LIMIT ?4",
+        vec![
+            Sql::Text(path.to_string()),
+            Sql::Integer(MAX_AVOID_LINES as i64),
+        ],
+    )?;
     Ok(rows
         .iter()
         .map(|r| {
             let mut line = line_of(r);
             line.title = format!("tránh: {}", r.title);
-            KnowledgeFileLine { line, first_line: first_line_of(&r.body), stale: None }
+            KnowledgeFileLine {
+                line,
+                first_line: first_line_of(&r.body),
+                stale: None,
+            }
         })
         .collect())
 }

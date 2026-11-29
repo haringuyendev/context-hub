@@ -55,7 +55,11 @@ pub fn read_project_file(asked: &str, cwd: &Path, project_dir: &Path) -> Result<
 }
 
 pub fn index_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
-    let label = args.get("label").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    let label = args
+        .get("label")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
     if label.is_empty() {
         return fail("thiếu label");
     }
@@ -83,9 +87,15 @@ pub fn index_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     if content.is_empty() {
         return fail("không có nội dung để cất");
     }
-    let Some(s) = (ctx.store)() else { return fail("không mở được kho output cục bộ") };
+    let Some(s) = (ctx.store)() else {
+        return fail("không mở được kho output cục bộ");
+    };
     let bytes = content.len();
-    let kind = if path.is_some() { OutputKind::File } else { OutputKind::Text };
+    let kind = if path.is_some() {
+        OutputKind::File
+    } else {
+        OutputKind::Text
+    };
     let put = match s.put(&Put::new(&ctx.session, label, &content).kind(kind)) {
         Ok(p) => p,
         Err(e) => return fail(e.to_string()),

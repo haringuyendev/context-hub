@@ -15,8 +15,21 @@ fn s(p: &Path) -> String {
 
 /// [repo, conventions, project], sorted.
 fn names(hub: &Hub) -> Vec<(String, String, String)> {
-    let mut v: Vec<_> =
-        hub.repos().into_iter().map(|r| (r.repo, serde_json::to_value(r.conventions).unwrap().as_str().unwrap().to_string(), r.project)).collect();
+    let mut v: Vec<_> = hub
+        .repos()
+        .into_iter()
+        .map(|r| {
+            (
+                r.repo,
+                serde_json::to_value(r.conventions)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_string(),
+                r.project,
+            )
+        })
+        .collect();
     v.sort();
     v
 }
@@ -39,19 +52,39 @@ fn enroll_all_registers_three_repos() {
     make_repo(&parent.join("no-origin"), None, true);
     let base = make_repo(&tmp.dir(), Some(BILLING), true);
     std::fs::create_dir_all(parent.join("deep").join("er")).unwrap();
-    git(&base, &["worktree", "add", "-q", "-b", "wt", &s(&parent.join("deep").join("er").join("wt"))]);
+    git(
+        &base,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "wt",
+            &s(&parent.join("deep").join("er").join("wt")),
+        ],
+    );
     assert!(parent.join("deep/er/wt/.git").is_file());
 
     let r = hub.enroll(&["--project", "medviet", "--all", &s(&parent)]);
     assert_eq!(r.code, 0); // R29: a repo without a remote is enrolled by its path
     assert_eq!(
         names(&hub),
-        vec![triple("billing", "generic", "medviet"), triple("his-server", "his-server", "medviet"), triple("no-origin", "generic", "medviet")]
+        vec![
+            triple("billing", "generic", "medviet"),
+            triple("his-server", "his-server", "medviet"),
+            triple("no-origin", "generic", "medviet")
+        ]
     );
     let all = r.both();
     let lines: Vec<&str> = all.trim().split('\n').collect();
     assert_eq!(lines.len(), 3);
-    assert_eq!(lines.iter().filter(|l| l.contains("no-origin") && l.contains("origin")).count(), 1);
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.contains("no-origin") && l.contains("origin"))
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -59,24 +92,49 @@ fn enroll_writes_repo_json_and_no_ctxhub_json() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let root = make_repo(&tmp.dir(), Some(HIS), true);
     let workdir = tmp.dir();
-    let r = hub.enroll_with(&["--project", "medviet", "--repo", &s(&root), "--conventions", "generic"], &[("CTXHUB_WORKDIR", &s(&workdir))]);
+    let r = hub.enroll_with(
+        &[
+            "--project",
+            "medviet",
+            "--repo",
+            &s(&root),
+            "--conventions",
+            "generic",
+        ],
+        &[("CTXHUB_WORKDIR", &s(&workdir))],
+    );
     assert_eq!(r.code, 0);
     assert!(!root.join("ctxhub.json").exists());
     let cached = read_json(&workdir.join("repo.json"));
-    for (k, v) in [("project", "medviet"), ("repo", "his-server"), ("conventions", "generic"), ("default_branch", "main")] {
+    for (k, v) in [
+        ("project", "medviet"),
+        ("repo", "his-server"),
+        ("conventions", "generic"),
+        ("default_branch", "main"),
+    ] {
         assert_eq!(cached[k], v, "{k}");
     }
     assert!(cached["exclude"].is_array());
     assert!(chrono_like(cached["fetched_at"].as_str().unwrap()));
     let first = &hub.repos()[0];
-    assert_eq!((first.project.as_str(), first.repo.as_str()), ("medviet", "his-server"));
+    assert_eq!(
+        (first.project.as_str(), first.repo.as_str()),
+        ("medviet", "his-server")
+    );
     assert_eq!(serde_json::to_value(first.conventions).unwrap(), "generic");
 }
 
 /// An ISO 8601 UTC timestamp, the shape `Date.parse` accepted in the TS test.
 fn chrono_like(t: &str) -> bool {
     let b = t.as_bytes();
-    t.len() >= 20 && t.ends_with('Z') && b[4] == b'-' && b[7] == b'-' && b[10] == b'T' && b[13] == b':' && b[16] == b':' && t[..4].chars().all(|c| c.is_ascii_digit())
+    t.len() >= 20
+        && t.ends_with('Z')
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b[10] == b'T'
+        && b[13] == b':'
+        && b[16] == b':'
+        && t[..4].chars().all(|c| c.is_ascii_digit())
 }
 
 #[test]
@@ -106,7 +164,11 @@ fn fake_hub() -> (String, Seen) {
                 buf.extend_from_slice(&chunk[..n]);
                 if let Some(at) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
                     let head = String::from_utf8_lossy(&buf[..at]).to_lowercase();
-                    let length = head.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
+                    let length = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse::<usize>().ok())
+                        .unwrap_or(0);
                     break (at + 4, length);
                 }
                 if n == 0 {
@@ -120,8 +182,14 @@ fn fake_hub() -> (String, Seen) {
                 }
                 buf.extend_from_slice(&chunk[..n]);
             }
-            let line = String::from_utf8_lossy(&buf).lines().next().unwrap_or("").to_string();
-            log.lock().unwrap().push((line, String::from_utf8_lossy(&buf[head_end..]).into_owned()));
+            let line = String::from_utf8_lossy(&buf)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .to_string();
+            log.lock()
+                .unwrap()
+                .push((line, String::from_utf8_lossy(&buf[head_end..]).into_owned()));
             let body = "{\"created\":true}";
             let _ = write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
         }
@@ -133,16 +201,32 @@ fn fake_hub() -> (String, Seen) {
 fn credentials_in_the_origin_url_are_not_sent_to_the_hub_written_or_printed() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let (url, seen) = fake_hub();
-    std::fs::write(hub.config_dir.join("config.json"), format!("{{\"server_url\":\"{url}\",\"mode\":\"remote\"}}")).unwrap();
-    let root = make_repo(&tmp.dir(), Some("https://user:made-up-secret@example.test/group/repo.git"), true);
+    std::fs::write(
+        hub.config_dir.join("config.json"),
+        format!("{{\"server_url\":\"{url}\",\"mode\":\"remote\"}}"),
+    )
+    .unwrap();
+    let root = make_repo(
+        &tmp.dir(),
+        Some("https://user:made-up-secret@example.test/group/repo.git"),
+        true,
+    );
     let r = hub.enroll(&["--project", "medviet", "--repo", &s(&root)]);
     assert_eq!(r.code, 0);
     let seen = seen.lock().unwrap();
-    let everything: String = seen.iter().map(|(l, b)| format!("{l}\n{b}")).collect::<Vec<_>>().join("\n");
+    let everything: String = seen
+        .iter()
+        .map(|(l, b)| format!("{l}\n{b}"))
+        .collect::<Vec<_>>()
+        .join("\n");
     assert!(!everything.contains("made-up-secret"));
     let sent: serde_json::Value = serde_json::from_str(&seen[0].1).unwrap();
     assert_eq!(sent["origin"], "https://example.test/group/repo.git");
-    assert!(!std::fs::read_to_string(root.join(".ctxhub").join("repo.json")).unwrap().contains("made-up-secret"));
+    assert!(
+        !std::fs::read_to_string(root.join(".ctxhub").join("repo.json"))
+            .unwrap()
+            .contains("made-up-secret")
+    );
     assert!(!r.both().contains("made-up-secret"));
 }
 
@@ -151,7 +235,10 @@ fn two_checkouts_of_one_origin_enrol_as_one_repo() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let a = make_repo(&tmp.dir(), Some(HIS), true);
     let b = make_repo(&tmp.dir(), Some("https://Example.com/org/his-server"), true);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&a)]).code, 0);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&a)]).code,
+        0
+    );
     let second = hub.enroll(&["--project", "medviet", "--repo", &s(&b)]);
     assert_eq!(second.code, 0);
     assert_eq!(hub.repos().len(), 1);
@@ -198,21 +285,37 @@ fn all_on_a_folder_with_no_repos_exits_1() {
 fn git_hooks_installs_three_hooks_and_keeps_an_existing_one() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let fresh = make_repo(&tmp.dir(), Some(HIS), true);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&fresh), "--git-hooks"]).code, 0);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&fresh), "--git-hooks"])
+            .code,
+        0
+    );
     for name in ["post-commit", "post-merge", "post-rewrite"] {
         let file = fresh.join(".git").join("hooks").join(name);
-        assert_ne!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o111, 0);
-        assert!(std::fs::read_to_string(&file).unwrap().contains("submit --repo"));
+        assert_ne!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o111,
+            0
+        );
+        assert!(std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("submit --repo"));
     }
 
     let kept = make_repo(&tmp.dir(), Some(BILLING), true);
     let hooks = kept.join(".git").join("hooks");
     std::fs::create_dir_all(&hooks).unwrap();
     std::fs::write(hooks.join("post-commit"), "#!/bin/sh\necho mine\n").unwrap();
-    std::fs::set_permissions(hooks.join("post-commit"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(
+        hooks.join("post-commit"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
     let r = hub.enroll(&["--project", "medviet", "--repo", &s(&kept), "--git-hooks"]);
     assert_eq!(r.code, 0);
-    assert_eq!(std::fs::read_to_string(hooks.join("post-commit")).unwrap(), "#!/bin/sh\necho mine\n");
+    assert_eq!(
+        std::fs::read_to_string(hooks.join("post-commit")).unwrap(),
+        "#!/bin/sh\necho mine\n"
+    );
     assert!(hooks.join("post-merge").exists());
     assert!(hooks.join("post-rewrite").exists());
 }
@@ -221,7 +324,11 @@ fn git_hooks_installs_three_hooks_and_keeps_an_existing_one() {
 fn without_git_hooks_no_hook_is_installed() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let root = make_repo(&tmp.dir(), Some(HIS), true);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&root)]).code, 0);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&root)])
+            .code,
+        0
+    );
     assert!(!root.join(".git").join("hooks").join("post-commit").exists());
 }
 
@@ -234,14 +341,26 @@ fn enroll_registers_a_git_repo_that_has_no_remote_under_its_folder_name() {
     let real = real(&root);
     let r = hub.enroll(&["--project", "medviet", "--repo", &format!("{}/", s(&root))]); // trailing slash
     assert_eq!(r.code, 0);
-    let found = ctxhub_store::repos::find_repo_by_path(&hub.store, &s(&real)).unwrap().unwrap();
-    assert_eq!((found.project.as_str(), found.repo.as_str(), found.origin.as_str()), ("medviet", "Tên thư mục", ""));
+    let found = ctxhub_store::repos::find_repo_by_path(&hub.store, &s(&real))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            found.project.as_str(),
+            found.repo.as_str(),
+            found.origin.as_str()
+        ),
+        ("medviet", "Tên thư mục", "")
+    );
     assert_eq!(found.local_path, Some(s(&real)));
     let cached = read_json(&root.join(".ctxhub").join("repo.json"));
     assert_eq!(cached["repo"], "Tên thư mục");
     assert_eq!(cached["local_path"], s(&real));
     assert_eq!(git(&root, &["status", "--porcelain", "-uall"]), "");
-    assert!(hub.enroll(&["--project", "medviet", "--repo", &s(&root)]).stdout.contains("cập nhật"));
+    assert!(hub
+        .enroll(&["--project", "medviet", "--repo", &s(&root)])
+        .stdout
+        .contains("cập nhật"));
 }
 
 #[test]
@@ -250,40 +369,116 @@ fn a_symlinked_path_enrols_the_real_path() {
     let root = make_repo(&tmp.dir().join("real"), None, true);
     let link = tmp.dir().join("link");
     std::os::unix::fs::symlink(&root, &link).unwrap();
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&link)]).code, 0);
-    assert_eq!(hub.repos().into_iter().map(|r| r.local_path).collect::<Vec<_>>(), vec![Some(s(&real(&root)))]);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&link)])
+            .code,
+        0
+    );
+    assert_eq!(
+        hub.repos()
+            .into_iter()
+            .map(|r| r.local_path)
+            .collect::<Vec<_>>(),
+        vec![Some(s(&real(&root)))]
+    );
 }
 
 #[test]
 fn name_overrides_the_folder_name() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let root = make_repo(&tmp.dir().join("folder"), None, true);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&root), "--name", "billing"]).code, 0);
+    assert_eq!(
+        hub.enroll(&[
+            "--project",
+            "medviet",
+            "--repo",
+            &s(&root),
+            "--name",
+            "billing"
+        ])
+        .code,
+        0
+    );
     assert_eq!(repo_names(&hub), vec!["billing"]);
 }
 
 #[test]
-fn move_rebinds_a_path_repo_that_gained_a_remote_to_its_origin_and_back_rewriting_the_checkouts_cache() {
+fn move_rebinds_a_path_repo_that_gained_a_remote_to_its_origin_and_back_rewriting_the_checkouts_cache(
+) {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let root = make_repo(&tmp.dir().join("folder"), None, true);
     let rs = s(&root);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &rs, "--name", "billing"]).code, 0);
-    git(&root, &["remote", "add", "origin", &BILLING.replace("billing", "billing-renamed")]);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &rs, "--name", "billing"])
+            .code,
+        0
+    );
+    git(
+        &root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            &BILLING.replace("billing", "billing-renamed"),
+        ],
+    );
     let refused = hub.enroll(&["--project", "medviet", "--repo", &rs, "--name", "billing"]);
     assert_eq!(refused.code, 1);
     assert!(refused.stderr.contains("repo_name_taken"));
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &rs, "--name", "billing", "--move"]).code, 0);
-    let rows: Vec<_> = hub.repos().into_iter().map(|r| (r.repo, r.origin, r.local_path)).collect();
-    assert_eq!(rows, vec![("billing".to_string(), "example.com/org/billing-renamed".to_string(), None)]);
+    assert_eq!(
+        hub.enroll(&[
+            "--project",
+            "medviet",
+            "--repo",
+            &rs,
+            "--name",
+            "billing",
+            "--move"
+        ])
+        .code,
+        0
+    );
+    let rows: Vec<_> = hub
+        .repos()
+        .into_iter()
+        .map(|r| (r.repo, r.origin, r.local_path))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![(
+            "billing".to_string(),
+            "example.com/org/billing-renamed".to_string(),
+            None
+        )]
+    );
     let cached = read_json(&root.join(".ctxhub").join("repo.json"));
     assert_eq!(cached["repo"], "billing");
     assert!(cached.get("local_path").is_none());
 
     git(&root, &["remote", "remove", "origin"]);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &rs, "--name", "billing", "--move"]).code, 0);
-    let rows: Vec<_> = hub.repos().into_iter().map(|r| (r.repo, r.local_path)).collect();
+    assert_eq!(
+        hub.enroll(&[
+            "--project",
+            "medviet",
+            "--repo",
+            &rs,
+            "--name",
+            "billing",
+            "--move"
+        ])
+        .code,
+        0
+    );
+    let rows: Vec<_> = hub
+        .repos()
+        .into_iter()
+        .map(|r| (r.repo, r.local_path))
+        .collect();
     assert_eq!(rows, vec![("billing".to_string(), Some(s(&real(&root))))]);
-    assert_eq!(read_json(&root.join(".ctxhub").join("repo.json"))["local_path"], s(&real(&root)));
+    assert_eq!(
+        read_json(&root.join(".ctxhub").join("repo.json"))["local_path"],
+        s(&real(&root))
+    );
 }
 
 #[test]
@@ -292,17 +487,39 @@ fn name_and_move_need_repo_move_rebinds_after_the_folder_moved() {
     let parent = tmp.dir();
     let old = make_repo(&parent.join("billing"), None, true);
     make_repo(&parent.join("x"), None, true);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--all", &s(&parent), "--name", "n"]).code, 1);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--all", &s(&parent), "--move"]).code, 1);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--all", &s(&parent), "--name", "n"])
+            .code,
+        1
+    );
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--all", &s(&parent), "--move"])
+            .code,
+        1
+    );
     assert_eq!(hub.repos().len(), 0);
 
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&old)]).code, 0);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&old)])
+            .code,
+        0
+    );
     let other = make_repo(&tmp.dir().join("billing"), None, true);
     let refused = hub.enroll(&["--project", "medviet", "--repo", &s(&other)]);
     assert_eq!(refused.code, 1);
     assert!(refused.both().contains("repo_name_taken"));
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&other), "--move"]).code, 0);
-    assert_eq!(hub.repos().into_iter().map(|r| r.local_path).collect::<Vec<_>>(), vec![Some(s(&real(&other)))]);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&other), "--move"])
+            .code,
+        0
+    );
+    assert_eq!(
+        hub.repos()
+            .into_iter()
+            .map(|r| r.local_path)
+            .collect::<Vec<_>>(),
+        vec![Some(s(&real(&other)))]
+    );
 }
 
 #[test]
@@ -333,12 +550,27 @@ fn a_linked_worktree_of_a_remoteless_repo_enrols_as_the_same_repo() {
     let root = make_repo(&tmp.dir().join("main"), None, true);
     let wt = tmp.dir().join("feature");
     git(&root, &["worktree", "add", "-q", "-b", "side", &s(&wt)]);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&root), "--name", "billing"]).code, 0);
+    assert_eq!(
+        hub.enroll(&[
+            "--project",
+            "medviet",
+            "--repo",
+            &s(&root),
+            "--name",
+            "billing"
+        ])
+        .code,
+        0
+    );
     // no --name and no --move: the worktree is the same identity, so this is a plain update of the enrolled repo
     let r = hub.enroll(&["--project", "medviet", "--repo", &s(&wt)]);
     assert_eq!(r.code, 0);
     assert!(r.stdout.contains("cập nhật"));
-    let rows: Vec<_> = hub.repos().into_iter().map(|r| (r.repo, r.local_path)).collect();
+    let rows: Vec<_> = hub
+        .repos()
+        .into_iter()
+        .map(|r| (r.repo, r.local_path))
+        .collect();
     assert_eq!(rows, vec![("billing".to_string(), Some(s(&real(&root))))]);
     let cached = read_json(&wt.join(".ctxhub").join("repo.json"));
     assert_eq!(cached["repo"], "billing");
@@ -351,10 +583,24 @@ fn enroll_all_with_a_remoteless_repo_and_its_worktree_gives_one_repo_and_exit_0(
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let parent = tmp.dir();
     let root = make_repo(&parent.join("main"), None, true);
-    git(&root, &["worktree", "add", "-q", "-b", "side", &s(&parent.join("side"))]);
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "side",
+            &s(&parent.join("side")),
+        ],
+    );
     let r = hub.enroll(&["--project", "medviet", "--all", &s(&parent)]);
     assert_eq!((r.code, r.stderr.as_str()), (0, ""));
-    let rows: Vec<_> = hub.repos().into_iter().map(|r| (r.repo, r.local_path)).collect();
+    let rows: Vec<_> = hub
+        .repos()
+        .into_iter()
+        .map(|r| (r.repo, r.local_path))
+        .collect();
     assert_eq!(rows, vec![("main".to_string(), Some(s(&real(&root))))]);
 }
 
@@ -363,10 +609,26 @@ fn a_copied_folder_of_a_remoteless_repo_is_enrolled_as_a_different_repo() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let root = make_repo(&tmp.dir().join("main"), None, true);
     let copy = tmp.dir().join("main-copy");
-    assert!(std::process::Command::new("cp").args(["-R", &s(&root), &s(&copy)]).status().unwrap().success());
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&root)]).code, 0);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&copy)]).code, 0);
-    let mut paths: Vec<_> = hub.repos().into_iter().map(|r| r.local_path.unwrap()).collect();
+    assert!(std::process::Command::new("cp")
+        .args(["-R", &s(&root), &s(&copy)])
+        .status()
+        .unwrap()
+        .success());
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&root)])
+            .code,
+        0
+    );
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&copy)])
+            .code,
+        0
+    );
+    let mut paths: Vec<_> = hub
+        .repos()
+        .into_iter()
+        .map(|r| r.local_path.unwrap())
+        .collect();
     paths.sort();
     let mut want = vec![s(&real(&copy)), s(&real(&root))];
     want.sort();
@@ -379,5 +641,11 @@ fn a_folder_that_is_not_a_git_repo_keeps_its_clear_error() {
     let plain = tmp.dir();
     let r = hub.enroll(&["--project", "medviet", "--repo", &s(&plain)]);
     assert_eq!(r.code, 0); // R30: enrolled with the folder convention
-    assert_eq!(hub.repos().into_iter().map(|r| serde_json::to_value(r.conventions).unwrap()).collect::<Vec<_>>(), vec![serde_json::json!("folder")]);
+    assert_eq!(
+        hub.repos()
+            .into_iter()
+            .map(|r| serde_json::to_value(r.conventions).unwrap())
+            .collect::<Vec<_>>(),
+        vec![serde_json::json!("folder")]
+    );
 }

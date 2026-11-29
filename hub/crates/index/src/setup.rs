@@ -35,8 +35,15 @@ pub fn git_path(root: &Path, path: &str) -> Result<PathBuf> {
 }
 
 pub fn default_branch(root: &Path) -> String {
-    match git(root, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) {
-        Ok(s) => s.trim().strip_prefix("origin/").unwrap_or(s.trim()).to_string(),
+    match git(
+        root,
+        &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+    ) {
+        Ok(s) => s
+            .trim()
+            .strip_prefix("origin/")
+            .unwrap_or(s.trim())
+            .to_string(),
         Err(_) => "main".into(),
     }
 }
@@ -47,7 +54,9 @@ fn hook_binary() -> Result<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
         let pinned = Path::new(&home).join(".local").join("bin").join("ctxhub");
-        if std::fs::metadata(&pinned).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0) {
+        if std::fs::metadata(&pinned)
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        {
             return Ok(pinned);
         }
     }
@@ -65,7 +74,9 @@ pub fn hook_text(root: &Path) -> Result<String> {
         _ => log.to_string_lossy().into_owned(),
     };
     let re = regex::Regex::new("@(CTXHUB|REPO|LOG)@")?;
-    Ok(re.replace_all(HOOK_TEMPLATE, |c: &regex::Captures| shq(&value(&c[0]))).into_owned())
+    Ok(re
+        .replace_all(HOOK_TEMPLATE, |c: &regex::Captures| shq(&value(&c[0])))
+        .into_owned())
 }
 
 fn save_token(token: &str) -> Result<()> {
@@ -79,7 +90,12 @@ fn save_token(token: &str) -> Result<()> {
     if file.exists() {
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))?;
     }
-    let mut out = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&file)?;
+    let mut out = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&file)?;
     out.write_all(format!("{token}\n").as_bytes())?;
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))?;
     println!("đã lưu token vào {}", file.display());
@@ -114,13 +130,17 @@ const BUN_HOOK_VARS: [&str; 4] = ["BUN", "CLI", "REPO", "LOG"];
 /// Whether the file is exactly the hook the Bun version wrote (its template with the four values filled in) and nothing else: one line more or
 /// less, or any line changed, and it is somebody's hook and is left alone.
 fn is_bun_hook(file: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(file) else { return false };
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return false;
+    };
     let lines: Vec<&str> = text.lines().collect();
     if lines.len() != 9 || !BUN_HOOK_FIXED.iter().all(|(i, want)| lines[*i] == *want) {
         return false;
     }
     let value = regex::Regex::new(r"^[A-Z]+='(?:[^']|'\\'')*'$").expect("static pattern");
-    BUN_HOOK_VARS.iter().enumerate().all(|(n, name)| lines[3 + n].starts_with(&format!("{name}=")) && value.is_match(lines[3 + n]))
+    BUN_HOOK_VARS.iter().enumerate().all(|(n, name)| {
+        lines[3 + n].starts_with(&format!("{name}=")) && value.is_match(lines[3 + n])
+    })
 }
 
 /// Rewrites the hooks of `root` that the Bun version installed with the Rust template; returns their names. A hook of anyone else is untouched.
@@ -162,7 +182,10 @@ pub fn setup(opts: SetupOptions) -> Result<i32> {
         println!("ctxhub.json đã có, giữ nguyên");
     } else {
         let mut cfg = serde_json::Map::new();
-        cfg.insert("project".into(), opts.project.clone().unwrap_or_default().into());
+        cfg.insert(
+            "project".into(),
+            opts.project.clone().unwrap_or_default().into(),
+        );
         cfg.insert("repo".into(), repo_name(&root).into());
         cfg.insert("conventions".into(), "his-server".into());
         cfg.insert("default_branch".into(), default_branch(&root).into());
@@ -170,12 +193,17 @@ pub fn setup(opts: SetupOptions) -> Result<i32> {
             cfg.insert("server_url".into(), server.clone().into());
         }
         std::fs::write(&cfg_file, serde_json::to_string_pretty(&cfg)? + "\n")?;
-        println!("đã tạo ctxhub.json (chưa commit; team có thể commit file này để dùng chung cấu hình)");
+        println!(
+            "đã tạo ctxhub.json (chưa commit; team có thể commit file này để dùng chung cấu hình)"
+        );
     }
 
     let upgraded = upgrade_bun_hooks(&root)?;
     if !upgraded.is_empty() {
-        println!("đã chuyển hook của bản Bun sang bản Rust: {}", upgraded.join(", "));
+        println!(
+            "đã chuyển hook của bản Bun sang bản Rust: {}",
+            upgraded.join(", ")
+        );
     }
     let hook = git_path(&root, "hooks/post-commit")?;
     let text = hook_text(&root)?;
@@ -184,7 +212,13 @@ pub fn setup(opts: SetupOptions) -> Result<i32> {
     } else if hook.exists() {
         println!("đã có {}, không ghi đè. Muốn index sau mỗi commit thì thêm dòng nohup sau vào hook đó:", hook.display());
         let keep = regex::Regex::new(r"^(CTXHUB|REPO|LOG)=|^nohup ")?;
-        println!("{}", text.lines().filter(|l| keep.is_match(l)).collect::<Vec<_>>().join("\n"));
+        println!(
+            "{}",
+            text.lines()
+                .filter(|l| keep.is_match(l))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
     } else {
         write_hook(&hook, &text)?;
         println!("đã cài hook {}", hook.display());
@@ -202,7 +236,11 @@ pub fn exclude_workdir(root: &Path) -> Result<()> {
         if let Some(dir) = exclude.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let sep = if !current.is_empty() && !current.ends_with('\n') { "\n" } else { "" };
+        let sep = if !current.is_empty() && !current.ends_with('\n') {
+            "\n"
+        } else {
+            ""
+        };
         std::fs::write(&exclude, format!("{current}{sep}{EXCLUDE_LINE}\n"))?;
     }
     Ok(())

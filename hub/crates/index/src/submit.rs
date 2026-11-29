@@ -16,18 +16,30 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 /// `CTXHUB_TOKEN`, else the token `setup --token` or `admin init` saved.
 pub fn read_token() -> Option<String> {
     let from_env = std::env::var("CTXHUB_TOKEN").ok().filter(|t| !t.is_empty());
-    from_env.or_else(|| std::fs::read_to_string(token_file()).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()))
+    from_env.or_else(|| {
+        std::fs::read_to_string(token_file())
+            .ok()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+    })
 }
 
 fn config_server_url() -> Option<String> {
     let raw = std::fs::read_to_string(config_dir().join("config.json")).ok()?;
-    let url = serde_json::from_str::<serde_json::Value>(&raw).ok()?.get("server_url")?.as_str()?.to_string();
+    let url = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()?
+        .get("server_url")?
+        .as_str()?
+        .to_string();
     Some(url).filter(|u| !u.is_empty())
 }
 
 /// The hub address of the user: `CTXHUB_URL`, else `server_url` of the config dir; no trailing slash.
 pub fn hub_url() -> Option<String> {
-    let url = std::env::var("CTXHUB_URL").ok().filter(|u| !u.is_empty()).or_else(config_server_url)?;
+    let url = std::env::var("CTXHUB_URL")
+        .ok()
+        .filter(|u| !u.is_empty())
+        .or_else(config_server_url)?;
     Some(url.trim_end_matches('/').to_string())
 }
 
@@ -47,7 +59,9 @@ fn default_summary(repo: &Path, cfg: &CtxhubConfig) -> Result<String> {
         return Ok(format!("Thư mục {}", cfg.repo)); // no git, no commit subject
     }
     let subject = git(repo, &["log", "-1", "--format=%s"])?.trim().to_string();
-    let branch = git(repo, &["rev-parse", "--abbrev-ref", "HEAD"])?.trim().to_string();
+    let branch = git(repo, &["rev-parse", "--abbrev-ref", "HEAD"])?
+        .trim()
+        .to_string();
     let codes = extract_feature_codes(&format!("{subject}\n{branch}"), cfg);
     Ok(format!("{subject}\n\nMã chức năng: {}", codes.join(", ")))
 }
@@ -58,7 +72,10 @@ pub struct SubmitOptions {
 }
 
 fn status_text(status: u16) -> &'static str {
-    ureq::http::StatusCode::from_u16(status).ok().and_then(|s| s.canonical_reason()).unwrap_or("")
+    ureq::http::StatusCode::from_u16(status)
+        .ok()
+        .and_then(|s| s.canonical_reason())
+        .unwrap_or("")
 }
 
 pub fn submit(opts: SubmitOptions) -> Result<i32> {
@@ -69,7 +86,11 @@ pub fn submit(opts: SubmitOptions) -> Result<i32> {
         return Ok(1);
     };
     // The token goes where the user configured; a repository picks the hub only when the user named none.
-    let Some(url) = hub_url().or_else(|| cfg.server_url.as_ref().map(|u| u.trim_end_matches('/').to_string())) else {
+    let Some(url) = hub_url().or_else(|| {
+        cfg.server_url
+            .as_ref()
+            .map(|u| u.trim_end_matches('/').to_string())
+    }) else {
         eprintln!("thiếu địa chỉ server: đặt CTXHUB_URL hoặc \"server_url\" trong ctxhub.json");
         return Ok(1);
     };
@@ -89,17 +110,33 @@ pub fn submit(opts: SubmitOptions) -> Result<i32> {
 
     let workdir = workdir_of(&repo);
     // A folder has no commit to compare: it is indexed again at every submit (the plugin decides how often that is).
-    let fresh = cfg.conventions != Conventions::Folder && is_fresh(&workdir, git(&repo, &["rev-parse", "HEAD"])?.trim());
+    let fresh = cfg.conventions != Conventions::Folder
+        && is_fresh(&workdir, git(&repo, &["rev-parse", "HEAD"])?.trim());
     if !fresh {
-        let code = run_index(&RunOptions { full: false, out: None, repo: repo.clone(), graph_json: None })?;
+        let code = run_index(&RunOptions {
+            full: false,
+            out: None,
+            repo: repo.clone(),
+            graph_json: None,
+        })?;
         if code != 0 {
             return Ok(code);
         }
     }
 
     let index = std::fs::read(workdir.join("index.json.gz"))?;
-    let fields = [("kind", "code-index"), ("project", cfg.project.as_str()), ("summary", summary.as_str())];
-    let res = match http::post_form(&format!("{url}/api/submit"), &fields, ("index", "index.json.gz", &index), &token, TIMEOUT) {
+    let fields = [
+        ("kind", "code-index"),
+        ("project", cfg.project.as_str()),
+        ("summary", summary.as_str()),
+    ];
+    let res = match http::post_form(
+        &format!("{url}/api/submit"),
+        &fields,
+        ("index", "index.json.gz", &index),
+        &token,
+        TIMEOUT,
+    ) {
         Ok(res) => res,
         Err(e) => {
             eprintln!("không kết nối được server {url}: {e}");
@@ -108,8 +145,16 @@ pub fn submit(opts: SubmitOptions) -> Result<i32> {
     };
     match res.status {
         200 => {
-            match res.body.as_ref().and_then(|b| b.get("id")).and_then(|i| i.as_i64()) {
-                Some(id) => println!("submitted #{id} ({})", res.text("status").unwrap_or("undefined")),
+            match res
+                .body
+                .as_ref()
+                .and_then(|b| b.get("id"))
+                .and_then(|i| i.as_i64())
+            {
+                Some(id) => println!(
+                    "submitted #{id} ({})",
+                    res.text("status").unwrap_or("undefined")
+                ),
                 None => println!("submitted (phản hồi không đọc được)"),
             }
             Ok(0)
@@ -119,7 +164,10 @@ pub fn submit(opts: SubmitOptions) -> Result<i32> {
             Ok(0)
         }
         status => {
-            eprintln!("submit thất bại: {status} {}", res.text("reason").unwrap_or(status_text(status)));
+            eprintln!(
+                "submit thất bại: {status} {}",
+                res.text("reason").unwrap_or(status_text(status))
+            );
             Ok(1)
         }
     }

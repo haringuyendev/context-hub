@@ -29,33 +29,97 @@ fn seed_body(session: &str, epoch: &str) -> Value {
 #[tokio::test]
 async fn seeding_posts_the_records_to_the_hub_and_the_reply_counts_what_was_stored() {
     let h = Http::with_projects(&[("p", "P")]);
-    let res = h.post("/api/session/records", Some(&h.dev), &seed_body("seed-1", "e1")).await;
-    assert_eq!(res.pair(), (200, json!({ "stored": 2, "duplicates": 0, "rejected": 0 })));
+    let res = h
+        .post(
+            "/api/session/records",
+            Some(&h.dev),
+            &seed_body("seed-1", "e1"),
+        )
+        .await;
+    assert_eq!(
+        res.pair(),
+        (200, json!({ "stored": 2, "duplicates": 0, "rejected": 0 }))
+    );
     // the same batch again changes nothing (what the harness relies on when it re-seeds a run)
-    let again = h.post("/api/session/records", Some(&h.dev), &seed_body("seed-1", "e1")).await;
-    assert_eq!(again.pair(), (200, json!({ "stored": 0, "duplicates": 2, "rejected": 0 })));
+    let again = h
+        .post(
+            "/api/session/records",
+            Some(&h.dev),
+            &seed_body("seed-1", "e1"),
+        )
+        .await;
+    assert_eq!(
+        again.pair(),
+        (200, json!({ "stored": 0, "duplicates": 2, "rejected": 0 }))
+    );
     // the harness fails loudly on a non-2xx reply
-    assert_eq!(h.post("/api/session/records", None, &seed_body("seed-1", "e1")).await.status, 401);
+    assert_eq!(
+        h.post("/api/session/records", None, &seed_body("seed-1", "e1"))
+            .await
+            .status,
+        401
+    );
 }
 
 #[test]
 fn two_consecutive_runs_of_the_seeded_question_each_see_the_seed_as_the_latest_handoff() {
     let store = Store::open_memory().unwrap();
-    store.write(|c| Ok(c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('p', 'P', 'main')", [])?)).unwrap();
-    let user = user_by_token(&store, &create_user(&store, "dev", Role::Dev).unwrap()).unwrap().unwrap();
-    let id_of = |session: &str| -> String {
-        store.read(|c| Ok(c.query_row("SELECT id FROM session WHERE agent = 'bench' AND agent_session = ?1", [session], |r| r.get::<_, i64>(0))?)).unwrap().to_string()
-    };
-    let latest = || latest_handoff(&store, &user, &LatestQuery { project: "p", repo: "r", branch: "main", head: None, exclude_agent_session: None, exclude_agent: None }, now_ms())
+    store
+        .write(|c| {
+            Ok(c.execute(
+                "INSERT INTO projects(slug, name, default_branch) VALUES ('p', 'P', 'main')",
+                [],
+            )?)
+        })
+        .unwrap();
+    let user = user_by_token(&store, &create_user(&store, "dev", Role::Dev).unwrap())
         .unwrap()
-        .map(|h| h.session);
+        .unwrap();
+    let id_of = |session: &str| -> String {
+        store
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT id FROM session WHERE agent = 'bench' AND agent_session = ?1",
+                    [session],
+                    |r| r.get::<_, i64>(0),
+                )?)
+            })
+            .unwrap()
+            .to_string()
+    };
+    let latest = || {
+        latest_handoff(
+            &store,
+            &user,
+            &LatestQuery {
+                project: "p",
+                repo: "r",
+                branch: "main",
+                head: None,
+                exclude_agent_session: None,
+                exclude_agent: None,
+            },
+            now_ms(),
+        )
+        .unwrap()
+        .map(|h| h.session)
+    };
 
     let mut seen: Vec<Option<String>> = Vec::new();
     for run in 1..=2 {
         // the hub's own dedupe (session, epoch, seq) decides: each run posts its seed under a fresh session and epoch
         let seed = format!("seed-{run}");
-        let stored = ingest_records(&store, &user, &seed_body(&seed, &format!("e{run}")), now_ms()).unwrap();
-        assert_eq!((stored.stored, stored.duplicates, stored.rejected), (2, 0, 0));
+        let stored = ingest_records(
+            &store,
+            &user,
+            &seed_body(&seed, &format!("e{run}")),
+            now_ms(),
+        )
+        .unwrap();
+        assert_eq!(
+            (stored.stored, stored.duplicates, stored.rejected),
+            (2, 0, 0)
+        );
         seen.push(latest());
         // the plugin records the bench run itself: it becomes newer than the seed
         let plugin = json!({

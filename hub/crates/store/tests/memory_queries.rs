@@ -7,7 +7,9 @@ use ctxhub_store::auth::{Role, User};
 use ctxhub_store::knowledge::put_knowledge;
 use ctxhub_store::notes::ingest_work_note;
 use ctxhub_store::queries::common::{Answer, SourceKind, Stale};
-use ctxhub_store::queries::memory::{file_history, recall, repo_state, FileView, RecallItem, RecallQuery, RepoStateView};
+use ctxhub_store::queries::memory::{
+    file_history, recall, repo_state, FileView, RecallItem, RecallQuery, RepoStateView,
+};
 use ctxhub_store::queries::search::SearchKind;
 use ctxhub_store::queries::source::get_source;
 use ctxhub_store::queries::symbols::{get_symbol, SymbolResult};
@@ -23,11 +25,18 @@ struct Hub {
 fn hub() -> Hub {
     let store = store_with_projects(&[(1, "p")]);
     let dev = new_user(&store, "hai", Role::Dev);
-    Hub { store, dir: tempfile::tempdir().unwrap(), dev }
+    Hub {
+        store,
+        dir: tempfile::tempdir().unwrap(),
+        dev,
+    }
 }
 
 fn refs(over: Value) -> Value {
-    merge(json!({ "files": [], "symbols": [], "features": [], "tickets": [] }), over)
+    merge(
+        json!({ "files": [], "symbols": [], "features": [], "tickets": [] }),
+        over,
+    )
 }
 
 fn sections(doing: &str) -> Value {
@@ -36,7 +45,12 @@ fn sections(doing: &str) -> Value {
 
 fn commit(hash: &str, files: &[&str]) -> Commit {
     Commit {
-        hash: hash.into(), date: "2026-11-01T00:00:00Z".into(), author: "Tester".into(), message: format!("change {hash}"), features: vec![], jira: vec![],
+        hash: hash.into(),
+        date: "2026-11-01T00:00:00Z".into(),
+        author: "Tester".into(),
+        message: format!("change {hash}"),
+        features: vec![],
+        jira: vec![],
         files: files.iter().map(|f| f.to_string()).collect(),
     }
 }
@@ -50,13 +64,44 @@ fn code_index(repo: &str) -> IndexJson {
     idx.ancestors = vec!["c2".into(), "c1".into()];
     idx.indexed_at = "2026-11-02T00:00:00Z".into();
     idx.conventions = "his-server".into();
-    idx.files = ["a.cs", "b.ts", "src/cart/total.ts", "src/x/index.ts", "src/y/index.ts"].iter().map(|s| s.to_string()).collect();
-    idx.features = vec![Feature { code: "M02F00720".into(), module: "M02".into(), name: Some("Kê đơn".into()), files: vec!["a.cs".into()] }];
-    idx.symbols = vec![Symbol {
-        id: "a.cs#Svc.Run".into(), kind: "method".into(), name: "Run".into(), container: Some("Svc".into()), signature: "void Run()".into(), body: None,
-        attributes: vec![], attr_args: None, feature: Some("M02F00720".into()), module: None, loc: Loc { file: "a.cs".into(), line: 3, end_line: None },
+    idx.files = [
+        "a.cs",
+        "b.ts",
+        "src/cart/total.ts",
+        "src/x/index.ts",
+        "src/y/index.ts",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    idx.features = vec![Feature {
+        code: "M02F00720".into(),
+        module: "M02".into(),
+        name: Some("Kê đơn".into()),
+        files: vec!["a.cs".into()],
     }];
-    idx.commits = vec![commit("c3", &["a.cs"]), commit("c2", &["a.cs", "b.ts"]), commit("c1", &["a.cs"])];
+    idx.symbols = vec![Symbol {
+        id: "a.cs#Svc.Run".into(),
+        kind: "method".into(),
+        name: "Run".into(),
+        container: Some("Svc".into()),
+        signature: "void Run()".into(),
+        body: None,
+        attributes: vec![],
+        attr_args: None,
+        feature: Some("M02F00720".into()),
+        module: None,
+        loc: Loc {
+            file: "a.cs".into(),
+            line: 3,
+            end_line: None,
+        },
+    }];
+    idx.commits = vec![
+        commit("c3", &["a.cs"]),
+        commit("c2", &["a.cs", "b.ts"]),
+        commit("c1", &["a.cs"]),
+    ];
     idx
 }
 
@@ -69,7 +114,9 @@ fn note(h: &Hub, over: Value) -> i64 {
         json!({ "project": "p", "repo": "r1", "branch": "main", "commit": "c3", "session_id": "s", "auto": false, "dirty": false, "refs": refs(json!({})), "sections": sections("việc đang làm") }),
         over,
     );
-    ingest_work_note(&h.store, h.dir.path(), &h.dev, &n).unwrap().id
+    ingest_work_note(&h.store, h.dir.path(), &h.dev, &n)
+        .unwrap()
+        .id
 }
 
 fn auto_note(h: &Hub, over: Value) -> i64 {
@@ -84,7 +131,19 @@ fn state(h: &Hub, repo: &str, branch: &str) -> RepoStateView {
 }
 
 fn ask(h: &Hub, prompt: &str, repo: &str, exclude: &[String]) -> Vec<RecallItem> {
-    h.store.read(|c| recall(c, &RecallQuery { project: "p", repo, prompt, exclude })).unwrap()
+    h.store
+        .read(|c| {
+            recall(
+                c,
+                &RecallQuery {
+                    project: "p",
+                    repo,
+                    prompt,
+                    exclude,
+                },
+            )
+        })
+        .unwrap()
 }
 
 fn ask1(h: &Hub, prompt: &str) -> Vec<RecallItem> {
@@ -92,11 +151,16 @@ fn ask1(h: &Hub, prompt: &str) -> Vec<RecallItem> {
 }
 
 fn note_ids(items: &[RecallItem]) -> Vec<Option<i64>> {
-    items.iter().map(|i| i.note.as_ref().map(|n| n.id)).collect()
+    items
+        .iter()
+        .map(|i| i.note.as_ref().map(|n| n.id))
+        .collect()
 }
 
 fn file_view(h: &Hub, project: &str, repo: &str, path: &str) -> Answer<FileView> {
-    h.store.read(|c| file_history(c, project, repo, path)).unwrap()
+    h.store
+        .read(|c| file_history(c, project, repo, path))
+        .unwrap()
 }
 
 mod repo_state_cases {
@@ -109,13 +173,22 @@ mod repo_state_cases {
         note(&h, json!({ "session_id": "s1", "branch": "main" }));
         note(&h, json!({ "session_id": "s2", "branch": "main" }));
         note(&h, json!({ "session_id": "s3", "branch": "main" }));
-        let newest_s3 = note(&h, json!({ "session_id": "s3", "branch": "main", "sections": sections("bản mới của s3") }));
+        let newest_s3 = note(
+            &h,
+            json!({ "session_id": "s3", "branch": "main", "sections": sections("bản mới của s3") }),
+        );
         note(&h, json!({ "session_id": "s4", "branch": "other" }));
         note(&h, json!({ "session_id": "s5", "branch": "other" }));
         let notes = state(&h, "r1", "main").notes;
         assert_eq!(notes.len(), 3);
         assert!(notes.iter().all(|n| n.branch == "main"));
-        assert_eq!(notes.iter().map(|n| n.session_id.as_str()).collect::<Vec<_>>(), ["s3", "s2", "s1"]);
+        assert_eq!(
+            notes
+                .iter()
+                .map(|n| n.session_id.as_str())
+                .collect::<Vec<_>>(),
+            ["s3", "s2", "s1"]
+        );
         assert_eq!(notes[0].id, newest_s3);
         assert_eq!(notes[0].sections.as_ref().unwrap().doing, "bản mới của s3");
     }
@@ -124,8 +197,14 @@ mod repo_state_cases {
     fn later_auto_note_becomes_later_files() {
         let h = hub();
         index_repo(&h, "r1");
-        note(&h, json!({ "session_id": "s", "refs": refs(json!({ "files": ["a.cs"] })) }));
-        auto_note(&h, json!({ "session_id": "s", "refs": refs(json!({ "files": ["a.cs", "b.ts"] })) }));
+        note(
+            &h,
+            json!({ "session_id": "s", "refs": refs(json!({ "files": ["a.cs"] })) }),
+        );
+        auto_note(
+            &h,
+            json!({ "session_id": "s", "refs": refs(json!({ "files": ["a.cs", "b.ts"] })) }),
+        );
         let s = state(&h, "r1", "main");
         assert_eq!(s.notes.len(), 1);
         assert_eq!(s.notes[0].later_files, ["b.ts"]);
@@ -136,7 +215,10 @@ mod repo_state_cases {
     fn auto_notes_older_than_the_prose_note_do_not_count_as_later() {
         let h = hub();
         index_repo(&h, "r1");
-        auto_note(&h, json!({ "session_id": "s", "refs": refs(json!({ "files": ["old.ts"] })) }));
+        auto_note(
+            &h,
+            json!({ "session_id": "s", "refs": refs(json!({ "files": ["old.ts"] })) }),
+        );
         note(&h, json!({ "session_id": "s" }));
         assert!(state(&h, "r1", "main").notes[0].later_files.is_empty());
     }
@@ -145,8 +227,14 @@ mod repo_state_cases {
     fn session_with_only_an_auto_note_is_listed_as_unwritten() {
         let h = hub();
         index_repo(&h, "r1");
-        auto_note(&h, json!({ "session_id": "u1", "refs": refs(json!({ "files": ["a.cs"] })) }));
-        let newest = auto_note(&h, json!({ "session_id": "u1", "refs": refs(json!({ "files": ["b.ts", "a.cs"] })) }));
+        auto_note(
+            &h,
+            json!({ "session_id": "u1", "refs": refs(json!({ "files": ["a.cs"] })) }),
+        );
+        let newest = auto_note(
+            &h,
+            json!({ "session_id": "u1", "refs": refs(json!({ "files": ["b.ts", "a.cs"] })) }),
+        );
         let s = state(&h, "r1", "main");
         assert!(s.notes.is_empty());
         assert_eq!(s.unwritten.len(), 1);
@@ -155,7 +243,10 @@ mod repo_state_cases {
         files.sort();
         assert_eq!(files, ["a.cs", "b.ts"]);
         let src = &s.unwritten[0].source;
-        assert_eq!((src.submission_id, src.kind, src.file.as_str(), src.line), (newest, SourceKind::Note, "note.md", Some(1)));
+        assert_eq!(
+            (src.submission_id, src.kind, src.file.as_str(), src.line),
+            (newest, SourceKind::Note, "note.md", Some(1))
+        );
     }
 
     #[test]
@@ -164,35 +255,90 @@ mod repo_state_cases {
         for i in 1..=7 {
             auto_note(&h, json!({ "session_id": format!("u{i}") }));
         }
-        let ids: Vec<String> = state(&h, "r1", "main").unwritten.iter().map(|u| u.session_id.clone()).collect();
+        let ids: Vec<String> = state(&h, "r1", "main")
+            .unwritten
+            .iter()
+            .map(|u| u.session_id.clone())
+            .collect();
         assert_eq!(ids, ["u7", "u6", "u5", "u4", "u3"]);
     }
 
     #[test]
-    fn two_checkouts_on_different_branches_in_one_session_keep_a_note_each_the_others_auto_note_stays_unwritten() {
+    fn two_checkouts_on_different_branches_in_one_session_keep_a_note_each_the_others_auto_note_stays_unwritten(
+    ) {
         let h = hub();
         index_repo(&h, "r1");
-        let on_main = note(&h, json!({ "session_id": "S", "branch": "main", "sections": sections("việc trên main") }));
-        let on_b = note(&h, json!({ "session_id": "S", "branch": "feat-b", "sections": sections("việc trên feat-b") }));
+        let on_main = note(
+            &h,
+            json!({ "session_id": "S", "branch": "main", "sections": sections("việc trên main") }),
+        );
+        let on_b = note(
+            &h,
+            json!({ "session_id": "S", "branch": "feat-b", "sections": sections("việc trên feat-b") }),
+        );
         let for_b = state(&h, "r1", "feat-b").notes;
-        assert_eq!(for_b.iter().map(|n| n.id).collect::<Vec<_>>(), [on_b, on_main]); // asked branch first
-        assert_eq!(for_b[0].sections.as_ref().unwrap().doing, "việc trên feat-b");
-        assert_eq!(state(&h, "r1", "main").notes.iter().map(|n| n.id).collect::<Vec<_>>(), [on_main, on_b]);
+        assert_eq!(
+            for_b.iter().map(|n| n.id).collect::<Vec<_>>(),
+            [on_b, on_main]
+        ); // asked branch first
+        assert_eq!(
+            for_b[0].sections.as_ref().unwrap().doing,
+            "việc trên feat-b"
+        );
+        assert_eq!(
+            state(&h, "r1", "main")
+                .notes
+                .iter()
+                .map(|n| n.id)
+                .collect::<Vec<_>>(),
+            [on_main, on_b]
+        );
 
-        auto_note(&h, json!({ "session_id": "T", "branch": "main", "refs": refs(json!({ "files": ["a.cs"] })) }));
-        auto_note(&h, json!({ "session_id": "T", "branch": "feat-b", "refs": refs(json!({ "files": ["b.ts"] })) }));
-        note(&h, json!({ "session_id": "T", "branch": "main", "sections": sections("chỉ main ghi") }));
+        auto_note(
+            &h,
+            json!({ "session_id": "T", "branch": "main", "refs": refs(json!({ "files": ["a.cs"] })) }),
+        );
+        auto_note(
+            &h,
+            json!({ "session_id": "T", "branch": "feat-b", "refs": refs(json!({ "files": ["b.ts"] })) }),
+        );
+        note(
+            &h,
+            json!({ "session_id": "T", "branch": "main", "sections": sections("chỉ main ghi") }),
+        );
         let s = state(&h, "r1", "feat-b");
-        assert_eq!(s.unwritten.iter().map(|u| (u.session_id.as_str(), u.files.clone())).collect::<Vec<_>>(), [("T", vec!["b.ts".to_string()])]);
-        assert!(s.notes.iter().find(|n| n.session_id == "T").unwrap().later_files.is_empty()); // feat-b's files are not main's later files
+        assert_eq!(
+            s.unwritten
+                .iter()
+                .map(|u| (u.session_id.as_str(), u.files.clone()))
+                .collect::<Vec<_>>(),
+            [("T", vec!["b.ts".to_string()])]
+        );
+        assert!(s
+            .notes
+            .iter()
+            .find(|n| n.session_id == "T")
+            .unwrap()
+            .later_files
+            .is_empty()); // feat-b's files are not main's later files
     }
 
     #[test]
     fn notes_are_shared_across_checkouts_and_branches() {
         let h = hub();
         index_repo(&h, "r1");
-        let id = note(&h, json!({ "branch": "fix/PROJ-2646", "session_id": "other" }));
-        assert_eq!(state(&h, "r1", "main").notes.iter().map(|n| n.id).collect::<Vec<_>>(), [id]);
+        let id = note(
+            &h,
+            json!({ "branch": "fix/PROJ-2646", "session_id": "other" }),
+        );
+        assert_eq!(
+            state(&h, "r1", "main")
+                .notes
+                .iter()
+                .map(|n| n.id)
+                .collect::<Vec<_>>(),
+            [id]
+        );
     }
 
     #[test]
@@ -217,13 +363,41 @@ mod repo_state_cases {
     fn stale_counts_indexed_commits_touching_the_note_files() {
         let h = hub();
         index_repo(&h, "r1");
-        note(&h, json!({ "session_id": "a", "commit": "c1", "refs": refs(json!({ "files": ["a.cs"] })) }));
-        note(&h, json!({ "session_id": "b", "commit": "c1", "refs": refs(json!({ "files": ["unrelated.ts"] })) }));
-        note(&h, json!({ "session_id": "c", "commit": "zzz", "refs": refs(json!({ "files": ["a.cs"] })) }));
+        note(
+            &h,
+            json!({ "session_id": "a", "commit": "c1", "refs": refs(json!({ "files": ["a.cs"] })) }),
+        );
+        note(
+            &h,
+            json!({ "session_id": "b", "commit": "c1", "refs": refs(json!({ "files": ["unrelated.ts"] })) }),
+        );
+        note(
+            &h,
+            json!({ "session_id": "c", "commit": "zzz", "refs": refs(json!({ "files": ["a.cs"] })) }),
+        );
         let notes = state(&h, "r1", "main").notes;
-        let by = |s: &str| notes.iter().find(|n| n.session_id == s).unwrap().stale.clone();
-        assert_eq!(by("a"), Stale::Commits { commits: 2, index_commit: "c3".into() });
-        assert_eq!(by("b"), Stale::Commits { commits: 0, index_commit: "c3".into() });
+        let by = |s: &str| {
+            notes
+                .iter()
+                .find(|n| n.session_id == s)
+                .unwrap()
+                .stale
+                .clone()
+        };
+        assert_eq!(
+            by("a"),
+            Stale::Commits {
+                commits: 2,
+                index_commit: "c3".into()
+            }
+        );
+        assert_eq!(
+            by("b"),
+            Stale::Commits {
+                commits: 0,
+                index_commit: "c3".into()
+            }
+        );
         assert_eq!(by("c"), Stale::Unknown { unknown: true });
     }
 
@@ -232,24 +406,50 @@ mod repo_state_cases {
         let h = hub();
         index_repo(&h, "r1");
         note(&h, json!({ "commit": "c3", "refs": refs(json!({})) }));
-        assert_eq!(state(&h, "r1", "main").notes[0].stale, Stale::Commits { commits: 0, index_commit: "c3".into() });
+        assert_eq!(
+            state(&h, "r1", "main").notes[0].stale,
+            Stale::Commits {
+                commits: 0,
+                index_commit: "c3".into()
+            }
+        );
     }
 
     #[test]
     fn stale_is_unknown_without_an_index() {
         let h = hub();
         note(&h, json!({ "refs": refs(json!({ "files": ["a.cs"] })) }));
-        assert_eq!(state(&h, "r1", "main").notes[0].stale, Stale::Unknown { unknown: true });
+        assert_eq!(
+            state(&h, "r1", "main").notes[0].stale,
+            Stale::Unknown { unknown: true }
+        );
     }
 
     #[test]
     fn the_note_source_can_be_read_back_with_get_source() {
         let h = hub();
-        let id = note(&h, json!({ "session_id": "s", "sections": sections("đọc lại được") }));
+        let id = note(
+            &h,
+            json!({ "session_id": "s", "sections": sections("đọc lại được") }),
+        );
         let view = state(&h, "r1", "main").notes.remove(0);
         let s = &view.source;
-        assert_eq!((s.submission_id, s.kind, s.file.as_str(), s.line, s.repo.as_deref()), (id, SourceKind::Note, "note.md", Some(1), Some("r1")));
-        let text = h.store.read(|c| get_source(c, h.dir.path(), &view.source)).unwrap().found().expect("source not found");
+        assert_eq!(
+            (
+                s.submission_id,
+                s.kind,
+                s.file.as_str(),
+                s.line,
+                s.repo.as_deref()
+            ),
+            (id, SourceKind::Note, "note.md", Some(1), Some("r1"))
+        );
+        let text = h
+            .store
+            .read(|c| get_source(c, h.dir.path(), &view.source))
+            .unwrap()
+            .found()
+            .expect("source not found");
         assert!(text.text.contains("đọc lại được"));
     }
 
@@ -257,16 +457,26 @@ mod repo_state_cases {
     fn state_of_an_unknown_repo_is_empty_with_reason_repo_not_found() {
         let h = hub();
         index_repo(&h, "r1");
-        let r = h.store.read(|c| repo_state(c, "p", "nope", "main")).unwrap();
+        let r = h
+            .store
+            .read(|c| repo_state(c, "p", "nope", "main"))
+            .unwrap();
         assert_eq!(r.reason(), Some("repo_not_found"));
         let Answer::Empty(e) = r else { panic!() };
         assert!(e.items.is_empty());
     }
 
     #[test]
-    fn unknown_project_is_empty_with_reason_project_not_found_an_enrolled_repo_without_data_is_known() {
+    fn unknown_project_is_empty_with_reason_project_not_found_an_enrolled_repo_without_data_is_known(
+    ) {
         let h = hub();
-        assert_eq!(h.store.read(|c| repo_state(c, "zzz", "r1", "main")).unwrap().reason(), Some("project_not_found"));
+        assert_eq!(
+            h.store
+                .read(|c| repo_state(c, "zzz", "r1", "main"))
+                .unwrap()
+                .reason(),
+            Some("project_not_found")
+        );
         h.store
             .write(|c| {
                 Ok(c.execute(
@@ -289,30 +499,59 @@ mod file_history_cases {
         let h = hub();
         index_repo(&h, "r1");
         let id = note(&h, json!({ "refs": refs(json!({ "files": ["a.cs"] })) }));
-        note(&h, json!({ "session_id": "z", "refs": refs(json!({ "files": ["b.ts"] })) }));
-        let view = file_view(&h, "p", "r1", "a.cs").found().expect("expected a view");
+        note(
+            &h,
+            json!({ "session_id": "z", "refs": refs(json!({ "files": ["b.ts"] })) }),
+        );
+        let view = file_view(&h, "p", "r1", "a.cs")
+            .found()
+            .expect("expected a view");
         assert_eq!(view.path, "a.cs");
         assert_eq!(view.notes.iter().map(|n| n.id).collect::<Vec<_>>(), [id]);
-        assert_eq!(view.commits.iter().map(|c| c.hash.as_str()).collect::<Vec<_>>(), ["c3", "c2", "c1"]);
+        assert_eq!(
+            view.commits
+                .iter()
+                .map(|c| c.hash.as_str())
+                .collect::<Vec<_>>(),
+            ["c3", "c2", "c1"]
+        );
         let c0 = &view.commits[0].source;
-        assert_eq!((c0.kind, c0.file.as_str(), c0.repo.as_deref()), (SourceKind::Commit, "c3", Some("r1")));
+        assert_eq!(
+            (c0.kind, c0.file.as_str(), c0.repo.as_deref()),
+            (SourceKind::Commit, "c3", Some("r1"))
+        );
         assert_eq!(view.features, ["M02F00720"]);
-        assert_eq!(view.symbols.iter().map(|s| (s.name.as_str(), s.kind.as_str(), s.line)).collect::<Vec<_>>(), [("Run", "method", 3)]);
+        assert_eq!(
+            view.symbols
+                .iter()
+                .map(|s| (s.name.as_str(), s.kind.as_str(), s.line))
+                .collect::<Vec<_>>(),
+            [("Run", "method", 3)]
+        );
     }
 
     #[test]
     fn a_file_nobody_mentions_is_empty_with_reason_no_match() {
         let h = hub();
         index_repo(&h, "r1");
-        assert_eq!(file_view(&h, "p", "r1", "nothing.cs").reason(), Some("no_match"));
+        assert_eq!(
+            file_view(&h, "p", "r1", "nothing.cs").reason(),
+            Some("no_match")
+        );
     }
 
     #[test]
     fn unknown_repo_and_unknown_project() {
         let h = hub();
         index_repo(&h, "r1");
-        assert_eq!(file_view(&h, "p", "nope", "a.cs").reason(), Some("repo_not_found"));
-        assert_eq!(file_view(&h, "zzz", "r1", "a.cs").reason(), Some("project_not_found"));
+        assert_eq!(
+            file_view(&h, "p", "nope", "a.cs").reason(),
+            Some("repo_not_found")
+        );
+        assert_eq!(
+            file_view(&h, "zzz", "r1", "a.cs").reason(),
+            Some("project_not_found")
+        );
     }
 }
 
@@ -323,9 +562,15 @@ mod recall_cases {
     fn a_feature_code_in_the_prompt_finds_notes_about_it_then_the_feature_itself() {
         let h = hub();
         index_repo(&h, "r1");
-        let id = note(&h, json!({ "refs": refs(json!({ "features": ["M02F00720"] })) }));
+        let id = note(
+            &h,
+            json!({ "refs": refs(json!({ "features": ["M02F00720"] })) }),
+        );
         let items = ask1(&h, "sửa M02F00720 giúp anh");
-        assert_eq!(items.iter().map(|i| i.kind).collect::<Vec<_>>(), [SearchKind::Note, SearchKind::Feature]);
+        assert_eq!(
+            items.iter().map(|i| i.kind).collect::<Vec<_>>(),
+            [SearchKind::Note, SearchKind::Feature]
+        );
         assert_eq!(items[0].note.as_ref().unwrap().id, id);
         assert_eq!(items[0].key, format!("note:{id}:note.md:1"));
         assert_eq!(items[1].source.kind, SourceKind::Code);
@@ -334,7 +579,10 @@ mod recall_cases {
     #[test]
     fn a_ticket_key_finds_the_notes_that_name_it() {
         let h = hub();
-        let id = note(&h, json!({ "refs": refs(json!({ "tickets": ["PROJ-2646"] })) }));
+        let id = note(
+            &h,
+            json!({ "refs": refs(json!({ "tickets": ["PROJ-2646"] })) }),
+        );
         assert_eq!(note_ids(&ask1(&h, "làm tiếp PROJ-2646 nhé")), [Some(id)]);
     }
 
@@ -342,7 +590,10 @@ mod recall_cases {
     fn a_greeting_finds_nothing() {
         let h = hub();
         index_repo(&h, "r1");
-        note(&h, json!({ "refs": refs(json!({ "features": ["M02F00720"] })) }));
+        note(
+            &h,
+            json!({ "refs": refs(json!({ "features": ["M02F00720"] })) }),
+        );
         assert!(ask1(&h, "chào em").is_empty());
     }
 
@@ -350,12 +601,20 @@ mod recall_cases {
     fn a_file_name_in_the_prompt_finds_the_file_and_the_notes_about_it() {
         let h = hub();
         index_repo(&h, "r1");
-        let id = note(&h, json!({ "refs": refs(json!({ "files": ["src/cart/total.ts"] })) }));
+        let id = note(
+            &h,
+            json!({ "refs": refs(json!({ "files": ["src/cart/total.ts"] })) }),
+        );
         let items = ask1(&h, "sao total.ts tính sai");
-        assert_eq!(items.iter().map(|i| i.kind).collect::<Vec<_>>(), [SearchKind::Note, SearchKind::File]);
+        assert_eq!(
+            items.iter().map(|i| i.kind).collect::<Vec<_>>(),
+            [SearchKind::Note, SearchKind::File]
+        );
         assert_eq!(items[0].note.as_ref().unwrap().id, id);
         assert_eq!(items[1].source.file, "src/cart/total.ts");
-        assert!(ask1(&h, "xem src/cart/total.ts đi").iter().any(|i| i.kind == SearchKind::File));
+        assert!(ask1(&h, "xem src/cart/total.ts đi")
+            .iter()
+            .any(|i| i.kind == SearchKind::File));
     }
 
     #[test]
@@ -363,16 +622,28 @@ mod recall_cases {
         let h = hub();
         index_repo(&h, "r1");
         assert!(ask1(&h, "mở index.ts giúp").is_empty());
-        assert_eq!(ask1(&h, "mở src/x/index.ts giúp").iter().map(|i| i.source.file.as_str()).collect::<Vec<_>>(), ["src/x/index.ts"]);
+        assert_eq!(
+            ask1(&h, "mở src/x/index.ts giúp")
+                .iter()
+                .map(|i| i.source.file.as_str())
+                .collect::<Vec<_>>(),
+            ["src/x/index.ts"]
+        );
     }
 
     #[test]
     fn a_symbol_name_finds_notes_that_reference_it_and_the_symbol() {
         let h = hub();
         index_repo(&h, "r1");
-        let id = note(&h, json!({ "refs": refs(json!({ "symbols": ["Svc.Run"] })) }));
+        let id = note(
+            &h,
+            json!({ "refs": refs(json!({ "symbols": ["Svc.Run"] })) }),
+        );
         let items = ask1(&h, "hàm Run bị lỗi gì vậy");
-        assert_eq!(items.iter().map(|i| i.kind).collect::<Vec<_>>(), [SearchKind::Note, SearchKind::Symbol]);
+        assert_eq!(
+            items.iter().map(|i| i.kind).collect::<Vec<_>>(),
+            [SearchKind::Note, SearchKind::Symbol]
+        );
         assert_eq!(items[0].note.as_ref().unwrap().id, id);
         assert_eq!(items[1].title, "Svc.Run");
     }
@@ -387,7 +658,10 @@ mod recall_cases {
     #[test]
     fn two_meaningful_words_in_one_note_match_it() {
         let h = hub();
-        note(&h, json!({ "sections": sections("Tính voucher cho giỏ hàng khi thanh toán") }));
+        note(
+            &h,
+            json!({ "sections": sections("Tính voucher cho giỏ hàng khi thanh toán") }),
+        );
         let items = ask1(&h, "tính voucher cho giỏ hàng");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].kind, SearchKind::Note);
@@ -397,29 +671,47 @@ mod recall_cases {
     #[test]
     fn a_single_shared_word_is_not_enough() {
         let h = hub();
-        note(&h, json!({ "sections": sections("Tính voucher cho giỏ hàng") }));
+        note(
+            &h,
+            json!({ "sections": sections("Tính voucher cho giỏ hàng") }),
+        );
         assert!(ask1(&h, "voucher xyzabc").is_empty());
     }
 
     #[test]
     fn an_unknown_ticket_does_not_suppress_the_word_rule() {
         let h = hub();
-        let id = note(&h, json!({ "sections": sections("Tính tổng hoá đơn bị lệch") }));
-        assert_eq!(note_ids(&ask1(&h, "PROJ-9999 lỗi tính tổng hoá đơn")), [Some(id)]);
+        let id = note(
+            &h,
+            json!({ "sections": sections("Tính tổng hoá đơn bị lệch") }),
+        );
+        assert_eq!(
+            note_ids(&ask1(&h, "PROJ-9999 lỗi tính tổng hoá đơn")),
+            [Some(id)]
+        );
     }
 
     #[test]
     fn an_unknown_ticket_with_fewer_than_two_matching_words_finds_nothing() {
         let h = hub();
-        note(&h, json!({ "sections": sections("Tính tổng hoá đơn bị lệch") }));
+        note(
+            &h,
+            json!({ "sections": sections("Tính tổng hoá đơn bị lệch") }),
+        );
         assert!(ask1(&h, "PROJ-9999 lỗi tổng quát").is_empty());
     }
 
     #[test]
     fn an_unknown_feature_code_does_not_suppress_the_word_rule() {
         let h = hub();
-        let id = note(&h, json!({ "sections": sections("Tính tổng hoá đơn bị lệch") }));
-        assert_eq!(note_ids(&ask1(&h, "M99F99999 tính tổng hoá đơn")), [Some(id)]);
+        let id = note(
+            &h,
+            json!({ "sections": sections("Tính tổng hoá đơn bị lệch") }),
+        );
+        assert_eq!(
+            note_ids(&ask1(&h, "M99F99999 tính tổng hoá đơn")),
+            [Some(id)]
+        );
     }
 
     #[test]
@@ -441,21 +733,30 @@ mod recall_cases {
         let h = hub();
         let id = note(&h, json!({ "sections": sections("đơn đăng đồng") }));
         assert_eq!(note_ids(&ask1(&h, "don dang dong")), [Some(id)]);
-        let id2 = note(&h, json!({ "session_id": "t", "sections": sections("dieu duong") }));
+        let id2 = note(
+            &h,
+            json!({ "session_id": "t", "sections": sections("dieu duong") }),
+        );
         assert_eq!(note_ids(&ask1(&h, "điều dưỡng")), [Some(id2)]);
     }
 
     #[test]
     fn stop_words_do_not_make_a_match() {
         let h = hub();
-        note(&h, json!({ "sections": sections("giúp anh sửa the and with") }));
+        note(
+            &h,
+            json!({ "sections": sections("giúp anh sửa the and with") }),
+        );
         assert!(ask1(&h, "giúp anh sửa the and with").is_empty());
     }
 
     #[test]
     fn exclude_lists_keys_that_are_not_returned_again() {
         let h = hub();
-        note(&h, json!({ "refs": refs(json!({ "features": ["M02F00720"] })) }));
+        note(
+            &h,
+            json!({ "refs": refs(json!({ "features": ["M02F00720"] })) }),
+        );
         let first = ask1(&h, "M02F00720");
         assert_eq!(first.len(), 1);
         assert!(ask(&h, "M02F00720", "r1", &[first[0].key.clone()]).is_empty());
@@ -465,7 +766,10 @@ mod recall_cases {
     fn never_more_than_three_items() {
         let h = hub();
         for i in 0..6 {
-            note(&h, json!({ "session_id": format!("s{i}"), "refs": refs(json!({ "features": ["M02F00720"] })) }));
+            note(
+                &h,
+                json!({ "session_id": format!("s{i}"), "refs": refs(json!({ "features": ["M02F00720"] })) }),
+            );
         }
         assert_eq!(ask1(&h, "M02F00720").len(), 3);
     }
@@ -473,18 +777,36 @@ mod recall_cases {
     #[test]
     fn items_of_the_same_repo_come_first_then_newest_first() {
         let h = hub();
-        let other = note(&h, json!({ "repo": "r2", "session_id": "x", "refs": refs(json!({ "features": ["M02F00720"] })) }));
-        let mine = note(&h, json!({ "repo": "r1", "session_id": "y", "refs": refs(json!({ "features": ["M02F00720"] })) }));
-        let newer_other = note(&h, json!({ "repo": "r2", "session_id": "z", "refs": refs(json!({ "features": ["M02F00720"] })) }));
-        assert_eq!(note_ids(&ask(&h, "M02F00720", "r1", &[])), [Some(mine), Some(newer_other), Some(other)]);
-        assert_eq!(note_ids(&ask(&h, "M02F00720", "r2", &[])), [Some(newer_other), Some(other), Some(mine)]);
+        let other = note(
+            &h,
+            json!({ "repo": "r2", "session_id": "x", "refs": refs(json!({ "features": ["M02F00720"] })) }),
+        );
+        let mine = note(
+            &h,
+            json!({ "repo": "r1", "session_id": "y", "refs": refs(json!({ "features": ["M02F00720"] })) }),
+        );
+        let newer_other = note(
+            &h,
+            json!({ "repo": "r2", "session_id": "z", "refs": refs(json!({ "features": ["M02F00720"] })) }),
+        );
+        assert_eq!(
+            note_ids(&ask(&h, "M02F00720", "r1", &[])),
+            [Some(mine), Some(newer_other), Some(other)]
+        );
+        assert_eq!(
+            note_ids(&ask(&h, "M02F00720", "r2", &[])),
+            [Some(newer_other), Some(other), Some(mine)]
+        );
     }
 
     #[test]
     fn odd_and_huge_prompts_do_not_throw() {
         let h = hub();
         index_repo(&h, "r1");
-        note(&h, json!({ "refs": refs(json!({ "features": ["M02F00720"] })) }));
+        note(
+            &h,
+            json!({ "refs": refs(json!({ "features": ["M02F00720"] })) }),
+        );
         assert!(ask1(&h, "\"a*b:(c").is_empty());
         assert!(ask1(&h, "NEAR( OR AND \"' -- ; DROP TABLE x").is_empty());
         assert!(ask1(&h, &"x".repeat(20000)).is_empty());
@@ -494,15 +816,34 @@ mod recall_cases {
     #[test]
     fn only_the_first_2000_characters_are_examined() {
         let h = hub();
-        note(&h, json!({ "refs": refs(json!({ "features": ["M02F00720"] })) }));
+        note(
+            &h,
+            json!({ "refs": refs(json!({ "features": ["M02F00720"] })) }),
+        );
         assert!(ask1(&h, &format!("{}M02F00720", "x ".repeat(1500))).is_empty());
-        assert_eq!(ask1(&h, &format!("M02F00720 {}", "x ".repeat(1500))).len(), 1);
+        assert_eq!(
+            ask1(&h, &format!("M02F00720 {}", "x ".repeat(1500))).len(),
+            1
+        );
     }
 
     #[test]
     fn an_unknown_project_gives_nothing() {
         let h = hub();
-        let r = h.store.read(|c| recall(c, &RecallQuery { project: "zzz", repo: "r1", prompt: "M02F00720", exclude: &[] })).unwrap();
+        let r = h
+            .store
+            .read(|c| {
+                recall(
+                    c,
+                    &RecallQuery {
+                        project: "zzz",
+                        repo: "r1",
+                        prompt: "M02F00720",
+                        exclude: &[],
+                    },
+                )
+            })
+            .unwrap();
         assert!(r.is_empty());
     }
 }
@@ -521,9 +862,18 @@ mod get_symbol_notes {
     fn get_symbol_returns_notes_that_reference_the_symbol() {
         let h = hub();
         index_repo(&h, "r1");
-        let by_qualified = note(&h, json!({ "session_id": "a", "refs": refs(json!({ "symbols": ["Svc.Run"] })) }));
-        let by_name = note(&h, json!({ "session_id": "b", "refs": refs(json!({ "symbols": ["Run"] })) }));
-        note(&h, json!({ "session_id": "c", "refs": refs(json!({ "symbols": ["Svc.Other"] })) }));
+        let by_qualified = note(
+            &h,
+            json!({ "session_id": "a", "refs": refs(json!({ "symbols": ["Svc.Run"] })) }),
+        );
+        let by_name = note(
+            &h,
+            json!({ "session_id": "b", "refs": refs(json!({ "symbols": ["Run"] })) }),
+        );
+        note(
+            &h,
+            json!({ "session_id": "c", "refs": refs(json!({ "symbols": ["Svc.Other"] })) }),
+        );
         let r = one(&h);
         let mut ids: Vec<i64> = r.notes.iter().map(|n| n.id).collect();
         ids.sort();
@@ -556,7 +906,13 @@ mod knowledge_staleness {
     }
 
     fn file_items(h: &Hub, path: &str, repo: &str) -> Vec<(String, Option<Stale>)> {
-        file_view(h, "p", repo, path).found().unwrap().knowledge.into_iter().map(|k| (k.line.key, k.stale)).collect()
+        file_view(h, "p", repo, path)
+            .found()
+            .unwrap()
+            .knowledge
+            .into_iter()
+            .map(|k| (k.line.key, k.stale))
+            .collect()
     }
 
     #[test]
@@ -573,20 +929,49 @@ mod knowledge_staleness {
         age(&h, "old-a", "2026-10-01T00:00:00.000Z");
         age(&h, "old-b", "2026-10-01T00:00:00.000Z");
         age(&h, "fresh", "2026-11-15T00:00:00.000Z");
-        let by_key = |path: &str| -> std::collections::BTreeMap<String, Option<Stale>> { file_items(&h, path, "r1").into_iter().collect() };
+        let by_key = |path: &str| -> std::collections::BTreeMap<String, Option<Stale>> {
+            file_items(&h, path, "r1").into_iter().collect()
+        };
         let a = by_key("a.cs");
         assert_eq!(a.len(), 2);
-        assert_eq!(a["old-a"], Some(Stale::Commits { commits: 3, index_commit: "c3".into() }));
-        assert_eq!(a["fresh"], Some(Stale::Commits { commits: 0, index_commit: "c3".into() }));
+        assert_eq!(
+            a["old-a"],
+            Some(Stale::Commits {
+                commits: 3,
+                index_commit: "c3".into()
+            })
+        );
+        assert_eq!(
+            a["fresh"],
+            Some(Stale::Commits {
+                commits: 0,
+                index_commit: "c3".into()
+            })
+        );
         let b = by_key("b.ts");
         assert_eq!(b.len(), 1);
-        assert_eq!(b["old-b"], Some(Stale::Commits { commits: 1, index_commit: "c3".into() }));
+        assert_eq!(
+            b["old-b"],
+            Some(Stale::Commits {
+                commits: 1,
+                index_commit: "c3".into()
+            })
+        );
         let asked = ask(&h, "đặt tên bảng viết thường", "r1", &[]);
-        assert_eq!(asked.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(), ["Quy ước đặt tên bảng"]);
+        assert_eq!(
+            asked.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(),
+            ["Quy ước đặt tên bảng"]
+        );
         assert!(asked[0].stale.is_none());
 
         item(&h, "elsewhere", &["a.cs"], "r2"); // repo without an index
-        assert_eq!(file_items(&h, "a.cs", "r2").into_iter().map(|x| x.1).collect::<Vec<_>>(), [Some(Stale::Unknown { unknown: true })]);
+        assert_eq!(
+            file_items(&h, "a.cs", "r2")
+                .into_iter()
+                .map(|x| x.1)
+                .collect::<Vec<_>>(),
+            [Some(Stale::Unknown { unknown: true })]
+        );
     }
 
     /// The TS test counts the statements that hold a julianday scan; here the same count comes from SQLite's statement trace.
@@ -620,7 +1005,9 @@ mod knowledge_staleness {
         SCANS.store(0, Ordering::SeqCst);
         let items = ask(&h, "M02F00720", "r1", &[]);
         assert_eq!(items.len(), 3);
-        assert!(items.iter().all(|i| i.kind == SearchKind::Knowledge && i.stale.is_some()));
+        assert!(items
+            .iter()
+            .all(|i| i.kind == SearchKind::Knowledge && i.stale.is_some()));
         assert_eq!(SCANS.load(Ordering::SeqCst), 3);
         SCANS.store(0, Ordering::SeqCst);
         assert_eq!(file_items(&h, "a.cs", "r1").len(), 5);

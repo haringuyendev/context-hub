@@ -5,12 +5,13 @@ use super::{is_cs_path, Framework, Repo};
 use crate::conventions::extract_endpoints;
 use crate::resolve::ParsedFiles;
 use crate::route_path::normalize;
-use ctxhub_core::config::{CtxhubConfig, Conventions, DEFAULT_FEATURE_REGEX};
+use ctxhub_core::config::{Conventions, CtxhubConfig, DEFAULT_FEATURE_REGEX};
 use ctxhub_core::format::GRoute;
 use regex::Regex;
 use std::sync::LazyLock;
 
-static CONTROLLER_FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|/)Controllers/.*\.cs$").unwrap());
+static CONTROLLER_FILE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(^|/)Controllers/.*\.cs$").unwrap());
 
 /// The config used when a repo gives none: his-server conventions, default feature codes.
 pub fn default_config() -> CtxhubConfig {
@@ -32,7 +33,12 @@ pub(crate) fn his_server_routes(repo: &Repo) -> Vec<GRoute> {
         for e in extract_endpoints(file, repo.symbols_in(file), repo.raw_calls_in(file), &cfg) {
             let handler = format!("{file}#{}.{}", e.controller, e.method);
             if repo.has_symbol(&handler) {
-                routes.push(GRoute { verb: e.verb, path: normalize(&e.route), handler, framework: "his-server".into() });
+                routes.push(GRoute {
+                    verb: e.verb,
+                    path: normalize(&e.route),
+                    handler,
+                    framework: "his-server".into(),
+                });
             }
         }
     }
@@ -47,7 +53,10 @@ impl Framework for HisServer {
     }
 
     fn detect(&self, files: &ParsedFiles) -> bool {
-        files.sources.keys().any(|f| is_cs_path(f) && CONTROLLER_FILE.is_match(f))
+        files
+            .sources
+            .keys()
+            .any(|f| is_cs_path(f) && CONTROLLER_FILE.is_match(f))
     }
 
     fn routes(&self, files: &ParsedFiles) -> Vec<GRoute> {

@@ -55,16 +55,39 @@ pub struct IngestOptions<'a> {
 }
 
 /// Ingests with the default options (payload discovery graph included, summary chunk untouched).
-pub fn ingest_index(store: &Store, project_id: i64, submission_id: i64, idx: &IndexJson) -> Result<IngestReport> {
-    ingest_index_with(store, project_id, submission_id, idx, IngestOptions::default())
+pub fn ingest_index(
+    store: &Store,
+    project_id: i64,
+    submission_id: i64,
+    idx: &IndexJson,
+) -> Result<IngestReport> {
+    ingest_index_with(
+        store,
+        project_id,
+        submission_id,
+        idx,
+        IngestOptions::default(),
+    )
 }
 
 /// One transaction: nodes are synced per file (a node whose file digest is unchanged keeps its row and id), edges and
 /// repo-doc chunks are rebuilt, the contracts of the project are linked again.
-pub fn ingest_index_with(store: &Store, project_id: i64, submission_id: i64, idx: &IndexJson, opts: IngestOptions) -> Result<IngestReport> {
+pub fn ingest_index_with(
+    store: &Store,
+    project_id: i64,
+    submission_id: i64,
+    idx: &IndexJson,
+    opts: IngestOptions,
+) -> Result<IngestReport> {
     store.write(|c| {
         let tx = c.transaction()?;
-        let owner: Option<i64> = tx.query_row("SELECT project_id FROM submissions WHERE id = ?1", [submission_id], |r| r.get(0)).optional()?;
+        let owner: Option<i64> = tx
+            .query_row(
+                "SELECT project_id FROM submissions WHERE id = ?1",
+                [submission_id],
+                |r| r.get(0),
+            )
+            .optional()?;
         if owner != Some(project_id) {
             bail!("submission {submission_id} is not in project {project_id}");
         }
@@ -113,12 +136,17 @@ impl Nodes {
         }
         self.list.push(s);
         let i = self.list.len() - 1;
-        self.index.insert((self.list[i].kind, self.list[i].key.clone()), i);
+        self.index
+            .insert((self.list[i].kind, self.list[i].key.clone()), i);
         i
     }
     fn get(&self, kind: &'static str, key: &str) -> Option<usize> {
         let found = self.index.get(&(kind, key.to_string())).copied();
-        if kind == "symbol" { found.or_else(|| self.alias.get(key).copied()) } else { found }
+        if kind == "symbol" {
+            found.or_else(|| self.alias.get(key).copied())
+        } else {
+            found
+        }
     }
 }
 
@@ -151,7 +179,11 @@ fn nonempty<T>(v: &[T]) -> bool {
 }
 
 fn loc_parts(l: &ctxhub_core::format::Loc) -> (Option<String>, Option<i64>, Option<i64>) {
-    (Some(l.file.clone()), Some(l.line as i64), l.end_line.map(|e| e as i64))
+    (
+        Some(l.file.clone()),
+        Some(l.line as i64),
+        l.end_line.map(|e| e as i64),
+    )
 }
 
 /// The file a symbol-like id ("path#Qualified" or a bare path) belongs to.
@@ -163,18 +195,44 @@ fn build_nodes(idx: &IndexJson) -> (Nodes, Vec<EdgeSpec>, usize) {
     let mut n = Nodes::default();
     let mut edges: Vec<EdgeSpec> = Vec::new();
     let graph = idx.graph.as_ref();
-    let langs: HashMap<&str, &str> = graph.map(|g| g.files.iter().map(|f| (f.path.as_str(), f.language.as_str())).collect()).unwrap_or_default();
-    let hashes: HashMap<&str, &str> = graph.map(|g| g.files.iter().map(|f| (f.path.as_str(), f.hash.as_str())).collect()).unwrap_or_default();
+    let langs: HashMap<&str, &str> = graph
+        .map(|g| {
+            g.files
+                .iter()
+                .map(|f| (f.path.as_str(), f.language.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let hashes: HashMap<&str, &str> = graph
+        .map(|g| {
+            g.files
+                .iter()
+                .map(|f| (f.path.as_str(), f.hash.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
 
     let mut paths: Vec<&str> = idx.files.iter().map(String::as_str).collect();
-    paths.extend(graph.into_iter().flat_map(|g| g.files.iter().map(|f| f.path.as_str())));
+    paths.extend(
+        graph
+            .into_iter()
+            .flat_map(|g| g.files.iter().map(|f| f.path.as_str())),
+    );
     let mut seen_paths: HashSet<&str> = HashSet::new();
     for p in paths.into_iter().filter(|p| seen_paths.insert(p)) {
         let mut attrs = Map::new();
         if let Some(h) = hashes.get(p) {
             put(&mut attrs, "source_hash", json!(h));
         }
-        n.add(Spec { kind: "file", key: p.into(), name: p.into(), file: Some(p.into()), lang: langs.get(p).map(|s| s.to_string()), attrs, ..Spec::default() });
+        n.add(Spec {
+            kind: "file",
+            key: p.into(),
+            name: p.into(),
+            file: Some(p.into()),
+            lang: langs.get(p).map(|s| s.to_string()),
+            attrs,
+            ..Spec::default()
+        });
     }
 
     for s in &idx.symbols {
@@ -189,13 +247,29 @@ fn build_nodes(idx: &IndexJson) -> (Nodes, Vec<EdgeSpec>, usize) {
         if let Some(a) = &s.attr_args {
             put(&mut attrs, "attr_args", json!(a));
         }
-        let qualified = s.container.as_ref().map_or_else(|| s.name.clone(), |c| format!("{c}.{}", s.name));
+        let qualified = s
+            .container
+            .as_ref()
+            .map_or_else(|| s.name.clone(), |c| format!("{c}.{}", s.name));
         let (file, line, end_line) = loc_parts(&s.loc);
-        let lang = file.as_deref().and_then(|f| langs.get(f)).map(|l| l.to_string());
+        let lang = file
+            .as_deref()
+            .and_then(|f| langs.get(f))
+            .map(|l| l.to_string());
         let text = format!("{} {}", s.signature, s.body.as_deref().unwrap_or(""));
         n.add(Spec {
-            kind: "symbol", key: s.id.clone(), name: s.name.clone(), qualified: Some(qualified), file, line, end_line, lang,
-            feature: s.feature.clone(), module: s.module.clone(), attrs, text,
+            kind: "symbol",
+            key: s.id.clone(),
+            name: s.name.clone(),
+            qualified: Some(qualified),
+            file,
+            line,
+            end_line,
+            lang,
+            feature: s.feature.clone(),
+            module: s.module.clone(),
+            attrs,
+            text,
         });
     }
 
@@ -206,7 +280,10 @@ fn build_nodes(idx: &IndexJson) -> (Nodes, Vec<EdgeSpec>, usize) {
     let mut by_qualified: HashMap<String, Vec<String>> = HashMap::new();
     let mut id_file: HashMap<&str, &str> = HashMap::new();
     for s in &idx.symbols {
-        let q = s.container.as_ref().map_or_else(|| s.name.clone(), |c| format!("{c}.{}", s.name));
+        let q = s
+            .container
+            .as_ref()
+            .map_or_else(|| s.name.clone(), |c| format!("{c}.{}", s.name));
         by_qualified.entry(q).or_default().push(s.id.clone());
         id_file.insert(&s.id, &s.loc.file);
     }
@@ -218,15 +295,27 @@ fn build_nodes(idx: &IndexJson) -> (Nodes, Vec<EdgeSpec>, usize) {
         }
         // A graph symbol whose id is not an index symbol's still is that symbol when the index lists one of its qualified name: the one
         // in the same file, else the only one. Its edges, flows and routes then attach to the index node, with no second node of the name.
-        let merged = n.get("symbol", &s.id).filter(|_| from_index.contains(&s.id)).or_else(|| {
-            let ids = by_qualified.get(s.qualified.as_str())?;
-            let at = |id: &String| n.get("symbol", id);
-            let same_file = ids.iter().filter(|id| id_file.get(id.as_str()) == Some(&s.file.as_str())).collect::<Vec<_>>();
-            let pick = if same_file.len() == 1 { same_file[0] } else if ids.len() == 1 { &ids[0] } else { return None };
-            let i = at(pick)?;
-            n.alias.insert(s.id.clone(), i);
-            Some(i)
-        });
+        let merged = n
+            .get("symbol", &s.id)
+            .filter(|_| from_index.contains(&s.id))
+            .or_else(|| {
+                let ids = by_qualified.get(s.qualified.as_str())?;
+                let at = |id: &String| n.get("symbol", id);
+                let same_file = ids
+                    .iter()
+                    .filter(|id| id_file.get(id.as_str()) == Some(&s.file.as_str()))
+                    .collect::<Vec<_>>();
+                let pick = if same_file.len() == 1 {
+                    same_file[0]
+                } else if ids.len() == 1 {
+                    &ids[0]
+                } else {
+                    return None;
+                };
+                let i = at(pick)?;
+                n.alias.insert(s.id.clone(), i);
+                Some(i)
+            });
         match merged {
             Some(i) => {
                 // The index row has the signature and body, the graph row the qualified name and summary.
@@ -246,9 +335,18 @@ fn build_nodes(idx: &IndexJson) -> (Nodes, Vec<EdgeSpec>, usize) {
                 let text = s.summary.clone().unwrap_or_default();
                 put_opt(&mut attrs, "summary", &s.summary);
                 n.add(Spec {
-                    kind: "symbol", key: s.id.clone(), name: s.name.clone(), qualified: Some(s.qualified.clone()), file: Some(s.file.clone()),
-                    line: Some(s.line as i64), end_line: Some(s.end_line as i64), lang: langs.get(s.file.as_str()).map(|l| l.to_string()),
-                    module: Some(s.module.clone()), attrs, text, ..Spec::default()
+                    kind: "symbol",
+                    key: s.id.clone(),
+                    name: s.name.clone(),
+                    qualified: Some(s.qualified.clone()),
+                    file: Some(s.file.clone()),
+                    line: Some(s.line as i64),
+                    end_line: Some(s.end_line as i64),
+                    lang: langs.get(s.file.as_str()).map(|l| l.to_string()),
+                    module: Some(s.module.clone()),
+                    attrs,
+                    text,
+                    ..Spec::default()
                 });
             }
         }
@@ -257,8 +355,15 @@ fn build_nodes(idx: &IndexJson) -> (Nodes, Vec<EdgeSpec>, usize) {
         let mut attrs = Map::new();
         put_opt(&mut attrs, "table", &e.table);
         n.add(Spec {
-            kind: "entity", key: e.id.clone(), name: e.name.clone(), file: Some(e.file.clone()), line: Some(e.line as i64),
-            lang: langs.get(e.file.as_str()).map(|l| l.to_string()), attrs, text: e.table.clone().unwrap_or_default(), ..Spec::default()
+            kind: "entity",
+            key: e.id.clone(),
+            name: e.name.clone(),
+            file: Some(e.file.clone()),
+            line: Some(e.line as i64),
+            lang: langs.get(e.file.as_str()).map(|l| l.to_string()),
+            attrs,
+            text: e.table.clone().unwrap_or_default(),
+            ..Spec::default()
         });
     }
     graph_extras(&mut n, &mut edges, g);
@@ -276,7 +381,12 @@ fn graph_extras(n: &mut Nodes, edges: &mut Vec<EdgeSpec>, g: &Graph) {
         put(&mut attrs, "handler", json!(r.handler));
         put(&mut attrs, "framework", json!(r.framework));
         n.add(Spec {
-            kind: "route", key: format!("{name} {}", r.handler), name: name.clone(), file: Some(file_of_id(&r.handler)), attrs, text: r.path.clone(),
+            kind: "route",
+            key: format!("{name} {}", r.handler),
+            name: name.clone(),
+            file: Some(file_of_id(&r.handler)),
+            attrs,
+            text: r.path.clone(),
             ..Spec::default()
         });
     }
@@ -286,21 +396,45 @@ fn graph_extras(n: &mut Nodes, edges: &mut Vec<EdgeSpec>, g: &Graph) {
         put(&mut attrs, "terminal", json!(f.terminal));
         put(&mut attrs, "kind", json!(f.kind));
         put(&mut attrs, "steps", json!(f.steps));
-        let flow = n.add(Spec { kind: "flow", key: f.id.clone(), name: f.label.clone(), file: Some(file_of_id(&f.entry)), attrs, ..Spec::default() });
+        let flow = n.add(Spec {
+            kind: "flow",
+            key: f.id.clone(),
+            name: f.label.clone(),
+            file: Some(file_of_id(&f.entry)),
+            attrs,
+            ..Spec::default()
+        });
         for (i, s) in f.steps.iter().enumerate() {
             if let Some(dst) = n.get("symbol", s) {
-                edges.push(EdgeSpec { src: flow, dst, kind: "step".into(), confidence: "high".into(), reason: None, weight: i as f64 });
+                edges.push(EdgeSpec {
+                    src: flow,
+                    dst,
+                    kind: "step".into(),
+                    confidence: "high".into(),
+                    reason: None,
+                    weight: i as f64,
+                });
             }
         }
     }
     for c in &g.contracts {
         let name = format!("{} {}", c.verb, c.path);
         let mut attrs = Map::new();
-        for (k, v) in [("role", &c.role), ("verb", &c.verb), ("path", &c.path), ("symbol", &c.symbol)] {
+        for (k, v) in [
+            ("role", &c.role),
+            ("verb", &c.verb),
+            ("path", &c.path),
+            ("symbol", &c.symbol),
+        ] {
             put(&mut attrs, k, json!(v));
         }
         n.add(Spec {
-            kind: "contract", key: format!("{} {name} {}", c.role, c.symbol), name, file: Some(file_of_id(&c.symbol)), attrs, text: c.path.clone(),
+            kind: "contract",
+            key: format!("{} {name} {}", c.role, c.symbol),
+            name,
+            file: Some(file_of_id(&c.symbol)),
+            attrs,
+            text: c.path.clone(),
             ..Spec::default()
         });
     }
@@ -308,7 +442,10 @@ fn graph_extras(n: &mut Nodes, edges: &mut Vec<EdgeSpec>, g: &Graph) {
     let mut unresolved: BTreeMap<usize, Vec<Value>> = BTreeMap::new();
     for u in &g.unresolved {
         if let Some(i) = by_id(n, &u.symbol) {
-            unresolved.entry(i).or_default().push(json!({ "cause": u.cause, "count": u.count }));
+            unresolved
+                .entry(i)
+                .or_default()
+                .push(json!({ "cause": u.cause, "count": u.count }));
         }
     }
     for (i, list) in unresolved {
@@ -317,26 +454,49 @@ fn graph_extras(n: &mut Nodes, edges: &mut Vec<EdgeSpec>, g: &Graph) {
 }
 
 /// The index lists that are not part of the graph, then the edges between nodes.
-fn finish(mut n: Nodes, mut edges: Vec<EdgeSpec>, idx: &IndexJson) -> (Nodes, Vec<EdgeSpec>, usize) {
+fn finish(
+    mut n: Nodes,
+    mut edges: Vec<EdgeSpec>,
+    idx: &IndexJson,
+) -> (Nodes, Vec<EdgeSpec>, usize) {
     for f in &idx.features {
         let mut attrs = Map::new();
         put(&mut attrs, "files", json!(f.files));
         n.add(Spec {
-            kind: "feature", key: f.code.clone(), name: f.name.clone().unwrap_or_else(|| f.code.clone()), qualified: Some(f.code.clone()),
-            module: Some(f.module.clone()), feature: Some(f.code.clone()), attrs, ..Spec::default()
+            kind: "feature",
+            key: f.code.clone(),
+            name: f.name.clone().unwrap_or_else(|| f.code.clone()),
+            qualified: Some(f.code.clone()),
+            module: Some(f.module.clone()),
+            feature: Some(f.code.clone()),
+            attrs,
+            ..Spec::default()
         });
     }
     for e in &idx.endpoints {
         let mut attrs = Map::new();
-        for (k, v) in [("verb", &e.verb), ("route", &e.route), ("controller", &e.controller), ("method", &e.method)] {
+        for (k, v) in [
+            ("verb", &e.verb),
+            ("route", &e.route),
+            ("controller", &e.controller),
+            ("method", &e.method),
+        ] {
             put(&mut attrs, k, json!(v));
         }
         put_opt(&mut attrs, "sends", &e.sends);
         let (file, line, end_line) = loc_parts(&e.loc);
         n.add(Spec {
-            kind: "endpoint", key: format!("{} {} {}.{}", e.verb, e.route, e.controller, e.method), name: format!("{} {}", e.verb, e.route),
-            qualified: Some(format!("{}.{}", e.controller, e.method)), file, line, end_line, feature: Some(e.feature.clone()), attrs,
-            text: format!("{} {}", e.route, e.sends.as_deref().unwrap_or("")), ..Spec::default()
+            kind: "endpoint",
+            key: format!("{} {} {}.{}", e.verb, e.route, e.controller, e.method),
+            name: format!("{} {}", e.verb, e.route),
+            qualified: Some(format!("{}.{}", e.controller, e.method)),
+            file,
+            line,
+            end_line,
+            feature: Some(e.feature.clone()),
+            attrs,
+            text: format!("{} {}", e.route, e.sends.as_deref().unwrap_or("")),
+            ..Spec::default()
         });
     }
     for h in &idx.handlers {
@@ -345,8 +505,17 @@ fn finish(mut n: Nodes, mut edges: Vec<EdgeSpec>, idx: &IndexJson) -> (Nodes, Ve
         put_opt(&mut attrs, "body", &h.body);
         let (file, line, end_line) = loc_parts(&h.loc);
         n.add(Spec {
-            kind: "handler", key: format!("{}|{}", h.handler, h.request), name: h.handler.clone(), qualified: Some(h.request.clone()), file, line,
-            end_line, feature: Some(h.feature.clone()), attrs, text: format!("{} {}", h.request, h.body.as_deref().unwrap_or("")), ..Spec::default()
+            kind: "handler",
+            key: format!("{}|{}", h.handler, h.request),
+            name: h.handler.clone(),
+            qualified: Some(h.request.clone()),
+            file,
+            line,
+            end_line,
+            feature: Some(h.feature.clone()),
+            attrs,
+            text: format!("{} {}", h.request, h.body.as_deref().unwrap_or("")),
+            ..Spec::default()
         });
     }
     for s in &idx.services {
@@ -356,17 +525,40 @@ fn finish(mut n: Nodes, mut edges: Vec<EdgeSpec>, idx: &IndexJson) -> (Nodes, Ve
         put(&mut attrs, "methods", json!(s.methods));
         let (file, line, end_line) = loc_parts(&s.loc);
         n.add(Spec {
-            kind: "service", key: s.class.clone(), name: s.class.clone(), qualified: s.interface.clone(), file, line, end_line,
-            feature: s.feature.clone(), module: Some(s.module.clone()), attrs, text: s.methods.join(" "), ..Spec::default()
+            kind: "service",
+            key: s.class.clone(),
+            name: s.class.clone(),
+            qualified: s.interface.clone(),
+            file,
+            line,
+            end_line,
+            feature: s.feature.clone(),
+            module: Some(s.module.clone()),
+            attrs,
+            text: s.methods.join(" "),
+            ..Spec::default()
         });
     }
     for e in &idx.entities {
         let mut attrs = Map::new();
         put(&mut attrs, "props", json!(e.props));
         let (file, line, end_line) = loc_parts(&e.loc);
-        let text = e.props.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(" ");
+        let text = e
+            .props
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
         n.add(Spec {
-            kind: "entity", key: format!("table:{}", e.table), name: e.table.clone(), file, line, end_line, module: Some(e.module.clone()), attrs, text,
+            kind: "entity",
+            key: format!("table:{}", e.table),
+            name: e.table.clone(),
+            file,
+            line,
+            end_line,
+            module: Some(e.module.clone()),
+            attrs,
+            text,
             ..Spec::default()
         });
     }
@@ -376,15 +568,38 @@ fn finish(mut n: Nodes, mut edges: Vec<EdgeSpec>, idx: &IndexJson) -> (Nodes, Ve
         put(&mut attrs, "statements", json!(m.statements));
         let (file, line, end_line) = loc_parts(&m.loc);
         n.add(Spec {
-            kind: "migration", key: format!("{}|{}", m.date, m.name), name: m.name.clone(), file, line, end_line, feature: m.feature.clone(),
-            module: m.module.clone(), attrs, text: m.statements.join(" "), ..Spec::default()
+            kind: "migration",
+            key: format!("{}|{}", m.date, m.name),
+            name: m.name.clone(),
+            file,
+            line,
+            end_line,
+            feature: m.feature.clone(),
+            module: m.module.clone(),
+            attrs,
+            text: m.statements.join(" "),
+            ..Spec::default()
         });
     }
     for r in &idx.reports {
-        n.add(Spec { kind: "report", key: format!("{}|{}", r.code, r.file), name: r.code.clone(), file: Some(r.file.clone()), ..Spec::default() });
+        n.add(Spec {
+            kind: "report",
+            key: format!("{}|{}", r.code, r.file),
+            name: r.code.clone(),
+            file: Some(r.file.clone()),
+            ..Spec::default()
+        });
     }
     for t in &idx.tests {
-        n.add(Spec { kind: "test", key: t.file.clone(), name: t.file.clone(), file: Some(t.file.clone()), feature: t.feature.clone(), module: Some(t.module.clone()), ..Spec::default() });
+        n.add(Spec {
+            kind: "test",
+            key: t.file.clone(),
+            name: t.file.clone(),
+            file: Some(t.file.clone()),
+            feature: t.feature.clone(),
+            module: Some(t.module.clone()),
+            ..Spec::default()
+        });
     }
     for c in &idx.commits {
         let mut attrs = Map::new();
@@ -395,7 +610,14 @@ fn finish(mut n: Nodes, mut edges: Vec<EdgeSpec>, idx: &IndexJson) -> (Nodes, Ve
         put(&mut attrs, "jira", json!(c.jira));
         put(&mut attrs, "files", json!(c.files));
         let title = c.message.lines().next().unwrap_or("").to_string();
-        n.add(Spec { kind: "commit", key: c.hash.clone(), name: title, attrs, text: c.message.clone(), ..Spec::default() });
+        n.add(Spec {
+            kind: "commit",
+            key: c.hash.clone(),
+            name: title,
+            attrs,
+            text: c.message.clone(),
+            ..Spec::default()
+        });
     }
 
     // Edges from the nodes just made.
@@ -407,27 +629,66 @@ fn finish(mut n: Nodes, mut edges: Vec<EdgeSpec>, idx: &IndexJson) -> (Nodes, Ve
         .filter_map(|(i, s)| Some((n.get("file", s.file.as_deref()?)?, i)))
         .collect();
     for (src, dst) in contains {
-        edges.push(EdgeSpec { src, dst, kind: "contains".into(), confidence: "high".into(), reason: None, weight: 1.0 });
+        edges.push(EdgeSpec {
+            src,
+            dst,
+            kind: "contains".into(),
+            confidence: "high".into(),
+            reason: None,
+            weight: 1.0,
+        });
     }
     let mut skipped = 0;
     // A graph entity shares its id with the class symbol: an edge that names an entity ends at the entity node.
     // A route is addressed by its name "VERB path" (graph edges of kind handles_route end at one).
-    let route_by_name: HashMap<&str, usize> = n.list.iter().enumerate().rev().filter(|(_, s)| s.kind == "route").map(|(i, s)| (s.name.as_str(), i)).collect();
+    let route_by_name: HashMap<&str, usize> = n
+        .list
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, s)| s.kind == "route")
+        .map(|(i, s)| (s.name.as_str(), i))
+        .collect();
     let addressable = |n: &Nodes, id: &str, entity_first: bool| {
         let (symbol, entity) = (n.get("symbol", id), n.get("entity", id));
-        (if entity_first { entity.or(symbol) } else { symbol.or(entity) }).or_else(|| route_by_name.get(id).copied())
+        (if entity_first {
+            entity.or(symbol)
+        } else {
+            symbol.or(entity)
+        })
+        .or_else(|| route_by_name.get(id).copied())
     };
     if let Some(g) = &idx.graph {
         for e in &g.edges {
-            match (addressable(&n, &e.src, false), addressable(&n, &e.dst, e.kind == "uses_entity")) {
-                (Some(src), Some(dst)) => edges.push(EdgeSpec { src, dst, kind: e.kind.clone(), confidence: e.confidence.clone(), reason: Some(e.reason.clone()), weight: 1.0 }),
+            match (
+                addressable(&n, &e.src, false),
+                addressable(&n, &e.dst, e.kind == "uses_entity"),
+            ) {
+                (Some(src), Some(dst)) => edges.push(EdgeSpec {
+                    src,
+                    dst,
+                    kind: e.kind.clone(),
+                    confidence: e.confidence.clone(),
+                    reason: Some(e.reason.clone()),
+                    weight: 1.0,
+                }),
                 _ => skipped += 1,
             }
         }
     }
     for c in &idx.calls {
-        match (addressable(&n, &c.from, false), addressable(&n, &c.to, false)) {
-            (Some(src), Some(dst)) => edges.push(EdgeSpec { src, dst, kind: "calls".into(), confidence: c.resolution.clone(), reason: None, weight: 1.0 }),
+        match (
+            addressable(&n, &c.from, false),
+            addressable(&n, &c.to, false),
+        ) {
+            (Some(src), Some(dst)) => edges.push(EdgeSpec {
+                src,
+                dst,
+                kind: "calls".into(),
+                confidence: c.resolution.clone(),
+                reason: None,
+                weight: 1.0,
+            }),
             _ => skipped += 1,
         }
     }
@@ -461,7 +722,18 @@ impl Digest {
 fn row_digest(s: &Spec, attrs: &str) -> u128 {
     let mut h = Digest::new();
     let opt = |o: Option<&str>| o.map_or_else(|| "\u{0}".to_string(), |v| format!("\u{1}{v}"));
-    for part in [s.kind, &s.key, &s.name, &opt(s.qualified.as_deref()), &opt(s.file.as_deref()), &opt(s.lang.as_deref()), &opt(s.feature.as_deref()), &opt(s.module.as_deref()), attrs, &s.text] {
+    for part in [
+        s.kind,
+        &s.key,
+        &s.name,
+        &opt(s.qualified.as_deref()),
+        &opt(s.file.as_deref()),
+        &opt(s.lang.as_deref()),
+        &opt(s.feature.as_deref()),
+        &opt(s.module.as_deref()),
+        attrs,
+        &s.text,
+    ] {
         h.part(part);
     }
     h.part(&format!("{:?}{:?}", s.line, s.end_line));
@@ -471,7 +743,12 @@ fn row_digest(s: &Spec, attrs: &str) -> u128 {
 /// node.file_hash: for a node with a file, the digest of every row that file owns (so a change in any of them marks the
 /// file changed); for a node without one, the digest of its own row.
 fn file_hashes(nodes: &Nodes, attrs: &[String]) -> Vec<String> {
-    let rows: Vec<u128> = nodes.list.iter().zip(attrs).map(|(s, a)| row_digest(s, a)).collect();
+    let rows: Vec<u128> = nodes
+        .list
+        .iter()
+        .zip(attrs)
+        .map(|(s, a)| row_digest(s, a))
+        .collect();
     let mut by_file: BTreeMap<&str, Vec<u128>> = BTreeMap::new();
     for (s, r) in nodes.list.iter().zip(&rows) {
         if let Some(f) = &s.file {
@@ -487,7 +764,16 @@ fn file_hashes(nodes: &Nodes, attrs: &[String]) -> Vec<String> {
             (f, format!("{:032x}", h.finish()))
         })
         .collect();
-    nodes.list.iter().zip(&rows).map(|(s, r)| s.file.as_deref().map_or_else(|| format!("{r:032x}"), |f| digest[f].clone())).collect()
+    nodes
+        .list
+        .iter()
+        .zip(&rows)
+        .map(|(s, r)| {
+            s.file
+                .as_deref()
+                .map_or_else(|| format!("{r:032x}"), |f| digest[f].clone())
+        })
+        .collect()
 }
 
 /// Kinds with a row in node_fts; files get a trigram row only and commits their commit_fts row.
@@ -502,30 +788,69 @@ fn words(s: &str) -> String {
 
 fn write_fts(tx: &Transaction, id: i64, s: &Spec) -> Result<()> {
     if s.kind == "commit" {
-        run(tx, "INSERT INTO commit_fts(rowid, message) VALUES (?1, ?2)", params![id, fold_text(&s.text)])?;
+        run(
+            tx,
+            "INSERT INTO commit_fts(rowid, message) VALUES (?1, ?2)",
+            params![id, fold_text(&s.text)],
+        )?;
         return Ok(());
     }
     if writes_node_fts(s.kind) {
         let qualified = s.qualified.as_deref().map(words).unwrap_or_default();
-        run(tx, "INSERT INTO node_fts(rowid, name, qualified, text) VALUES (?1, ?2, ?3, ?4)", params![id, words(&s.name), qualified, fold_text(&s.text)])?;
+        run(
+            tx,
+            "INSERT INTO node_fts(rowid, name, qualified, text) VALUES (?1, ?2, ?3, ?4)",
+            params![id, words(&s.name), qualified, fold_text(&s.text)],
+        )?;
     }
-    run(tx, "INSERT INTO node_trigram(rowid, name, file) VALUES (?1, ?2, ?3)", params![id, fold_text(&s.name), fold_text(s.file.as_deref().unwrap_or(""))])?;
+    run(
+        tx,
+        "INSERT INTO node_trigram(rowid, name, file) VALUES (?1, ?2, ?3)",
+        params![
+            id,
+            fold_text(&s.name),
+            fold_text(s.file.as_deref().unwrap_or(""))
+        ],
+    )?;
     // The kind-scoped tables the search reads (see schema.rs): a symbol the index lists carries a signature.
     let indexed_symbol = s.kind == "symbol" && s.attrs.contains_key("signature");
     if indexed_symbol || s.kind == "feature" {
-        let table = if s.kind == "feature" { "feature_fts" } else { "symbol_fts" };
+        let table = if s.kind == "feature" {
+            "feature_fts"
+        } else {
+            "symbol_fts"
+        };
         let qualified = s.qualified.as_deref().map(words).unwrap_or_default();
-        run(tx, &format!("INSERT INTO {table}(rowid, name, qualified, text) VALUES (?1, ?2, ?3, ?4)"), params![id, words(&s.name), qualified, fold_text(&s.text)])?;
+        run(
+            tx,
+            &format!("INSERT INTO {table}(rowid, name, qualified, text) VALUES (?1, ?2, ?3, ?4)"),
+            params![id, words(&s.name), qualified, fold_text(&s.text)],
+        )?;
     }
     if indexed_symbol || s.kind == "file" {
-        let text = if s.kind == "file" { s.file.as_deref().unwrap_or("") } else { &s.name };
-        run(tx, "INSERT INTO path_trigram(rowid, text) VALUES (?1, ?2)", params![id, fold_text(text)])?;
+        let text = if s.kind == "file" {
+            s.file.as_deref().unwrap_or("")
+        } else {
+            &s.name
+        };
+        run(
+            tx,
+            "INSERT INTO path_trigram(rowid, text) VALUES (?1, ?2)",
+            params![id, fold_text(text)],
+        )?;
     }
     Ok(())
 }
 
 pub(crate) fn delete_fts(tx: &Transaction, id: i64) -> Result<()> {
-    for t in ["node_fts", "node_trigram", "commit_fts", "symbol_fts", "feature_fts", "path_trigram"] {
+    for t in [
+        "node_fts",
+        "node_trigram",
+        "commit_fts",
+        "symbol_fts",
+        "feature_fts",
+        "path_trigram",
+    ] {
         run(tx, &format!("DELETE FROM {t} WHERE rowid = ?1"), [id])?;
     }
     Ok(())
@@ -540,26 +865,48 @@ struct Existing {
 /// `CTXHUB_REQ_LOG=1`: the milliseconds one phase of an ingest took, on stderr (phase name and time only).
 fn phase_log(name: &str, since: &mut std::time::Instant) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *ON.get_or_init(|| std::env::var("CTXHUB_REQ_LOG").is_ok_and(|v| !v.is_empty() && v != "0")) {
+    if *ON.get_or_init(|| std::env::var("CTXHUB_REQ_LOG").is_ok_and(|v| !v.is_empty() && v != "0"))
+    {
         eprintln!("ingest {name} {}ms", since.elapsed().as_millis());
     }
     *since = std::time::Instant::now();
 }
 
-pub(crate) fn ingest_tx(tx: &Transaction, project_id: i64, submission_id: i64, idx: &IndexJson, opts: IngestOptions) -> Result<IngestReport> {
+pub(crate) fn ingest_tx(
+    tx: &Transaction,
+    project_id: i64,
+    submission_id: i64,
+    idx: &IndexJson,
+    opts: IngestOptions,
+) -> Result<IngestReport> {
     let mut clock = std::time::Instant::now();
     let rsk = rsk_of(project_id, &idx.repo, &idx.branch);
     let (nodes, edges, skipped_edges) = build_nodes(idx);
-    let attrs_json: Vec<String> = nodes.list.iter().map(|s| serde_json::to_string(&s.attrs)).collect::<Result<_, _>>()?;
+    let attrs_json: Vec<String> = nodes
+        .list
+        .iter()
+        .map(|s| serde_json::to_string(&s.attrs))
+        .collect::<Result<_, _>>()?;
     let hashes = file_hashes(&nodes, &attrs_json);
     phase_log("build_nodes", &mut clock);
 
     let mut existing: HashMap<(String, String), Existing> = HashMap::new();
     {
         let mut q = tx.prepare("SELECT id, kind, key, file_hash, file FROM node WHERE rsk = ?1 AND substr(key, 1, ?2) <> ?3 AND kind <> 'community'")?;
-        let mut rows = q.query(params![rsk, DISCOVERY_KEY_PREFIX.len() as i64, DISCOVERY_KEY_PREFIX])?;
+        let mut rows = q.query(params![
+            rsk,
+            DISCOVERY_KEY_PREFIX.len() as i64,
+            DISCOVERY_KEY_PREFIX
+        ])?;
         while let Some(r) = rows.next()? {
-            existing.insert((r.get(1)?, r.get(2)?), Existing { id: r.get(0)?, hash: r.get(3)?, file: r.get(4)? });
+            existing.insert(
+                (r.get(1)?, r.get(2)?),
+                Existing {
+                    id: r.get(0)?,
+                    hash: r.get(3)?,
+                    file: r.get(4)?,
+                },
+            );
         }
     }
     // Every edge of the index nodes is rebuilt: a kept node may point at a node that was just replaced or removed.
@@ -598,7 +945,11 @@ pub(crate) fn ingest_tx(tx: &Transaction, project_id: i64, submission_id: i64, i
         }
     }
     phase_log("nodes", &mut clock);
-    let old_features: Vec<String> = existing.keys().filter(|(kind, _)| kind == "feature").map(|(_, key)| key.clone()).collect();
+    let old_features: Vec<String> = existing
+        .keys()
+        .filter(|(kind, _)| kind == "feature")
+        .map(|(_, key)| key.clone())
+        .collect();
     for e in existing.into_values() {
         delete_fts(tx, e.id)?;
         run(tx, "DELETE FROM node WHERE id = ?1", [e.id])?;
@@ -609,7 +960,14 @@ pub(crate) fn ingest_tx(tx: &Transaction, project_id: i64, submission_id: i64, i
     {
         let mut ins = tx.prepare("INSERT OR IGNORE INTO edge(src, dst, kind, confidence, reason, weight) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
         for e in &edges {
-            edge_rows += ins.execute(params![ids[e.src], ids[e.dst], e.kind, e.confidence, e.reason, e.weight])?;
+            edge_rows += ins.execute(params![
+                ids[e.src],
+                ids[e.dst],
+                e.kind,
+                e.confidence,
+                e.reason,
+                e.weight
+            ])?;
         }
     }
 
@@ -637,7 +995,13 @@ pub(crate) fn ingest_tx(tx: &Transaction, project_id: i64, submission_id: i64, i
     if !codes.is_empty() {
         crate::feature_search::rebuild_feature_search(tx, project_id, Some(&codes))?;
     }
-    Ok(IngestReport { files_changed: changed_files.len(), nodes: nodes.list.len(), edges: edge_rows, deduped: nodes.deduped, skipped_edges })
+    Ok(IngestReport {
+        files_changed: changed_files.len(),
+        nodes: nodes.list.len(),
+        edges: edge_rows,
+        deduped: nodes.deduped,
+        skipped_edges,
+    })
 }
 
 /// One chunk and its FTS row (rowid = chunk id).
@@ -649,36 +1013,87 @@ pub(crate) struct NewChunk<'a> {
     pub line: i64,
 }
 
-pub(crate) fn add_chunk(c: &Connection, rsk: &str, submission_id: i64, ch: &NewChunk, origin: &str) -> Result<()> {
+pub(crate) fn add_chunk(
+    c: &Connection,
+    rsk: &str,
+    submission_id: i64,
+    ch: &NewChunk,
+    origin: &str,
+) -> Result<()> {
     run(
         c,
         "INSERT INTO chunk(rsk, file, heading, text, features, line, origin, submission_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![rsk, ch.file, ch.heading, ch.text, json!(ch.features).to_string(), ch.line, origin, submission_id],
     )?;
-    run(c, "INSERT INTO chunk_fts(rowid, text, heading) VALUES (?1, ?2, ?3)", params![c.last_insert_rowid(), ch.text, ch.heading])?;
+    run(
+        c,
+        "INSERT INTO chunk_fts(rowid, text, heading) VALUES (?1, ?2, ?3)",
+        params![c.last_insert_rowid(), ch.text, ch.heading],
+    )?;
     Ok(())
 }
 
 /// The repo-doc chunks of this repo-branch are replaced by the index's docs; when a summary is given it is added as a
 /// summary chunk of this submission (older submissions keep theirs; a second ingest of the same submission replaces it).
 /// Note, document and knowledge chunks of the same rsk stay.
-fn replace_chunks(tx: &Transaction, rsk: &str, submission_id: i64, idx: &IndexJson, summary: Option<&str>) -> Result<()> {
+fn replace_chunks(
+    tx: &Transaction,
+    rsk: &str,
+    submission_id: i64,
+    idx: &IndexJson,
+    summary: Option<&str>,
+) -> Result<()> {
     run(tx, "DELETE FROM chunk_fts WHERE rowid IN (SELECT id FROM chunk WHERE rsk = ?1 AND origin = 'repo-doc')", [rsk])?;
-    run(tx, "DELETE FROM chunk WHERE rsk = ?1 AND origin = 'repo-doc'", [rsk])?;
+    run(
+        tx,
+        "DELETE FROM chunk WHERE rsk = ?1 AND origin = 'repo-doc'",
+        [rsk],
+    )?;
     for d in &idx.docs {
-        add_chunk(tx, rsk, submission_id, &NewChunk { file: &d.file, heading: &d.heading, text: &d.text, features: &d.features, line: d.loc.line as i64 }, "repo-doc")?;
+        add_chunk(
+            tx,
+            rsk,
+            submission_id,
+            &NewChunk {
+                file: &d.file,
+                heading: &d.heading,
+                text: &d.text,
+                features: &d.features,
+                line: d.loc.line as i64,
+            },
+            "repo-doc",
+        )?;
     }
     if let Some(text) = summary {
         run(tx, "DELETE FROM chunk_fts WHERE rowid IN (SELECT id FROM chunk WHERE rsk = ?1 AND origin = 'summary' AND submission_id = ?2)", params![rsk, submission_id])?;
-        run(tx, "DELETE FROM chunk WHERE rsk = ?1 AND origin = 'summary' AND submission_id = ?2", params![rsk, submission_id])?;
-        add_chunk(tx, rsk, submission_id, &NewChunk { file: "summary.md", heading: "", text, features: &[], line: 1 }, "summary")?;
+        run(
+            tx,
+            "DELETE FROM chunk WHERE rsk = ?1 AND origin = 'summary' AND submission_id = ?2",
+            params![rsk, submission_id],
+        )?;
+        add_chunk(
+            tx,
+            rsk,
+            submission_id,
+            &NewChunk {
+                file: "summary.md",
+                heading: "",
+                text,
+                features: &[],
+                line: 1,
+            },
+            "summary",
+        )?;
     }
     Ok(())
 }
 
 fn segments_match(a: &str, b: &str) -> bool {
     let (x, y): (Vec<_>, Vec<_>) = (a.split('/').collect(), b.split('/').collect());
-    x.len() == y.len() && x.iter().zip(&y).all(|(s, t)| s == t || *s == "{}" || *t == "{}")
+    x.len() == y.len()
+        && x.iter()
+            .zip(&y)
+            .all(|(s, t)| s == t || *s == "{}" || *t == "{}")
 }
 
 /// Rebuilds the contract_link edges of one project: a consumer contract links to the provider contracts of other repos
@@ -689,19 +1104,36 @@ pub fn relink_contracts(c: &Connection, project_id: i64) -> Result<()> {
     c.execute("DELETE FROM edge WHERE kind = 'contract_link' AND src IN (SELECT id FROM node WHERE kind = 'contract' AND rsk LIKE ?1)", [&pattern])?;
     type Contract = (i64, String, String, String, String); // id, role, verb, path, repo
     let mut rows: Vec<Contract> = Vec::new();
-    let mut q = c.prepare("SELECT id, rsk, attrs FROM node WHERE kind = 'contract' AND rsk LIKE ?1 ORDER BY id")?;
+    let mut q = c.prepare(
+        "SELECT id, rsk, attrs FROM node WHERE kind = 'contract' AND rsk LIKE ?1 ORDER BY id",
+    )?;
     let mut r = q.query([&pattern])?;
     while let Some(row) = r.next()? {
         let attrs: Value = serde_json::from_str(&row.get::<_, String>(2)?).unwrap_or(Value::Null);
-        let field = |k: &str| attrs.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let field = |k: &str| {
+            attrs
+                .get(k)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
         let rsk: String = row.get(1)?;
         let repo = rsk.split('|').nth(1).unwrap_or("").to_string();
-        rows.push((row.get(0)?, field("role"), field("verb"), field("path"), repo));
+        rows.push((
+            row.get(0)?,
+            field("role"),
+            field("verb"),
+            field("path"),
+            repo,
+        ));
     }
     let providers: Vec<&Contract> = rows.iter().filter(|r| r.1 == "provider").collect();
     let mut ins = c.prepare("INSERT OR IGNORE INTO edge(src, dst, kind, confidence, reason, weight) VALUES (?1, ?2, 'contract_link', ?3, ?4, 1.0)")?;
     for consumer in rows.iter().filter(|r| r.1 == "consumer") {
-        let other: Vec<&&Contract> = providers.iter().filter(|p| p.4 != consumer.4 && p.2 == consumer.2).collect();
+        let other: Vec<&&Contract> = providers
+            .iter()
+            .filter(|p| p.4 != consumer.4 && p.2 == consumer.2)
+            .collect();
         let exact: Vec<_> = other.iter().filter(|p| p.3 == consumer.3).collect();
         if exact.is_empty() {
             for p in other.iter().filter(|p| segments_match(&p.3, &consumer.3)) {

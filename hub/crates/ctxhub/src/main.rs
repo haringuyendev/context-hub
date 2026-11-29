@@ -58,22 +58,45 @@ enum Command {
 /// The runtime is built here and only here: the hook and the bridge never start one.
 fn serve() -> anyhow::Result<()> {
     use std::net::ToSocketAddrs;
-    let data_dir = std::path::PathBuf::from(std::env::var("CTXHUB_DATA").unwrap_or_else(|_| "./data".into()));
+    let data_dir =
+        std::path::PathBuf::from(std::env::var("CTXHUB_DATA").unwrap_or_else(|_| "./data".into()));
     let host = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".into());
-    let port: u16 = std::env::var("PORT").ok().map(|p| p.parse()).transpose()?.unwrap_or(7777);
-    let addr = (host.as_str(), port).to_socket_addrs()?.next().ok_or_else(|| anyhow::anyhow!("no address for {host}:{port}"))?;
+    let port: u16 = std::env::var("PORT")
+        .ok()
+        .map(|p| p.parse())
+        .transpose()?
+        .unwrap_or(7777);
+    let addr = (host.as_str(), port)
+        .to_socket_addrs()?
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("no address for {host}:{port}"))?;
     let store = std::sync::Arc::new(ctxhub_store::Store::open(&data_dir.join("hub.sqlite"))?);
-    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
-    runtime.block_on(ctxhub_server::serve(addr, ctxhub_server::AppState { store, data_dir }))
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(ctxhub_server::serve(
+        addr,
+        ctxhub_server::AppState { store, data_dir },
+    ))
 }
 
 fn main() -> anyhow::Result<std::process::ExitCode> {
     // The other subcommands are filled in by later tasks.
     match Cli::parse().command {
         Command::Serve => serve().map(|()| std::process::ExitCode::SUCCESS),
-        Command::Admin { args } => ctxhub_server::admin::run(ctxhub_server::admin::AdminArgs { args }),
+        Command::Admin { args } => {
+            ctxhub_server::admin::run(ctxhub_server::admin::AdminArgs { args })
+        }
         Command::Index { args } => ctxhub_index::cli::run(ctxhub_index::cli::IndexArgs { args }),
-        Command::Hook { agent, index_job, session_end_job } => Ok(ctxhub_plugin::hook::cli(ctxhub_plugin::hook::HookArgs { agent, index_job, session_end_job })),
+        Command::Hook {
+            agent,
+            index_job,
+            session_end_job,
+        } => Ok(ctxhub_plugin::hook::cli(ctxhub_plugin::hook::HookArgs {
+            agent,
+            index_job,
+            session_end_job,
+        })),
         Command::Stop { agent } => Ok(ctxhub_plugin::events::stop::cli(agent.as_deref())),
         Command::Bridge => Ok(ctxhub_plugin::bridge::cli()),
         Command::Install { args } => Ok(ctxhub_plugin::install::cli(&args)),

@@ -39,7 +39,9 @@ pub fn normalize_origin(url: &str) -> String {
     static SCP: OnceLock<Regex> = OnceLock::new();
     let s = url.trim();
     // userinfo (a user, a password or a token) runs to the last @ before the path and is dropped
-    let scheme = SCHEME.get_or_init(|| Regex::new(r"(?is)^[a-z][a-z0-9+.-]*://(?:[^/]*@)?([^/@]+)(/.*)?$").unwrap());
+    let scheme = SCHEME.get_or_init(|| {
+        Regex::new(r"(?is)^[a-z][a-z0-9+.-]*://(?:[^/]*@)?([^/@]+)(/.*)?$").unwrap()
+    });
     if let Some(m) = scheme.captures(s) {
         return m[1].to_lowercase() + &strip_tail(m.get(2).map_or("", |x| x.as_str()));
     }
@@ -148,7 +150,11 @@ fn invalid(code: &str) -> anyhow::Error {
 
 /// Refuses a config the engine would later misread; nothing is written on failure.
 fn validate(cfg: &RepoConfig) -> Result<()> {
-    for (name, v) in [("project", &cfg.project), ("repo", &cfg.repo), ("default_branch", &cfg.default_branch)] {
+    for (name, v) in [
+        ("project", &cfg.project),
+        ("repo", &cfg.repo),
+        ("default_branch", &cfg.default_branch),
+    ] {
         if v.is_empty() {
             return Err(invalid(&format!("missing_field:{name}")));
         }
@@ -170,7 +176,12 @@ fn validate(cfg: &RepoConfig) -> Result<()> {
 }
 
 fn find_project(c: &Connection, slug: &str) -> Result<Option<i64>> {
-    Ok(c.query_row("SELECT id FROM projects WHERE slug = ?1", [slug], |r| r.get(0)).optional()?)
+    Ok(
+        c.query_row("SELECT id FROM projects WHERE slug = ?1", [slug], |r| {
+            r.get(0)
+        })
+        .optional()?,
+    )
 }
 
 /// Records a repo under its normalised origin, or under its path when it has no remote; re-enrolling in the same
@@ -178,11 +189,24 @@ fn find_project(c: &Connection, slug: &str) -> Result<Option<i64>> {
 /// or path in any direction; notes, index and state are keyed by (project, name) and stay with it. An identity another
 /// repo holds is still refused (`origin_in_other_project`, `repo_name_mismatch`).
 /// Returns `(id, created)`.
-pub fn enroll_repo(store: &Store, user: &User, cfg: &RepoConfig, move_: bool) -> Result<(i64, bool)> {
+pub fn enroll_repo(
+    store: &Store,
+    user: &User,
+    cfg: &RepoConfig,
+    move_: bool,
+) -> Result<(i64, bool)> {
     require_role(user, &[Role::Dev, Role::Admin])?;
     validate(cfg)?;
-    let origin = if cfg.origin.is_empty() { path_key(cfg.local_path.as_deref().unwrap_or("")) } else { client_origin(&cfg.origin)? };
-    let regex = if cfg.feature_regex.is_empty() { DEFAULT_FEATURE_REGEX } else { cfg.feature_regex.as_str() };
+    let origin = if cfg.origin.is_empty() {
+        path_key(cfg.local_path.as_deref().unwrap_or(""))
+    } else {
+        client_origin(&cfg.origin)?
+    };
+    let regex = if cfg.feature_regex.is_empty() {
+        DEFAULT_FEATURE_REGEX
+    } else {
+        cfg.feature_regex.as_str()
+    };
     let conventions = conventions_str(cfg.conventions);
     let exclude = serde_json::to_string(&cfg.exclude)?;
     // One transaction: a refused enrolment must not leave a freshly created project behind.
@@ -250,7 +274,12 @@ pub fn enroll_repo(store: &Store, user: &User, cfg: &RepoConfig, move_: bool) ->
 
 pub fn find_repo_by_origin(store: &Store, origin: &str) -> Result<Option<RepoConfig>> {
     let key = client_origin(origin)?;
-    store.read(|c| c.query_row(&format!("{SELECT} WHERE r.origin = ?1"), [key], row).optional()?.map(to_config).transpose())
+    store.read(|c| {
+        c.query_row(&format!("{SELECT} WHERE r.origin = ?1"), [key], row)
+            .optional()?
+            .map(to_config)
+            .transpose()
+    })
 }
 
 /// The repo enrolled under this absolute path (a trailing slash is the same folder); None for a relative path.
@@ -259,7 +288,12 @@ pub fn find_repo_by_path(store: &Store, path: &str) -> Result<Option<RepoConfig>
         return Ok(None);
     }
     let key = path_key(path);
-    store.read(|c| c.query_row(&format!("{SELECT} WHERE r.origin = ?1"), [key], row).optional()?.map(to_config).transpose())
+    store.read(|c| {
+        c.query_row(&format!("{SELECT} WHERE r.origin = ?1"), [key], row)
+            .optional()?
+            .map(to_config)
+            .transpose()
+    })
 }
 
 pub fn list_repos(store: &Store, project: Option<&str>) -> Result<Vec<RepoConfig>> {
@@ -269,7 +303,9 @@ pub fn list_repos(store: &Store, project: Option<&str>) -> Result<Vec<RepoConfig
             Some(p) => (format!("{SELECT} WHERE p.slug = ?1 ORDER BY r.id"), vec![p]),
         };
         let mut st = c.prepare(&sql)?;
-        let rows = st.query_map(rusqlite::params_from_iter(args), row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let rows = st
+            .query_map(rusqlite::params_from_iter(args), row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.into_iter().map(to_config).collect()
     })
 }

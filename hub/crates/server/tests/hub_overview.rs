@@ -1,7 +1,10 @@
 //! Port of tests/server-hub-overview.test.ts, and "overview_reads_precomputed_summary" (new): the feature summary is one row read.
 mod common;
 
-use common::{bytes, index_as, mini_his, run_hub, synthetic_graph, synthetic_hub, try_run_hub, Hub, HubOptions};
+use common::{
+    bytes, index_as, mini_his, run_hub, synthetic_graph, synthetic_hub, try_run_hub, Hub,
+    HubOptions,
+};
 use ctxhub_server::mcp::hub_tool::HubMode;
 use ctxhub_server::mcp::reply::decode_cursor;
 use ctxhub_store::auth::HttpError;
@@ -12,7 +15,8 @@ const COMMANDS: &str = "HIS.Server/Features/Command/M02/M02F00720Commands.cs";
 
 /// The mini-his index, as a JSON value to change before it is submitted.
 fn his_json(with_graph: bool, commits: Option<Value>) -> Value {
-    let mut v = serde_json::to_value(index_as(&mini_his(), "his-server", "main", "abc1234")).unwrap();
+    let mut v =
+        serde_json::to_value(index_as(&mini_his(), "his-server", "main", "abc1234")).unwrap();
     if !with_graph {
         v.as_object_mut().unwrap().remove("graph");
     }
@@ -41,15 +45,23 @@ fn hubq(h: &Hub, args: Value) -> Value {
 }
 
 fn names(v: &Value) -> Vec<String> {
-    v.as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect()
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap().to_string())
+        .collect()
 }
 
 fn refusal(r: anyhow::Result<Value>) -> HttpError {
-    r.expect_err("expected a refusal").downcast_ref::<HttpError>().expect("HttpError").clone()
+    r.expect_err("expected a refusal")
+        .downcast_ref::<HttpError>()
+        .expect("HttpError")
+        .clone()
 }
 
 #[test]
-fn a_feature_code_gives_endpoints_with_source_callees_of_handle_by_name_tables_files_and_staleness() {
+fn a_feature_code_gives_endpoints_with_source_callees_of_handle_by_name_tables_files_and_staleness()
+{
     let h = ctx();
     let r = hubq(&h, json!({ "mode": "feature", "q": "M02F00720" }));
     assert_eq!(r["feature"]["code"], "M02F00720");
@@ -59,14 +71,22 @@ fn a_feature_code_gives_endpoints_with_source_callees_of_handle_by_name_tables_f
         assert!(!e["path"].as_str().unwrap().is_empty());
         assert!(e["source"].as_str().unwrap().contains("his-server"));
     }
-    assert!(r["endpoints"].as_array().unwrap().iter().any(|e| e["handler"].as_str().is_some_and(|h| h.contains("Handler"))));
+    assert!(r["endpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["handler"].as_str().is_some_and(|h| h.contains("Handler"))));
     let callees = names(&r["callees"]);
     for want in ["M02F00720Service.Save", "IM02F00720Service.Save"] {
         assert!(callees.contains(&want.to_string()), "{want} in {callees:?}");
     }
     assert!(r.get("callees_skipped").is_none());
     assert!(!r["flows"].as_array().unwrap().is_empty());
-    assert!(r["flows"].as_array().unwrap().iter().any(|fl| fl["steps"].as_array().unwrap().iter().any(|st| st["name"] == "Save")));
+    assert!(r["flows"].as_array().unwrap().iter().any(|fl| fl["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|st| st["name"] == "Save")));
     for c in r["callees"].as_array().unwrap() {
         assert!(c["source"].as_str().unwrap().contains("his-server"));
     }
@@ -84,15 +104,29 @@ fn a_feature_code_gives_endpoints_with_source_callees_of_handle_by_name_tables_f
 
 #[test]
 fn the_code_is_accepted_in_lower_case() {
-    assert_eq!(hubq(&ctx(), json!({ "mode": "feature", "q": "m02f00720" }))["feature"]["code"], "M02F00720");
+    assert_eq!(
+        hubq(&ctx(), json!({ "mode": "feature", "q": "m02f00720" }))["feature"]["code"],
+        "M02F00720"
+    );
 }
 
 #[test]
 fn a_name_that_matches_several_features_returns_candidates_not_a_pick() {
-    let s = synthetic_hub(HubOptions { features: 3, ..Default::default() });
-    let r = run_hub(&s, json!({ "mode": "feature", "q": "Tính năng", "project": "syn" }));
+    let s = synthetic_hub(HubOptions {
+        features: 3,
+        ..Default::default()
+    });
+    let r = run_hub(
+        &s,
+        json!({ "mode": "feature", "q": "Tính năng", "project": "syn" }),
+    );
     assert_eq!(r["reason"], "ambiguous");
-    let codes: Vec<&str> = r["candidates"].as_array().unwrap().iter().map(|c| c["code"].as_str().unwrap()).collect();
+    let codes: Vec<&str> = r["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["code"].as_str().unwrap())
+        .collect();
     assert_eq!(codes, ["M01F00001", "M01F00002", "M01F00003"]);
     assert!(r.get("feature").is_none());
 }
@@ -135,7 +169,10 @@ fn a_handler_that_cannot_be_told_apart_inside_its_repo_is_skipped_and_the_answer
         .filter(|s| s["id"].as_str().unwrap().contains("CUPrescriptionHandler"))
         .map(|s| {
             let mut c = s.clone();
-            c["id"] = json!(format!("Other/Dup.cs#{}", s["id"].as_str().unwrap().split('#').nth(1).unwrap()));
+            c["id"] = json!(format!(
+                "Other/Dup.cs#{}",
+                s["id"].as_str().unwrap().split('#').nth(1).unwrap()
+            ));
             c["loc"]["file"] = json!("Other/Dup.cs");
             c
         })
@@ -144,7 +181,10 @@ fn a_handler_that_cannot_be_told_apart_inside_its_repo_is_skipped_and_the_answer
     let h = ingest_as(vec![("his-server", dup)]);
     let r = hubq(&h, json!({ "mode": "feature", "q": "M02F00720" }));
     assert!(r["callees_skipped"].as_i64().unwrap() > 0);
-    assert_eq!(r["epistemic"], json!({ "bound": "lower", "reasons": ["ambiguous"] }));
+    assert_eq!(
+        r["epistemic"],
+        json!({ "bound": "lower", "reasons": ["ambiguous"] })
+    );
 }
 
 #[test]
@@ -178,14 +218,34 @@ fn pages(h: &Hub, first: Value, limit: usize) -> Vec<Value> {
 fn strings(pages: &[Value], list: &str, field: Option<&str>) -> Vec<String> {
     pages
         .iter()
-        .flat_map(|p| p[list].as_array().unwrap().iter().map(|e| field.map_or(e.as_str(), |f| e[f].as_str()).unwrap().to_string()).collect::<Vec<_>>())
+        .flat_map(|p| {
+            p[list]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    field
+                        .map_or(e.as_str(), |f| e[f].as_str())
+                        .unwrap()
+                        .to_string()
+                })
+                .collect::<Vec<_>>()
+        })
         .collect()
 }
 
 #[test]
 fn a_feature_with_300_endpoints_stays_within_4096_bytes_and_more_continues_without_repeats() {
-    let s = synthetic_hub(HubOptions { features: 1, endpoints_per_feature: 300, ..Default::default() });
-    let ps = pages(&s, json!({ "mode": "feature", "q": "M01F00001", "project": "syn" }), 100);
+    let s = synthetic_hub(HubOptions {
+        features: 1,
+        endpoints_per_feature: 300,
+        ..Default::default()
+    });
+    let ps = pages(
+        &s,
+        json!({ "mode": "feature", "q": "M01F00001", "project": "syn" }),
+        100,
+    );
     for p in &ps {
         assert!(bytes(p) <= HubMode::Feature.bytes());
     }
@@ -202,8 +262,14 @@ fn a_feature_with_300_endpoints_stays_within_4096_bytes_and_more_continues_witho
 fn a_hub_with_two_projects_needs_project_422() {
     let h = ctx();
     h.exec("INSERT INTO projects(slug, name, default_branch) VALUES ('other', 'Other', 'main')");
-    let e = refusal(try_run_hub(&h, json!({ "mode": "feature", "q": "M02F00720" })));
-    assert_eq!((e.status, e.message.as_str()), (422, "missing_field:project"));
+    let e = refusal(try_run_hub(
+        &h,
+        json!({ "mode": "feature", "q": "M02F00720" }),
+    ));
+    assert_eq!(
+        (e.status, e.message.as_str()),
+        (422, "missing_field:project")
+    );
 }
 
 // ---- mode overview ----
@@ -224,18 +290,35 @@ fn mode_bytes_overview_is_4096() {
 }
 
 #[test]
-fn a_symbol_gives_callers_full_depth_impact_with_risk_flows_routes_last_5_changes_feature_and_staleness_in_one_answer() {
+fn a_symbol_gives_callers_full_depth_impact_with_risk_flows_routes_last_5_changes_feature_and_staleness_in_one_answer(
+) {
     let h = with_commits();
-    let r = hubq(&h, json!({ "mode": "overview", "q": "M02F00720Service.Save", "head": "abc1234" }));
+    let r = hubq(
+        &h,
+        json!({ "mode": "overview", "q": "M02F00720Service.Save", "head": "abc1234" }),
+    );
     let t = &r["target"];
-    assert_eq!((t["kind"].as_str(), t["name"].as_str(), t["file"].as_str(), t["line"].as_i64()), (Some("symbol"), Some("Save"), Some(SERVICE), Some(17)));
+    assert_eq!(
+        (
+            t["kind"].as_str(),
+            t["name"].as_str(),
+            t["file"].as_str(),
+            t["line"].as_i64()
+        ),
+        (Some("symbol"), Some("Save"), Some(SERVICE), Some(17))
+    );
     assert_eq!(names(&r["callers"]), ["Handle"]);
-    assert!(r["callers"][0]["at"].as_str().unwrap().contains("his-server"));
+    assert!(r["callers"][0]["at"]
+        .as_str()
+        .unwrap()
+        .contains("his-server"));
     assert!(!r["callers"][0]["ref"].as_str().unwrap().is_empty());
     assert_eq!(names(&r["depth1"]), ["Handle"]);
     assert_eq!(r["counts"], json!([1, 1]));
     assert_eq!(r["risk"], "low");
-    assert!(r["routes"].as_array().unwrap().contains(&json!({ "verb": "POST", "path": "/api/m02f00720/cuprescription", "repo": "his-server" })));
+    assert!(r["routes"].as_array().unwrap().contains(
+        &json!({ "verb": "POST", "path": "/api/m02f00720/cuprescription", "repo": "his-server" })
+    ));
     assert!(r["target"]["at"].as_str().unwrap().contains("his-server"));
     assert!(!r["target"]["ref"].as_str().unwrap().is_empty());
     assert_eq!(r["flows"].as_array().unwrap().len(), 2);
@@ -254,8 +337,14 @@ fn a_symbol_gives_callers_full_depth_impact_with_risk_flows_routes_last_5_change
 
 #[test]
 fn a_controller_action_gives_its_route() {
-    let r = hubq(&ctx(), json!({ "mode": "overview", "q": "M02F00720Controller.CUPrescription" }));
-    assert_eq!(r["routes"], json!([{ "verb": "POST", "path": "/api/m02f00720/cuprescription", "repo": "his-server" }]));
+    let r = hubq(
+        &ctx(),
+        json!({ "mode": "overview", "q": "M02F00720Controller.CUPrescription" }),
+    );
+    assert_eq!(
+        r["routes"],
+        json!([{ "verb": "POST", "path": "/api/m02f00720/cuprescription", "repo": "his-server" }])
+    );
     assert_eq!(r["depth1"], json!([]));
     assert_eq!(r["counts"], json!([0]));
 }
@@ -263,7 +352,11 @@ fn a_controller_action_gives_its_route() {
 #[test]
 fn overview_and_mode_impact_agree_on_risk_counts_flows_and_routes() {
     let h = ctx();
-    for q in ["M02F00720Service.Save", "CUPrescriptionHandler.Handle", "M02F00720Controller.CUPrescription"] {
+    for q in [
+        "M02F00720Service.Save",
+        "CUPrescriptionHandler.Handle",
+        "M02F00720Controller.CUPrescription",
+    ] {
         let o = hubq(&h, json!({ "mode": "overview", "q": q }));
         let i = hubq(&h, json!({ "mode": "impact", "q": q }));
         assert_eq!((q, &o["risk"]), (q, &i["risk"]));
@@ -275,7 +368,13 @@ fn overview_and_mode_impact_agree_on_risk_counts_flows_and_routes() {
 
 #[test]
 fn staleness_is_unknown_without_head() {
-    assert_eq!(hubq(&ctx(), json!({ "mode": "overview", "q": "M02F00720Service.Save" }))["staleness"], "unknown");
+    assert_eq!(
+        hubq(
+            &ctx(),
+            json!({ "mode": "overview", "q": "M02F00720Service.Save" })
+        )["staleness"],
+        "unknown"
+    );
 }
 
 #[test]
@@ -283,42 +382,79 @@ fn a_file_path_gives_the_file_history_and_the_impact_of_up_to_3_of_its_symbols()
     let h = with_commits();
     let r = hubq(&h, json!({ "mode": "overview", "q": SERVICE }));
     let t = &r["target"];
-    assert_eq!((t["kind"].as_str(), t["file"].as_str(), t["repo"].as_str()), (Some("file"), Some(SERVICE), Some("his-server")));
+    assert_eq!(
+        (t["kind"].as_str(), t["file"].as_str(), t["repo"].as_str()),
+        (Some("file"), Some(SERVICE), Some("his-server"))
+    );
     assert_eq!(r["changes"].as_array().unwrap().len(), 5);
     assert_eq!(r["features"], json!(["M02F00720"]));
     assert!(r["notes"].is_array());
     assert!(r["knowledge"].is_array());
     let impacts = r["impacts"].as_array().unwrap();
     assert!(!impacts.is_empty() && impacts.len() <= 3);
-    let save = impacts.iter().find(|i| i["symbol"] == "M02F00720Service.Save").expect("Save");
+    let save = impacts
+        .iter()
+        .find(|i| i["symbol"] == "M02F00720Service.Save")
+        .expect("Save");
     assert_eq!(save["risk"], "low");
     assert_eq!(names(&save["depth1"]), ["Handle"]);
-    assert!(impacts.iter().any(|i| i["symbol"].as_str().unwrap().ends_with(".Save") || i["symbol"].as_str().unwrap().contains("Service")));
+    assert!(impacts
+        .iter()
+        .any(|i| i["symbol"].as_str().unwrap().ends_with(".Save")
+            || i["symbol"].as_str().unwrap().contains("Service")));
     assert!(bytes(&r) <= HubMode::Overview.bytes());
 }
 
 #[test]
 fn path_line_inside_a_method_gives_that_method() {
-    let r = hubq(&ctx(), json!({ "mode": "overview", "q": format!("{SERVICE}:18") }));
+    let r = hubq(
+        &ctx(),
+        json!({ "mode": "overview", "q": format!("{SERVICE}:18") }),
+    );
     let t = &r["target"];
-    assert_eq!((t["kind"].as_str(), t["name"].as_str(), t["file"].as_str(), t["line"].as_i64()), (Some("symbol"), Some("Save"), Some(SERVICE), Some(17)));
+    assert_eq!(
+        (
+            t["kind"].as_str(),
+            t["name"].as_str(),
+            t["file"].as_str(),
+            t["line"].as_i64()
+        ),
+        (Some("symbol"), Some("Save"), Some(SERVICE), Some(17))
+    );
     assert_eq!(names(&r["callers"]), ["Handle"]);
 }
 
 #[test]
 fn path_line_picks_the_innermost_symbol_handle_not_its_class() {
-    let r = hubq(&ctx(), json!({ "mode": "overview", "q": format!("{COMMANDS}:22") }));
+    let r = hubq(
+        &ctx(),
+        json!({ "mode": "overview", "q": format!("{COMMANDS}:22") }),
+    );
     let t = &r["target"];
-    assert_eq!((t["kind"].as_str(), t["name"].as_str(), t["file"].as_str(), t["line"].as_i64()), (Some("symbol"), Some("Handle"), Some(COMMANDS), Some(20)));
+    assert_eq!(
+        (
+            t["kind"].as_str(),
+            t["name"].as_str(),
+            t["file"].as_str(),
+            t["line"].as_i64()
+        ),
+        (Some("symbol"), Some("Handle"), Some(COMMANDS), Some(20))
+    );
     assert_eq!(names(&r["callees"]), ["Save", "Save"]);
 }
 
 #[test]
 fn a_line_outside_every_symbol_says_why() {
-    let r = hubq(&ctx(), json!({ "mode": "overview", "q": format!("{SERVICE}:1") }));
+    let r = hubq(
+        &ctx(),
+        json!({ "mode": "overview", "q": format!("{SERVICE}:1") }),
+    );
     assert_eq!(r["reason"], "no_symbol_at_line");
     let t = &r["target"];
-    assert_eq!((t["kind"].as_str(), t["file"].as_str(), t["line"].as_i64()), (Some("file"), Some(SERVICE), Some(1)));
+    assert_eq!(
+        (t["kind"].as_str(), t["file"].as_str(), t["line"].as_i64()),
+        (Some("file"), Some(SERVICE), Some(1))
+    );
     assert!(r.get("staleness").is_some());
     assert!(t.get("name").is_none());
 }
@@ -342,7 +478,10 @@ fn an_unknown_symbol_is_an_empty_answer_with_staleness() {
 #[test]
 fn without_a_graph_the_answer_says_graph_absent_but_keeps_callers() {
     let h = load(false, None);
-    let r = hubq(&h, json!({ "mode": "overview", "q": "M02F00720Service.Save" }));
+    let r = hubq(
+        &h,
+        json!({ "mode": "overview", "q": "M02F00720Service.Save" }),
+    );
     assert_eq!(r["graph"], "absent");
     assert_eq!(r["epistemic"]["bound"], "lower");
     assert_eq!(names(&r["callers"]), ["Handle"]);
@@ -352,8 +491,22 @@ fn without_a_graph_the_answer_says_graph_absent_but_keeps_callers() {
 #[test]
 fn q_is_required_and_capped() {
     let h = ctx();
-    assert_eq!(refusal(try_run_hub(&h, json!({ "mode": "overview", "project": "his" }))).message, "missing_field:q");
-    assert_eq!(refusal(try_run_hub(&h, json!({ "mode": "overview", "project": "his", "q": "x".repeat(501) }))).message, "invalid_field:q");
+    assert_eq!(
+        refusal(try_run_hub(
+            &h,
+            json!({ "mode": "overview", "project": "his" })
+        ))
+        .message,
+        "missing_field:q"
+    );
+    assert_eq!(
+        refusal(try_run_hub(
+            &h,
+            json!({ "mode": "overview", "project": "his", "q": "x".repeat(501) })
+        ))
+        .message,
+        "invalid_field:q"
+    );
 }
 
 #[test]
@@ -383,7 +536,13 @@ fn a_big_symbol_answer_stays_within_4096_bytes_and_more_continues_without_repeat
     loop {
         let r = run_hub(&s, args);
         assert!(bytes(&r) <= HubMode::Overview.bytes());
-        at.extend(r["callers"].as_array().unwrap().iter().map(|c| c["at"].as_str().unwrap().to_string()));
+        at.extend(
+            r["callers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c["at"].as_str().unwrap().to_string()),
+        );
         depth1_total = depth1_total.or(r["depth1_total"].as_i64());
         assert!(r["depth1"].as_array().unwrap().len() <= 10);
         ps += 1;
@@ -404,7 +563,10 @@ fn a_big_symbol_answer_stays_within_4096_bytes_and_more_continues_without_repeat
 
 #[test]
 fn a_path_line_whose_file_is_in_no_repo_says_file_not_found_with_the_path() {
-    let r = hubq(&ctx(), json!({ "mode": "overview", "q": "Nope/Missing.cs:18" }));
+    let r = hubq(
+        &ctx(),
+        json!({ "mode": "overview", "q": "Nope/Missing.cs:18" }),
+    );
     assert_eq!(r["reason"], "file_not_found");
     assert_eq!(r["path"], "Nope/Missing.cs");
     assert!(r.get("staleness").is_some());
@@ -414,7 +576,10 @@ fn a_path_line_whose_file_is_in_no_repo_says_file_not_found_with_the_path() {
 
 #[test]
 fn a_feature_with_15_tables_returns_all_of_them_through_more_with_no_repeats() {
-    let body = (0..15).map(|i| format!("db.Tbl{i}.ToList();")).collect::<Vec<_>>().join(" ");
+    let body = (0..15)
+        .map(|i| format!("db.Tbl{i}.ToList();"))
+        .collect::<Vec<_>>()
+        .join(" ");
     let s = synthetic_hub(HubOptions {
         features: 1,
         index: json!({
@@ -423,7 +588,11 @@ fn a_feature_with_15_tables_returns_all_of_them_through_more_with_no_repeats() {
         }),
         ..Default::default()
     });
-    let ps = pages(&s, json!({ "mode": "feature", "q": "M01F00001", "project": "syn" }), 50);
+    let ps = pages(
+        &s,
+        json!({ "mode": "feature", "q": "M01F00001", "project": "syn" }),
+        50,
+    );
     for p in &ps {
         assert!(bytes(p) <= HubMode::Feature.bytes());
     }
@@ -445,7 +614,11 @@ fn a_feature_with_40_callees_returns_all_of_them_through_more() {
         index: json!({ "symbols": symbols, "calls": (0..40).map(|i| json!({ "from": run["id"], "to": format!("C.cs#C.Do{i}"), "resolution": "by-name" })).collect::<Vec<_>>() }),
         ..Default::default()
     });
-    let ps = pages(&s, json!({ "mode": "feature", "q": "M01F00001", "project": "syn" }), 50);
+    let ps = pages(
+        &s,
+        json!({ "mode": "feature", "q": "M01F00001", "project": "syn" }),
+        50,
+    );
     let seen = strings(&ps, "callees", Some("name"));
     let mut unique = seen.clone();
     unique.sort();
@@ -455,11 +628,21 @@ fn a_feature_with_40_callees_returns_all_of_them_through_more() {
 
 #[test]
 fn repo_restricts_endpoints_callees_and_tables_to_that_repo() {
-    let s = synthetic_hub(HubOptions { features: 1, repos: 2, ..Default::default() });
-    let all = run_hub(&s, json!({ "mode": "feature", "q": "M01F00001", "project": "syn" }));
+    let s = synthetic_hub(HubOptions {
+        features: 1,
+        repos: 2,
+        ..Default::default()
+    });
+    let all = run_hub(
+        &s,
+        json!({ "mode": "feature", "q": "M01F00001", "project": "syn" }),
+    );
     assert_eq!(all["endpoints"].as_array().unwrap().len(), 4);
     for (repo, other) in [("synthetic", "synthetic-2@"), ("synthetic-2", "synthetic@")] {
-        let r = run_hub(&s, json!({ "mode": "feature", "q": "M01F00001", "project": "syn", "repo": repo }));
+        let r = run_hub(
+            &s,
+            json!({ "mode": "feature", "q": "M01F00001", "project": "syn", "repo": repo }),
+        );
         assert_eq!(r["endpoints"].as_array().unwrap().len(), 2);
         for e in r["endpoints"].as_array().unwrap() {
             let src = e["source"].as_str().unwrap();
@@ -486,7 +669,8 @@ fn overview_reads_precomputed_summary() {
 }
 
 #[test]
-fn a_feature_summary_with_many_entries_pages_within_4096_bytes_and_more_continues_without_repeats() {
+fn a_feature_summary_with_many_entries_pages_within_4096_bytes_and_more_continues_without_repeats()
+{
     let h = ctx();
     // A feature whose summary lists 20 routes, entities, docs and notes, each long: far past one page.
     let long = |p: &str, i: usize| format!("{p}-{i}-{}", "x".repeat(150));
@@ -498,7 +682,11 @@ fn a_feature_summary_with_many_entries_pages_within_4096_bytes_and_more_continue
     h.store
         .write(|c| Ok(c.execute("UPDATE summary SET body = ?1 WHERE scope_kind = 'feature' AND scope_key = 'M02F00720'", [body.to_string()])?))
         .unwrap();
-    let ps = pages(&h, json!({ "mode": "overview", "q": "M02F00720", "project": "his" }), 50);
+    let ps = pages(
+        &h,
+        json!({ "mode": "overview", "q": "M02F00720", "project": "his" }),
+        50,
+    );
     assert!(ps.len() > 1);
     for p in &ps {
         assert!(bytes(p) <= HubMode::Overview.bytes(), "{}", bytes(p));
@@ -517,8 +705,14 @@ fn a_feature_summary_with_many_entries_pages_within_4096_bytes_and_more_continue
 #[test]
 fn a_feature_summary_overview_is_restricted_to_the_repo_asked_for() {
     let h = ctx();
-    let r = hubq(&h, json!({ "mode": "overview", "q": "M02F00720", "repo": "his-server" }));
+    let r = hubq(
+        &h,
+        json!({ "mode": "overview", "q": "M02F00720", "repo": "his-server" }),
+    );
     assert_eq!(r["feature"]["code"], "M02F00720");
-    let none = hubq(&h, json!({ "mode": "overview", "q": "M02F00720", "repo": "no-such-repo" }));
+    let none = hubq(
+        &h,
+        json!({ "mode": "overview", "q": "M02F00720", "repo": "no-such-repo" }),
+    );
     assert!(none.get("size").is_none());
 }

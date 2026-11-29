@@ -13,11 +13,14 @@ static DECORATOR_ONLY: LazyLock<Regex> = LazyLock::new(|| fre(r"^\s*@[\w.]+\s*(\
 static CONTROLLER_USE: LazyLock<Regex> = LazyLock::new(|| fre(r"@Controller\b"));
 static CLASS_WORD: LazyLock<Regex> = LazyLock::new(|| fre(r"\bclass\b"));
 static LEADING_LITERAL: LazyLock<Regex> = LazyLock::new(|| fre(r#"^(["'`])((?:(?!\1).)*)\1"#));
-static PATH_LITERAL: LazyLock<Regex> = LazyLock::new(|| fre(r#"\bpath\s*:\s*(["'`])((?:(?!\1).)*)\1"#));
+static PATH_LITERAL: LazyLock<Regex> =
+    LazyLock::new(|| fre(r#"\bpath\s*:\s*(["'`])((?:(?!\1).)*)\1"#));
 
 /// Path argument of `@name(...)` in `text`.
 fn decorator_path(text: &str, name: &str) -> Arg {
-    let Some(hit) = first_caps(&fre(&format!(r"@{name}\b\s*(?:\(([^)]*)\))?")), text) else { return Arg::Absent };
+    let Some(hit) = first_caps(&fre(&format!(r"@{name}\b\s*(?:\(([^)]*)\))?")), text) else {
+        return Arg::Absent;
+    };
     let args = group(&hit, 1).unwrap_or("").trim();
     if args.is_empty() {
         return Arg::Lit(String::new());
@@ -61,7 +64,10 @@ impl Framework for Nest {
     }
 
     fn detect(&self, files: &ParsedFiles) -> bool {
-        files.sources.iter().any(|(f, text)| is_ts_ext(f) && CONTROLLER_USE.is_match(text).unwrap_or(false))
+        files
+            .sources
+            .iter()
+            .any(|(f, text)| is_ts_ext(f) && CONTROLLER_USE.is_match(text).unwrap_or(false))
     }
 
     fn routes(&self, files: &ParsedFiles) -> Vec<GRoute> {
@@ -70,12 +76,25 @@ impl Framework for Nest {
         for file in repo.ts_paths().filter(|f| is_ts_ext(f)) {
             let text: Vec<&str> = repo.read(file).split('\n').collect();
             let symbols = repo.symbols_in(file);
-            for cls in symbols.iter().filter(|s| s.kind == "class" && s.attributes.iter().any(|a| a == "Controller")) {
-                let Arg::Lit(prefix) = decorator_path(&class_header(&text, cls), "Controller") else { continue };
-                for m in symbols.iter().filter(|s| s.kind == "method" && s.container.as_deref() == Some(cls.name.as_str())) {
+            for cls in symbols
+                .iter()
+                .filter(|s| s.kind == "class" && s.attributes.iter().any(|a| a == "Controller"))
+            {
+                let Arg::Lit(prefix) = decorator_path(&class_header(&text, cls), "Controller")
+                else {
+                    continue;
+                };
+                for m in symbols.iter().filter(|s| {
+                    s.kind == "method" && s.container.as_deref() == Some(cls.name.as_str())
+                }) {
                     let above = method_decorators(&text, m);
-                    for verb in VERBS.iter().filter(|v| m.attributes.iter().any(|a| a == *v)) {
-                        let Arg::Lit(path) = decorator_path(&above, verb) else { continue };
+                    for verb in VERBS
+                        .iter()
+                        .filter(|v| m.attributes.iter().any(|a| a == *v))
+                    {
+                        let Arg::Lit(path) = decorator_path(&above, verb) else {
+                            continue;
+                        };
                         routes.push(GRoute {
                             verb: verb.to_uppercase(),
                             path: normalize(&join(&[&prefix, &path])),

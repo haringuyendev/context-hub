@@ -42,11 +42,16 @@ fn mcp_json() -> Value {
 }
 
 fn write_json(file: &Path, value: &Value) -> Result<()> {
-    super::write_atomic(file, (serde_json::to_string_pretty(value)? + "\n").as_bytes()).with_context(|| format!("không ghi được {}", file.display()))
+    super::write_atomic(
+        file,
+        (serde_json::to_string_pretty(value)? + "\n").as_bytes(),
+    )
+    .with_context(|| format!("không ghi được {}", file.display()))
 }
 
 fn manifest_name(dir: &Path) -> Option<String> {
-    let v: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("plugin.json")).ok()?).ok()?;
+    let v: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("plugin.json")).ok()?).ok()?;
     v.get("name")?.as_str().map(str::to_string)
 }
 
@@ -59,9 +64,15 @@ pub fn build_plugin(dest: &Path, bin: &Path) -> Result<()> {
     // read first: `bin` may live inside the directory about to be replaced
     let binary = std::fs::read(bin).with_context(|| format!("không đọc được {}", bin.display()))?;
     if dest.exists() {
-        let empty = std::fs::read_dir(dest).with_context(|| format!("không đọc được {}", dest.display()))?.next().is_none();
+        let empty = std::fs::read_dir(dest)
+            .with_context(|| format!("không đọc được {}", dest.display()))?
+            .next()
+            .is_none();
         if !empty && manifest_name(dest).as_deref() != Some(PLUGIN_NAME) {
-            bail!("{} đã có và không phải thư mục plugin của Context Hub; không ghi đè.", dest.display());
+            bail!(
+                "{} đã có và không phải thư mục plugin của Context Hub; không ghi đè.",
+                dest.display()
+            );
         }
         std::fs::remove_dir_all(dest)?;
     }
@@ -73,7 +84,10 @@ pub fn build_plugin(dest: &Path, bin: &Path) -> Result<()> {
     std::fs::write(templates.join("summary.md"), SUMMARY_TEMPLATE)?;
     std::fs::write(templates.join("work-note.md"), WORK_NOTE_TEMPLATE)?;
 
-    write_json(&dest.join("plugin.json"), &json!({"name": PLUGIN_NAME, "version": PLUGIN_VERSION, "description": DESCRIPTION}))?;
+    write_json(
+        &dest.join("plugin.json"),
+        &json!({"name": PLUGIN_NAME, "version": PLUGIN_VERSION, "description": DESCRIPTION}),
+    )?;
     write_json(&dest.join("hooks.json"), &hooks_json())?;
     write_json(&dest.join("mcp_config.json"), &mcp_json())?;
     std::fs::create_dir_all(dest.join("rules"))?;
@@ -93,23 +107,40 @@ pub struct AgyOut {
 pub type AgyRunner<'a> = &'a mut dyn FnMut(&[String]) -> Result<AgyOut>;
 
 fn run_agy(args: &[String]) -> Result<AgyOut> {
-    let out = std::process::Command::new("agy").args(args).output().map_err(|e| anyhow::anyhow!("không chạy được agy: {e}"))?;
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    Ok(AgyOut { code: out.status.code().unwrap_or(1), out: text })
+    let out = std::process::Command::new("agy")
+        .args(args)
+        .output()
+        .map_err(|e| anyhow::anyhow!("không chạy được agy: {e}"))?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Ok(AgyOut {
+        code: out.status.code().unwrap_or(1),
+        out: text,
+    })
 }
 
 fn agy(run: AgyRunner, args: &[&str]) -> Result<String> {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     let AgyOut { code, out } = run(&args)?;
     if code != 0 {
-        bail!("agy {} thất bại (mã {code}):\n{}", args[..2].join(" "), out.trim());
+        bail!(
+            "agy {} thất bại (mã {code}):\n{}",
+            args[..2].join(" "),
+            out.trim()
+        );
     }
     Ok(out.trim().to_string())
 }
 
 /// Builds into a temporary directory under `parent`, validates, installs over any earlier install; the temporary directory goes afterwards.
 pub fn install_with(parent: &Path, bin: &Path, run: AgyRunner) -> Result<String> {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     let tmp = parent.join(format!("ctxhub-agy-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&tmp)?;
     let result = (|| {

@@ -17,7 +17,12 @@ fn list_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
         if path.is_dir() {
             list_files(root, &path, out);
         } else {
-            out.push(path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"));
+            out.push(
+                path.strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            );
         }
     }
 }
@@ -27,12 +32,24 @@ pub fn files_of(root: &Path) -> Vec<(String, String)> {
     let mut names = Vec::new();
     list_files(root, root, &mut names);
     names.sort();
-    names.into_iter().map(|f| (String::from_utf8_lossy(&std::fs::read(root.join(&f)).unwrap()).into_owned(), f)).map(|(t, f)| (f, t)).collect()
+    names
+        .into_iter()
+        .map(|f| {
+            (
+                String::from_utf8_lossy(&std::fs::read(root.join(&f)).unwrap()).into_owned(),
+                f,
+            )
+        })
+        .map(|(t, f)| (f, t))
+        .collect()
 }
 
 /// A fixture repo without its `docs/` folder.
 pub fn fixture(root: &Path) -> Vec<(String, String)> {
-    files_of(root).into_iter().filter(|(f, _)| !f.starts_with("docs/")).collect()
+    files_of(root)
+        .into_iter()
+        .filter(|(f, _)| !f.starts_with("docs/"))
+        .collect()
 }
 
 /// Parse every .cs/.ts/.tsx source and keep all the texts.
@@ -52,8 +69,17 @@ pub fn context_of<A: AsRef<str>, B: AsRef<str>>(sources: &[(A, B)]) -> ParsedFil
 
 /// Runs git in `dir`; panics with its stderr on failure. Returns trimmed stdout.
 pub fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git").args(args).current_dir(dir).output().unwrap();
-    assert!(out.status.success(), "git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr));
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {}: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 

@@ -22,13 +22,18 @@ const MAX_FLOWS_PER_ENTRY: usize = 8;
 const VISIT_BUDGET: i64 = 5000;
 const KIND_ORDER: [&str; 4] = ["data", "http", "queue", "leaf"];
 
-static QUEUE_CLIENT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)queue|bus|broker|publisher|producer|kafka|rabbit|sqs|sns|servicebus|(?-u:\b)mq(?-u:\b)").unwrap());
-static QUEUE_VERB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)publish|enqueue|send").unwrap());
-static GLOBAL_FETCH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(window|globalThis|self)\.fetch$").unwrap());
+static QUEUE_CLIENT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)queue|bus|broker|publisher|producer|kafka|rabbit|sqs|sns|servicebus|(?-u:\b)mq(?-u:\b)").unwrap()
+});
+static QUEUE_VERB: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)publish|enqueue|send").unwrap());
+static GLOBAL_FETCH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(window|globalThis|self)\.fetch$").unwrap());
 static AXIOS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^axios(\.|$)").unwrap());
-static HTTP_CLIENT_TYPE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^HttpClient(?-u:\b)").unwrap());
-static HTTP_CLIENT_RECEIVER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)httpclient").unwrap());
+static HTTP_CLIENT_TYPE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^HttpClient(?-u:\b)").unwrap());
+static HTTP_CLIENT_RECEIVER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)httpclient").unwrap());
 
 /// A raw call as the parsers record it; only the fields flows read.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,7 +46,12 @@ pub struct FlowCall {
 
 impl From<&RawCall> for FlowCall {
     fn from(c: &RawCall) -> Self {
-        FlowCall { from: c.from.clone(), callee: c.callee.clone(), receiver: c.receiver.clone(), receiver_type: c.receiver_type.clone() }
+        FlowCall {
+            from: c.from.clone(),
+            callee: c.callee.clone(),
+            receiver: c.receiver.clone(),
+            receiver_type: c.receiver_type.clone(),
+        }
     }
 }
 
@@ -60,7 +70,8 @@ pub fn flows(graph: &Graph) -> Vec<GFlow> {
 
 /// Flows of a graph; the raw calls tell `http` and `queue` end points apart by call name.
 pub fn flows_with_calls(graph: &Graph, raw_calls: &[FlowCall]) -> Vec<GFlow> {
-    let symbols: HashMap<&str, &ctxhub_core::format::GSymbol> = graph.symbols.iter().map(|s| (s.id.as_str(), s)).collect();
+    let symbols: HashMap<&str, &ctxhub_core::format::GSymbol> =
+        graph.symbols.iter().map(|s| (s.id.as_str(), s)).collect();
     let mut callees: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut has_caller: HashSet<&str> = HashSet::new();
     let mut entity_users: HashSet<&str> = HashSet::new();
@@ -108,7 +119,12 @@ pub fn flows_with_calls(graph: &Graph, raw_calls: &[FlowCall]) -> Vec<GFlow> {
     }
     let mut auto: Vec<&str> = callees
         .iter()
-        .filter(|(src, list)| list.len() >= MIN_CALLEES_FOR_ENTRY && !has_caller.contains(*src) && !route_of.contains_key(*src) && symbols.contains_key(*src))
+        .filter(|(src, list)| {
+            list.len() >= MIN_CALLEES_FOR_ENTRY
+                && !has_caller.contains(*src)
+                && !route_of.contains_key(*src)
+                && symbols.contains_key(*src)
+        })
         .map(|(src, _)| *src)
         .collect();
     auto.sort_unstable();
@@ -117,14 +133,20 @@ pub fn flows_with_calls(graph: &Graph, raw_calls: &[FlowCall]) -> Vec<GFlow> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for entry in entries {
-        let label = route_of.get(entry).cloned().or_else(|| symbols.get(entry).map(|s| s.qualified.clone())).unwrap_or_else(|| entry.to_string());
+        let label = route_of
+            .get(entry)
+            .cloned()
+            .or_else(|| symbols.get(entry).map(|s| s.qualified.clone()))
+            .unwrap_or_else(|| entry.to_string());
         for steps in pick_paths(entry, &callees, &kind_of) {
             let terminal = steps[steps.len() - 1];
             let id = flow_id(entry, &steps);
             if !seen.insert(id.clone()) {
                 continue;
             }
-            let end = symbols.get(terminal).map_or(terminal, |s| s.qualified.as_str());
+            let end = symbols
+                .get(terminal)
+                .map_or(terminal, |s| s.qualified.as_str());
             out.push(GFlow {
                 id,
                 label: format!("{label} -> {end}"),
@@ -141,7 +163,11 @@ pub fn flows_with_calls(graph: &Graph, raw_calls: &[FlowCall]) -> Vec<GFlow> {
 /// First 12 hex digits of the SHA-1 of `entry NUL step NUL step ...`.
 fn flow_id(entry: &str, steps: &[&str]) -> String {
     let text = format!("{entry}\0{}", steps.join("\0"));
-    Sha1::digest(text.as_bytes()).iter().take(6).map(|b| format!("{b:02x}")).collect()
+    Sha1::digest(text.as_bytes())
+        .iter()
+        .take(6)
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn is_http(c: &FlowCall) -> bool {
@@ -153,7 +179,10 @@ fn is_http(c: &FlowCall) -> bool {
     if GLOBAL_FETCH.is_match(&full) || AXIOS.is_match(&full) {
         return true;
     }
-    if c.receiver_type.as_deref().is_some_and(|t| HTTP_CLIENT_TYPE.is_match(t)) {
+    if c.receiver_type
+        .as_deref()
+        .is_some_and(|t| HTTP_CLIENT_TYPE.is_match(t))
+    {
         return true;
     }
     if receiver.is_some_and(|r| HTTP_CLIENT_RECEIVER.is_match(r)) && c.callee.ends_with("Async") {
@@ -164,7 +193,9 @@ fn is_http(c: &FlowCall) -> bool {
 
 fn is_queue(c: &FlowCall) -> bool {
     let verb = c.callee.rsplit('.').next().unwrap_or(&c.callee);
-    QUEUE_VERB.is_match(verb) && (QUEUE_CLIENT.is_match(c.receiver.as_deref().unwrap_or("")) || QUEUE_CLIENT.is_match(c.receiver_type.as_deref().unwrap_or("")))
+    QUEUE_VERB.is_match(verb)
+        && (QUEUE_CLIENT.is_match(c.receiver.as_deref().unwrap_or(""))
+            || QUEUE_CLIENT.is_match(c.receiver_type.as_deref().unwrap_or("")))
 }
 
 struct Walk<'a, K: Fn(&str) -> &'static str> {
@@ -182,7 +213,14 @@ impl<'a, K: Fn(&str) -> &'static str> Walk<'a, K> {
         if self.budget < 0 {
             return;
         }
-        let open: Vec<&'a str> = self.callees.get(node).map_or(&[][..], Vec::as_slice).iter().copied().filter(|c| !self.on_path.contains(c)).collect();
+        let open: Vec<&'a str> = self
+            .callees
+            .get(node)
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .copied()
+            .filter(|c| !self.on_path.contains(c))
+            .collect();
         // callees that touch data/http/queue directly come first, so the branch cap never drops them
         let next: Vec<&'a str> = open
             .iter()
@@ -210,8 +248,19 @@ impl<'a, K: Fn(&str) -> &'static str> Walk<'a, K> {
 }
 
 /// The chains kept for one entry, in output order.
-fn pick_paths<'a>(entry: &'a str, callees: &'a HashMap<&'a str, Vec<&'a str>>, kind: &'a impl Fn(&str) -> &'static str) -> Vec<Vec<&'a str>> {
-    let mut w = Walk { callees, kind, path: vec![entry], on_path: HashSet::from([entry]), budget: VISIT_BUDGET, found: Vec::new() };
+fn pick_paths<'a>(
+    entry: &'a str,
+    callees: &'a HashMap<&'a str, Vec<&'a str>>,
+    kind: &'a impl Fn(&str) -> &'static str,
+) -> Vec<Vec<&'a str>> {
+    let mut w = Walk {
+        callees,
+        kind,
+        path: vec![entry],
+        on_path: HashSet::from([entry]),
+        budget: VISIT_BUDGET,
+        found: Vec::new(),
+    };
     w.walk(entry);
 
     // end point -> its chains, in the order the end points were first reached, each list shortest first
@@ -219,19 +268,29 @@ fn pick_paths<'a>(entry: &'a str, callees: &'a HashMap<&'a str, Vec<&'a str>>, k
     let mut by_terminal: HashMap<&str, Vec<Vec<&str>>> = HashMap::new();
     for steps in w.found {
         let t = steps[steps.len() - 1];
-        by_terminal.entry(t).or_insert_with(|| {
-            order.push(t);
-            Vec::new()
-        })
-        .push(steps);
+        by_terminal
+            .entry(t)
+            .or_insert_with(|| {
+                order.push(t);
+                Vec::new()
+            })
+            .push(steps);
     }
     for list in by_terminal.values_mut() {
-        list.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.join("\0").cmp(&b.join("\0"))));
+        list.sort_by(|a, b| {
+            a.len()
+                .cmp(&b.len())
+                .then_with(|| a.join("\0").cmp(&b.join("\0")))
+        });
     }
 
     let mut out: Vec<Vec<&str>> = Vec::new();
     for k in KIND_ORDER {
-        let queues: Vec<&Vec<Vec<&str>>> = order.iter().filter(|t| kind(t) == k).map(|t| &by_terminal[t]).collect();
+        let queues: Vec<&Vec<Vec<&str>>> = order
+            .iter()
+            .filter(|t| kind(t) == k)
+            .map(|t| &by_terminal[t])
+            .collect();
         let mut round = 0;
         while out.len() < MAX_FLOWS_PER_ENTRY {
             let mut took = false;

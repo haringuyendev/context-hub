@@ -12,7 +12,10 @@ use std::process::ExitCode;
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let tmp = dir.join(format!(".{name}.tmp-{}", std::process::id()));
     let result = (|| {
         std::fs::write(&tmp, bytes)?;
@@ -32,11 +35,18 @@ const USAGE: &str = "cách dùng: ctxhub install codex install|uninstall --codex
 /// The path `p` made absolute against the current directory (the TS `resolve`).
 fn absolute(p: &str) -> anyhow::Result<PathBuf> {
     let p = Path::new(p);
-    Ok(if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir()?.join(p) })
+    Ok(if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(p)
+    })
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
 }
 
 /// `ctxhub install <target> ...`: exit 0 done, 1 failed, 2 wrong usage.
@@ -61,11 +71,17 @@ fn run(args: &[String]) -> anyhow::Result<u8> {
     match args.first().map(String::as_str) {
         Some("codex") => {
             let action = rest.first().map(String::as_str);
-            let given = flag(rest, "--codex-home").or_else(|| std::env::var("CODEX_HOME").ok().filter(|v| !v.is_empty()));
-            let (Some(action @ ("install" | "uninstall")), Some(given)) = (action, given) else { return usage() };
+            let given = flag(rest, "--codex-home")
+                .or_else(|| std::env::var("CODEX_HOME").ok().filter(|v| !v.is_empty()));
+            let (Some(action @ ("install" | "uninstall")), Some(given)) = (action, given) else {
+                return usage();
+            };
             let home = absolute(&given)?;
             if !home.exists() {
-                eprintln!("{} không tồn tại; chạy codex một lần hoặc tạo thư mục trước.", home.display());
+                eprintln!(
+                    "{} không tồn tại; chạy codex một lần hoặc tạo thư mục trước.",
+                    home.display()
+                );
                 return Ok(2);
             }
             if action == "install" {
@@ -80,7 +96,10 @@ fn run(args: &[String]) -> anyhow::Result<u8> {
             (Some("build"), Some(dir)) => {
                 let dest = absolute(dir)?;
                 antigravity::build_plugin(&dest, &bin)?;
-                println!("Đã dựng plugin Context Hub cho Antigravity vào {} (chưa chạy agy).", dest.display());
+                println!(
+                    "Đã dựng plugin Context Hub cho Antigravity vào {} (chưa chạy agy).",
+                    dest.display()
+                );
                 Ok(0)
             }
             (Some("install"), _) => {

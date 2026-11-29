@@ -6,5 +6,8 @@ use std::collections::HashSet;
 /// The routes without repeats of (verb, path, handler).
 pub(crate) fn dedupe(routes: Vec<GRoute>) -> Vec<GRoute> {
     let mut seen = HashSet::new();
-    routes.into_iter().filter(|r| seen.insert(format!("{} {} {}", r.verb, r.path, r.handler))).collect()
+    routes
+        .into_iter()
+        .filter(|r| seen.insert(format!("{} {} {}", r.verb, r.path, r.handler)))
+        .collect()
 }

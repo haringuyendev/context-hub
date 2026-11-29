@@ -19,7 +19,12 @@ struct Env {
 }
 
 fn env() -> Env {
-    Env { base: tempfile::Builder::new().prefix("ctxhub-store2-").tempdir().unwrap() }
+    Env {
+        base: tempfile::Builder::new()
+            .prefix("ctxhub-store2-")
+            .tempdir()
+            .unwrap(),
+    }
 }
 
 impl Env {
@@ -37,7 +42,10 @@ impl Env {
 const DAY: i64 = 86_400_000;
 
 fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
 }
 
 fn raw(dir: &Path) -> Connection {
@@ -45,7 +53,9 @@ fn raw(dir: &Path) -> Connection {
 }
 
 fn count(dir: &Path, table: &str) -> i64 {
-    raw(dir).query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+    raw(dir)
+        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+        .unwrap()
 }
 
 fn hits(s: &Store, q: &str) -> usize {
@@ -67,7 +77,8 @@ fn a_0_3_0_store_without_kind_opens_upgrades_and_old_rows_stay_searchable() {
     std::fs::create_dir_all(&dir).unwrap();
     {
         let db = raw(&dir);
-        db.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(())).unwrap();
+        db.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))
+            .unwrap();
         for sql in [
             "CREATE TABLE IF NOT EXISTS outputs(id TEXT PRIMARY KEY, session TEXT NOT NULL, label TEXT NOT NULL, bytes INTEGER NOT NULL, created_at INTEGER NOT NULL)",
             "CREATE TABLE IF NOT EXISTS chunks(output_id TEXT NOT NULL, seq INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(output_id, seq))",
@@ -78,10 +89,22 @@ fn a_0_3_0_store_without_kind_opens_upgrades_and_old_rows_stay_searchable() {
             db.execute(sql, []).unwrap();
         }
         db.execute("INSERT INTO outputs(id, session, label, bytes, created_at) VALUES ('old1','s','legacy label',6,?)", [now_ms()]).unwrap();
-        db.execute("INSERT INTO chunks(output_id, seq, text) VALUES ('old1',0,'legacy')", []).unwrap();
+        db.execute(
+            "INSERT INTO chunks(output_id, seq, text) VALUES ('old1',0,'legacy')",
+            [],
+        )
+        .unwrap();
         let rid = db.last_insert_rowid();
-        db.execute("INSERT INTO chunks_words(rowid, text) VALUES (?, 'legacy')", [rid]).unwrap();
-        db.execute("INSERT INTO chunks_frag(rowid, text) VALUES (?, 'legacy')", [rid]).unwrap();
+        db.execute(
+            "INSERT INTO chunks_words(rowid, text) VALUES (?, 'legacy')",
+            [rid],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO chunks_frag(rowid, text) VALUES (?, 'legacy')",
+            [rid],
+        )
+        .unwrap();
     }
     let mut s = Store::open(&dir).unwrap();
     assert_eq!(hits(&s, "legacy"), 1);
@@ -95,11 +118,14 @@ fn a_0_3_0_store_without_kind_opens_upgrades_and_old_rows_stay_searchable() {
 fn re_indexing_the_same_label_and_kind_replaces_the_old_entry() {
     let e = env();
     let s = e.open();
-    s.put(&Put::new("a", "doc", "one").kind(OutputKind::File)).unwrap();
-    s.put(&Put::new("a", "doc", "two").kind(OutputKind::File)).unwrap();
+    s.put(&Put::new("a", "doc", "one").kind(OutputKind::File))
+        .unwrap();
+    s.put(&Put::new("a", "doc", "two").kind(OutputKind::File))
+        .unwrap();
     assert_eq!(hits(&s, "one"), 0);
     assert_eq!(hits(&s, "two"), 1);
-    s.put(&Put::new("a", "doc", "three").kind(OutputKind::Url)).unwrap();
+    s.put(&Put::new("a", "doc", "three").kind(OutputKind::Url))
+        .unwrap();
     assert_eq!(s.stats().unwrap().outputs, 2);
 }
 
@@ -120,10 +146,31 @@ fn find_over_several_ids() {
     let a = s.put(&Put::new("a", "A", "needle in a")).unwrap().id;
     let b = s.put(&Put::new("a", "B", "needle in b")).unwrap().id;
     let c = s.put(&Put::new("a", "C", "needle in c")).unwrap().id;
-    let found = s.search("needle", &ctxhub_plugin::output_store::FindOpts { ids: Some(vec![a.clone(), b.clone()]), ..Default::default() }).unwrap().hits;
+    let found = s
+        .search(
+            "needle",
+            &ctxhub_plugin::output_store::FindOpts {
+                ids: Some(vec![a.clone(), b.clone()]),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .hits;
     assert_eq!(found.len(), 2);
     assert!(found.iter().all(|h| [&a, &b].contains(&&h.id) && h.id != c));
-    assert_eq!(s.search("needle", &ctxhub_plugin::output_store::FindOpts { ids: Some(vec![]), ..Default::default() }).unwrap().hits.len(), 0);
+    assert_eq!(
+        s.search(
+            "needle",
+            &ctxhub_plugin::output_store::FindOpts {
+                ids: Some(vec![]),
+                ..Default::default()
+            }
+        )
+        .unwrap()
+        .hits
+        .len(),
+        0
+    );
 }
 
 #[test]
@@ -133,7 +180,16 @@ fn find_limit_caps_the_number_of_candidates() {
     for i in 0..5 {
         s.put(&Put::new("a", &format!("L{i}"), "needle")).unwrap();
     }
-    let r = s.search("needle", &ctxhub_plugin::output_store::FindOpts { limit: Some(2), max_bytes: Some(100_000), ..Default::default() }).unwrap();
+    let r = s
+        .search(
+            "needle",
+            &ctxhub_plugin::output_store::FindOpts {
+                limit: Some(2),
+                max_bytes: Some(100_000),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     assert_eq!(r.hits.len(), 2);
     assert!(r.next.is_some());
 }
@@ -185,7 +241,10 @@ fn named_results_save_load_list_overwrite() {
     let e = env();
     let s = e.open();
     let v = json!([{"a": 1}, {"a": 2}]);
-    assert_eq!(s.save("/p", "endpoints", &v).unwrap().bytes, v.to_string().len());
+    assert_eq!(
+        s.save("/p", "endpoints", &v).unwrap().bytes,
+        v.to_string().len()
+    );
     assert_eq!(s.load("/p", "endpoints").unwrap(), Some(v));
     assert_eq!(s.load("/p", "missing").unwrap(), None);
     s.save("/p", "endpoints", &json!({"n": 3})).unwrap();
@@ -205,7 +264,10 @@ fn named_results_bad_names_over_1_mb_and_unserialisable_values_throw() {
         assert!(err.contains("tên"), "{bad}: {err}");
     }
     s.save("/p", &"x".repeat(80), &json!(1)).unwrap();
-    let err = s.save("/p", "big", &Value::String("x".repeat(1_048_576))).unwrap_err().to_string();
+    let err = s
+        .save("/p", "big", &Value::String("x".repeat(1_048_576)))
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("1 MB"), "{err}");
     // undefined and a cyclic value only exist on the JS side: the script SDK refuses them before anything reaches the store
     let out = sdk_run(
@@ -225,13 +287,16 @@ const AWS: &str = "AKIAABCDEFGHIJKLMNOP";
 fn named_results_secrets_are_masked_on_disk_and_on_load_projects_are_separate() {
     let e = env();
     let s = e.open();
-    s.save("/p1", "cfg", &json!({"aws": AWS, "note": "ok"})).unwrap();
+    s.save("/p1", "cfg", &json!({"aws": AWS, "note": "ok"}))
+        .unwrap();
     let loaded = s.load("/p1", "cfg").unwrap().unwrap();
     assert!(!loaded.to_string().contains(AWS));
     assert_eq!(loaded, json!({"aws": "[REDACTED:aws_key]", "note": "ok"}));
     assert_eq!(s.load("/p2", "cfg").unwrap(), None);
     assert!(s.list("/p2").unwrap().is_empty());
-    let stored: String = raw(&e.dir()).query_row("SELECT value FROM named", [], |r| r.get(0)).unwrap();
+    let stored: String = raw(&e.dir())
+        .query_row("SELECT value FROM named", [], |r| r.get(0))
+        .unwrap();
     assert!(!stored.contains(AWS));
 }
 
@@ -262,15 +327,24 @@ fn named_table_is_added_to_an_older_store() {
 fn named_results_a_secret_blanks_only_its_own_value_structure_and_other_values_stay() {
     let e = env();
     let s = e.open();
-    s.save("/p", "pw", &json!({"password": "hunter2hunter2", "n": 1})).unwrap();
-    assert_eq!(s.load("/p", "pw").unwrap(), Some(json!({"password": "[REDACTED:password_assign]", "n": 1})));
+    s.save("/p", "pw", &json!({"password": "hunter2hunter2", "n": 1}))
+        .unwrap();
+    assert_eq!(
+        s.load("/p", "pw").unwrap(),
+        Some(json!({"password": "[REDACTED:password_assign]", "n": 1}))
+    );
     s.save("/p", "arr", &json!([{"id": 1, "k": AWS}, {"id": 2, "k": "fine"}, {"id": 3, "nested": {"list": [AWS, "x"]}}])).unwrap();
     assert_eq!(
         s.load("/p", "arr").unwrap(),
-        Some(json!([{"id": 1, "k": "[REDACTED:aws_key]"}, {"id": 2, "k": "fine"}, {"id": 3, "nested": {"list": ["[REDACTED:aws_key]", "x"]}}]))
+        Some(
+            json!([{"id": 1, "k": "[REDACTED:aws_key]"}, {"id": 2, "k": "fine"}, {"id": 3, "nested": {"list": ["[REDACTED:aws_key]", "x"]}}])
+        )
     );
     s.save("/p", "bare", &json!(AWS)).unwrap();
-    assert_eq!(s.load("/p", "bare").unwrap(), Some(json!("[REDACTED:aws_key]")));
+    assert_eq!(
+        s.load("/p", "bare").unwrap(),
+        Some(json!("[REDACTED:aws_key]"))
+    );
     assert_eq!(s.save("/p", "sz", &json!([1, 2])).unwrap().bytes, 5);
 }
 
@@ -279,7 +353,9 @@ fn named_results_an_unparseable_stored_value_is_reported_as_corrupt() {
     let e = env();
     let s = e.open();
     s.save("/p", "x", &json!(1)).unwrap();
-    raw(&e.dir()).execute("UPDATE named SET value='{oops'", []).unwrap();
+    raw(&e.dir())
+        .execute("UPDATE named SET value='{oops'", [])
+        .unwrap();
     let err = s.load("/p", "x").unwrap_err().to_string();
     assert!(err.contains("bị hỏng"), "{err}");
 }
@@ -296,14 +372,24 @@ fn named_results_secrets_inside_string_values_are_masked_after_json_decoding_a1(
     assert_eq!(v["ok"], "plain");
     let all = v.to_string();
     let multi: Vec<&str> = v["multi"].as_str().unwrap().split('\n').collect();
-    for secret in ["sk_live_abcdefghijklmnop", "hunter2hunter2", "abcdefghijklmnopqrstu"] {
+    for secret in [
+        "sk_live_abcdefghijklmnop",
+        "hunter2hunter2",
+        "abcdefghijklmnopqrstu",
+    ] {
         assert!(!all.contains(secret), "{secret}");
     }
     assert_eq!(multi[0], "line one");
     assert_eq!(multi[2], "line three");
     assert!(v["multi"].as_str().unwrap().contains("[REDACTED:"));
-    let stored: String = raw(&e.dir()).query_row("SELECT value FROM named", [], |r| r.get(0)).unwrap();
-    for secret in ["sk_live_abcdefghijklmnop", "hunter2hunter2", "abcdefghijklmnopqrstu"] {
+    let stored: String = raw(&e.dir())
+        .query_row("SELECT value FROM named", [], |r| r.get(0))
+        .unwrap();
+    for secret in [
+        "sk_live_abcdefghijklmnop",
+        "hunter2hunter2",
+        "abcdefghijklmnopqrstu",
+    ] {
         assert!(!stored.contains(secret), "{secret}");
     }
 }
@@ -319,7 +405,11 @@ fn named_results_a_secret_looking_key_with_an_object_value_is_renamed_not_thrown
     s.save("/p", "k", &Value::Object(m)).unwrap();
     let v = s.load("/p", "k").unwrap().unwrap();
     assert!(!v.to_string().contains(AWS));
-    assert!(v.as_object().unwrap().values().any(|x| *x == json!({"x": 1})));
+    assert!(v
+        .as_object()
+        .unwrap()
+        .values()
+        .any(|x| *x == json!({"x": 1})));
     assert_eq!(v["other"], 2);
 }
 
@@ -329,12 +419,26 @@ fn named_results_expire_after_7_days_on_load_and_list_without_cleanup_a3() {
     let s = e.open();
     s.save("/p", "stale", &json!(1)).unwrap();
     s.save("/p", "fresh", &json!(2)).unwrap();
-    raw(&e.dir()).execute("UPDATE named SET updated_at=? WHERE name='stale'", [now_ms() - 8 * DAY]).unwrap();
+    raw(&e.dir())
+        .execute(
+            "UPDATE named SET updated_at=? WHERE name='stale'",
+            [now_ms() - 8 * DAY],
+        )
+        .unwrap();
     assert_eq!(s.load("/p", "stale").unwrap(), None);
-    let n: i64 = raw(&e.dir()).query_row("SELECT COUNT(*) FROM named WHERE name='stale'", [], |r| r.get(0)).unwrap();
+    let n: i64 = raw(&e.dir())
+        .query_row("SELECT COUNT(*) FROM named WHERE name='stale'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
     assert_eq!(n, 0);
     s.save("/p", "stale2", &json!(3)).unwrap();
-    raw(&e.dir()).execute("UPDATE named SET updated_at=? WHERE name='stale2'", [now_ms() - 8 * DAY]).unwrap();
+    raw(&e.dir())
+        .execute(
+            "UPDATE named SET updated_at=? WHERE name='stale2'",
+            [now_ms() - 8 * DAY],
+        )
+        .unwrap();
     let names: Vec<String> = s.list("/p").unwrap().into_iter().map(|r| r.name).collect();
     assert_eq!(names, ["fresh"]);
 }
@@ -356,12 +460,19 @@ fn purge_all_removes_named_results_purge_by_session_or_label_keeps_them_a3() {
 fn seed_old(dir: &Path, n: usize) {
     let s = Store::open(dir).unwrap();
     for i in 0..n {
-        s.put(&Put::new("s", &format!("old-{i}"), &format!("old text {i}"))).unwrap();
+        s.put(&Put::new(
+            "s",
+            &format!("old-{i}"),
+            &format!("old text {i}"),
+        ))
+        .unwrap();
     }
     s.save("/p", "oldnamed", &json!(1)).unwrap();
     let db = raw(dir);
-    db.execute("UPDATE outputs SET created_at=?", [now_ms() - 9 * DAY]).unwrap();
-    db.execute("UPDATE named SET updated_at=?", [now_ms() - 9 * DAY]).unwrap();
+    db.execute("UPDATE outputs SET created_at=?", [now_ms() - 9 * DAY])
+        .unwrap();
+    db.execute("UPDATE named SET updated_at=?", [now_ms() - 9 * DAY])
+        .unwrap();
 }
 
 #[test]
@@ -391,7 +502,9 @@ fn retention_is_off_by_default_a_plain_open_leaves_expired_rows_round_2() {
 
 #[test]
 fn hook_path_openers_call_open_store_without_retention_only_the_bridge_store_opts_in_round_2() {
-    let src = |p: &str| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(p)).unwrap();
+    let src = |p: &str| {
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(p)).unwrap()
+    };
     for p in ["session_track.rs", "events/sandbox.rs", "sdk_server.rs"] {
         assert!(!src(p).contains("retention"), "{p}");
     }
@@ -452,10 +565,18 @@ fn sdk_run(e: &Env, code: &str) -> String {
 #[test]
 fn a_date_and_a_url_round_trip_as_their_json_strings_round_2() {
     let e = env();
-    let out = sdk_run(&e, r#"const d = new Date("2026-01-02T03:04:05.000Z"); console.log((await hub.save("d", { d, u: new URL("https://example.com/a") })).bytes)"#);
+    let out = sdk_run(
+        &e,
+        r#"const d = new Date("2026-01-02T03:04:05.000Z"); console.log((await hub.save("d", { d, u: new URL("https://example.com/a") })).bytes)"#,
+    );
     assert!(out.trim().parse::<u32>().is_ok(), "{out}");
     let s = Store::open(&e.sub("cfg").join("sandbox")).unwrap();
-    assert_eq!(s.load(e.sub("work").to_str().unwrap(), "d").unwrap().unwrap(), json!({"d": "2026-01-02T03:04:05.000Z", "u": "https://example.com/a"}));
+    assert_eq!(
+        s.load(e.sub("work").to_str().unwrap(), "d")
+            .unwrap()
+            .unwrap(),
+        json!({"d": "2026-01-02T03:04:05.000Z", "u": "https://example.com/a"})
+    );
 }
 
 #[test]

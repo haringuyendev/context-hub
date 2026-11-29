@@ -7,7 +7,11 @@ use std::sync::LazyLock;
 pub fn query_terms(q: &str) -> Vec<String> {
     static WORDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}_]+").unwrap());
     let raw = q.trim();
-    let mut out: Vec<String> = if raw.is_empty() { vec![] } else { vec![raw.to_string()] };
+    let mut out: Vec<String> = if raw.is_empty() {
+        vec![]
+    } else {
+        vec![raw.to_string()]
+    };
     out.extend(WORDS.find_iter(q).map(|m| m.as_str().to_string()));
     out
 }
@@ -22,7 +26,10 @@ fn find16(hay: &[u16], needle: &[u16]) -> Option<usize> {
 /// Index (in UTF-16 units) of the earliest case-insensitive occurrence of any term.
 fn first_match(text: &str, terms: &[String]) -> Option<usize> {
     let low: Vec<u16> = text.to_lowercase().encode_utf16().collect();
-    terms.iter().filter_map(|t| find16(&low, &t.to_lowercase().encode_utf16().collect::<Vec<u16>>())).min()
+    terms
+        .iter()
+        .filter_map(|t| find16(&low, &t.to_lowercase().encode_utf16().collect::<Vec<u16>>()))
+        .min()
 }
 
 /// `text` cut to the longest window (starting at `room` units, shrinking by a tenth) that `fits`. The window starts a little before the

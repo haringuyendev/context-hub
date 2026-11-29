@@ -33,14 +33,26 @@ pub fn recompute(store: &Store, rsk: &str) -> Result<()> {
 }
 
 pub(crate) fn recompute_in(c: &Connection, rsk: &str) -> Result<()> {
-    c.execute("DELETE FROM summary WHERE rsk = ?1 AND scope_kind IN ('feature', 'community')", [rsk])?;
+    c.execute(
+        "DELETE FROM summary WHERE rsk = ?1 AND scope_kind IN ('feature', 'community')",
+        [rsk],
+    )?;
     let (len, prefix) = (DISCOVERY_KEY_PREFIX.len() as i64, DISCOVERY_KEY_PREFIX);
     let mut nodes: HashMap<i64, Node> = HashMap::new();
     {
         let mut q = c.prepare("SELECT id, kind, name, file, line, feature FROM node WHERE rsk = ?1 AND substr(key, 1, ?2) <> ?3 AND kind <> 'community' ORDER BY id")?;
         let mut r = q.query(params![rsk, len, prefix])?;
         while let Some(row) = r.next()? {
-            nodes.insert(row.get(0)?, Node { kind: row.get(1)?, name: row.get(2)?, file: row.get(3)?, line: row.get(4)?, feature: row.get(5)? });
+            nodes.insert(
+                row.get(0)?,
+                Node {
+                    kind: row.get(1)?,
+                    name: row.get(2)?,
+                    file: row.get(3)?,
+                    line: row.get(4)?,
+                    feature: row.get(5)?,
+                },
+            );
         }
     }
     // Degree, and the routes and entities a node reaches.
@@ -62,7 +74,12 @@ pub(crate) fn recompute_in(c: &Connection, rsk: &str) -> Result<()> {
         }
     }
     let files = chunk_files_by_feature(c, rsk)?;
-    let ctx = Ctx { nodes: &nodes, degree: &degree, reach: &reach, files: &files };
+    let ctx = Ctx {
+        nodes: &nodes,
+        degree: &degree,
+        reach: &reach,
+        files: &files,
+    };
 
     let mut by_feature: BTreeMap<&str, Vec<i64>> = BTreeMap::new();
     for (&id, n) in &nodes {
@@ -70,11 +87,18 @@ pub(crate) fn recompute_in(c: &Connection, rsk: &str) -> Result<()> {
             by_feature.entry(f).or_default().push(id);
         }
     }
-    let mut insert = c.prepare("INSERT INTO summary(rsk, scope_kind, scope_key, body) VALUES (?1, ?2, ?3, ?4)")?;
+    let mut insert =
+        c.prepare("INSERT INTO summary(rsk, scope_kind, scope_key, body) VALUES (?1, ?2, ?3, ?4)")?;
     for (code, ids) in by_feature {
-        insert.execute(params![rsk, "feature", code, ctx.body(ids, Some(code))?.to_string()])?;
+        insert.execute(params![
+            rsk,
+            "feature",
+            code,
+            ctx.body(ids, Some(code))?.to_string()
+        ])?;
     }
-    let mut q = c.prepare("SELECT key, attrs FROM node WHERE rsk = ?1 AND kind = 'community' ORDER BY id")?;
+    let mut q =
+        c.prepare("SELECT key, attrs FROM node WHERE rsk = ?1 AND kind = 'community' ORDER BY id")?;
     let mut r = q.query([rsk])?;
     while let Some(row) = r.next()? {
         let (key, attrs): (String, String) = (row.get(0)?, row.get(1)?);
@@ -83,7 +107,12 @@ pub(crate) fn recompute_in(c: &Connection, rsk: &str) -> Result<()> {
             .and_then(|v| v.get("members").cloned())
             .and_then(|m| serde_json::from_value(m).ok())
             .unwrap_or_default();
-        insert.execute(params![rsk, "community", key, ctx.body(members, None)?.to_string()])?;
+        insert.execute(params![
+            rsk,
+            "community",
+            key,
+            ctx.body(members, None)?.to_string()
+        ])?;
     }
     Ok(())
 }
@@ -99,12 +128,26 @@ fn chunk_files_by_feature(c: &Connection, rsk: &str) -> Result<ChunkFiles> {
     let mut q = c.prepare("SELECT origin, file, features FROM chunk WHERE rsk = ?1 AND origin IN ('repo-doc', 'note')")?;
     let mut r = q.query([rsk])?;
     while let Some(row) = r.next()? {
-        let (origin, file, features): (String, Option<String>, Option<String>) = (row.get(0)?, row.get(1)?, row.get(2)?);
-        let (Some(file), Some(features)) = (file, features) else { continue };
-        let Some(by_feature) = CHUNK_ORIGINS.iter().find(|o| **o == origin).and_then(|o| out.get_mut(o)) else { continue };
-        let Ok(Value::Array(list)) = serde_json::from_str::<Value>(&features) else { continue };
+        let (origin, file, features): (String, Option<String>, Option<String>) =
+            (row.get(0)?, row.get(1)?, row.get(2)?);
+        let (Some(file), Some(features)) = (file, features) else {
+            continue;
+        };
+        let Some(by_feature) = CHUNK_ORIGINS
+            .iter()
+            .find(|o| **o == origin)
+            .and_then(|o| out.get_mut(o))
+        else {
+            continue;
+        };
+        let Ok(Value::Array(list)) = serde_json::from_str::<Value>(&features) else {
+            continue;
+        };
         for f in list.iter().filter_map(Value::as_str) {
-            by_feature.entry(f.to_string()).or_default().insert(file.clone());
+            by_feature
+                .entry(f.to_string())
+                .or_default()
+                .insert(file.clone());
         }
     }
     Ok(out)
@@ -124,7 +167,10 @@ impl Ctx<'_> {
         ids.sort_unstable();
         let members: Vec<&Node> = ids.iter().filter_map(|i| self.nodes.get(i)).collect();
         let deg = |id: &i64| self.degree.get(id).copied().unwrap_or(0);
-        let mut symbols: Vec<&i64> = ids.iter().filter(|i| self.nodes.get(i).is_some_and(|n| n.kind == "symbol")).collect();
+        let mut symbols: Vec<&i64> = ids
+            .iter()
+            .filter(|i| self.nodes.get(i).is_some_and(|n| n.kind == "symbol"))
+            .collect();
         symbols.sort_by_key(|i| (std::cmp::Reverse(deg(i)), **i));
         let top_symbols: Vec<Value> = symbols
             .iter()
@@ -136,14 +182,26 @@ impl Ctx<'_> {
             .collect();
         // The members themselves, and what their symbols reach: the route a handler serves, the entity a service uses.
         let mut reached: BTreeSet<i64> = ids.iter().copied().collect();
-        reached.extend(ids.iter().flat_map(|i| self.reach.get(i).into_iter().flatten().copied()));
+        reached.extend(
+            ids.iter()
+                .flat_map(|i| self.reach.get(i).into_iter().flatten().copied()),
+        );
         let named = |kinds: &[&str]| -> Vec<String> {
-            let set: BTreeSet<&str> = reached.iter().filter_map(|i| self.nodes.get(i)).filter(|n| kinds.contains(&n.kind.as_str())).map(|n| n.name.as_str()).collect();
+            let set: BTreeSet<&str> = reached
+                .iter()
+                .filter_map(|i| self.nodes.get(i))
+                .filter(|n| kinds.contains(&n.kind.as_str()))
+                .map(|n| n.name.as_str())
+                .collect();
             set.into_iter().take(LIST_LIMIT).map(String::from).collect()
         };
         let features: BTreeSet<&str> = match code {
             Some(f) => BTreeSet::from([f]),
-            None => members.iter().filter_map(|n| n.feature.as_deref()).filter(|f| !f.is_empty()).collect(),
+            None => members
+                .iter()
+                .filter_map(|n| n.feature.as_deref())
+                .filter(|f| !f.is_empty())
+                .collect(),
         };
         Ok(json!({
             "top_symbols": top_symbols,
@@ -171,7 +229,12 @@ impl Ctx<'_> {
 pub fn get(store: &Store, rsk: &str, scope_kind: &str, scope_key: &str) -> Result<Option<Value>> {
     debug_assert!(SCOPE_KINDS.contains(&scope_kind) || scope_kind == "discovery");
     let body: Option<String> = store.read(|c| {
-        Ok(c.query_row("SELECT body FROM summary WHERE rsk = ?1 AND scope_kind = ?2 AND scope_key = ?3", params![rsk, scope_kind, scope_key], |r| r.get(0)).optional()?)
+        Ok(c.query_row(
+            "SELECT body FROM summary WHERE rsk = ?1 AND scope_kind = ?2 AND scope_key = ?3",
+            params![rsk, scope_kind, scope_key],
+            |r| r.get(0),
+        )
+        .optional()?)
     })?;
     Ok(body.map(|b| serde_json::from_str(&b)).transpose()?)
 }

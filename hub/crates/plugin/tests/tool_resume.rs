@@ -24,7 +24,11 @@ fn fix() -> Fix {
     let mut h = TestHub::new();
     let work = h.tmp();
     std::fs::create_dir_all(work.join(".ctxhub")).unwrap();
-    std::fs::write(work.join(".ctxhub").join("repo.json"), json!({"project": "medviet", "repo": "his", "conventions": "generic"}).to_string()).unwrap();
+    std::fs::write(
+        work.join(".ctxhub").join("repo.json"),
+        json!({"project": "medviet", "repo": "his", "conventions": "generic"}).to_string(),
+    )
+    .unwrap();
     Fix { h, work }
 }
 
@@ -63,13 +67,16 @@ impl Fix {
             "session_id": session, "started_at": AT, "start_head": "h", "start_dirty": [], "edited": [], "injected": [], "file_hinted": [], "noted_files": [],
             "records": records.into_iter().map(|mut r| { r["at"] = json!(AT); r }).collect::<Vec<_>>(), "next_seq": n, "epoch": "e1",
         });
-        j.as_object_mut().unwrap().extend(extra.as_object().cloned().unwrap_or_default());
+        j.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().cloned().unwrap_or_default());
         std::fs::write(dir.join(format!("{session}.json")), j.to_string()).unwrap();
     }
 
     fn set_current(&self, session: &str) {
         let s = Store::open(&self.sandbox()).unwrap();
-        s.set_current_session(&self.work.to_string_lossy(), session).unwrap();
+        s.set_current_session(&self.work.to_string_lossy(), session)
+            .unwrap();
     }
 
     fn ctx_in(&self, dir: &Path) -> LocalCtx {
@@ -90,7 +97,11 @@ fn text(r: &Value) -> String {
 }
 
 fn fp(code: &str) -> String {
-    Sha256::digest(code.as_bytes()).iter().take(4).map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(code.as_bytes())
+        .iter()
+        .take(4)
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn cursor_of(t: &str) -> String {
@@ -100,8 +111,16 @@ fn cursor_of(t: &str) -> String {
 
 #[test]
 fn is_listed_with_read_only_hint() {
-    let a = TOOLS.iter().find(|t| t.name == "hub_resume").unwrap().annotations.unwrap();
-    assert_eq!(serde_json::from_str::<Value>(a).unwrap()["readOnlyHint"], json!(true));
+    let a = TOOLS
+        .iter()
+        .find(|t| t.name == "hub_resume")
+        .unwrap()
+        .annotations
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(a).unwrap()["readOnlyHint"],
+        json!(true)
+    );
 }
 
 #[test]
@@ -109,7 +128,15 @@ fn state_block_is_at_most_2048_bytes_with_the_four_sections() {
     let f = fix();
     f.write_journal(
         "s1",
-        vec![user("Sửa lỗi kê đơn"), edit("src/a.ts", Some(3)), edit("src/b.ts", None), cmd("bun test a", Some(1)), cmd("bun test a", Some(0)), cmd("bun test b\nerror: boom", Some(1)), cmd("bunx tsc --noEmit", Some(0))],
+        vec![
+            user("Sửa lỗi kê đơn"),
+            edit("src/a.ts", Some(3)),
+            edit("src/b.ts", None),
+            cmd("bun test a", Some(1)),
+            cmd("bun test a", Some(0)),
+            cmd("bun test b\nerror: boom", Some(1)),
+            cmd("bunx tsc --noEmit", Some(0)),
+        ],
         json!({}),
     );
     f.set_current("s1");
@@ -125,7 +152,16 @@ fn state_block_is_at_most_2048_bytes_with_the_four_sections() {
 #[test]
 fn open_error_excludes_a_command_that_later_passed() {
     let f = fix();
-    f.write_journal("s1", vec![cmd("bun test a", Some(1)), cmd("bun test b\nerror: boom", Some(1)), cmd("bun test a", Some(0)), cmd("ls", Some(0))], json!({}));
+    f.write_journal(
+        "s1",
+        vec![
+            cmd("bun test a", Some(1)),
+            cmd("bun test b\nerror: boom", Some(1)),
+            cmd("bun test a", Some(0)),
+            cmd("ls", Some(0)),
+        ],
+        json!({}),
+    );
     f.set_current("s1");
     let t = f.resume(json!({}));
     let open = t.split("Lỗi đang mở:").nth(1).unwrap();
@@ -137,7 +173,15 @@ fn open_error_excludes_a_command_that_later_passed() {
 #[test]
 fn a_failure_whose_newest_run_failed_stays_open_one_with_no_exit_code_never_opens() {
     let f = fix();
-    f.write_journal("s1", vec![cmd("make", Some(2)), cmd("make", Some(1)), cmd("sleep 9", None)], json!({}));
+    f.write_journal(
+        "s1",
+        vec![
+            cmd("make", Some(2)),
+            cmd("make", Some(1)),
+            cmd("sleep 9", None),
+        ],
+        json!({}),
+    );
     f.set_current("s1");
     let t = f.resume(json!({}));
     let open = t.split("Lỗi đang mở:").nth(1).unwrap();
@@ -153,7 +197,10 @@ fn hub_exec_runs_of_different_scripts_stay_apart_the_same_script_passing_closes_
     f.write_journal(
         "s1",
         vec![
-            cmd(&format!("hub_exec shell [{}] #i1", fp8("bun test")), Some(1)),
+            cmd(
+                &format!("hub_exec shell [{}] #i1", fp8("bun test")),
+                Some(1),
+            ),
             cmd(&format!("hub_exec shell [{}]", fp8("ls")), Some(0)),
             cmd(&format!("hub_exec shell [{}] #i2", fp8("make")), Some(2)),
             cmd(&format!("hub_exec shell [{}]", fp8("make")), Some(0)),
@@ -178,17 +225,33 @@ fn a_3_kb_file_path_cannot_trap_the_cursor() {
     assert!(next.parse::<u64>().unwrap() > 0);
     let again = f.resume(json!({"seq": 1, "cursor": next}));
     assert!(again.len() <= 2048);
-    let after = if again.contains("hub_resume ") { cursor_of(&again).parse::<f64>().unwrap() } else { f64::INFINITY };
+    let after = if again.contains("hub_resume ") {
+        cursor_of(&again).parse::<f64>().unwrap()
+    } else {
+        f64::INFINITY
+    };
     assert!(after > next.parse::<f64>().unwrap());
 }
 
 #[test]
 fn the_file_line_is_cut_at_160_characters() {
     let f = fix();
-    f.write_journal("s1", (0..6).map(|i| edit(&format!("src/{}{i}.ts", "f".repeat(40)), None)).collect(), json!({}));
+    f.write_journal(
+        "s1",
+        (0..6)
+            .map(|i| edit(&format!("src/{}{i}.ts", "f".repeat(40)), None))
+            .collect(),
+        json!({}),
+    );
     f.set_current("s1");
     let t = f.resume(json!({}));
-    let line = t.split("File đã sửa:\n- ").nth(1).unwrap().split('\n').next().unwrap();
+    let line = t
+        .split("File đã sửa:\n- ")
+        .nth(1)
+        .unwrap()
+        .split('\n')
+        .next()
+        .unwrap();
     assert!(line.chars().count() <= 160, "{}", line.chars().count());
 }
 
@@ -210,7 +273,11 @@ fn a_block_of_long_multi_byte_lines_still_fits_2048_bytes() {
 fn seq_counts_from_next_seq_a_long_line_becomes_a_seq_pointer_and_seq_returns_it_whole() {
     let f = fix();
     let long_text = format!("Yêu cầu dài {}", "x".repeat(600));
-    f.write_journal("s1", vec![user(&long_text), edit("a.ts", None), cmd("ls", Some(0))], json!({"next_seq": 40})); // 37 records already aged out of the journal
+    f.write_journal(
+        "s1",
+        vec![user(&long_text), edit("a.ts", None), cmd("ls", Some(0))],
+        json!({"next_seq": 40}),
+    ); // 37 records already aged out of the journal
     f.set_current("s1");
     let t = f.resume(json!({}));
     assert!(t.contains("… (seq 38)"), "{t}");
@@ -243,7 +310,9 @@ fn a_record_longer_than_2048_bytes_comes_in_pages_joined_by_cursor() {
             }
             Some(marker) => {
                 got += &rest[..marker];
-                let next: Value = serde_json::from_str(rest[marker..].split("hub_resume ").nth(1).unwrap()).unwrap();
+                let next: Value =
+                    serde_json::from_str(rest[marker..].split("hub_resume ").nth(1).unwrap())
+                        .unwrap();
                 cursor = next["cursor"].as_str().map(String::from);
             }
         }
@@ -266,7 +335,12 @@ fn the_session_comes_from_current_session_else_the_repos_newest_journal() {
     f.write_journal("new", vec![user("việc của phiên mới")], json!({}));
     let old = f.work.join(".ctxhub").join("sessions").join("old.json");
     let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(5 * 365 * 86400);
-    std::fs::File::options().write(true).open(&old).unwrap().set_modified(long_ago).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&old)
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
     assert!(f.resume(json!({})).contains("phiên mới")); // no current session recorded
     f.set_current("old");
     assert!(f.resume(json!({})).contains("phiên cũ"));
@@ -296,17 +370,51 @@ fn post(tool_name: &str, tool_input: Value, reply: Value) -> Value {
 }
 
 fn run(command: &str, exit_code: Option<i64>) -> Option<CommandRun> {
-    Some(CommandRun { command: command.to_string(), exit_code })
+    Some(CommandRun {
+        command: command.to_string(),
+        exit_code,
+    })
 }
 
 #[test]
 fn hub_exec_shell_is_a_label_with_the_store_id_and_exit_code_never_the_code() {
     let claude = adapter("claude-code").unwrap();
-    let c = claude.command(&post(EXEC_TOOL, json!({"language": "shell", "code": "bun test SECRETCODE"}), json!({"id": "ab12", "exit_code": 3, "bytes": 9, "stored": true, "excerpt": ""})));
-    assert_eq!(c, run(&format!("hub_exec shell [{}] #ab12", fp("bun test SECRETCODE")), Some(3)));
-    assert_eq!(claude.command(&post(EXEC_TOOL, json!({"language": "shell", "code": "x"}), json!({"exit_code": 0, "bytes": 1, "stored": false, "excerpt": ""}))), run(&format!("hub_exec shell [{}]", fp("x")), Some(0)));
-    assert_eq!(claude.command(&post(EXEC_TOOL, json!({"language": "shell", "code": "x"}), json!("refused"))), run(&format!("hub_exec shell [{}]", fp("x")), None));
-    assert_eq!(claude.command(&post(EXEC_TOOL, json!({"language": "javascript", "code": "1"}), json!({"exit_code": 0}))), None);
+    let c = claude.command(&post(
+        EXEC_TOOL,
+        json!({"language": "shell", "code": "bun test SECRETCODE"}),
+        json!({"id": "ab12", "exit_code": 3, "bytes": 9, "stored": true, "excerpt": ""}),
+    ));
+    assert_eq!(
+        c,
+        run(
+            &format!("hub_exec shell [{}] #ab12", fp("bun test SECRETCODE")),
+            Some(3)
+        )
+    );
+    assert_eq!(
+        claude.command(&post(
+            EXEC_TOOL,
+            json!({"language": "shell", "code": "x"}),
+            json!({"exit_code": 0, "bytes": 1, "stored": false, "excerpt": ""})
+        )),
+        run(&format!("hub_exec shell [{}]", fp("x")), Some(0))
+    );
+    assert_eq!(
+        claude.command(&post(
+            EXEC_TOOL,
+            json!({"language": "shell", "code": "x"}),
+            json!("refused")
+        )),
+        run(&format!("hub_exec shell [{}]", fp("x")), None)
+    );
+    assert_eq!(
+        claude.command(&post(
+            EXEC_TOOL,
+            json!({"language": "javascript", "code": "1"}),
+            json!({"exit_code": 0})
+        )),
+        None
+    );
 }
 
 #[test]
@@ -315,14 +423,29 @@ fn hub_batch_is_its_labels_with_the_first_failing_exit_code_never_the_commands()
     let input = json!({"commands": [{"label": "build", "command": "make SECRET"}, {"label": "test", "command": "bun test"}]});
     let good = json!({"commands": [{"label": "build", "exit_code": 0, "bytes": 1}, {"label": "test", "exit_code": 0, "bytes": 1}]});
     let bad = json!({"commands": [{"label": "build", "exit_code": 0, "bytes": 1}, {"label": "test", "exit_code": 4, "bytes": 1}]});
-    assert_eq!(claude.command(&post(BATCH_TOOL, input.clone(), good)), run("hub_batch: build, test", Some(0)));
-    assert_eq!(claude.command(&post(BATCH_TOOL, input.clone(), bad)), run("hub_batch: build, test", Some(4)));
-    assert_eq!(claude.command(&post(BATCH_TOOL, input, json!("refused"))), run("hub_batch: build, test", None));
+    assert_eq!(
+        claude.command(&post(BATCH_TOOL, input.clone(), good)),
+        run("hub_batch: build, test", Some(0))
+    );
+    assert_eq!(
+        claude.command(&post(BATCH_TOOL, input.clone(), bad)),
+        run("hub_batch: build, test", Some(4))
+    );
+    assert_eq!(
+        claude.command(&post(BATCH_TOOL, input, json!("refused"))),
+        run("hub_batch: build, test", None)
+    );
 }
 
 // ---- hooks keep the session book
 
-fn hook_post(repo: &Path, tool_name: &str, output: Value, tool_input: Value, session_id: &str) -> Value {
+fn hook_post(
+    repo: &Path,
+    tool_name: &str,
+    output: Value,
+    tool_input: Value,
+    session_id: &str,
+) -> Value {
     json!({"session_id": session_id, "cwd": repo.to_string_lossy(), "hook_event_name": "PostToolUse", "tool_name": tool_name, "tool_input": tool_input, "tool_response": {"content": [{"type": "text", "text": output.to_string()}]}})
 }
 
@@ -331,12 +454,29 @@ fn hub_exec_is_journaled_without_its_code_hub_batch_without_its_commands() {
     let mut h = TestHub::new();
     let repo = h.make_repo(Some(ORIGIN));
     h.run_hook(&session_start(&repo, "sess-a", "startup"));
-    h.run_hook(&hook_post(&repo, EXEC_TOOL, json!({"id": "zz9", "exit_code": 0, "bytes": 4, "stored": true, "excerpt": ""}), json!({"language": "shell", "code": "bun test SECRETCODE"}), "sess-a"));
-    h.run_hook(&hook_post(&repo, BATCH_TOOL, json!({"commands": [{"label": "lint-step", "exit_code": 0, "bytes": 1}]}), json!({"commands": [{"label": "lint-step", "command": "bunx SECRETBATCH"}]}), "sess-a"));
+    h.run_hook(&hook_post(
+        &repo,
+        EXEC_TOOL,
+        json!({"id": "zz9", "exit_code": 0, "bytes": 4, "stored": true, "excerpt": ""}),
+        json!({"language": "shell", "code": "bun test SECRETCODE"}),
+        "sess-a",
+    ));
+    h.run_hook(&hook_post(
+        &repo,
+        BATCH_TOOL,
+        json!({"commands": [{"label": "lint-step", "exit_code": 0, "bytes": 1}]}),
+        json!({"commands": [{"label": "lint-step", "command": "bunx SECRETBATCH"}]}),
+        "sess-a",
+    ));
     let log = h.merged_journal("sess-a").to_string();
     assert!(!log.contains("SECRETCODE"));
     assert!(!log.contains("SECRETBATCH"));
-    assert!(regex::Regex::new(r"hub_exec shell \[[0-9a-f]{8}\] #zz9").unwrap().is_match(&log), "{log}");
+    assert!(
+        regex::Regex::new(r"hub_exec shell \[[0-9a-f]{8}\] #zz9")
+            .unwrap()
+            .is_match(&log),
+        "{log}"
+    );
     assert!(log.contains("hub_batch: lint-step"), "{log}");
 }
 
@@ -345,8 +485,19 @@ fn hook_records_the_current_session_for_the_bridge() {
     let mut h = TestHub::new();
     let repo = h.make_repo(Some(ORIGIN));
     h.run_hook(&session_start(&repo, "sess-a", "startup"));
-    h.run_hook(&hook_post(&repo, "Read", json!("x"), json!({"file_path": repo.join("a.txt").to_string_lossy()}), "sess-7"));
-    let current = |h: &TestHub| Store::open(&h.config_dir.join("sandbox")).unwrap().current_session(&repo.to_string_lossy()).unwrap();
+    h.run_hook(&hook_post(
+        &repo,
+        "Read",
+        json!("x"),
+        json!({"file_path": repo.join("a.txt").to_string_lossy()}),
+        "sess-7",
+    ));
+    let current = |h: &TestHub| {
+        Store::open(&h.config_dir.join("sandbox"))
+            .unwrap()
+            .current_session(&repo.to_string_lossy())
+            .unwrap()
+    };
     assert_eq!(current(&h).as_deref(), Some("sess-7"));
     h.run_hook(&session_start(&repo, "sess-8", "startup"));
     assert_eq!(current(&h).as_deref(), Some("sess-8"));
@@ -364,7 +515,10 @@ fn a_folder_the_cache_does_not_know_leaves_the_store_alone() {
 // ---- hub_resume saved section
 
 fn save_named(f: &Fix, name: &str, value: Value) {
-    Store::open(&f.sandbox()).unwrap().save(&f.work.to_string_lossy(), name, &value).unwrap();
+    Store::open(&f.sandbox())
+        .unwrap()
+        .save(&f.work.to_string_lossy(), name, &value)
+        .unwrap();
 }
 
 #[test]
@@ -377,7 +531,12 @@ fn lists_saved_names_with_size_and_age_within_2048_bytes_absent_when_nothing_sav
     save_named(&f, "tables", json!({"a": 1}));
     let t = f.resume(json!({}));
     assert!(t.contains("Đã lưu:"), "{t}");
-    assert!(regex::Regex::new(r"- endpoints \(7 B, 0 phút\)").unwrap().is_match(&t), "{t}");
+    assert!(
+        regex::Regex::new(r"- endpoints \(7 B, 0 phút\)")
+            .unwrap()
+            .is_match(&t),
+        "{t}"
+    );
     assert!(t.contains("- tables ("), "{t}");
     assert!(t.len() <= 2048);
 }
@@ -393,7 +552,13 @@ fn saved_list_is_dropped_first_when_space_is_tight_the_other_sections_keep_their
     f.set_current("s1");
     let before = f.resume(json!({}));
     assert!(!before.contains("Đã lưu"));
-    assert_eq!(regex::Regex::new(r"(?m)^- bun test ").unwrap().find_iter(&before).count(), 8); // 5 recent commands + 3 open errors: the first shape
+    assert_eq!(
+        regex::Regex::new(r"(?m)^- bun test ")
+            .unwrap()
+            .find_iter(&before)
+            .count(),
+        8
+    ); // 5 recent commands + 3 open errors: the first shape
     for i in 0..10 {
         save_named(&f, &format!("{}-{i}", "n".repeat(70)), json!(i));
     }
@@ -412,6 +577,12 @@ fn more_than_10_names_end_with_a_plus_n_khac_line() {
         save_named(&f, &format!("r-{i}"), json!(i));
     }
     let t = f.resume(json!({}));
-    assert_eq!(regex::Regex::new(r"(?m)^- r-").unwrap().find_iter(&t).count(), 10);
+    assert_eq!(
+        regex::Regex::new(r"(?m)^- r-")
+            .unwrap()
+            .find_iter(&t)
+            .count(),
+        10
+    );
     assert!(t.contains("+2 khác"), "{t}");
 }

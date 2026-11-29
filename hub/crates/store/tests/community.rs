@@ -31,10 +31,14 @@ fn two_cliques_split() {
 fn random_graph(nodes: u32, edges: usize, seed: u64) -> Vec<(u32, u32, f32)> {
     let mut x = seed;
     let mut next = move || {
-        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        x = x
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (x >> 33) as u32
     };
-    (0..edges).map(|_| (next() % nodes, next() % nodes, 1.0 + (next() % 3) as f32)).collect()
+    (0..edges)
+        .map(|_| (next() % nodes, next() % nodes, 1.0 + (next() % 3) as f32))
+        .collect()
 }
 
 #[test]
@@ -56,7 +60,11 @@ fn planted_partition_is_found() {
     // Four dense groups of 25 joined by a few random edges.
     let mut edges = Vec::new();
     for g in 0..4u32 {
-        edges.extend(random_graph(25, 200, 100 + g as u64).into_iter().map(|(a, b, w)| (a + g * 25, b + g * 25, w)));
+        edges.extend(
+            random_graph(25, 200, 100 + g as u64)
+                .into_iter()
+                .map(|(a, b, w)| (a + g * 25, b + g * 25, w)),
+        );
     }
     edges.extend([(0, 25, 1.0), (30, 55, 1.0), (60, 80, 1.0)]);
     let c = leiden(100, &edges, SEED);
@@ -74,11 +82,25 @@ fn ingest_writes_code_communities_and_recompute_is_stable() {
     let rsk = strings(&s, "SELECT DISTINCT rsk FROM node").remove(0);
     let n = count(&s, "SELECT count(*) FROM node WHERE kind = 'community'");
     assert!(n > 0, "the fixture has edges, so it has clusters");
-    let first = strings(&s, "SELECT attrs FROM node WHERE kind = 'community' ORDER BY key");
+    let first = strings(
+        &s,
+        "SELECT attrs FROM node WHERE kind = 'community' ORDER BY key",
+    );
     assert_eq!(recompute(&s, &rsk).unwrap() as i64, n);
-    assert_eq!(strings(&s, "SELECT attrs FROM node WHERE kind = 'community' ORDER BY key"), first, "same graph, same seed, same communities");
+    assert_eq!(
+        strings(
+            &s,
+            "SELECT attrs FROM node WHERE kind = 'community' ORDER BY key"
+        ),
+        first,
+        "same graph, same seed, same communities"
+    );
     let discovery = mini_his().discovery_graph.unwrap().communities.len() as i64;
-    assert_eq!(count(&s, "SELECT count(*) FROM community"), discovery, "code communities are nodes, the community table is the discovery graph's");
+    assert_eq!(
+        count(&s, "SELECT count(*) FROM community"),
+        discovery,
+        "code communities are nodes, the community table is the discovery graph's"
+    );
     // Members are index nodes only.
     let bad = count(&s, "SELECT count(*) FROM node c, json_each(c.attrs, '$.members') m LEFT JOIN node ON node.id = m.value WHERE c.kind = 'community' AND node.id IS NULL");
     assert_eq!(bad, 0);
@@ -99,9 +121,18 @@ fn discovery_communities_are_left_alone() {
     );
     ingest(&s, 1, &idx);
     let rsk = strings(&s, "SELECT DISTINCT rsk FROM node").remove(0);
-    assert_eq!(count(&s, "SELECT count(*) FROM community WHERE level = 0"), 1);
+    assert_eq!(
+        count(&s, "SELECT count(*) FROM community WHERE level = 0"),
+        1
+    );
     recompute(&s, &rsk).unwrap();
     recompute(&s, &rsk).unwrap();
-    assert_eq!(strings(&s, "SELECT label FROM community WHERE level = 0"), ["Disc"]);
-    assert_eq!(count(&s, "SELECT count(*) FROM node WHERE key LIKE 'discovery:%'"), 2);
+    assert_eq!(
+        strings(&s, "SELECT label FROM community WHERE level = 0"),
+        ["Disc"]
+    );
+    assert_eq!(
+        count(&s, "SELECT count(*) FROM node WHERE key LIKE 'discovery:%'"),
+        2
+    );
 }

@@ -14,14 +14,14 @@ pub mod knowledge;
 pub mod migrate;
 pub mod notes;
 pub mod queries;
-pub mod repos;
 pub mod reply;
+pub mod repos;
 pub mod schema;
 pub mod session_mask;
 pub mod sessions;
 pub mod submissions;
-pub mod summary;
 pub mod submit;
+pub mod summary;
 pub mod toollog;
 pub mod usage;
 

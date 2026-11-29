@@ -28,9 +28,26 @@ pub enum EnsureOutcome {
 }
 
 fn is_up(server_url: &str) -> bool {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(PROBE)).http_status_as_error(false).max_idle_connections(0).proxy(None).build().into();
-    let Ok(mut res) = agent.get(format!("{}/health", server_url.trim_end_matches('/'))).call() else { return false };
-    res.status().is_success() && res.body_mut().read_to_string().ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).is_some_and(|v| v["ok"] == true)
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(PROBE))
+        .http_status_as_error(false)
+        .max_idle_connections(0)
+        .proxy(None)
+        .build()
+        .into();
+    let Ok(mut res) = agent
+        .get(format!("{}/health", server_url.trim_end_matches('/')))
+        .call()
+    else {
+        return false;
+    };
+    res.status().is_success()
+        && res
+            .body_mut()
+            .read_to_string()
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .is_some_and(|v| v["ok"] == true)
 }
 
 /// The port of a local `server_url`; None when the address is not this machine or has no usable port.
@@ -47,7 +64,10 @@ fn local_port(server_url: &str) -> Option<u16> {
             None => (authority.to_string(), None),
         },
     };
-    if !matches!(host.to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "[::1]") {
+    if !matches!(
+        host.to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "localhost" | "[::1]"
+    ) {
         return None;
     }
     let port: u16 = match port.filter(|p| !p.is_empty()) {
@@ -61,8 +81,19 @@ fn local_port(server_url: &str) -> Option<u16> {
 /// Takes the exclusive lock on `server.lock`, trying until `deadline`; None when another process kept it that long.
 fn take_lock(deadline: Instant) -> Result<Option<File>> {
     let dir = config_dir();
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).with_context(|| format!("create {}", dir.display()))?;
-    let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(dir.join("server.lock")).context("open server.lock")?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .with_context(|| format!("create {}", dir.display()))?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(dir.join("server.lock"))
+        .context("open server.lock")?;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(Some(file)),
@@ -76,8 +107,15 @@ fn take_lock(deadline: Instant) -> Result<Option<File>> {
 /// Spawns `<bin> serve` on 127.0.0.1:`port` over `data_dir` in its own process group, then waits for `/health`.
 fn start(cfg: &HubConfig, data_dir: &str, port: u16, bin: &Path) -> EnsureOutcome {
     let mut cmd = Command::new(bin);
-    cmd.arg("serve").env("CTXHUB_DATA", data_dir).env("PORT", port.to_string()).env("HOST", "127.0.0.1").env_remove("CTXHUB_TOKEN");
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+    cmd.arg("serve")
+        .env("CTXHUB_DATA", data_dir)
+        .env("PORT", port.to_string())
+        .env("HOST", "127.0.0.1")
+        .env_remove("CTXHUB_TOKEN");
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return EnsureOutcome::Failed(format!("cannot start {}: {e}", bin.display())),
@@ -91,10 +129,15 @@ fn start(cfg: &HubConfig, data_dir: &str, port: u16, bin: &Path) -> EnsureOutcom
             return EnsureOutcome::Started { pid };
         }
         if let Ok(Some(status)) = child.try_wait() {
-            return EnsureOutcome::Failed(format!("the server exited at start ({status})")); // e.g. the port is held by something else
+            return EnsureOutcome::Failed(format!("the server exited at start ({status})"));
+            // e.g. the port is held by something else
         }
     }
-    EnsureOutcome::Failed(format!("no answer from {}/health within {} ms", cfg.server_url.trim_end_matches('/'), WAIT.as_millis()))
+    EnsureOutcome::Failed(format!(
+        "no answer from {}/health within {} ms",
+        cfg.server_url.trim_end_matches('/'),
+        WAIT.as_millis()
+    ))
 }
 
 /// Makes sure the hub of `cfg` answers. In local mode a hub that is down is started with `<bin> serve`; in remote mode, for an address that
@@ -106,11 +149,22 @@ pub fn ensure_server(cfg: &HubConfig, bin: &Path) -> Result<EnsureOutcome> {
     if cfg.mode != Mode::Local {
         return Ok(EnsureOutcome::Failed("remote hub: not started".into()));
     }
-    let Some(data_dir) = cfg.data_dir.as_deref().filter(|d| !d.is_empty()) else { return Ok(EnsureOutcome::Failed("config has no data_dir".into())) };
-    let Some(port) = local_port(&cfg.server_url) else { return Ok(EnsureOutcome::Failed(format!("{} is not an address of this machine", cfg.server_url))) };
+    let Some(data_dir) = cfg.data_dir.as_deref().filter(|d| !d.is_empty()) else {
+        return Ok(EnsureOutcome::Failed("config has no data_dir".into()));
+    };
+    let Some(port) = local_port(&cfg.server_url) else {
+        return Ok(EnsureOutcome::Failed(format!(
+            "{} is not an address of this machine",
+            cfg.server_url
+        )));
+    };
 
     let Some(_lock) = take_lock(Instant::now() + WAIT)? else {
-        return Ok(if is_up(&cfg.server_url) { EnsureOutcome::Running } else { EnsureOutcome::Failed("another process is starting the server".into()) });
+        return Ok(if is_up(&cfg.server_url) {
+            EnsureOutcome::Running
+        } else {
+            EnsureOutcome::Failed("another process is starting the server".into())
+        });
     };
     if is_up(&cfg.server_url) {
         return Ok(EnsureOutcome::Running); // started by whoever held the lock before

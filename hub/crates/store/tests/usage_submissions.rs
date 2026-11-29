@@ -5,7 +5,14 @@ use ctxhub_store::usage::{record_usage, usage_stats, UsageRecord};
 use ctxhub_store::Store;
 
 fn rec<'a>(user: i64, tool: &'a str, served: i64, source: i64) -> UsageRecord<'a> {
-    UsageRecord { user, session: None, tool, mode: None, served, source }
+    UsageRecord {
+        user,
+        session: None,
+        tool,
+        mode: None,
+        served,
+        source,
+    }
 }
 
 #[test]
@@ -18,15 +25,22 @@ fn usage_stats_sum_ratio_by_tool_and_reuse() {
     record_usage(&s, &rec(1, "hub", 100, 400));
     record_usage(&s, &rec(2, "fast_search", 50, 200));
     let st = usage_stats(&s, 30.0).unwrap();
-    assert_eq!((st.calls, st.served, st.source, st.reuse), (3, 250, 1000, 1));
+    assert_eq!(
+        (st.calls, st.served, st.source, st.reuse),
+        (3, 250, 1000, 1)
+    );
     assert!((st.saved_ratio - 0.75).abs() < 1e-9);
-    assert_eq!(st.by_tool.keys().collect::<Vec<_>>(), ["hub", "fast_search"]);
+    assert_eq!(
+        st.by_tool.keys().collect::<Vec<_>>(),
+        ["hub", "fast_search"]
+    );
 }
 
 #[test]
 fn record_usage_never_fails_the_caller() {
     let s = Store::open_memory().unwrap();
-    s.write(|c| Ok(c.execute_batch("DROP TABLE usage")?)).unwrap();
+    s.write(|c| Ok(c.execute_batch("DROP TABLE usage")?))
+        .unwrap();
     record_usage(&s, &rec(1, "hub", 1, 1));
 }
 
@@ -50,17 +64,31 @@ fn delete_submission_clears_the_current_index_and_unknown_id_is_404() {
     })
     .unwrap();
     let d = delete_submission(&s, dir.path(), 1).unwrap();
-    assert_eq!((d.kind.as_str(), d.project.as_str(), d.cleared_repo_state), ("index", "his", true));
+    assert_eq!(
+        (d.kind.as_str(), d.project.as_str(), d.cleared_repo_state),
+        ("index", "his", true)
+    );
     let counts: Vec<i64> = s
         .read(|c| {
-            ["submissions", "repo_state", "node", "edge", "node_fts", "chunk", "chunk_fts"]
-                .iter()
-                .map(|t| Ok(c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0))?))
-                .collect()
+            [
+                "submissions",
+                "repo_state",
+                "node",
+                "edge",
+                "node_fts",
+                "chunk",
+                "chunk_fts",
+            ]
+            .iter()
+            .map(|t| Ok(c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0))?))
+            .collect()
         })
         .unwrap();
     assert_eq!(counts, [0, 0, 1, 1, 1, 0, 0]); // the other repo's rows stay
     assert!(!dir.path().join("payloads/1").exists());
     let e = delete_submission(&s, dir.path(), 1).unwrap_err();
-    assert_eq!(e.downcast_ref::<HttpError>().unwrap().message, "submission_not_found");
+    assert_eq!(
+        e.downcast_ref::<HttpError>().unwrap().message,
+        "submission_not_found"
+    );
 }

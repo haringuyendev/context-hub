@@ -42,7 +42,9 @@ pub struct FeatureName {
 type Words = BTreeMap<String, Vec<String>>;
 
 fn add_words(words: &mut Words, code: Option<&str>, identifiers: &[Option<&str>]) {
-    let Some(set) = code.and_then(|c| words.get_mut(c)) else { return };
+    let Some(set) = code.and_then(|c| words.get_mut(c)) else {
+        return;
+    };
     for id in identifiers.iter().flatten().filter(|s| !s.is_empty()) {
         for w in split_identifier(id) {
             let w = fold_text(&w);
@@ -56,13 +58,24 @@ fn add_words(words: &mut Words, code: Option<&str>, identifiers: &[Option<&str>]
 /// Every repo-branch the project holds nodes for, as the scope the table links read through.
 fn project_states(c: &Connection, project_id: i64) -> Result<Vec<RepoState>> {
     let mut q = c.prepare("SELECT DISTINCT rsk FROM node WHERE rsk LIKE ?1 ORDER BY rsk")?;
-    let rsks = q.query_map([format!("{project_id}|%")], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let rsks = q
+        .query_map([format!("{project_id}|%")], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rsks
         .into_iter()
         .map(|rsk| {
             let mut parts = rsk.splitn(3, '|').skip(1);
-            let (repo, branch) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("").to_string());
-            RepoState { repo, branch, submission_id: 0, commit: String::new(), rsk }
+            let (repo, branch) = (
+                parts.next().unwrap_or("").to_string(),
+                parts.next().unwrap_or("").to_string(),
+            );
+            RepoState {
+                repo,
+                branch,
+                submission_id: 0,
+                commit: String::new(),
+                rsk,
+            }
         })
         .filter(|s| !s.repo.is_empty())
         .collect())
@@ -80,13 +93,19 @@ fn active_names(c: &Connection, project_id: i64, code: Option<&str>) -> Result<V
            AND k.version = (SELECT max(m.version) FROM knowledge m WHERE m.project_id = k.project_id AND m.repo = k.repo AND m.key = k.key)
          ORDER BY s.created_at, k.submission_id",
     )?;
-    let rows = q.query_map(params![project_id, code], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+    let rows = q.query_map(params![project_id, code], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Search text of the features of one project (only `codes` when given), written to `feature_text`. `codes` match
 /// case-insensitively. Features that no longer exist lose their row. Runs inside the caller's transaction when there is one.
-pub fn rebuild_feature_search(c: &Connection, project_id: i64, codes: Option<&[String]>) -> Result<()> {
+pub fn rebuild_feature_search(
+    c: &Connection,
+    project_id: i64,
+    codes: Option<&[String]>,
+) -> Result<()> {
     c.execute_batch("SAVEPOINT feature_text")?;
     match rebuild(c, project_id, codes) {
         Ok(()) => Ok(c.execute_batch("RELEASE feature_text")?),
@@ -102,13 +121,22 @@ fn rebuild(c: &Connection, project_id: i64, codes: Option<&[String]>) -> Result<
     let only: Option<String> = codes.map(serde_json::to_string).transpose()?;
     let mut words: Words = BTreeMap::new();
     if !states.is_empty() {
-        let rsks = serde_json::to_string(&states.iter().map(|s| s.rsk.as_str()).collect::<Vec<_>>())?;
-        let read = |kind: &str, cols: &str, n: usize, code_col: &str| -> Result<Vec<Vec<Option<String>>>> {
+        let rsks =
+            serde_json::to_string(&states.iter().map(|s| s.rsk.as_str()).collect::<Vec<_>>())?;
+        let read = |kind: &str,
+                    cols: &str,
+                    n: usize,
+                    code_col: &str|
+         -> Result<Vec<Vec<Option<String>>>> {
             let mut q = c.prepare(&format!(
                 "SELECT {cols} FROM node n WHERE n.kind = ?3 AND n.rsk IN (SELECT value FROM json_each(?1)) AND {INDEX_NODE}
                    AND (?2 IS NULL OR upper({code_col}) IN (SELECT upper(value) FROM json_each(?2)))"
             ))?;
-            let rows = q.query_map(params![rsks, only, kind], |r| (0..n).map(|i| r.get::<_, Option<String>>(i)).collect::<rusqlite::Result<Vec<_>>>())?;
+            let rows = q.query_map(params![rsks, only, kind], |r| {
+                (0..n)
+                    .map(|i| r.get::<_, Option<String>>(i))
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         };
         let features = read("feature", "n.key, n.module", 2, "n.key")?;
@@ -118,22 +146,39 @@ fn rebuild(c: &Connection, project_id: i64, codes: Option<&[String]>) -> Result<
             }
         }
         for f in &features {
-            add_words(&mut words, f[0].as_deref(), &[f[0].as_deref(), f[1].as_deref()]);
+            add_words(
+                &mut words,
+                f[0].as_deref(),
+                &[f[0].as_deref(), f[1].as_deref()],
+            );
         }
         for e in read("endpoint", "n.feature, json_extract(n.attrs, '$.controller'), json_extract(n.attrs, '$.method'), json_extract(n.attrs, '$.route')", 4, "n.feature")? {
             add_words(&mut words, e[0].as_deref(), &[e[1].as_deref(), e[2].as_deref(), e[3].as_deref()]);
         }
         for h in read("handler", "n.feature, n.name, n.qualified", 3, "n.feature")? {
-            add_words(&mut words, h[0].as_deref(), &[h[1].as_deref(), h[2].as_deref()]);
+            add_words(
+                &mut words,
+                h[0].as_deref(),
+                &[h[1].as_deref(), h[2].as_deref()],
+            );
         }
-        let project = Project { id: project_id, slug: String::new(), name: String::new(), default_branch: String::new() };
+        let project = Project {
+            id: project_id,
+            slug: String::new(),
+            name: String::new(),
+            default_branch: String::new(),
+        };
         let scope = scope_of(project, states.clone());
         let single = codes.filter(|c| c.len() == 1).map(|c| c[0].as_str());
         let links = table_links(c, &scope, single)?;
         let known: Vec<String> = words.keys().cloned().collect();
         for state in &states {
             for code in &known {
-                let tables: Vec<String> = { let mut t: Vec<String> = links.tables(state, code).iter().cloned().collect(); t.sort(); t };
+                let tables: Vec<String> = {
+                    let mut t: Vec<String> = links.tables(state, code).iter().cloned().collect();
+                    t.sort();
+                    t
+                };
                 let refs: Vec<Option<&str>> = tables.iter().map(|t| Some(t.as_str())).collect();
                 add_words(&mut words, Some(code), &refs);
             }
@@ -147,7 +192,9 @@ fn rebuild(c: &Connection, project_id: i64, codes: Option<&[String]>) -> Result<
              WHERE ch.rsk LIKE ?1 AND ch.origin IN ('document', 'repo-doc') AND ch.heading != ''
                AND (?2 IS NULL OR upper(j.value) IN (SELECT upper(value) FROM json_each(?2))) ORDER BY ch.id",
         )?;
-        let rows = q.query_map(params![format!("{project_id}|%"), only], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let rows = q.query_map(params![format!("{project_id}|%"), only], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
         for row in rows {
             let (code, heading) = row?;
             let list = heading_of.entry(code).or_default();
@@ -157,17 +204,29 @@ fn rebuild(c: &Connection, project_id: i64, codes: Option<&[String]>) -> Result<
             }
         }
     }
-    let by_upper: BTreeMap<String, String> = words.keys().map(|c| (c.to_uppercase(), c.clone())).collect();
+    let by_upper: BTreeMap<String, String> = words
+        .keys()
+        .map(|c| (c.to_uppercase(), c.clone()))
+        .collect();
     let mut title_of: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (reference, title, _, _) in active_names(c, project_id, None)? {
         if let Some(code) = by_upper.get(&reference.to_uppercase()) {
-            title_of.entry(code.clone()).or_default().push(fold_text(&title));
+            title_of
+                .entry(code.clone())
+                .or_default()
+                .push(fold_text(&title));
         }
     }
     let mut texts: BTreeMap<String, String> = BTreeMap::new();
     for (code, set) in &words {
         let mut parts: Vec<&str> = set.iter().map(String::as_str).collect();
-        parts.extend(heading_of.get(code).into_iter().flatten().map(String::as_str));
+        parts.extend(
+            heading_of
+                .get(code)
+                .into_iter()
+                .flatten()
+                .map(String::as_str),
+        );
         parts.extend(title_of.get(code).into_iter().flatten().map(String::as_str));
         texts.insert(code.clone(), parts.join(" "));
     }
@@ -186,13 +245,25 @@ fn rebuild(c: &Connection, project_id: i64, codes: Option<&[String]>) -> Result<
     for (code, text) in &texts {
         match stale.iter().find(|(_, c)| c == code) {
             None => {
-                c.execute("INSERT INTO feature_text(project_id, code, text) VALUES (?1, ?2, ?3)", params![project_id, code, text])?;
-                c.execute("INSERT INTO feature_text_fts(rowid, text) VALUES (?1, ?2)", params![c.last_insert_rowid(), text])?;
+                c.execute(
+                    "INSERT INTO feature_text(project_id, code, text) VALUES (?1, ?2, ?3)",
+                    params![project_id, code, text],
+                )?;
+                c.execute(
+                    "INSERT INTO feature_text_fts(rowid, text) VALUES (?1, ?2)",
+                    params![c.last_insert_rowid(), text],
+                )?;
             }
             Some((id, _)) => {
                 c.execute("DELETE FROM feature_text_fts WHERE rowid = ?1", [id])?;
-                c.execute("UPDATE feature_text SET text = ?1 WHERE id = ?2", params![text, id])?;
-                c.execute("INSERT INTO feature_text_fts(rowid, text) VALUES (?1, ?2)", params![id, text])?;
+                c.execute(
+                    "UPDATE feature_text SET text = ?1 WHERE id = ?2",
+                    params![text, id],
+                )?;
+                c.execute(
+                    "INSERT INTO feature_text_fts(rowid, text) VALUES (?1, ?2)",
+                    params![id, text],
+                )?;
             }
         }
     }
@@ -227,17 +298,35 @@ pub fn ensure_feature_search(c: &mut Connection) -> Result<()> {
 }
 
 /// Feature codes of a project matching any word of `query`, best first.
-pub fn search_feature_codes(c: &Connection, project_id: i64, query: &str) -> Result<Vec<FeatureHit>> {
-    let Some(terms) = fts_terms(query) else { return Ok(Vec::new()) };
+pub fn search_feature_codes(
+    c: &Connection,
+    project_id: i64,
+    query: &str,
+) -> Result<Vec<FeatureHit>> {
+    let Some(terms) = fts_terms(query) else {
+        return Ok(Vec::new());
+    };
     let mut q = c.prepare(
         "SELECT s.code, bm25(feature_text_fts) AS rank FROM feature_text_fts JOIN feature_text s ON s.id = feature_text_fts.rowid
          WHERE feature_text_fts MATCH ?1 AND s.project_id = ?2 ORDER BY rank, s.code",
     )?;
-    let rows = q.query_map(params![terms, project_id], |r| Ok(FeatureHit { code: r.get(0)?, score: -r.get::<_, f64>(1)? }))?;
+    let rows = q.query_map(params![terms, project_id], |r| {
+        Ok(FeatureHit {
+            code: r.get(0)?,
+            score: -r.get::<_, f64>(1)?,
+        })
+    })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The names knowledge items give a feature: title, the agent that wrote it (when known) and when, oldest first.
 pub fn feature_names(c: &Connection, project_id: i64, code: &str) -> Result<Vec<FeatureName>> {
-    Ok(active_names(c, project_id, Some(code))?.into_iter().map(|(_, title, agent, updated_at)| FeatureName { title, agent: agent.filter(|a| !a.is_empty()), updated_at }).collect())
+    Ok(active_names(c, project_id, Some(code))?
+        .into_iter()
+        .map(|(_, title, agent, updated_at)| FeatureName {
+            title,
+            agent: agent.filter(|a| !a.is_empty()),
+            updated_at,
+        })
+        .collect())
 }

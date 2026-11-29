@@ -6,7 +6,9 @@ fn repo() -> PathBuf {
 }
 
 fn assets() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join("install")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("assets")
+        .join("install")
 }
 
 #[test]
@@ -24,20 +26,37 @@ fn embedded_install_assets_and_templates_equal_their_ts_sources() {
             eprintln!("skipped {asset}: {source} is gone");
             continue;
         }
-        assert_eq!(std::fs::read(assets().join(asset)).unwrap(), std::fs::read(&src).unwrap(), "{asset} differs from {source}");
+        assert_eq!(
+            std::fs::read(assets().join(asset)).unwrap(),
+            std::fs::read(&src).unwrap(),
+            "{asset} differs from {source}"
+        );
     }
     // the embedded constants are those files
-    assert_eq!(ctxhub_plugin::templates::SUMMARY.as_bytes(), std::fs::read(assets().join("summary.md")).unwrap());
-    assert_eq!(ctxhub_plugin::templates::WORK_NOTE.as_bytes(), std::fs::read(assets().join("work-note.md")).unwrap());
+    assert_eq!(
+        ctxhub_plugin::templates::SUMMARY.as_bytes(),
+        std::fs::read(assets().join("summary.md")).unwrap()
+    );
+    assert_eq!(
+        ctxhub_plugin::templates::WORK_NOTE.as_bytes(),
+        std::fs::read(assets().join("work-note.md")).unwrap()
+    );
 }
 
 #[test]
 fn plugin_version_equals_the_plugin_manifest_version() {
-    let manifest = repo().join("plugin").join(".claude-plugin").join("plugin.json");
+    let manifest = repo()
+        .join("plugin")
+        .join(".claude-plugin")
+        .join("plugin.json");
     if !manifest.exists() {
         eprintln!("skipped: {} is gone", manifest.display());
         return;
     }
-    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(manifest).unwrap()).unwrap();
-    assert_eq!(ctxhub_plugin::install::antigravity::PLUGIN_VERSION, v["version"].as_str().unwrap());
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(manifest).unwrap()).unwrap();
+    assert_eq!(
+        ctxhub_plugin::install::antigravity::PLUGIN_VERSION,
+        v["version"].as_str().unwrap()
+    );
 }

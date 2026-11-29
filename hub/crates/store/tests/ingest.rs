@@ -2,9 +2,12 @@
 //! engine-version rejection belong to the submit wrapper of the server crate), plus the incremental and Bun-payload cases of Task 11.
 mod common;
 
-use common::{count, gz_bytes, http_error, ingest, make_index, new_user, store_with_projects, strings, submission, submit};
-use ctxhub_store::auth::Role;
+use common::{
+    count, gz_bytes, http_error, ingest, make_index, new_user, store_with_projects, strings,
+    submission, submit,
+};
 use ctxhub_core::format::{IndexJson, Symbol};
+use ctxhub_store::auth::Role;
 use ctxhub_store::ingest::{ingest_index, ingest_index_with, IngestOptions};
 use ctxhub_store::migrate::{migrate_from_bun, IngestReingest, Reingest};
 use ctxhub_store::Store;
@@ -16,11 +19,17 @@ fn store() -> Store {
 }
 
 fn routes(s: &Store) -> Vec<String> {
-    strings(s, "SELECT name FROM node WHERE kind = 'endpoint' ORDER BY name")
+    strings(
+        s,
+        "SELECT name FROM node WHERE kind = 'endpoint' ORDER BY name",
+    )
 }
 
 fn kind_count(s: &Store, kind: &str) -> i64 {
-    count(s, &format!("SELECT count(*) FROM node WHERE kind = '{kind}'"))
+    count(
+        s,
+        &format!("SELECT count(*) FROM node WHERE kind = '{kind}'"),
+    )
 }
 
 #[test]
@@ -30,20 +39,52 @@ fn first_submission_stores_rows_and_fts() {
     assert_eq!(routes(&s), ["GET /api/a1"]);
     let rsk = strings(&s, "SELECT DISTINCT rsk FROM node").join(",");
     assert_eq!(rsk, "1|his-server|main");
-    for kind in ["feature", "endpoint", "handler", "service", "entity", "migration", "report", "test", "symbol", "commit"] {
+    for kind in [
+        "feature",
+        "endpoint",
+        "handler",
+        "service",
+        "entity",
+        "migration",
+        "report",
+        "test",
+        "symbol",
+        "commit",
+    ] {
         assert_eq!(kind_count(&s, kind), 1, "{kind}");
     }
     assert_eq!(report.nodes, 10);
     assert_eq!(report.deduped, 0);
     // The call targets s.cs#KhamService.Get, which no list of the index defines: the edge is dropped and counted.
     assert_eq!((report.edges, report.skipped_edges), (0, 1));
-    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"), 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"
+        ),
+        1
+    );
     assert_eq!(count(&s, "SELECT count(*) FROM node_fts f JOIN node n ON n.id = f.rowid WHERE node_fts MATCH 'kham' AND n.kind = 'feature'"), 1);
-    assert_eq!(count(&s, "SELECT count(*) FROM commit_fts WHERE commit_fts MATCH 'a1'"), 1);
-    assert_eq!(count(&s, "SELECT count(*) FROM node_trigram WHERE node_trigram MATCH 'get_a1'"), 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM commit_fts WHERE commit_fts MATCH 'a1'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_trigram WHERE node_trigram MATCH 'get_a1'"
+        ),
+        1
+    );
     // Fields without a column of their own are kept in attrs.
     let attrs = strings(&s, "SELECT attrs FROM node WHERE kind = 'handler'").remove(0);
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&attrs).unwrap(), serde_json::json!({ "kind": "query", "body": "return 1;" }));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&attrs).unwrap(),
+        serde_json::json!({ "kind": "query", "body": "return 1;" })
+    );
 }
 
 #[test]
@@ -54,8 +95,20 @@ fn descendant_replaces_data() {
     b.ancestors = vec!["a1".into()];
     ingest(&s, 1, &b);
     assert_eq!(routes(&s), ["GET /api/b1"]);
-    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"), 0);
-    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_b1'"), 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_b1'"
+        ),
+        1
+    );
     assert_eq!(count(&s, "SELECT count(*) FROM commit_fts"), 1);
     assert_eq!(kind_count(&s, "symbol"), 1);
 }
@@ -79,7 +132,10 @@ fn another_branch_keeps_its_own_data() {
     dev.branch = "dev".into();
     ingest(&s, 1, &dev);
     assert_eq!(routes(&s), ["GET /api/a1", "GET /api/d1"]);
-    assert_eq!(strings(&s, "SELECT DISTINCT rsk FROM node ORDER BY 1"), ["1|his-server|dev", "1|his-server|main"]);
+    assert_eq!(
+        strings(&s, "SELECT DISTINCT rsk FROM node ORDER BY 1"),
+        ["1|his-server|dev", "1|his-server|main"]
+    );
 }
 
 #[test]
@@ -87,21 +143,59 @@ fn repo_docs_are_replaced_and_the_summary_chunk_follows_the_latest_summary() {
     let s = store();
     let a = make_index("a1");
     let id = submission(&s, 1, &a);
-    ingest_index_with(&s, 1, id, &a, IngestOptions { summary: Some("tóm tắt một"), ..IngestOptions::default() }).unwrap();
+    ingest_index_with(
+        &s,
+        1,
+        id,
+        &a,
+        IngestOptions {
+            summary: Some("tóm tắt một"),
+            ..IngestOptions::default()
+        },
+    )
+    .unwrap();
     let mut b = make_index("b1");
     b.ancestors = vec!["a1".into()];
-    ingest_index_with(&s, 1, id, &b, IngestOptions { summary: Some("tóm tắt hai"), ..IngestOptions::default() }).unwrap();
+    ingest_index_with(
+        &s,
+        1,
+        id,
+        &b,
+        IngestOptions {
+            summary: Some("tóm tắt hai"),
+            ..IngestOptions::default()
+        },
+    )
+    .unwrap();
     assert_eq!(
         strings(&s, "SELECT origin || '|' || file || '|' || heading || '|' || line || '|' || text FROM chunk ORDER BY id"),
         ["repo-doc|docs/kham.md|Khám|1|tài liệu b1", "summary|summary.md||1|tóm tắt hai"]
     );
-    assert_eq!(strings(&s, "SELECT features FROM chunk WHERE origin = 'repo-doc'"), ["[\"KB01\"]"]);
-    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'a1'"), 0);
-    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'b1'"), 1);
+    assert_eq!(
+        strings(&s, "SELECT features FROM chunk WHERE origin = 'repo-doc'"),
+        ["[\"KB01\"]"]
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'a1'"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'b1'"
+        ),
+        1
+    );
     assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts"), 2);
     // Without a summary the summary chunk is left as it is.
     ingest_index(&s, 1, id, &b).unwrap();
-    assert_eq!(count(&s, "SELECT count(*) FROM chunk WHERE origin = 'summary'"), 1);
+    assert_eq!(
+        count(&s, "SELECT count(*) FROM chunk WHERE origin = 'summary'"),
+        1
+    );
 }
 
 #[test]
@@ -117,7 +211,10 @@ fn note_and_document_chunks_of_the_same_repo_branch_survive() {
     .unwrap();
     ingest(&s, 1, &make_index("a1"));
     ingest(&s, 1, &make_index("a1"));
-    assert_eq!(strings(&s, "SELECT origin FROM chunk ORDER BY origin"), ["document", "note", "repo-doc"]);
+    assert_eq!(
+        strings(&s, "SELECT origin FROM chunk ORDER BY origin"),
+        ["document", "note", "repo-doc"]
+    );
     assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts"), 3);
 }
 
@@ -128,7 +225,9 @@ fn resubmit_replaces_only_changed_files() {
     a.files = vec!["a.cs".into(), "h.cs".into(), "s.cs".into()];
     let (_, first) = ingest(&s, 1, &a);
     assert_eq!(first.files_changed, 7); // a.cs h.cs s.cs e.cs m.sql t.cs r.frx
-    let ids = |s: &Store| strings(s, "SELECT file || '=' || group_concat(id) FROM node WHERE file IS NOT NULL GROUP BY file ORDER BY file");
+    let ids = |s: &Store| {
+        strings(s, "SELECT file || '=' || group_concat(id) FROM node WHERE file IS NOT NULL GROUP BY file ORDER BY file")
+    };
     let before = ids(&s);
 
     let mut a2 = a.clone();
@@ -136,10 +235,20 @@ fn resubmit_replaces_only_changed_files() {
     let (_, report) = ingest(&s, 1, &a2);
     assert_eq!(report.files_changed, 1);
     let after = ids(&s);
-    let (b, f): (Vec<_>, Vec<_>) = (before.iter().filter(|r| !r.starts_with("h.cs=")).collect(), after.iter().filter(|r| !r.starts_with("h.cs=")).collect());
+    let (b, f): (Vec<_>, Vec<_>) = (
+        before.iter().filter(|r| !r.starts_with("h.cs=")).collect(),
+        after.iter().filter(|r| !r.starts_with("h.cs=")).collect(),
+    );
     assert_eq!(b, f, "nodes of the other files keep their id");
-    assert_eq!(before.iter().find(|r| r.starts_with("h.cs=")), after.iter().find(|r| r.starts_with("h.cs=")), "a changed node keeps its id too");
-    let body = strings(&s, "SELECT json_extract(attrs, '$.body') FROM node WHERE kind = 'handler'");
+    assert_eq!(
+        before.iter().find(|r| r.starts_with("h.cs=")),
+        after.iter().find(|r| r.starts_with("h.cs=")),
+        "a changed node keeps its id too"
+    );
+    let body = strings(
+        &s,
+        "SELECT json_extract(attrs, '$.body') FROM node WHERE kind = 'handler'",
+    );
     assert_eq!(body, ["return 2;"]);
 
     // Nothing changed: no file counts.
@@ -174,13 +283,22 @@ fn accepts_v1_submission_from_bun() {
 fn duplicate_keys_are_dropped_and_counted() {
     let s = store();
     let mut a = make_index("a1");
-    let overload = Symbol { signature: "int Get(int x)".into(), ..a.symbols[0].clone() };
+    let overload = Symbol {
+        signature: "int Get(int x)".into(),
+        ..a.symbols[0].clone()
+    };
     a.symbols.push(overload); // same id twice: the first is kept
     a.endpoints.push(a.endpoints[0].clone());
     let (_, report) = ingest(&s, 1, &a);
     assert_eq!(report.deduped, 2);
     assert_eq!(kind_count(&s, "symbol"), 1);
-    assert_eq!(strings(&s, "SELECT json_extract(attrs, '$.signature') FROM node WHERE kind = 'symbol'"), ["int Get()"]);
+    assert_eq!(
+        strings(
+            &s,
+            "SELECT json_extract(attrs, '$.signature') FROM node WHERE kind = 'symbol'"
+        ),
+        ["int Get()"]
+    );
 }
 
 #[test]
@@ -206,7 +324,10 @@ fn submission_of_another_project_is_refused_and_nothing_is_stored() {
     let s = store_with_projects(&[(1, "his"), (2, "other")]);
     let a = make_index("a1");
     let id = submission(&s, 1, &a);
-    assert!(ingest_index(&s, 2, id, &a).unwrap_err().to_string().contains("not in project 2"));
+    assert!(ingest_index(&s, 2, id, &a)
+        .unwrap_err()
+        .to_string()
+        .contains("not in project 2"));
     assert!(ingest_index(&s, 1, 999, &a).is_err());
     assert_eq!(count(&s, "SELECT count(*) FROM node"), 0);
 }
@@ -215,20 +336,41 @@ fn submission_of_another_project_is_refused_and_nothing_is_stored() {
 fn a_failure_midway_rolls_everything_back() {
     let s = store();
     ingest(&s, 1, &make_index("a1"));
-    s.write(|c| Ok(c.execute_batch("CREATE TRIGGER boom BEFORE INSERT ON chunk BEGIN SELECT RAISE(ABORT, 'boom'); END")?)).unwrap();
+    s.write(|c| {
+        Ok(c.execute_batch(
+            "CREATE TRIGGER boom BEFORE INSERT ON chunk BEGIN SELECT RAISE(ABORT, 'boom'); END",
+        )?)
+    })
+    .unwrap();
     let mut b = make_index("b1");
     b.ancestors = vec!["a1".into()];
     let id = submission(&s, 1, &b);
     let err = ingest_index(&s, 1, id, &b).unwrap_err();
     assert!(err.to_string().contains("boom"), "{err}");
     assert_eq!(routes(&s), ["GET /api/a1"]);
-    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_b1'"), 0);
-    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"), 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_b1'"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"
+        ),
+        1
+    );
 }
 
 /// The TS bound (5 s) in a release build; an unoptimised build gets room (and a loaded machine fails it, see the report).
 fn budget_ms() -> u128 {
-    if cfg!(debug_assertions) { 30_000 } else { 5_000 }
+    if cfg!(debug_assertions) {
+        30_000
+    } else {
+        5_000
+    }
 }
 
 #[test]
@@ -238,13 +380,29 @@ fn twenty_thousand_symbols_and_calls_ingest_under_5000_ms() {
     let template = idx.symbols[0].clone();
     idx.symbols = (0..20000)
         .map(|i| Symbol {
-            id: format!("f{}.cs#C.M{i}", i % 690), kind: "method".into(), name: format!("M{i}"), container: Some("C".into()), signature: format!("int M{i}(int a)"),
-            body: Some(format!("{{ return a + {i}; }}")), attributes: vec!["HttpGet".into()], feature: Some("KB01".into()), module: Some("KB".into()),
-            loc: ctxhub_core::format::Loc { file: format!("f{}.cs", i % 690), line: i, end_line: Some(i + 2) }, ..template.clone()
+            id: format!("f{}.cs#C.M{i}", i % 690),
+            kind: "method".into(),
+            name: format!("M{i}"),
+            container: Some("C".into()),
+            signature: format!("int M{i}(int a)"),
+            body: Some(format!("{{ return a + {i}; }}")),
+            attributes: vec!["HttpGet".into()],
+            feature: Some("KB01".into()),
+            module: Some("KB".into()),
+            loc: ctxhub_core::format::Loc {
+                file: format!("f{}.cs", i % 690),
+                line: i,
+                end_line: Some(i + 2),
+            },
+            ..template.clone()
         })
         .collect();
     idx.calls = (0..20000)
-        .map(|i| ctxhub_core::format::Call { from: idx.symbols[i].id.clone(), to: idx.symbols[(i + 1) % 20000].id.clone(), resolution: "by-name".into() })
+        .map(|i| ctxhub_core::format::Call {
+            from: idx.symbols[i].id.clone(),
+            to: idx.symbols[(i + 1) % 20000].id.clone(),
+            resolution: "by-name".into(),
+        })
         .collect();
     let t0 = std::time::Instant::now();
     ingest(&s, 1, &idx);
@@ -256,7 +414,10 @@ fn twenty_thousand_symbols_and_calls_ingest_under_5000_ms() {
     eprintln!("perf: two ingests of 20k symbols + 20k calls took {ms} ms");
     assert!(ms < budget_ms(), "{ms} ms");
     assert_eq!(kind_count(&s, "symbol"), 20000);
-    assert_eq!(count(&s, "SELECT count(*) FROM edge WHERE kind = 'calls'"), 20000);
+    assert_eq!(
+        count(&s, "SELECT count(*) FROM edge WHERE kind = 'calls'"),
+        20000
+    );
 }
 
 const BUN_SCHEMA: &str = include_str!("fixtures/bun-schema.sql");
@@ -317,23 +478,52 @@ fn migrate_brings_back_repo_doc_and_summary_chunks_and_keeps_the_converted_disco
     let s = Store::open(&dir.path().join("hub.sqlite")).unwrap();
     // The index came back from the payload: its repo-doc chunk and the summary from summary.md, not the stale Bun rows.
     assert_eq!(
-        strings(&s, "SELECT origin || '|' || file || '|' || text FROM chunk ORDER BY origin"),
-        ["note|note.md|lam do dang", "repo-doc|docs/kham.md|tài liệu a1", "summary|summary.md|tóm tắt repo"]
+        strings(
+            &s,
+            "SELECT origin || '|' || file || '|' || text FROM chunk ORDER BY origin"
+        ),
+        [
+            "note|note.md|lam do dang",
+            "repo-doc|docs/kham.md|tài liệu a1",
+            "summary|summary.md|tóm tắt repo"
+        ]
     );
     assert_eq!(kind_count(&s, "endpoint"), 1);
-    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"), 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"
+        ),
+        1
+    );
     // The discovery graph is the converted fs_* one, not the payload's (p1, p2).
-    assert_eq!(strings(&s, "SELECT key FROM node WHERE key LIKE 'discovery:%' ORDER BY key"), ["discovery:n1", "discovery:n2", "discovery:n3"]);
+    assert_eq!(
+        strings(
+            &s,
+            "SELECT key FROM node WHERE key LIKE 'discovery:%' ORDER BY key"
+        ),
+        ["discovery:n1", "discovery:n2", "discovery:n3"]
+    );
     assert_eq!(count(&s, "SELECT count(*) FROM community"), 1);
     assert_eq!(count(&s, "SELECT user_version FROM pragma_user_version"), 2);
 
     // Reingesting again (a migration that failed half way is run again) changes nothing.
     let before = dump(&s);
-    IngestReingest.reingest(&s, 1, &dir.path().join("submissions/1"), true).unwrap();
+    IngestReingest
+        .reingest(&s, 1, &dir.path().join("submissions/1"), true)
+        .unwrap();
     assert_eq!(dump(&s), before);
     // Without skip_discovery the payload's own graph replaces the converted one.
-    IngestReingest.reingest(&s, 1, &dir.path().join("submissions/1"), false).unwrap();
-    assert_eq!(strings(&s, "SELECT key FROM node WHERE key LIKE 'discovery:%' ORDER BY key"), ["discovery:p1", "discovery:p2"]);
+    IngestReingest
+        .reingest(&s, 1, &dir.path().join("submissions/1"), false)
+        .unwrap();
+    assert_eq!(
+        strings(
+            &s,
+            "SELECT key FROM node WHERE key LIKE 'discovery:%' ORDER BY key"
+        ),
+        ["discovery:p1", "discovery:p2"]
+    );
     assert_eq!(count(&s, "SELECT count(*) FROM chunk"), 3);
 }
 
@@ -375,19 +565,75 @@ fn first_submission_is_replaced_stores_rows_files_and_meta() {
             )?)
         })
         .unwrap();
-    assert_eq!((kind.as_str(), submitter, commit.as_str(), divergent, summary.as_str(), engine.as_str()), ("code-index", user.id, "a1", 0, "Tóm tắt", "rust-0.1.0"));
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&meta).unwrap(), serde_json::json!({ "warnings": 1, "conventions": "Dùng MediatR", "indexed_at": "2026-10-27T00:00:00Z" }));
+    assert_eq!(
+        (
+            kind.as_str(),
+            submitter,
+            commit.as_str(),
+            divergent,
+            summary.as_str(),
+            engine.as_str()
+        ),
+        ("code-index", user.id, "a1", 0, "Tóm tắt", "rust-0.1.0")
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&meta).unwrap(),
+        serde_json::json!({ "warnings": 1, "conventions": "Dùng MediatR", "indexed_at": "2026-10-27T00:00:00Z" })
+    );
     let payload = dir.path().join("submissions").join(r.id.to_string());
     assert!(payload.join("index.json.gz").exists());
-    assert_eq!(std::fs::read_to_string(payload.join("summary.md")).unwrap(), "Tóm tắt");
-    assert_eq!(count(&s, "SELECT count(*) FROM repo_state WHERE \"commit\" = 'a1'"), 1);
-    assert_eq!(count(&s, &format!("SELECT count(*) FROM repo_state WHERE submission_id = {}", r.id)), 1);
-    assert_eq!(strings(&s, "SELECT DISTINCT rsk FROM node").join(","), "1|his-server|main");
-    for kind in ["feature", "handler", "service", "entity", "migration", "report", "test", "symbol", "commit"] {
+    assert_eq!(
+        std::fs::read_to_string(payload.join("summary.md")).unwrap(),
+        "Tóm tắt"
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM repo_state WHERE \"commit\" = 'a1'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &s,
+            &format!(
+                "SELECT count(*) FROM repo_state WHERE submission_id = {}",
+                r.id
+            )
+        ),
+        1
+    );
+    assert_eq!(
+        strings(&s, "SELECT DISTINCT rsk FROM node").join(","),
+        "1|his-server|main"
+    );
+    for kind in [
+        "feature",
+        "handler",
+        "service",
+        "entity",
+        "migration",
+        "report",
+        "test",
+        "symbol",
+        "commit",
+    ] {
         assert_eq!(kind_count(&s, kind), 1, "{kind}");
     }
-    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"), 1);
-    assert_eq!(count(&s, "SELECT count(*) FROM commit_fts WHERE commit_fts MATCH 'a1'"), 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM commit_fts WHERE commit_fts MATCH 'a1'"
+        ),
+        1
+    );
 }
 
 #[test]
@@ -395,18 +641,41 @@ fn descendant_replaces_data_and_resubmitting_the_ancestor_is_stale_and_changes_n
     use ctxhub_store::submit::IngestStatus;
     let (s, dir, user) = hub();
     submit(&s, dir.path(), &user, "his", &make_index("a1"), "s").unwrap();
-    let b = submit(&s, dir.path(), &user, "his", &with_ancestors("b1", &["a1"]), "s").unwrap();
+    let b = submit(
+        &s,
+        dir.path(),
+        &user,
+        "his",
+        &with_ancestors("b1", &["a1"]),
+        "s",
+    )
+    .unwrap();
     assert_eq!(b.status, IngestStatus::Replaced);
     assert_eq!(routes(&s), ["GET /api/b1"]);
-    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"), 0);
-    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_b1'"), 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_a1'"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_b1'"
+        ),
+        1
+    );
     let chunks = count(&s, "SELECT count(*) FROM chunk");
     let a = submit(&s, dir.path(), &user, "his", &make_index("a1"), "s").unwrap();
     assert_eq!(a.status, IngestStatus::Stale);
     assert_eq!(routes(&s), ["GET /api/b1"]);
     assert_eq!(kind_count(&s, "symbol"), 1);
     assert_eq!(count(&s, "SELECT count(*) FROM chunk"), chunks);
-    assert_eq!(strings(&s, "SELECT \"commit\" || submission_id FROM repo_state"), [format!("b1{}", b.id)]);
+    assert_eq!(
+        strings(&s, "SELECT \"commit\" || submission_id FROM repo_state"),
+        [format!("b1{}", b.id)]
+    );
     assert_eq!(count(&s, "SELECT count(*) FROM submissions"), 3);
 }
 
@@ -415,11 +684,33 @@ fn unrelated_history_is_replaced_with_divergent_1() {
     use ctxhub_store::submit::IngestStatus;
     let (s, dir, user) = hub();
     submit(&s, dir.path(), &user, "his", &make_index("a1"), "s").unwrap();
-    submit(&s, dir.path(), &user, "his", &with_ancestors("b1", &["a1"]), "s").unwrap();
-    let c = submit(&s, dir.path(), &user, "his", &with_ancestors("c1", &["a1"]), "s").unwrap();
+    submit(
+        &s,
+        dir.path(),
+        &user,
+        "his",
+        &with_ancestors("b1", &["a1"]),
+        "s",
+    )
+    .unwrap();
+    let c = submit(
+        &s,
+        dir.path(),
+        &user,
+        "his",
+        &with_ancestors("c1", &["a1"]),
+        "s",
+    )
+    .unwrap();
     assert_eq!(c.status, IngestStatus::Divergent);
     assert_eq!(routes(&s), ["GET /api/c1"]);
-    assert_eq!(count(&s, &format!("SELECT divergent FROM submissions WHERE id = {}", c.id)), 1);
+    assert_eq!(
+        count(
+            &s,
+            &format!("SELECT divergent FROM submissions WHERE id = {}", c.id)
+        ),
+        1
+    );
     assert_eq!(strings(&s, "SELECT \"commit\" FROM repo_state"), ["c1"]);
 }
 
@@ -433,7 +724,13 @@ fn same_commit_resubmitted_is_replaced_not_divergent() {
     let r = submit(&s, dir.path(), &user, "his", &again, "s").unwrap();
     assert_eq!(r.status, IngestStatus::Replaced);
     assert!(routes(&s).is_empty());
-    assert_eq!(count(&s, &format!("SELECT divergent FROM submissions WHERE id = {}", r.id)), 0);
+    assert_eq!(
+        count(
+            &s,
+            &format!("SELECT divergent FROM submissions WHERE id = {}", r.id)
+        ),
+        0
+    );
 }
 
 #[test]
@@ -449,8 +746,24 @@ fn another_branch_keeps_its_own_data_through_the_wrapper() {
 #[test]
 fn repo_docs_are_replaced_summaries_kept_stale_inserts_nothing() {
     let (s, dir, user) = hub();
-    let a = submit(&s, dir.path(), &user, "his", &make_index("a1"), "tóm tắt một").unwrap();
-    let b = submit(&s, dir.path(), &user, "his", &with_ancestors("b1", &["a1"]), "tóm tắt hai").unwrap();
+    let a = submit(
+        &s,
+        dir.path(),
+        &user,
+        "his",
+        &make_index("a1"),
+        "tóm tắt một",
+    )
+    .unwrap();
+    let b = submit(
+        &s,
+        dir.path(),
+        &user,
+        "his",
+        &with_ancestors("b1", &["a1"]),
+        "tóm tắt hai",
+    )
+    .unwrap();
     assert_eq!(
         strings(&s, "SELECT submission_id || '|' || origin || '|' || file || '|' || heading || '|' || line || '|' || text FROM chunk ORDER BY id"),
         [
@@ -459,10 +772,30 @@ fn repo_docs_are_replaced_summaries_kept_stale_inserts_nothing() {
             format!("{}|summary|summary.md||1|tóm tắt hai", b.id),
         ]
     );
-    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'a1'"), 0);
-    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'b1'"), 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'a1'"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'b1'"
+        ),
+        1
+    );
     assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts"), 3);
-    submit(&s, dir.path(), &user, "his", &make_index("a1"), "tóm tắt cũ").unwrap();
+    submit(
+        &s,
+        dir.path(),
+        &user,
+        "his",
+        &make_index("a1"),
+        "tóm tắt cũ",
+    )
+    .unwrap();
     assert_eq!(count(&s, "SELECT count(*) FROM chunk"), 3);
 }
 
@@ -494,13 +827,29 @@ fn a_secret_anywhere_in_the_index_or_the_summary_is_422_secret_found_and_nothing
         let mut i = base.clone();
         i.docs[0].text = format!("api_key: {SECRET}");
         v.push(("doc text", i, None));
-        v.push(("summary", base.clone(), Some(format!("Mật khẩu: password={SECRET}"))));
+        v.push((
+            "summary",
+            base.clone(),
+            Some(format!("Mật khẩu: password={SECRET}")),
+        ));
         v
     };
     for (field, idx, summary) in cases {
         let (s, dir, user) = hub();
-        let err = submit(&s, dir.path(), &user, "his", &idx, summary.as_deref().unwrap_or("Tóm tắt")).unwrap_err();
-        assert_eq!(http_error(&err), (422, "secret_found".to_string()), "{field}");
+        let err = submit(
+            &s,
+            dir.path(),
+            &user,
+            "his",
+            &idx,
+            summary.as_deref().unwrap_or("Tóm tắt"),
+        )
+        .unwrap_err();
+        assert_eq!(
+            http_error(&err),
+            (422, "secret_found".to_string()),
+            "{field}"
+        );
         assert!(!format!("{err:?}").contains(SECRET), "{field}");
         expect_nothing_stored(&s, dir.path());
     }
@@ -513,7 +862,19 @@ fn redaction_markers_are_not_secrets() {
     let mut i = make_index("a1");
     i.symbols[0].body = Some("{\n/* [ctxhub: redacted password_assign] */\n}".into());
     i.docs[0].text = "[ctxhub: redacted password_assign]".into();
-    assert_eq!(submit(&s, dir.path(), &user, "his", &i, "[ctxhub: redacted bearer]").unwrap().status, IngestStatus::Replaced);
+    assert_eq!(
+        submit(
+            &s,
+            dir.path(),
+            &user,
+            "his",
+            &i,
+            "[ctxhub: redacted bearer]"
+        )
+        .unwrap()
+        .status,
+        IngestStatus::Replaced
+    );
 }
 
 #[test]
@@ -521,35 +882,65 @@ fn engine_major_mismatch_is_422_engine_version_mismatch() {
     let (s, dir, user) = hub();
     let mut i = make_index("a1");
     i.engine_version = "9.0.0".into();
-    assert_eq!(http_error(&submit(&s, dir.path(), &user, "his", &i, "s").unwrap_err()), (422, "engine_version_mismatch".to_string()));
+    assert_eq!(
+        http_error(&submit(&s, dir.path(), &user, "his", &i, "s").unwrap_err()),
+        (422, "engine_version_mismatch".to_string())
+    );
     expect_nothing_stored(&s, dir.path());
 }
 
 #[test]
 fn unknown_project_is_404_project_not_found() {
     let (s, dir, user) = hub();
-    assert_eq!(http_error(&submit(&s, dir.path(), &user, "nope", &make_index("a1"), "s").unwrap_err()), (404, "project_not_found".to_string()));
+    assert_eq!(
+        http_error(&submit(&s, dir.path(), &user, "nope", &make_index("a1"), "s").unwrap_err()),
+        (404, "project_not_found".to_string())
+    );
     expect_nothing_stored(&s, dir.path());
 }
 
 #[test]
 fn malformed_gzip_json_or_header_is_422_invalid_index() {
     let (s, dir, user) = hub();
-    let call = |gz: &[u8]| ctxhub_store::submit::ingest_code_index(&s, dir.path(), &ctxhub_store::submit::CodeIndexSubmission { user_id: user.id, project: "his", index_gz: gz, summary: "" });
+    let call = |gz: &[u8]| {
+        ctxhub_store::submit::ingest_code_index(
+            &s,
+            dir.path(),
+            &ctxhub_store::submit::CodeIndexSubmission {
+                user_id: user.id,
+                project: "his",
+                index_gz: gz,
+                summary: "",
+            },
+        )
+    };
     let invalid = (422, "invalid_index".to_string());
     assert_eq!(http_error(&call(b"not gzip").unwrap_err()), invalid);
-    assert_eq!(http_error(&call(&gz_bytes(b"{not json")).unwrap_err()), invalid);
+    assert_eq!(
+        http_error(&call(&gz_bytes(b"{not json")).unwrap_err()),
+        invalid
+    );
     for k in ["engine_version", "repo", "branch", "commit", "ancestors"] {
         let mut v = serde_json::to_value(make_index("a1")).unwrap();
         v.as_object_mut().unwrap().remove(k);
-        assert_eq!(http_error(&call(&gz_bytes(&serde_json::to_vec(&v).unwrap())).unwrap_err()), invalid, "{k}");
+        assert_eq!(
+            http_error(&call(&gz_bytes(&serde_json::to_vec(&v).unwrap())).unwrap_err()),
+            invalid,
+            "{k}"
+        );
     }
     let mut v = serde_json::to_value(make_index("a1")).unwrap();
     v["ancestors"] = serde_json::json!("a1");
-    assert_eq!(http_error(&call(&gz_bytes(&serde_json::to_vec(&v).unwrap())).unwrap_err()), invalid);
+    assert_eq!(
+        http_error(&call(&gz_bytes(&serde_json::to_vec(&v).unwrap())).unwrap_err()),
+        invalid
+    );
     let mut v = serde_json::to_value(make_index("a1")).unwrap();
     v["symbols"] = serde_json::json!([{ "name": "x" }]);
-    assert_eq!(http_error(&call(&gz_bytes(&serde_json::to_vec(&v).unwrap())).unwrap_err()), invalid);
+    assert_eq!(
+        http_error(&call(&gz_bytes(&serde_json::to_vec(&v).unwrap())).unwrap_err()),
+        invalid
+    );
     expect_nothing_stored(&s, dir.path());
 }
 
@@ -558,21 +949,81 @@ fn payload_write_failure_rolls_back_everything_earlier_data_and_ancestry_stay_in
     use ctxhub_store::submit::IngestStatus;
     let (s, dir, user) = hub();
     submit(&s, dir.path(), &user, "his", &make_index("a1"), "s").unwrap();
-    let b = submit(&s, dir.path(), &user, "his", &with_ancestors("b1", &["a1"]), "s").unwrap();
+    let b = submit(
+        &s,
+        dir.path(),
+        &user,
+        "his",
+        &with_ancestors("b1", &["a1"]),
+        "s",
+    )
+    .unwrap();
     let blocker = dir.path().join("blocker");
     std::fs::write(&blocker, "a file, not a directory").unwrap();
-    assert!(submit(&s, &blocker, &user, "his", &with_ancestors("c1", &["a1", "b1"]), "s").is_err());
+    assert!(submit(
+        &s,
+        &blocker,
+        &user,
+        "his",
+        &with_ancestors("c1", &["a1", "b1"]),
+        "s"
+    )
+    .is_err());
 
     assert_eq!(count(&s, "SELECT count(*) FROM submissions"), 2);
     assert_eq!(routes(&s), ["GET /api/b1"]);
-    assert_eq!(strings(&s, "SELECT name FROM node WHERE kind = 'symbol'"), ["Get_b1"]);
-    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_b1'"), 1);
-    assert_eq!(count(&s, "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_c1'"), 0);
-    assert_eq!(count(&s, "SELECT count(*) FROM commit_fts WHERE commit_fts MATCH 'b1'"), 1);
-    assert_eq!(strings(&s, "SELECT submission_id || '|' || \"commit\" || '|' || ancestors_json FROM repo_state"), [format!("{}|b1|[\"a1\"]", b.id)]);
-    assert_eq!(strings(&s, "SELECT submission_id || '|' || text FROM chunk WHERE origin = 'repo-doc'"), [format!("{}|tài liệu b1", b.id)]);
-    assert_eq!(count(&s, "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'b1'"), 1);
-    assert_eq!(submit(&s, dir.path(), &user, "his", &make_index("a1"), "s").unwrap().status, IngestStatus::Stale);
+    assert_eq!(
+        strings(&s, "SELECT name FROM node WHERE kind = 'symbol'"),
+        ["Get_b1"]
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_b1'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM node_fts WHERE node_fts MATCH 'Get_c1'"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM commit_fts WHERE commit_fts MATCH 'b1'"
+        ),
+        1
+    );
+    assert_eq!(
+        strings(
+            &s,
+            "SELECT submission_id || '|' || \"commit\" || '|' || ancestors_json FROM repo_state"
+        ),
+        [format!("{}|b1|[\"a1\"]", b.id)]
+    );
+    assert_eq!(
+        strings(
+            &s,
+            "SELECT submission_id || '|' || text FROM chunk WHERE origin = 'repo-doc'"
+        ),
+        [format!("{}|tài liệu b1", b.id)]
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM chunk_fts WHERE chunk_fts MATCH 'b1'"
+        ),
+        1
+    );
+    assert_eq!(
+        submit(&s, dir.path(), &user, "his", &make_index("a1"), "s")
+            .unwrap()
+            .status,
+        IngestStatus::Stale
+    );
 }
 
 #[test]
@@ -590,7 +1041,11 @@ fn submit_many(n: usize) -> (Store, tempfile::TempDir, Vec<i64>) {
     let (s, dir, user) = hub();
     let ids = (0..n)
         .map(|i| {
-            let prev = if i > 0 { vec![format!("c{}", i - 1)] } else { vec![] };
+            let prev = if i > 0 {
+                vec![format!("c{}", i - 1)]
+            } else {
+                vec![]
+            };
             let mut idx = make_index(&format!("c{i}"));
             idx.ancestors = prev;
             submit(&s, dir.path(), &user, "his", &idx, "s").unwrap().id
@@ -609,10 +1064,25 @@ fn twenty_submissions_keep_every_payload() {
 fn the_21st_submission_prunes_the_oldest_payload_only() {
     let (s, dir, ids) = submit_many(21);
     assert_eq!(strings(&s, "SELECT payload_pruned || '|' || coalesce(payload_path, 'NULL') FROM submissions ORDER BY id LIMIT 1"), ["1|NULL"]);
-    assert!(!dir.path().join("submissions").join(ids[0].to_string()).exists());
+    assert!(!dir
+        .path()
+        .join("submissions")
+        .join(ids[0].to_string())
+        .exists());
     for id in &ids[1..] {
-        assert_eq!(count(&s, &format!("SELECT payload_pruned FROM submissions WHERE id = {id}")), 0);
-        assert!(dir.path().join("submissions").join(id.to_string()).join("index.json.gz").exists());
+        assert_eq!(
+            count(
+                &s,
+                &format!("SELECT payload_pruned FROM submissions WHERE id = {id}")
+            ),
+            0
+        );
+        assert!(dir
+            .path()
+            .join("submissions")
+            .join(id.to_string())
+            .join("index.json.gz")
+            .exists());
     }
     assert_eq!(count(&s, "SELECT count(*) FROM submissions"), 21);
 }
@@ -623,16 +1093,30 @@ fn the_wrapper_payload_is_what_migrate_reingests() {
     let (s, dir, user) = hub();
     let r = submit(&s, dir.path(), &user, "his", &make_index("a1"), "tóm tắt").unwrap();
     let before = strings(&s, "SELECT kind || key FROM node ORDER BY 1");
-    IngestReingest.reingest(&s, r.id, &dir.path().join("submissions").join(r.id.to_string()), false).unwrap();
-    assert_eq!(strings(&s, "SELECT kind || key FROM node ORDER BY 1"), before);
-    assert_eq!(count(&s, "SELECT count(*) FROM chunk WHERE origin = 'summary'"), 1);
+    IngestReingest
+        .reingest(
+            &s,
+            r.id,
+            &dir.path().join("submissions").join(r.id.to_string()),
+            false,
+        )
+        .unwrap();
+    assert_eq!(
+        strings(&s, "SELECT kind || key FROM node ORDER BY 1"),
+        before
+    );
+    assert_eq!(
+        count(&s, "SELECT count(*) FROM chunk WHERE origin = 'summary'"),
+        1
+    );
 }
 
 #[test]
 fn a_sqlite_error_in_the_owner_check_surfaces_as_itself() {
     let s = store();
     let id = submission(&s, 1, &make_index("a1"));
-    s.write(|c| Ok(c.execute_batch("DROP TABLE submissions")?)).unwrap();
+    s.write(|c| Ok(c.execute_batch("DROP TABLE submissions")?))
+        .unwrap();
     let e = ingest_index(&s, 1, id, &make_index("a1")).unwrap_err();
     assert!(!e.to_string().contains("is not in project"), "{e}");
     assert!(e.to_string().contains("submissions"), "{e}");
@@ -646,8 +1130,30 @@ fn a_prune_failure_after_commit_does_not_fail_the_stored_submission() {
     s.write(|c| Ok(c.execute_batch("CREATE TRIGGER no_prune BEFORE UPDATE OF payload_pruned ON submissions BEGIN SELECT RAISE(ABORT, 'boom'); END")?)).unwrap();
     let mut last = 0;
     for i in 0..=ctxhub_store::submit::KEEP_PAYLOADS {
-        last = submit(&s, dir.path(), &user, "his", &make_index(&format!("c{i}")), "s").expect("stored, whatever the pruning does").id;
+        last = submit(
+            &s,
+            dir.path(),
+            &user,
+            "his",
+            &make_index(&format!("c{i}")),
+            "s",
+        )
+        .expect("stored, whatever the pruning does")
+        .id;
     }
-    assert_eq!(count(&s, &format!("SELECT count(*) FROM submissions WHERE id = {last}")), 1);
-    assert_eq!(count(&s, "SELECT count(*) FROM submissions WHERE payload_pruned = 1"), 0, "the trigger blocked every prune");
+    assert_eq!(
+        count(
+            &s,
+            &format!("SELECT count(*) FROM submissions WHERE id = {last}")
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM submissions WHERE payload_pruned = 1"
+        ),
+        0,
+        "the trigger blocked every prune"
+    );
 }

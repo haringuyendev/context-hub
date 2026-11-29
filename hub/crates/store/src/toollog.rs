@@ -4,8 +4,18 @@ use anyhow::Result;
 use serde_json::{Map, Value};
 
 /// Payload arguments logged as their size only, for every tool: free text (queries included) and files, never the content.
-pub const PAYLOAD_ARGS: [&str; 10] =
-    ["content", "index_gz_base64", "text", "summary", "note", "q", "query", "error_line", "message", "discovery_graph_json"];
+pub const PAYLOAD_ARGS: [&str; 10] = [
+    "content",
+    "index_gz_base64",
+    "text",
+    "summary",
+    "note",
+    "q",
+    "query",
+    "error_line",
+    "message",
+    "discovery_graph_json",
+];
 /// Object arguments logged as their size only (the knowledge item of `hub_submit`, the sections of `hub_note`).
 pub const PAYLOAD_OBJECT_ARGS: [&str; 2] = ["knowledge", "sections"];
 
@@ -36,7 +46,9 @@ pub fn logged_args(args: &Map<String, Value>) -> Map<String, Value> {
 /// The size-only `args_json` for one stored value, or None when it already is in the current shape.
 pub fn scrub_args_json(raw: &str) -> Option<String> {
     let marker = || Some(size_only(raw.len()).to_string());
-    let Ok(Value::Object(args)) = serde_json::from_str::<Value>(raw) else { return marker() };
+    let Ok(Value::Object(args)) = serde_json::from_str::<Value>(raw) else {
+        return marker();
+    };
     let mut pending = Map::new();
     for key in PAYLOAD_OBJECT_ARGS.iter().chain(PAYLOAD_ARGS.iter()) {
         if let Some(v) = args.get(*key) {
@@ -66,18 +78,28 @@ pub fn scrub_tool_log(store: &Store, dry_run: bool) -> Result<ScrubCounts> {
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let rows: Vec<(i64, Option<String>)> = {
             let mut st = tx.prepare("SELECT id, args_json FROM tool_log")?;
-            let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+            let v = st
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
             v
         };
         let mut rewritten = 0;
         for (id, args) in &rows {
-            let Some(next) = args.as_deref().and_then(scrub_args_json) else { continue };
+            let Some(next) = args.as_deref().and_then(scrub_args_json) else {
+                continue;
+            };
             rewritten += 1;
             if !dry_run {
-                tx.execute("UPDATE tool_log SET args_json = ?1 WHERE id = ?2", rusqlite::params![next, id])?;
+                tx.execute(
+                    "UPDATE tool_log SET args_json = ?1 WHERE id = ?2",
+                    rusqlite::params![next, id],
+                )?;
             }
         }
         tx.commit()?;
-        Ok(ScrubCounts { examined: rows.len(), rewritten })
+        Ok(ScrubCounts {
+            examined: rows.len(),
+            rewritten,
+        })
     })
 }

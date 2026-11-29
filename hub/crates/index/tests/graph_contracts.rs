@@ -9,8 +9,10 @@ use ctxhub_index::resolve::{graph_symbols, ParsedFiles};
 
 /// Only the .cs/.ts/.tsx files of a fixture repo.
 fn repo_context(dir: &str) -> ParsedFiles {
-    let sources: Vec<(String, String)> =
-        fixture(&fixtures().join(dir)).into_iter().filter(|(f, _)| f.ends_with(".cs") || f.ends_with(".ts") || f.ends_with(".tsx")).collect();
+    let sources: Vec<(String, String)> = fixture(&fixtures().join(dir))
+        .into_iter()
+        .filter(|(f, _)| f.ends_with(".cs") || f.ends_with(".ts") || f.ends_with(".tsx"))
+        .collect();
     context_of(&sources)
 }
 
@@ -19,17 +21,26 @@ fn run(ctx: &ParsedFiles, routes: &[GRoute]) -> Vec<GContract> {
 }
 
 fn consumers(ctx: &ParsedFiles) -> Vec<GContract> {
-    run(ctx, &[]).into_iter().filter(|c| c.role == "consumer").collect()
+    run(ctx, &[])
+        .into_iter()
+        .filter(|c| c.role == "consumer")
+        .collect()
 }
 
 fn pairs(ctx: &ParsedFiles) -> Vec<String> {
-    let mut out: Vec<String> = consumers(ctx).iter().map(|c| format!("{} {}", c.verb, c.path)).collect();
+    let mut out: Vec<String> = consumers(ctx)
+        .iter()
+        .map(|c| format!("{} {}", c.verb, c.path))
+        .collect();
     out.sort();
     out
 }
 
 fn name_of(ctx: &ParsedFiles, id: &str) -> Option<String> {
-    graph_symbols(ctx).into_iter().find(|s| s.id == id).map(|s| s.name)
+    graph_symbols(ctx)
+        .into_iter()
+        .find(|s| s.id == id)
+        .map(|s| s.name)
 }
 
 #[test]
@@ -42,20 +53,34 @@ fn every_route_becomes_a_provider_contract() {
         }
     }
     assert!(!routes.is_empty());
-    let providers: Vec<GContract> = run(&ctx, &routes).into_iter().filter(|c| c.role == "provider").collect();
+    let providers: Vec<GContract> = run(&ctx, &routes)
+        .into_iter()
+        .filter(|c| c.role == "provider")
+        .collect();
     assert_eq!(providers.len(), routes.len());
     for r in &routes {
-        assert!(providers.contains(&GContract { role: "provider".into(), verb: r.verb.clone(), path: r.path.clone(), symbol: r.handler.clone() }));
+        assert!(providers.contains(&GContract {
+            role: "provider".into(),
+            verb: r.verb.clone(),
+            path: r.path.clone(),
+            symbol: r.handler.clone()
+        }));
     }
 }
 
 #[test]
 fn his_client_in_mini_ts_is_a_consumer_of_post_api_m02f00720_cuprescription() {
     let ctx = repo_context("mini-ts");
-    let found: Vec<GContract> = consumers(&ctx).into_iter().filter(|c| c.path == "/api/m02f00720/cuprescription").collect();
+    let found: Vec<GContract> = consumers(&ctx)
+        .into_iter()
+        .filter(|c| c.path == "/api/m02f00720/cuprescription")
+        .collect();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].verb, "POST");
-    let sym = graph_symbols(&ctx).into_iter().find(|s| s.id == found[0].symbol).unwrap();
+    let sym = graph_symbols(&ctx)
+        .into_iter()
+        .find(|s| s.id == found[0].symbol)
+        .unwrap();
     assert_eq!(sym.file, "src/api/his-client.ts");
     assert_eq!(sym.name, "sendPrescription");
 }
@@ -72,7 +97,10 @@ fn a_base_url_constant_in_the_same_file_is_joined_to_the_path() {
         ]
         .join("\n"),
     )]);
-    let got: Vec<(String, String)> = consumers(&ctx).into_iter().map(|c| (c.verb, c.path)).collect();
+    let got: Vec<(String, String)> = consumers(&ctx)
+        .into_iter()
+        .map(|c| (c.verb, c.path))
+        .collect();
     assert_eq!(got, [("GET".to_string(), "/v1/users/{}".to_string())]);
 }
 
@@ -119,7 +147,10 @@ fn a_csharp_httpclient_postasync_with_a_constant_path_is_a_consumer() {
         ]
         .join("\n"),
     )]);
-    assert_eq!(pairs(&ctx), ["GET /api/orders/{}", "POST /api/orders/create"]);
+    assert_eq!(
+        pairs(&ctx),
+        ["GET /api/orders/{}", "POST /api/orders/create"]
+    );
     for c in consumers(&ctx) {
         assert_eq!(name_of(&ctx, &c.symbol).as_deref(), Some("Send"));
     }
@@ -164,7 +195,10 @@ fn calls_inside_comments_are_ignored_and_line_numbers_hold() {
         ),
     ]);
     assert_eq!(pairs(&ctx), ["GET /api/cs-real", "GET /api/real"]);
-    let real = consumers(&ctx).into_iter().find(|c| c.path == "/api/real").unwrap();
+    let real = consumers(&ctx)
+        .into_iter()
+        .find(|c| c.path == "/api/real")
+        .unwrap();
     assert_eq!(name_of(&ctx, &real.symbol).as_deref(), Some("real"));
 }
 
@@ -201,5 +235,8 @@ fn a_member_fetch_is_not_http_unless_the_receiver_is_window_globalthis_or_self()
         ]
         .join("\n"),
     )]);
-    assert_eq!(pairs(&ctx), ["GET /api/self", "GET /api/win", "PUT /api/glob"]);
+    assert_eq!(
+        pairs(&ctx),
+        ["GET /api/self", "GET /api/win", "PUT /api/glob"]
+    );
 }

@@ -42,12 +42,18 @@ fn full_index() -> Value {
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         if p.is_dir() {
             collect(&p, out);
-        } else if p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("index") && (n.contains(".json"))) {
+        } else if p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("index") && (n.contains(".json")))
+        {
             out.push(p);
         }
     }
@@ -63,8 +69,14 @@ fn roundtrip(v: Value) {
 fn index_json_roundtrips_fixture() {
     roundtrip(full_index());
     let mut files = vec![];
-    collect(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures"), &mut files);
-    for f in files.into_iter().filter(|f| f.extension().is_some_and(|e| e == "json")) {
+    collect(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures"),
+        &mut files,
+    );
+    for f in files
+        .into_iter()
+        .filter(|f| f.extension().is_some_and(|e| e == "json"))
+    {
         roundtrip(serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap());
     }
 }
@@ -76,14 +88,30 @@ fn validator_and_field_table() {
     let mut v = full_index();
     v.as_object_mut().unwrap().remove("repo");
     assert!(!is_valid_index(&v));
-    assert!(is_valid_index(&json!({"engine_version": "1", "repo": "r", "branch": "", "commit": "", "ancestors": []})));
-    assert!(!is_valid_index(&json!({"engine_version": "1", "repo": "r", "branch": "main", "commit": "", "ancestors": []})));
+    assert!(is_valid_index(
+        &json!({"engine_version": "1", "repo": "r", "branch": "", "commit": "", "ancestors": []})
+    ));
+    assert!(!is_valid_index(
+        &json!({"engine_version": "1", "repo": "r", "branch": "main", "commit": "", "ancestors": []})
+    ));
     let mut v = full_index();
     v["symbols"][0].as_object_mut().unwrap().remove("loc");
     assert!(!is_valid_index(&v));
     let names: Vec<&str> = fields().iter().map(|(k, _)| *k).collect();
-    assert_eq!(names, ["index", "work-note", "session-note", "knowledge", "repo", "document"]);
+    assert_eq!(
+        names,
+        [
+            "index",
+            "work-note",
+            "session-note",
+            "knowledge",
+            "repo",
+            "document"
+        ]
+    );
     let index = fields().iter().find(|(k, _)| *k == "index").unwrap().1;
-    assert!(index.iter().any(|f| f.name == "engine_version" && f.required));
+    assert!(index
+        .iter()
+        .any(|f| f.name == "engine_version" && f.required));
     assert!(index.iter().any(|f| f.name == "files" && !f.required));
 }

@@ -28,7 +28,16 @@ pub fn response_text(response: &Value) -> String {
         other => other.get("content").and_then(Value::as_array),
     };
     if let Some(blocks) = blocks {
-        let texts: Option<Vec<&str>> = blocks.iter().map(|b| if b.get("type").and_then(Value::as_str) == Some("text") { b.get("text").and_then(Value::as_str) } else { None }).collect();
+        let texts: Option<Vec<&str>> = blocks
+            .iter()
+            .map(|b| {
+                if b.get("type").and_then(Value::as_str) == Some("text") {
+                    b.get("text").and_then(Value::as_str)
+                } else {
+                    None
+                }
+            })
+            .collect();
         if let Some(t) = texts {
             return t.join("\n");
         }

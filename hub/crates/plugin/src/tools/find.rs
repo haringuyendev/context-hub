@@ -17,8 +17,11 @@ const RANKED: usize = 100; // how many store hits are ranked; the cursor is a po
 
 static IDENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_.]*$").unwrap());
 static FILE_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\S+:\d+$").unwrap());
-static PATH_IN_TEXT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9_@.\-]+(?:/[A-Za-z0-9_@.\-]+)+\.[A-Za-z0-9]{1,6}").unwrap());
-static NAME_IN_JSON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""name":"([^"]{3,80})""#).unwrap());
+static PATH_IN_TEXT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[A-Za-z0-9_@.\-]+(?:/[A-Za-z0-9_@.\-]+)+\.[A-Za-z0-9]{1,6}").unwrap()
+});
+static NAME_IN_JSON: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#""name":"([^"]{3,80})""#).unwrap());
 static EXT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.[A-Za-z0-9]{1,6}$").unwrap());
 
 fn is_path_like(t: &str) -> bool {
@@ -33,7 +36,13 @@ fn size(v: &Value) -> usize {
 /// Newest first as the store gives them; a chunk naming a file or symbol of the code part moves up, and one with `path:line` of such a file
 /// moves up further. The sort is stable, so equal scores keep the store's order.
 pub fn rank_hits(hits: Vec<StoreHit>, terms: &[String]) -> Vec<StoreHit> {
-    let patterns: Vec<Option<Regex>> = terms.iter().map(|t| (!t.is_empty() && is_path_like(t)).then(|| Regex::new(&format!(r"{}:\d", regex::escape(t))).unwrap())).collect();
+    let patterns: Vec<Option<Regex>> = terms
+        .iter()
+        .map(|t| {
+            (!t.is_empty() && is_path_like(t))
+                .then(|| Regex::new(&format!(r"{}:\d", regex::escape(t))).unwrap())
+        })
+        .collect();
     let score = |h: &StoreHit| -> u8 {
         let mut best = 0;
         for (t, pattern) in terms.iter().zip(&patterns) {
@@ -57,8 +66,18 @@ pub fn rank_hits(hits: Vec<StoreHit>, terms: &[String]) -> Vec<StoreHit> {
 /// Files and symbol names that `q` itself names.
 fn terms_of_query(q: &str) -> Vec<String> {
     q.split(char::is_whitespace)
-        .map(|t| t.trim_start_matches(['(', '"', '\'', '`']).trim_end_matches([')', '"', '\'', '`', ',', ';']).to_string())
-        .filter(|t| t.encode_utf16().count() >= 3 && (is_path_like(t) || t.chars().skip(1).any(|c| c.is_ascii_uppercase() || c == '_')))
+        .map(|t| {
+            t.trim_start_matches(['(', '"', '\'', '`'])
+                .trim_end_matches([')', '"', '\'', '`', ',', ';'])
+                .to_string()
+        })
+        .filter(|t| {
+            t.encode_utf16().count() >= 3
+                && (is_path_like(t)
+                    || t.chars()
+                        .skip(1)
+                        .any(|c| c.is_ascii_uppercase() || c == '_'))
+        })
         .collect()
 }
 
@@ -66,7 +85,11 @@ fn terms_of_query(q: &str) -> Vec<String> {
 fn terms_of_code(items: &[Value]) -> Vec<String> {
     let json = Value::Array(items.to_vec()).to_string();
     let mut out: Vec<String> = vec![];
-    for t in PATH_IN_TEXT.find_iter(&json).map(|m| m.as_str().to_string()).chain(NAME_IN_JSON.captures_iter(&json).map(|c| c[1].to_string())) {
+    for t in PATH_IN_TEXT
+        .find_iter(&json)
+        .map(|m| m.as_str().to_string())
+        .chain(NAME_IN_JSON.captures_iter(&json).map(|c| c[1].to_string()))
+    {
         if !out.contains(&t) {
             out.push(t);
         }
@@ -76,13 +99,24 @@ fn terms_of_code(items: &[Value]) -> Vec<String> {
 
 /// One item cut to scalar fields with short strings, for an item that alone is over the budget.
 fn slim(item: &Value, budget: usize) -> Value {
-    let Some(obj) = item.as_object() else { return item.clone() };
+    let Some(obj) = item.as_object() else {
+        return item.clone();
+    };
     let mut cut = 120;
     while cut >= 8 {
         let flat: Map<String, Value> = obj
             .iter()
             .filter(|(_, v)| !(v.is_object() || v.is_array()))
-            .map(|(k, v)| (k.clone(), if let Some(s) = v.as_str() { Value::String(utf16_prefix(s, cut, false)) } else { v.clone() }))
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    if let Some(s) = v.as_str() {
+                        Value::String(utf16_prefix(s, cut, false))
+                    } else {
+                        v.clone()
+                    },
+                )
+            })
             .collect();
         if size(&json!({"items": [Value::Object(flat.clone())]})) <= budget {
             return Value::Object(flat);
@@ -155,30 +189,58 @@ fn reason_only(reason: impl Into<String>) -> Value {
 
 /// What the hub's `tools/call` result says, as the `code` key. Anything unreadable is a reason, never an error.
 fn code_from(result: Option<&Value>) -> Value {
-    let Some(result) = result.filter(|r| !r.is_null()) else { return reason_only("hub không phản hồi trong 1,2 giây hoặc chưa cấu hình") };
-    let refused = |text: &str| reason_only(format!("hub từ chối: {}", utf16_prefix(text, 120, false)));
+    let Some(result) = result.filter(|r| !r.is_null()) else {
+        return reason_only("hub không phản hồi trong 1,2 giây hoặc chưa cấu hình");
+    };
+    let refused =
+        |text: &str| reason_only(format!("hub từ chối: {}", utf16_prefix(text, 120, false)));
     if !truthy(result.get("content")) {
         if let Some(e) = result.get("error").and_then(Value::as_str) {
             return refused(e);
         }
     }
-    let raw = result.get("content").and_then(|c| c.get(0)).and_then(|c| c.get("text")).and_then(Value::as_str).unwrap_or("");
+    let raw = result
+        .get("content")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("text"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
     if result.get("isError").is_some_and(|e| truthy(Some(e))) {
         return refused(raw);
     }
     let unreadable = || reason_only("hub trả lời không đọc được");
-    let Ok(body) = serde_json::from_str::<Value>(raw) else { return unreadable() };
-    let Some(o) = body.as_object() else { return unreadable() };
+    let Ok(body) = serde_json::from_str::<Value>(raw) else {
+        return unreadable();
+    };
+    let Some(o) = body.as_object() else {
+        return unreadable();
+    };
     let reason = o.get("reason").and_then(Value::as_str);
     if let Some(items) = o.get("items").and_then(Value::as_array) {
-        return if items.is_empty() { reason_only(reason.unwrap_or("no_match")) } else { code_part(items.clone(), None) };
+        return if items.is_empty() {
+            reason_only(reason.unwrap_or("no_match"))
+        } else {
+            code_part(items.clone(), None)
+        };
     }
     if let Some(candidates) = o.get("candidates").and_then(Value::as_array) {
-        return if candidates.is_empty() { reason_only(reason.unwrap_or("no_match")) } else { code_part(objs(o.get("candidates"), "candidate"), Some(reason.unwrap_or("ambiguous"))) };
+        return if candidates.is_empty() {
+            reason_only(reason.unwrap_or("no_match"))
+        } else {
+            code_part(
+                objs(o.get("candidates"), "candidate"),
+                Some(reason.unwrap_or("ambiguous")),
+            )
+        };
     }
-    if o.get("symbol").is_some_and(|s| s.is_object() || s.is_array()) {
+    if o.get("symbol")
+        .is_some_and(|s| s.is_object() || s.is_array())
+    {
         // symbol first, then callers and callees in turn, so both show before either gets a second entry
-        let (callers, callees) = (objs(o.get("callers"), "caller"), objs(o.get("callees"), "callee"));
+        let (callers, callees) = (
+            objs(o.get("callers"), "caller"),
+            objs(o.get("callees"), "callee"),
+        );
         let mut mixed: Vec<Value> = vec![];
         for i in 0..callers.len().max(callees.len()) {
             mixed.extend(callers.get(i).cloned());
@@ -202,7 +264,10 @@ fn code_from(result: Option<&Value>) -> Value {
 
 fn wrap(hits: &[StoreHit], at: usize, total: usize) -> Value {
     let mut o = Map::new();
-    o.insert("hits".into(), serde_json::to_value(hits).unwrap_or_default());
+    o.insert(
+        "hits".into(),
+        serde_json::to_value(hits).unwrap_or_default(),
+    );
     if at < total {
         o.insert("next".into(), json!(at.to_string()));
     }
@@ -215,7 +280,10 @@ fn page(ranked: &[StoreHit], start: usize, budget: usize, q: &str) -> Value {
     let mut hits: Vec<StoreHit> = vec![];
     let mut at = start;
     while at < total {
-        let hit = StoreHit { label: utf16_prefix(&ranked[at].label, LABEL_CHARS, false), ..ranked[at].clone() };
+        let hit = StoreHit {
+            label: utf16_prefix(&ranked[at].label, LABEL_CHARS, false),
+            ..ranked[at].clone()
+        };
         let mut with = hits.clone();
         with.push(hit.clone());
         if size(&wrap(&with, at + 1, total)) <= budget {
@@ -224,9 +292,21 @@ fn page(ranked: &[StoreHit], start: usize, budget: usize, q: &str) -> Value {
             continue;
         }
         if hits.is_empty() {
-            let blank = StoreHit { text: String::new(), ..hit.clone() };
+            let blank = StoreHit {
+                text: String::new(),
+                ..hit.clone()
+            };
             let room = budget as i64 - size(&wrap(&[blank], at + 1, total)) as i64;
-            let text = clip_around(&hit.text, q, room, |t| size(&wrap(&[StoreHit { text: t.to_string(), ..hit.clone() }], at + 1, total)) <= budget);
+            let text = clip_around(&hit.text, q, room, |t| {
+                size(&wrap(
+                    &[StoreHit {
+                        text: t.to_string(),
+                        ..hit.clone()
+                    }],
+                    at + 1,
+                    total,
+                )) <= budget
+            });
             hits.push(StoreHit { text, ..hit });
             at += 1;
         }
@@ -237,34 +317,74 @@ fn page(ranked: &[StoreHit], start: usize, budget: usize, q: &str) -> Value {
 
 /// Store hits (ranked by what the hub says about the code) and the hub's own answer, in one reply.
 pub fn find_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
-    let Some(s) = (ctx.store)() else { return fail("không mở được kho output cục bộ") };
+    let Some(s) = (ctx.store)() else {
+        return fail("không mở được kho output cục bộ");
+    };
     let q = args.get("q").and_then(Value::as_str).unwrap_or("");
     if q.trim().is_empty() {
         return fail("thiếu q");
     }
     let id = args.get("id").and_then(Value::as_str);
     let limit = ctx.reply_limit.unwrap_or(REPLY_LIMIT);
-    let opts = FindOpts { id: id.map(String::from), limit: Some(RANKED), max_bytes: Some(i64::MAX as usize), ..Default::default() };
+    let opts = FindOpts {
+        id: id.map(String::from),
+        limit: Some(RANKED),
+        max_bytes: Some(i64::MAX as usize),
+        ..Default::default()
+    };
     let t = q.trim();
-    let mode = if (IDENT.is_match(t) && q.contains(|c: char| c.is_ascii_uppercase() || c == '_' || c == '.')) || FILE_LINE.is_match(t) { "symbol" } else { "find" };
+    let mode = if (IDENT.is_match(t)
+        && q.contains(|c: char| c.is_ascii_uppercase() || c == '_' || c == '.'))
+        || FILE_LINE.is_match(t)
+    {
+        "symbol"
+    } else {
+        "find"
+    };
     // the hub call starts first and runs while the store answers
     let (found, hub_answer) = std::thread::scope(|scope| {
         let asking = match (id, ctx.call_hub) {
-            (None, Some(call_hub)) => Some(scope.spawn(move || call_hub(&json!({"mode": mode, "q": t})))),
+            (None, Some(call_hub)) => {
+                Some(scope.spawn(move || call_hub(&json!({"mode": mode, "q": t}))))
+            }
             _ => None,
         };
         let found = s.search(q, &opts);
         (found, asking.and_then(|h| h.join().ok()).flatten())
     });
-    let Ok(found) = found else { return fail("tìm trong kho output lỗi") };
-    let code = if id.is_some() { None } else { Some(code_from(hub_answer.as_ref())) };
+    let Ok(found) = found else {
+        return fail("tìm trong kho output lỗi");
+    };
+    let code = if id.is_some() {
+        None
+    } else {
+        Some(code_from(hub_answer.as_ref()))
+    };
     let mut terms = terms_of_query(q);
-    if let Some(items) = code.as_ref().and_then(|c| c.get("items")).and_then(Value::as_array) {
+    if let Some(items) = code
+        .as_ref()
+        .and_then(|c| c.get("items"))
+        .and_then(Value::as_array)
+    {
         terms.extend(terms_of_code(items));
     }
     let ranked = rank_hits(found.hits, &terms);
-    let start = args.get("cursor").and_then(Value::as_str).and_then(|c| c.trim().parse::<f64>().ok()).filter(|c| c.fract() == 0.0 && *c > 0.0).map_or(0, |c| c as usize);
-    let output = page(&ranked, start, if code.is_some() { OUTPUT_BUDGET } else { OUTPUT_ONLY_BUDGET }, q);
+    let start = args
+        .get("cursor")
+        .and_then(Value::as_str)
+        .and_then(|c| c.trim().parse::<f64>().ok())
+        .filter(|c| c.fract() == 0.0 && *c > 0.0)
+        .map_or(0, |c| c as usize);
+    let output = page(
+        &ranked,
+        start,
+        if code.is_some() {
+            OUTPUT_BUDGET
+        } else {
+            OUTPUT_ONLY_BUDGET
+        },
+        q,
+    );
     let reply = match code {
         Some(code) => json!({"output": output, "code": code}),
         None => json!({"output": output}),
@@ -273,8 +393,17 @@ pub fn find_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     if reply.len() > limit {
         return fail("kết quả vượt giới hạn trả lời");
     }
-    let source: usize = output["hits"].as_array().map_or(0, |h| h.iter().map(|x| x["text"].as_str().map_or(0, str::len)).sum());
+    let source: usize = output["hits"].as_array().map_or(0, |h| {
+        h.iter()
+            .map(|x| x["text"].as_str().map_or(0, str::len))
+            .sum()
+    });
     report_usage("hub_find_output", reply.len() as u64, source as u64);
-    let _ = s.record_usage(&ctx.session, "hub_find_output", reply.len() as i64, source as i64); // best effort
+    let _ = s.record_usage(
+        &ctx.session,
+        "hub_find_output",
+        reply.len() as i64,
+        source as i64,
+    ); // best effort
     ok(reply)
 }

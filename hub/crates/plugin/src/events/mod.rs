@@ -19,7 +19,10 @@ use std::time::Duration;
 /// GET with a query (form-encoded by the client) to the hub of the config dir; None for no config, no answer, a non-2xx answer or a
 /// timeout.
 pub(crate) fn hub_get(path: &str, query: &[(&str, &str)], timeout_ms: u64) -> Option<Value> {
-    HubClient::from_env()?.with_timeout(Duration::from_millis(timeout_ms)).call(Method::Get, path, query, None).body
+    HubClient::from_env()?
+        .with_timeout(Duration::from_millis(timeout_ms))
+        .call(Method::Get, path, query, None)
+        .body
 }
 
 /// Starts this binary again with \`args\` as a process of its own (its own process group, no standard streams), for the work a hook must not
@@ -27,7 +30,11 @@ pub(crate) fn hub_get(path: &str, query: &[(&str, &str)], timeout_ms: u64) -> Op
 pub(crate) fn spawn_detached(args: &[&str], cwd: Option<&Path>) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
     let mut cmd = Command::new(std::env::current_exe()?);
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0);
     if let Some(cwd) = cwd {
         cmd.current_dir(cwd);
     }

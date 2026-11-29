@@ -14,16 +14,61 @@ use std::time::Duration;
 
 /// Tables that hold user data; the migration leaves them as they are.
 const USER_TABLES: [&str; 14] = [
-    "users", "projects", "submissions", "repo_state", "repos", "tool_log", "usage", "work_notes", "note_refs", "knowledge", "session",
-    "session_record", "session_record_fts", "candidate",
+    "users",
+    "projects",
+    "submissions",
+    "repo_state",
+    "repos",
+    "tool_log",
+    "usage",
+    "work_notes",
+    "note_refs",
+    "knowledge",
+    "session",
+    "session_record",
+    "session_record_fts",
+    "candidate",
 ];
 
 /// Derived Bun tables (and their FTS tables), replaced by node/edge/community/summary/chunk and the *_fts tables.
 const DERIVED_TABLES: [&str; 37] = [
-    "features", "endpoints", "handlers", "services", "entities", "migrations", "reports", "tests", "symbols", "calls", "commits", "files",
-    "chunks", "feature_search", "chunks_fts", "features_fts", "symbols_fts", "paths_fts", "commits_fts", "feature_search_fts", "g_file",
-    "g_symbol", "g_edge", "g_route", "g_entity", "g_flow", "g_flow_step", "g_unresolved", "g_contract", "g_link", "g_symbol_fts", "fs_meta",
-    "fs_community", "fs_node", "fs_edge", "fs_node_fts", "fs_node_trigram",
+    "features",
+    "endpoints",
+    "handlers",
+    "services",
+    "entities",
+    "migrations",
+    "reports",
+    "tests",
+    "symbols",
+    "calls",
+    "commits",
+    "files",
+    "chunks",
+    "feature_search",
+    "chunks_fts",
+    "features_fts",
+    "symbols_fts",
+    "paths_fts",
+    "commits_fts",
+    "feature_search_fts",
+    "g_file",
+    "g_symbol",
+    "g_edge",
+    "g_route",
+    "g_entity",
+    "g_flow",
+    "g_flow_step",
+    "g_unresolved",
+    "g_contract",
+    "g_link",
+    "g_symbol_fts",
+    "fs_meta",
+    "fs_community",
+    "fs_node",
+    "fs_edge",
+    "fs_node_fts",
+    "fs_node_trigram",
 ];
 
 /// Key prefix of nodes made from discovery (fs_node) rows: "discovery:<original node id>". Keeps them apart from ingested nodes in UNIQUE(rsk, kind, key).
@@ -34,7 +79,13 @@ pub trait Reingest {
     /// `skip_discovery` is true when the migration already converted the fs_* discovery graph of this submission's repo state
     /// into node/edge/community; the implementation must then not ingest the payload's `discovery_graph` again.
     /// Everything else in the payload is ingested as usual.
-    fn reingest(&self, store: &Store, submission_id: i64, payload: &Path, skip_discovery: bool) -> Result<()>;
+    fn reingest(
+        &self,
+        store: &Store,
+        submission_id: i64,
+        payload: &Path,
+        skip_discovery: bool,
+    ) -> Result<()>;
 }
 
 /// Reads "index.json.gz" and "summary.md" of a stored payload folder and ingests them (see [crate::ingest]). Rows of the
@@ -42,14 +93,38 @@ pub trait Reingest {
 pub struct IngestReingest;
 
 impl Reingest for IngestReingest {
-    fn reingest(&self, store: &Store, submission_id: i64, payload: &Path, skip_discovery: bool) -> Result<()> {
-        let gz = std::fs::read(payload.join("index.json.gz")).with_context(|| format!("read {}", payload.join("index.json.gz").display()))?;
+    fn reingest(
+        &self,
+        store: &Store,
+        submission_id: i64,
+        payload: &Path,
+        skip_discovery: bool,
+    ) -> Result<()> {
+        let gz = std::fs::read(payload.join("index.json.gz"))
+            .with_context(|| format!("read {}", payload.join("index.json.gz").display()))?;
         let mut json = Vec::new();
-        flate2::read::GzDecoder::new(gz.as_slice()).read_to_end(&mut json).context("gunzip index.json.gz")?;
+        flate2::read::GzDecoder::new(gz.as_slice())
+            .read_to_end(&mut json)
+            .context("gunzip index.json.gz")?;
         let idx: IndexJson = serde_json::from_slice(&json).context("parse index.json")?;
         let summary = std::fs::read_to_string(payload.join("summary.md")).ok();
-        let project_id: i64 = store.read(|c| Ok(c.query_row("SELECT project_id FROM submissions WHERE id = ?1", [submission_id], |r| r.get(0))?))?;
-        ingest_index_with(store, project_id, submission_id, &idx, IngestOptions { skip_discovery, summary: summary.as_deref() })?;
+        let project_id: i64 = store.read(|c| {
+            Ok(c.query_row(
+                "SELECT project_id FROM submissions WHERE id = ?1",
+                [submission_id],
+                |r| r.get(0),
+            )?)
+        })?;
+        ingest_index_with(
+            store,
+            project_id,
+            submission_id,
+            &idx,
+            IngestOptions {
+                skip_discovery,
+                summary: summary.as_deref(),
+            },
+        )?;
         Ok(())
     }
 }
@@ -77,7 +152,8 @@ pub fn migrate_from_bun(data_dir: &Path, reingest: &dyn Reingest) -> Result<Migr
     if !db_path.exists() {
         return Ok(MigrateReport::default());
     }
-    let probe = Connection::open(&db_path).with_context(|| format!("open {}", db_path.display()))?;
+    let probe =
+        Connection::open(&db_path).with_context(|| format!("open {}", db_path.display()))?;
     ensure_not_in_use(&probe)?;
     let version: i64 = probe.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version >= SCHEMA_VERSION {
@@ -101,12 +177,25 @@ pub fn migrate_from_bun(data_dir: &Path, reingest: &dyn Reingest) -> Result<Migr
 
     let mut reingested = 0;
     for (id, payload, rsk) in current_payloads(&store)? {
-        reingest.reingest(&store, id, &data_dir.join(payload), discovery_rsks.contains(&rsk)).with_context(|| format!("re-ingest submission {id}"))?;
+        reingest
+            .reingest(
+                &store,
+                id,
+                &data_dir.join(payload),
+                discovery_rsks.contains(&rsk),
+            )
+            .with_context(|| format!("re-ingest submission {id}"))?;
         reingested += 1;
     }
     // Last, so a failed re-ingest leaves the file at its old version and the migration can be run again.
     store.write(|c| Ok(c.pragma_update(None, "user_version", SCHEMA_VERSION)?))?;
-    Ok(MigrateReport { kept_tables, discovery_nodes, reingested, orphans_dropped, backup })
+    Ok(MigrateReport {
+        kept_tables,
+        discovery_nodes,
+        reingested,
+        orphans_dropped,
+        backup,
+    })
 }
 
 /// Best effort: the operator stops the Bun server first (runbook). A server that is mid-write holds the write lock, and
@@ -115,7 +204,9 @@ fn ensure_not_in_use(c: &Connection) -> Result<()> {
     c.busy_timeout(Duration::ZERO)?;
     match c.execute_batch("BEGIN IMMEDIATE; ROLLBACK;") {
         Ok(()) => Ok(()),
-        Err(rusqlite::Error::SqliteFailure(e, _)) if matches!(e.code, ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => {
+        Err(rusqlite::Error::SqliteFailure(e, _))
+            if matches!(e.code, ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) =>
+        {
             bail!("hub.sqlite đang được dùng: dừng server Bun rồi chạy lại")
         }
         Err(e) => Err(e.into()),
@@ -125,23 +216,35 @@ fn ensure_not_in_use(c: &Connection) -> Result<()> {
 /// Copies the database to "<data>/backup-<timestamp>/hub.sqlite" with VACUUM INTO; returns the directory.
 fn back_up(c: &Connection, data_dir: &Path) -> Result<PathBuf> {
     let stamp: String = c.query_row("SELECT strftime('%Y%m%dT%H%M%S','now')", [], |r| r.get(0))?;
-    let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_millis()).unwrap_or(0);
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_millis())
+        .unwrap_or(0);
     let dir = data_dir.join(format!("backup-{stamp}{millis:03}Z"));
     std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
     let file = dir.join("hub.sqlite");
-    c.execute("VACUUM INTO ?1", [file.to_string_lossy().as_ref()]).with_context(|| format!("back up to {}", file.display()))?;
+    c.execute("VACUUM INTO ?1", [file.to_string_lossy().as_ref()])
+        .with_context(|| format!("back up to {}", file.display()))?;
     Ok(dir)
 }
 
 fn table_exists(tx: &Transaction, name: &str) -> Result<bool> {
-    Ok(tx.query_row("SELECT count(*) > 0 FROM sqlite_master WHERE name = ?1", [name], |r| r.get(0))?)
+    Ok(tx.query_row(
+        "SELECT count(*) > 0 FROM sqlite_master WHERE name = ?1",
+        [name],
+        |r| r.get(0),
+    )?)
 }
 
 /// The user tables that exist in the file as it came, before the new schema is added to it.
 fn present_user_tables(c: &Connection) -> Result<Vec<String>> {
     let mut kept = Vec::new();
     for t in USER_TABLES {
-        if c.query_row("SELECT count(*) > 0 FROM sqlite_master WHERE name = ?1", [t], |r| r.get::<_, bool>(0))? {
+        if c.query_row(
+            "SELECT count(*) > 0 FROM sqlite_master WHERE name = ?1",
+            [t],
+            |r| r.get::<_, bool>(0),
+        )? {
             kept.push(t.to_string());
         }
     }
@@ -171,11 +274,14 @@ fn convert_discovery(tx: &Transaction) -> Result<(usize, HashSet<String>)> {
         let mut community_ids: HashMap<i64, i64> = HashMap::new();
         let communities: Vec<(i64, String, i64, f64, String)> = {
             let mut q = tx.prepare("SELECT community_id, label, node_count, cohesion, top_nodes_json FROM fs_community WHERE submission_id = ?1 ORDER BY community_id")?;
-            let rows = q.query_map([sub], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+            let rows = q.query_map([sub], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?;
             rows.collect::<rusqlite::Result<_>>()?
         };
         for (old, label, size, cohesion, top_nodes) in communities {
-            let top_nodes: serde_json::Value = serde_json::from_str(&top_nodes).unwrap_or(serde_json::Value::Null);
+            let top_nodes: serde_json::Value =
+                serde_json::from_str(&top_nodes).unwrap_or(serde_json::Value::Null);
             let attrs = serde_json::json!({ "cohesion": cohesion, "top_nodes": top_nodes });
             tx.execute(
                 "INSERT INTO community(rsk, level, label, size, attrs) VALUES (?1, 0, ?2, ?3, ?4)",
@@ -189,7 +295,8 @@ fn convert_discovery(tx: &Transaction) -> Result<(usize, HashSet<String>)> {
         let mut rows = q.query([sub])?;
         while let Some(r) = rows.next()? {
             let (key, label, file): (String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
-            let (line, kind, community, degree, search_text): (i64, String, i64, i64, String) = (r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?);
+            let (line, kind, community, degree, search_text): (i64, String, i64, i64, String) =
+                (r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?);
             let attrs = serde_json::json!({
                 "origin": "discovery",
                 "community": community_ids.get(&community),
@@ -200,17 +307,27 @@ fn convert_discovery(tx: &Transaction) -> Result<(usize, HashSet<String>)> {
                 rusqlite::params![rsk, kind, format!("{DISCOVERY_KEY_PREFIX}{key}"), label, file, line, attrs.to_string()],
             )?;
             let id = tx.last_insert_rowid();
-            tx.execute("INSERT INTO node_fts(rowid, name, qualified, text) VALUES (?1, ?2, '', ?3)", rusqlite::params![id, label, search_text])?;
-            tx.execute("INSERT INTO node_trigram(rowid, name, file) VALUES (?1, ?2, ?3)", rusqlite::params![id, label, file])?;
+            tx.execute(
+                "INSERT INTO node_fts(rowid, name, qualified, text) VALUES (?1, ?2, '', ?3)",
+                rusqlite::params![id, label, search_text],
+            )?;
+            tx.execute(
+                "INSERT INTO node_trigram(rowid, name, file) VALUES (?1, ?2, ?3)",
+                rusqlite::params![id, label, file],
+            )?;
             node_ids.insert(key, id);
             total += 1;
         }
 
-        let mut q = tx.prepare("SELECT src, dst, relation, confidence, weight FROM fs_edge WHERE submission_id = ?1")?;
+        let mut q = tx.prepare(
+            "SELECT src, dst, relation, confidence, weight FROM fs_edge WHERE submission_id = ?1",
+        )?;
         let mut rows = q.query([sub])?;
         while let Some(r) = rows.next()? {
             let (src, dst): (String, String) = (r.get(0)?, r.get(1)?);
-            let (Some(a), Some(b)) = (node_ids.get(&src), node_ids.get(&dst)) else { continue };
+            let (Some(a), Some(b)) = (node_ids.get(&src), node_ids.get(&dst)) else {
+                continue;
+            };
             tx.execute(
                 "INSERT OR IGNORE INTO edge(src, dst, kind, confidence, weight) VALUES (?1, ?2, ?3, ?4, ?5)",
                 rusqlite::params![a, b, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, f64>(4)?],
@@ -250,7 +367,10 @@ fn convert_chunks(tx: &Transaction) -> Result<usize> {
          ORDER BY c.id",
         [],
     )?;
-    tx.execute("INSERT INTO chunk_fts(rowid, text, heading) SELECT id, text, heading FROM chunk", [])?;
+    tx.execute(
+        "INSERT INTO chunk_fts(rowid, text, heading) SELECT id, text, heading FROM chunk",
+        [],
+    )?;
     Ok(orphans)
 }
 

@@ -3,7 +3,9 @@
 use crate::csharp::RawCall;
 use crate::features::{extract_feature_codes, feature_of_path, module_of};
 use ctxhub_core::config::CtxhubConfig;
-use ctxhub_core::format::{Endpoint, Entity, Handler, Loc, Migration, Prop, Report, Service, Symbol, TestFile};
+use ctxhub_core::format::{
+    Endpoint, Entity, Handler, Loc, Migration, Prop, Report, Service, Symbol, TestFile,
+};
 use regex::Regex;
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -18,10 +20,12 @@ static FEATURE_CALL: LazyLock<Regex> = LazyLock::new(|| re("^([^.]+)(Commands|Qu
 static ROUTE: LazyLock<Regex> = LazyLock::new(|| re("^Route$"));
 static SERVICE_DIR: LazyLock<Regex> = LazyLock::new(|| re("(^|/)Service/([^/]+)/"));
 static ENTITY_DIR: LazyLock<Regex> = LazyLock::new(|| re("(^|/)EntityFramework/Entity/([^/]+)/"));
-static MODIFIERS: LazyLock<Regex> =
-    LazyLock::new(|| re("^(public|static|virtual|override|new|required|readonly|sealed|abstract)\\s+"));
+static MODIFIERS: LazyLock<Regex> = LazyLock::new(|| {
+    re("^(public|static|virtual|override|new|required|readonly|sealed|abstract)\\s+")
+});
 static BODY_BRACE: LazyLock<Regex> = LazyLock::new(|| re("(?s)\\{.*$"));
-static STATEMENT: LazyLock<Regex> = LazyLock::new(|| re("(?i)^(CREATE|ALTER|DROP|INSERT|UPDATE)\\b"));
+static STATEMENT: LazyLock<Regex> =
+    LazyLock::new(|| re("(?i)^(CREATE|ALTER|DROP|INSERT|UPDATE)\\b"));
 static MODULE_TOKEN: LazyLock<Regex> = LazyLock::new(|| re("^[A-Z][A-Z0-9]{1,2}$"));
 static MIGRATION_NAME: LazyLock<Regex> = LazyLock::new(|| re("^([0-9]{8})_?(.*)$"));
 static SQL_EXT: LazyLock<Regex> = LazyLock::new(|| re("(?i)\\.sql$"));
@@ -46,9 +50,12 @@ pub(crate) fn normalize_attr(name: &str) -> &str {
 pub(crate) fn find_attr(sym: &Symbol, matcher: &Regex) -> Option<(String, Option<String>)> {
     sym.attributes.iter().find_map(|raw| {
         let name = normalize_attr(raw);
-        matcher
-            .is_match(name)
-            .then(|| (name.to_string(), sym.attr_args.as_ref().and_then(|a| a.get(raw)).cloned()))
+        matcher.is_match(name).then(|| {
+            (
+                name.to_string(),
+                sym.attr_args.as_ref().and_then(|a| a.get(raw)).cloned(),
+            )
+        })
     })
 }
 
@@ -78,7 +85,9 @@ pub(crate) fn split_top_level(text: &str) -> Vec<String> {
 
 /// Parameter type texts of a method/ctor signature, as written.
 pub(crate) fn param_types(signature: &str) -> Vec<String> {
-    let (Some(open), Some(close)) = (signature.find('('), signature.rfind(')')) else { return Vec::new() };
+    let (Some(open), Some(close)) = (signature.find('('), signature.rfind(')')) else {
+        return Vec::new();
+    };
     if close < open {
         return Vec::new();
     }
@@ -94,7 +103,9 @@ pub(crate) fn param_types(signature: &str) -> Vec<String> {
 
 /// Entries of the base list in a class signature (`class A : B, IC` -> `["B", "IC"]`).
 pub(crate) fn base_list(signature: &str) -> Vec<String> {
-    BASE_SEP.find(signature).map_or_else(Vec::new, |m| split_top_level(&signature[m.end()..]))
+    BASE_SEP
+        .find(signature)
+        .map_or_else(Vec::new, |m| split_top_level(&signature[m.end()..]))
 }
 
 fn is_public(s: &Symbol) -> bool {
@@ -102,35 +113,57 @@ fn is_public(s: &Symbol) -> bool {
 }
 
 fn top_classes(symbols: &[Symbol]) -> impl Iterator<Item = &Symbol> {
-    symbols.iter().filter(|s| s.kind == "class" && s.container.is_none())
+    symbols
+        .iter()
+        .filter(|s| s.kind == "class" && s.container.is_none())
 }
 
-fn members<'a>(symbols: &'a [Symbol], kind: &'a str, container: &'a str) -> impl Iterator<Item = &'a Symbol> {
-    symbols.iter().filter(move |s| s.kind == kind && s.container.as_deref() == Some(container))
+fn members<'a>(
+    symbols: &'a [Symbol],
+    kind: &'a str,
+    container: &'a str,
+) -> impl Iterator<Item = &'a Symbol> {
+    symbols
+        .iter()
+        .filter(move |s| s.kind == kind && s.container.as_deref() == Some(container))
 }
 
 fn join_route(class_route: &str, method_route: Option<&str>) -> String {
     let route = match method_route {
         None | Some("") => class_route.to_string(),
-        Some(m) if m.starts_with("~/") || m.starts_with('/') => m.strip_prefix('~').unwrap_or(m)[1..].to_string(),
+        Some(m) if m.starts_with("~/") || m.starts_with('/') => {
+            m.strip_prefix('~').unwrap_or(m)[1..].to_string()
+        }
         Some(m) if class_route.is_empty() => m.to_string(),
         Some(m) => format!("{class_route}/{m}"),
     };
     route.trim_start_matches('/').to_string()
 }
 
-pub fn extract_endpoints(file: &str, symbols: &[Symbol], raw_calls: &[RawCall], cfg: &CtxhubConfig) -> Vec<Endpoint> {
+pub fn extract_endpoints(
+    file: &str,
+    symbols: &[Symbol],
+    raw_calls: &[RawCall],
+    cfg: &CtxhubConfig,
+) -> Vec<Endpoint> {
     if !IN_CONTROLLERS.is_match(file) {
         return Vec::new();
     }
-    let Some(feature) = feature_of_path(file, cfg).feature else { return Vec::new() };
+    let Some(feature) = feature_of_path(file, cfg).feature else {
+        return Vec::new();
+    };
 
     let mut out = Vec::new();
     for cls in top_classes(symbols) {
         let short = cls.name.strip_suffix("Controller").unwrap_or(&cls.name);
-        let class_route = find_attr(cls, &ROUTE).and_then(|(_, arg)| arg).unwrap_or_default().replace("[controller]", short);
+        let class_route = find_attr(cls, &ROUTE)
+            .and_then(|(_, arg)| arg)
+            .unwrap_or_default()
+            .replace("[controller]", short);
         for m in members(symbols, "method", &cls.name) {
-            let Some((http_name, http_arg)) = find_attr(m, &HTTP) else { continue };
+            let Some((http_name, http_arg)) = find_attr(m, &HTTP) else {
+                continue;
+            };
             let sends = raw_calls
                 .iter()
                 .find(|c| {
@@ -141,7 +174,10 @@ pub fn extract_endpoints(file: &str, symbols: &[Symbol], raw_calls: &[RawCall], 
                 })
                 .map(|c| c.callee.clone());
             out.push(Endpoint {
-                verb: HTTP.captures(&http_name).map(|c| c[1].to_uppercase()).unwrap_or_default(),
+                verb: HTTP
+                    .captures(&http_name)
+                    .map(|c| c[1].to_uppercase())
+                    .unwrap_or_default(),
                 route: join_route(&class_route, http_arg.as_deref()),
                 controller: cls.name.clone(),
                 method: m.name.clone(),
@@ -160,8 +196,12 @@ pub fn extract_handlers(file: &str, symbols: &[Symbol], cfg: &CtxhubConfig) -> V
         (re("(^|/)Features/Command/"), "command", "Commands"),
         (re("(^|/)Features/Query/"), "query", "Queries"),
     ];
-    let Some((_, kind, suffix)) = kinds.iter().find(|(r, _, _)| r.is_match(file)) else { return Vec::new() };
-    let Some(feature) = feature_of_path(file, cfg).feature else { return Vec::new() };
+    let Some((_, kind, suffix)) = kinds.iter().find(|(r, _, _)| r.is_match(file)) else {
+        return Vec::new();
+    };
+    let Some(feature) = feature_of_path(file, cfg).feature else {
+        return Vec::new();
+    };
 
     let holders: HashSet<&str> = top_classes(symbols)
         .filter(|s| s.name.ends_with(suffix) && !extract_feature_codes(&s.name, cfg).is_empty())
@@ -169,34 +209,60 @@ pub fn extract_handlers(file: &str, symbols: &[Symbol], cfg: &CtxhubConfig) -> V
         .collect();
     let nested: Vec<&Symbol> = symbols
         .iter()
-        .filter(|s| s.kind == "class" && s.container.as_deref().is_some_and(|c| holders.contains(c)))
+        .filter(|s| {
+            s.kind == "class" && s.container.as_deref().is_some_and(|c| holders.contains(c))
+        })
         .collect();
     let handle_of = |cls: &Symbol| {
-        let container = format!("{}.{}", cls.container.as_deref().unwrap_or_default(), cls.name);
-        symbols.iter().find(|s| s.kind == "method" && s.name == "Handle" && s.container.as_deref() == Some(&container))
+        let container = format!(
+            "{}.{}",
+            cls.container.as_deref().unwrap_or_default(),
+            cls.name
+        );
+        symbols.iter().find(|s| {
+            s.kind == "method" && s.name == "Handle" && s.container.as_deref() == Some(&container)
+        })
     };
 
-    let handler_classes: Vec<&Symbol> = nested.iter().copied().filter(|c| handle_of(c).is_some()).collect();
+    let handler_classes: Vec<&Symbol> = nested
+        .iter()
+        .copied()
+        .filter(|c| handle_of(c).is_some())
+        .collect();
     let mut out = Vec::new();
     for req in nested.iter().filter(|c| handle_of(c).is_none()) {
         let handler = handler_classes
             .iter()
-            .find(|h| handle_of(h).and_then(|m| param_types(&m.signature).into_iter().next()).as_deref() == Some(req.name.as_str()))
-            .or_else(|| handler_classes.iter().find(|h| h.name == format!("{}Handler", req.name)));
+            .find(|h| {
+                handle_of(h)
+                    .and_then(|m| param_types(&m.signature).into_iter().next())
+                    .as_deref()
+                    == Some(req.name.as_str())
+            })
+            .or_else(|| {
+                handler_classes
+                    .iter()
+                    .find(|h| h.name == format!("{}Handler", req.name))
+            });
         out.push(Handler {
             request: req.name.clone(),
             handler: handler.map(|h| h.name.clone()).unwrap_or_default(),
             kind: kind.to_string(),
             feature: feature.clone(),
             loc: req.loc.clone(),
-            body: handler.and_then(|h| handle_of(h)).and_then(|m| m.body.clone()).filter(|b| !b.is_empty()),
+            body: handler
+                .and_then(|h| handle_of(h))
+                .and_then(|m| m.body.clone())
+                .filter(|b| !b.is_empty()),
         });
     }
     out
 }
 
 pub fn extract_services(file: &str, symbols: &[Symbol], cfg: &CtxhubConfig) -> Vec<Service> {
-    let Some(dir) = SERVICE_DIR.captures(file) else { return Vec::new() };
+    let Some(dir) = SERVICE_DIR.captures(file) else {
+        return Vec::new();
+    };
     let path = feature_of_path(file, cfg);
 
     top_classes(symbols)
@@ -205,11 +271,15 @@ pub fn extract_services(file: &str, symbols: &[Symbol], cfg: &CtxhubConfig) -> V
             Service {
                 interface: base_list(&cls.signature).into_iter().find(|b| {
                     let mut chars = b.chars();
-                    chars.next() == Some('I') && chars.next().is_some_and(|c| c.is_ascii_uppercase())
+                    chars.next() == Some('I')
+                        && chars.next().is_some_and(|c| c.is_ascii_uppercase())
                 }),
                 class: cls.name.clone(),
                 deps: ctor.map(|c| param_types(&c.signature)).unwrap_or_default(),
-                methods: members(symbols, "method", &cls.name).filter(|s| is_public(s)).map(|s| s.name.clone()).collect(),
+                methods: members(symbols, "method", &cls.name)
+                    .filter(|s| is_public(s))
+                    .map(|s| s.name.clone())
+                    .collect(),
                 module: path.module.clone().unwrap_or_else(|| dir[2].to_string()),
                 feature: path.feature.clone(),
                 loc: cls.loc.clone(),
@@ -229,14 +299,19 @@ fn prop_type(sig: &str, name: &str) -> String {
 }
 
 pub fn extract_entities(file: &str, symbols: &[Symbol], _cfg: &CtxhubConfig) -> Vec<Entity> {
-    let Some(dir) = ENTITY_DIR.captures(file) else { return Vec::new() };
+    let Some(dir) = ENTITY_DIR.captures(file) else {
+        return Vec::new();
+    };
     top_classes(symbols)
         .map(|cls| Entity {
             table: cls.name.clone(),
             module: dir[2].to_string(),
             props: members(symbols, "property", &cls.name)
                 .filter(|s| is_public(s))
-                .map(|s| Prop { name: s.name.clone(), ty: prop_type(&s.signature, &s.name) })
+                .map(|s| Prop {
+                    name: s.name.clone(),
+                    ty: prop_type(&s.signature, &s.name),
+                })
                 .collect(),
             loc: cls.loc.clone(),
         })
@@ -245,7 +320,9 @@ pub fn extract_entities(file: &str, symbols: &[Symbol], _cfg: &CtxhubConfig) -> 
 
 /// `20260617_M02_AddFrequency.sql` -> date `20260617`, name `M02_AddFrequency`.
 pub fn extract_migration(file: &str, sql: &str, cfg: &CtxhubConfig) -> Migration {
-    let base = SQL_EXT.replace(file.rsplit('/').next().unwrap_or(file), "").into_owned();
+    let base = SQL_EXT
+        .replace(file.rsplit('/').next().unwrap_or(file), "")
+        .into_owned();
     let (date, name) = match MIGRATION_NAME.captures(&base) {
         Some(m) => (m[1].to_string(), m[2].to_string()),
         None => (String::new(), base.clone()),
@@ -265,19 +342,36 @@ pub fn extract_migration(file: &str, sql: &str, cfg: &CtxhubConfig) -> Migration
         .map(|l| l.chars().take(200).collect())
         .collect();
 
-    Migration { date, feature, module, name, statements, loc: Loc { file: file.to_string(), line: 1, end_line: None } }
+    Migration {
+        date,
+        feature,
+        module,
+        name,
+        statements,
+        loc: Loc {
+            file: file.to_string(),
+            line: 1,
+            end_line: None,
+        },
+    }
 }
 
 /// `REPORT/R04R90001.repx` -> code `R04R90001`.
 pub fn extract_report(file: &str) -> Report {
     let base = file.rsplit('/').next().unwrap_or(file);
-    Report { code: ANY_EXT.replace(base, "").into_owned(), file: file.to_string() }
+    Report {
+        code: ANY_EXT.replace(base, "").into_owned(),
+        file: file.to_string(),
+    }
 }
 
 pub fn extract_test(file: &str, cfg: &CtxhubConfig) -> TestFile {
     TestFile {
         file: file.to_string(),
-        module: TEST_DIR.captures(file).map(|c| c[2].to_string()).unwrap_or_default(),
+        module: TEST_DIR
+            .captures(file)
+            .map(|c| c[2].to_string())
+            .unwrap_or_default(),
         feature: extract_feature_codes(file, cfg).into_iter().next(),
     }
 }

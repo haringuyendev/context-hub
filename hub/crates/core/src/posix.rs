@@ -1,7 +1,8 @@
 //! Small POSIX path helpers shared by the indexer and the discovery graph.
 
 pub fn dirname(path: &str) -> &str {
-    path.rfind('/').map_or(".", |i| if i == 0 { "/" } else { &path[..i] })
+    path.rfind('/')
+        .map_or(".", |i| if i == 0 { "/" } else { &path[..i] })
 }
 
 /// `path.posix.join(dir, spec)` for relative specs: `.` and `..` segments folded.

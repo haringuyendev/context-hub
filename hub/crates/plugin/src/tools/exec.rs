@@ -34,8 +34,12 @@ struct Reply {
 /// The Vietnamese refusal for a shell snippet (Bash deny/ask rule, secret file), or None when it may run.
 pub fn check_shell(code: &str, ctx: &ToolCtx) -> Option<String> {
     match bash_rule_for(code, &ctx.cwd, &home_dir(), Some(&ctx.project_dir)) {
-        Some(BashRule::Deny) => return Some("từ chối: lệnh bị cấm bởi luật Bash trong settings".into()),
-        Some(BashRule::Ask) => return Some("lệnh cần anh xác nhận: chạy bằng Bash để Claude Code hỏi anh".into()),
+        Some(BashRule::Deny) => {
+            return Some("từ chối: lệnh bị cấm bởi luật Bash trong settings".into())
+        }
+        Some(BashRule::Ask) => {
+            return Some("lệnh cần anh xác nhận: chạy bằng Bash để Claude Code hỏi anh".into())
+        }
         None => {}
     }
     is_sensitive_command(code).then(|| "từ chối: file chứa secret".to_string())
@@ -60,9 +64,16 @@ pub fn resolve_cwd(asked: Option<&Value>, ctx: &ToolCtx) -> Result<PathBuf, Stri
 
 /// A short name for the stored output: language, a fingerprint of the code and its first line; never the whole script.
 fn exec_label(language: &str, code: &str) -> String {
-    let fp: String = Sha256::digest(code.as_bytes()).iter().take(4).map(|b| format!("{b:02x}")).collect();
+    let fp: String = Sha256::digest(code.as_bytes())
+        .iter()
+        .take(4)
+        .map(|b| format!("{b:02x}"))
+        .collect();
     let first = code.trim().split(['\n', '\r']).next().unwrap_or("");
-    format!("hub_exec {language} [{fp}] {}", first.chars().take(LINE_CAP).collect::<String>())
+    format!(
+        "hub_exec {language} [{fp}] {}",
+        first.chars().take(LINE_CAP).collect::<String>()
+    )
 }
 
 fn size(r: &Reply) -> usize {
@@ -70,14 +81,24 @@ fn size(r: &Reply) -> usize {
 }
 
 /// Excerpt that makes the whole JSON reply fit the limit (escaping can inflate it, so the budget shrinks until it does).
-fn fit_excerpt(base: &Reply, text: &str, intent: &str, limit: usize, pool: Option<&[String]>) -> String {
+fn fit_excerpt(
+    base: &Reply,
+    text: &str,
+    intent: &str,
+    limit: usize,
+    pool: Option<&[String]>,
+) -> String {
     let mut budget = limit as i64 - size(base) as i64;
     for _ in 0..12 {
         if budget <= 0 {
             break;
         }
         let excerpt = build_excerpt(text, intent, budget as usize, pool);
-        let over = size(&Reply { excerpt: excerpt.clone(), ..base.clone() }) as i64 - limit as i64;
+        let over = size(&Reply {
+            excerpt: excerpt.clone(),
+            ..base.clone()
+        }) as i64
+            - limit as i64;
         if over <= 0 {
             return excerpt;
         }
@@ -97,7 +118,9 @@ pub fn timeout_of(v: Option<&Value>) -> u64 {
 pub fn exec_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     let language = args.get("language").and_then(Value::as_str).unwrap_or("");
     let code = args.get("code").and_then(Value::as_str).unwrap_or("");
-    let Some(lang) = Language::parse(language) else { return fail("language phải là shell, javascript hoặc typescript") };
+    let Some(lang) = Language::parse(language) else {
+        return fail("language phải là shell, javascript hoặc typescript");
+    };
     if code.trim().is_empty() {
         return fail("thiếu code");
     }
@@ -110,33 +133,77 @@ pub fn exec_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
             return fail(refusal);
         }
     }
-    let Some(s) = (ctx.store)() else { return fail("không mở được kho output cục bộ") };
+    let Some(s) = (ctx.store)() else {
+        return fail("không mở được kho output cục bộ");
+    };
 
-    let r = match run(ScriptOpts::new(lang, code, cwd, timeout_of(args.get("timeout_ms")), ctx.project_dir.clone())) {
+    let r = match run(ScriptOpts::new(
+        lang,
+        code,
+        cwd,
+        timeout_of(args.get("timeout_ms")),
+        ctx.project_dir.clone(),
+    )) {
         Ok(r) => r,
         Err(e) => return fail(e.to_string()),
     };
     let bytes = r.stdout.len();
     let limit = ctx.reply_limit.unwrap_or(REPLY_LIMIT).min(REPLY_LIMIT);
     let exit_code = r.exit.unwrap_or(-1);
-    let small = Reply { exit_code, bytes, stored: false, excerpt: r.stdout.clone(), id: None, more: None };
+    let small = Reply {
+        exit_code,
+        bytes,
+        stored: false,
+        excerpt: r.stdout.clone(),
+        id: None,
+        more: None,
+    };
     let mut reply = small.clone();
     if bytes > limit || size(&small) > limit {
         let label = exec_label(language, code);
-        let put = s.put(&Put::new(&ctx.session, &label, &r.stdout).kind(OutputKind::Exec)).ok();
-        let intent = args.get("intent").and_then(Value::as_str).unwrap_or("").trim().to_string();
-        let mut base = Reply { exit_code, bytes, stored: put.is_some(), excerpt: String::new(), id: None, more: None };
+        let put = s
+            .put(&Put::new(&ctx.session, &label, &r.stdout).kind(OutputKind::Exec))
+            .ok();
+        let intent = args
+            .get("intent")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let mut base = Reply {
+            exit_code,
+            bytes,
+            stored: put.is_some(),
+            excerpt: String::new(),
+            id: None,
+            more: None,
+        };
         if let Some(p) = &put {
             base.id = Some(p.id.clone());
             let q = if intent.is_empty() { "error" } else { &intent };
-            base.more = Some(format!("hub_find_output({})", serde_json::json!({"q": q, "id": p.id})));
+            base.more = Some(format!(
+                "hub_find_output({})",
+                serde_json::json!({"q": q, "id": p.id})
+            ));
         }
         let mut pool: Option<Vec<String>> = None;
         let mut wanted = intent.clone();
         if let (Some(p), false) = (&put, intent.is_empty()) {
-            let opts = FindOpts { id: Some(p.id.clone()), max_bytes: Some(FIND_BYTES), ..Default::default() };
+            let opts = FindOpts {
+                id: Some(p.id.clone()),
+                max_bytes: Some(FIND_BYTES),
+                ..Default::default()
+            };
             match s.search(&intent, &opts) {
-                Ok(found) => pool = Some(found.hits.iter().flat_map(|h| h.text.split('\n').map(String::from).collect::<Vec<_>>()).collect()),
+                Ok(found) => {
+                    pool = Some(
+                        found
+                            .hits
+                            .iter()
+                            .flat_map(|h| h.text.split('\n').map(String::from).collect::<Vec<_>>())
+                            .collect(),
+                    )
+                }
                 Err(_) => wanted.clear(), // find failed: head, errors, tail
             }
         }

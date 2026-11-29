@@ -11,7 +11,9 @@ fn root() -> PathBuf {
 #[test]
 fn instructions_is_under_1280_bytes_and_says_to_call_hub_first() {
     assert!(INSTRUCTIONS.len() < 1280, "{}", INSTRUCTIONS.len()); // raised from 1024 for the feature/overview rule in change 2026-11-21-hub-fewer-turns
-    assert!(INSTRUCTIONS.contains("Với câu hỏi về code hay việc cũ của repo đã ghi danh, gọi `hub` trước khi tự tìm."));
+    assert!(INSTRUCTIONS.contains(
+        "Với câu hỏi về code hay việc cũ của repo đã ghi danh, gọi `hub` trước khi tự tìm."
+    ));
 }
 
 #[test]
@@ -38,7 +40,10 @@ fn files(dir: &Path) -> Vec<PathBuf> {
 
 /// `hub_(projects|features|search|feature|symbol|impact|timeline|get|state|file)` as a whole word.
 fn old_read_tool(text: &str) -> Option<&'static str> {
-    const OLD: [&str; 10] = ["projects", "features", "search", "feature", "symbol", "impact", "timeline", "get", "state", "file"];
+    const OLD: [&str; 10] = [
+        "projects", "features", "search", "feature", "symbol", "impact", "timeline", "get",
+        "state", "file",
+    ];
     let word = |c: char| c.is_alphanumeric() || c == '_';
     let mut from = 0;
     while let Some(i) = text[from..].find("hub_") {
@@ -56,18 +61,41 @@ fn old_read_tool(text: &str) -> Option<&'static str> {
 #[test]
 fn install_packages_mention_hub_and_the_write_tools_only() {
     let root = root();
-    let mut packaged: Vec<PathBuf> =
-        ["plugin/skills", "plugin/templates", "codex/skills", "antigravity/rules", "antigravity/skills"].iter().flat_map(|d| files(&root.join(d))).collect();
-    packaged.extend(["desktop/manifest.json", "desktop/README.md", "README.md"].iter().map(|f| root.join(f)));
+    let mut packaged: Vec<PathBuf> = [
+        "plugin/skills",
+        "plugin/templates",
+        "codex/skills",
+        "antigravity/rules",
+        "antigravity/skills",
+    ]
+    .iter()
+    .flat_map(|d| files(&root.join(d)))
+    .collect();
+    packaged.extend(
+        ["desktop/manifest.json", "desktop/README.md", "README.md"]
+            .iter()
+            .map(|f| root.join(f)),
+    );
     for f in &packaged {
         let text = fs::read_to_string(f).unwrap();
         assert_eq!(old_read_tool(&text), None, "{}", f.display());
     }
     let text = |rel: &str| fs::read_to_string(root.join(rel)).unwrap();
-    for rel in ["plugin/skills/ask/SKILL.md", "codex/skills/ctxhub/SKILL.md", "antigravity/rules/AGENTS.md", "antigravity/skills/ctxhub/SKILL.md", "README.md"] {
+    for rel in [
+        "plugin/skills/ask/SKILL.md",
+        "codex/skills/ctxhub/SKILL.md",
+        "antigravity/rules/AGENTS.md",
+        "antigravity/skills/ctxhub/SKILL.md",
+        "README.md",
+    ] {
         assert!(text(rel).contains("`hub`"), "{rel}");
     }
-    for rel in ["codex/skills/ctxhub/SKILL.md", "antigravity/rules/AGENTS.md", "antigravity/skills/ctxhub/SKILL.md", "README.md"] {
+    for rel in [
+        "codex/skills/ctxhub/SKILL.md",
+        "antigravity/rules/AGENTS.md",
+        "antigravity/skills/ctxhub/SKILL.md",
+        "README.md",
+    ] {
         assert!(text(rel).contains("hub_note"), "{rel}");
     }
     for w in ["hub_submit", "hub_submit_document"] {

@@ -57,13 +57,24 @@ fn discovery(hub: &Hub, repo: &str, commit: &str, graph: Value) {
     ingest_standalone_discovery(
         &hub.store,
         &hub.dev,
-        &StandaloneDiscoveryInput { project: "his", repo, branch: None, commit: Some(commit), ancestors: vec![], graph: &graph },
+        &StandaloneDiscoveryInput {
+            project: "his",
+            repo,
+            branch: None,
+            commit: Some(commit),
+            ancestors: vec![],
+            graph: &graph,
+        },
     )
     .unwrap();
 }
 
 fn ids(v: &Value) -> Vec<String> {
-    v.as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap().to_string()).collect()
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["id"].as_str().unwrap().to_string())
+        .collect()
 }
 
 #[test]
@@ -71,39 +82,66 @@ fn fast_search_redacts_query_in_tool_log_and_records_usage_mode() {
     let hub = create_fast_search_hub(false);
     assert!(ctxhub_server::mcp::instructions::INSTRUCTIONS.len() < 1280);
     assert!(ctxhub_server::mcp::instructions::INSTRUCTIONS.contains("fast_search"));
-    let listed = ctxhub_server::mcp::tools::tool("fast_search").unwrap().listed();
-    assert_eq!(listed["annotations"], json!({ "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false }));
+    let listed = ctxhub_server::mcp::tools::tool("fast_search")
+        .unwrap()
+        .listed();
+    assert_eq!(
+        listed["annotations"],
+        json!({ "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false })
+    );
 
-    let r = hub.call("fast_search", json!({ "query": "what calls CUPrescription" }));
+    let r = hub.call(
+        "fast_search",
+        json!({ "query": "what calls CUPrescription" }),
+    );
     assert!(!r.is_error, "{}", r.text);
     assert!(r.text.len() <= FAST_SEARCH_BYTES);
     assert!(!r.data["seeds"].as_array().unwrap().is_empty());
     assert!(!r.data["communities"].as_array().unwrap().is_empty());
-    assert!(r.data["hits"].as_array().unwrap().iter().any(|h| h["kind"] == "knowledge" || h["kind"] == "doc"));
+    assert!(r.data["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|h| h["kind"] == "knowledge" || h["kind"] == "doc"));
     let repo0 = &r.data["repos"][0];
-    assert_eq!((repo0["repo"].as_str(), repo0["commit"].as_str(), repo0["staleness"].as_str()), (Some("mini-his"), Some("abc1234"), Some("unknown")));
+    assert_eq!(
+        (
+            repo0["repo"].as_str(),
+            repo0["commit"].as_str(),
+            repo0["staleness"].as_str()
+        ),
+        (Some("mini-his"), Some("abc1234"), Some("unknown"))
+    );
 
     // Privacy check: query string is redacted to { bytes } in tool_log
     let args_json: String = hub.store.read(|c| Ok(c.query_row("SELECT args_json FROM tool_log WHERE tool = 'fast_search' ORDER BY id DESC LIMIT 1", [], |r| r.get(0))?)).unwrap();
     assert!(!args_json.contains("CUPrescription"));
     let logged: Value = serde_json::from_str(&args_json).unwrap();
-    assert_eq!(logged["query"], json!({ "bytes": "what calls CUPrescription".len() }));
+    assert_eq!(
+        logged["query"],
+        json!({ "bytes": "what calls CUPrescription".len() })
+    );
 
     // Telemetry check: usage table records mode = "fast_search"
     let (tool, mode, served): (String, String, i64) = hub
         .store
         .read(|c| Ok(c.query_row("SELECT tool, mode, served_bytes FROM usage WHERE tool = 'fast_search' ORDER BY id DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?))
         .unwrap();
-    assert_eq!((tool.as_str(), mode.as_str()), ("fast_search", "fast_search"));
+    assert_eq!(
+        (tool.as_str(), mode.as_str()),
+        ("fast_search", "fast_search")
+    );
     assert!(served > 0);
 }
 
 #[test]
-fn respects_depth_0_1_2_blocks_transit_through_hub_node_above_hub_threshold_and_handles_external_test_nodes() {
+fn respects_depth_0_1_2_blocks_transit_through_hub_node_above_hub_threshold_and_handles_external_test_nodes(
+) {
     let hub = create_fast_search_hub(false);
     // Build synthetic multi-hop discovery graph with a god-node hub in the middle
     let node = |id: &str, label: &str, file: Option<&str>, line: u32, kind: &str, degree: u32| {
-        let mut n = json!({ "id": id, "label": label, "kind": kind, "community": 0, "degree": degree });
+        let mut n =
+            json!({ "id": id, "label": label, "kind": kind, "community": 0, "degree": degree });
         if let Some(f) = file {
             n["file"] = json!(f);
             n["line"] = json!(line);
@@ -111,12 +149,47 @@ fn respects_depth_0_1_2_blocks_transit_through_hub_node_above_hub_threshold_and_
         n
     };
     let nodes = vec![
-        node("n:entry", "OrderEntry", Some("src/OrderEntry.go"), 10, "code", 1),
-        node("n:god", "LoggerHub", Some("src/LoggerHub.go"), 5, "code", 60),
-        node("n:secret_far", "FarBehindHub", Some("src/Far.go"), 1, "code", 1),
-        node("n:leaf", "InvoiceCalc", Some("src/InvoiceCalc.go"), 22, "code", 2),
+        node(
+            "n:entry",
+            "OrderEntry",
+            Some("src/OrderEntry.go"),
+            10,
+            "code",
+            1,
+        ),
+        node(
+            "n:god",
+            "LoggerHub",
+            Some("src/LoggerHub.go"),
+            5,
+            "code",
+            60,
+        ),
+        node(
+            "n:secret_far",
+            "FarBehindHub",
+            Some("src/Far.go"),
+            1,
+            "code",
+            1,
+        ),
+        node(
+            "n:leaf",
+            "InvoiceCalc",
+            Some("src/InvoiceCalc.go"),
+            22,
+            "code",
+            2,
+        ),
         node("n:leaf2", "TaxRule", Some("src/TaxRule.go"), 33, "code", 1),
-        node("n:test", "OrderEntryTest", Some("tests/OrderEntry.test.go"), 1, "code", 1),
+        node(
+            "n:test",
+            "OrderEntryTest",
+            Some("tests/OrderEntry.test.go"),
+            1,
+            "code",
+            1,
+        ),
         node("ext:pkg", "gorm", None, 0, "external", 1),
     ];
     let edge = |s: &str, d: &str, r: &str| json!({ "src": s, "dst": d, "relation": r, "confidence": "EXTRACTED" });
@@ -152,26 +225,39 @@ fn respects_depth_0_1_2_blocks_transit_through_hub_node_above_hub_threshold_and_
     .unwrap();
 
     // Test file demotion: production node OrderEntry outranks OrderEntryTest
-    let d0 = hub.call("fast_search", json!({ "repo": "go-billing", "query": "OrderEntry", "depth": 0 }));
+    let d0 = hub.call(
+        "fast_search",
+        json!({ "repo": "go-billing", "query": "OrderEntry", "depth": 0 }),
+    );
     assert_eq!(d0.data["seeds"][0]["id"], "n:entry");
     assert!(ids(&d0.data["seeds"]).contains(&"n:test".to_string()));
     assert_eq!(d0.data["neighbors"].as_array().unwrap().len(), 0);
 
     // Depth 1 reaches LoggerHub and InvoiceCalc, excludes ext:pkg by default
-    let d1 = hub.call("fast_search", json!({ "repo": "go-billing", "query": "OrderEntry", "depth": 1 }));
+    let d1 = hub.call(
+        "fast_search",
+        json!({ "repo": "go-billing", "query": "OrderEntry", "depth": 1 }),
+    );
     let n1 = ids(&d1.data["neighbors"]);
     assert!(n1.contains(&"n:god".to_string()));
     assert!(n1.contains(&"n:leaf".to_string()));
     assert!(!n1.contains(&"ext:pkg".to_string()));
     assert!(!n1.contains(&"n:leaf2".to_string()));
-    assert!(d1.data["note_refs"].as_array().unwrap().iter().any(|nr| nr["session_id"] == "sess-1"));
+    assert!(d1.data["note_refs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|nr| nr["session_id"] == "sess-1"));
 
     // include_external: true reveals ext:pkg
     let d1_ext = hub.call("fast_search", json!({ "repo": "go-billing", "query": "OrderEntry", "depth": 1, "include_external": true }));
     assert!(ids(&d1_ext.data["neighbors"]).contains(&"ext:pkg".to_string()));
 
     // Depth 2 reaches n:leaf2 through n:leaf, but does NOT traverse through n:god to n:secret_far!
-    let d2 = hub.call("fast_search", json!({ "repo": "go-billing", "query": "OrderEntry", "depth": 2 }));
+    let d2 = hub.call(
+        "fast_search",
+        json!({ "repo": "go-billing", "query": "OrderEntry", "depth": 2 }),
+    );
     let n2 = ids(&d2.data["neighbors"]);
     assert!(n2.contains(&"n:leaf2".to_string()));
     assert!(!n2.contains(&"n:secret_far".to_string()));
@@ -180,9 +266,16 @@ fn respects_depth_0_1_2_blocks_transit_through_hub_node_above_hub_threshold_and_
 #[test]
 fn falls_back_cleanly_when_repo_has_only_g_symbol_fts_no_discovery_graph() {
     let hub = create_fast_search_hub(true);
-    let r = hub.call("fast_search", json!({ "query": "CUPrescription", "depth": 1 }));
+    let r = hub.call(
+        "fast_search",
+        json!({ "query": "CUPrescription", "depth": 1 }),
+    );
     assert!(!r.is_error, "{}", r.text);
-    assert!(r.data["seeds"].as_array().unwrap().iter().any(|s| s["label"].as_str().unwrap().contains("CUPrescription")));
+    assert!(r.data["seeds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["label"].as_str().unwrap().contains("CUPrescription")));
     assert_eq!(r.data["communities"], json!([]));
 }
 
@@ -215,7 +308,8 @@ fn pages_oversized_responses_strictly_under_6144_bytes_without_duplicating_items
     let mut pages: Vec<Value> = Vec::new();
     let mut cursor: Option<String> = None;
     for _ in 0..15 {
-        let mut args = json!({ "repo": "py-big", "query": "PipelineStage", "depth": 2, "limit": 30 });
+        let mut args =
+            json!({ "repo": "py-big", "query": "PipelineStage", "depth": 2, "limit": 30 });
         if let Some(c) = &cursor {
             args["cursor"] = json!(c);
         }
@@ -242,11 +336,17 @@ fn pages_oversized_responses_strictly_under_6144_bytes_without_duplicating_items
 fn rejects_tampered_cursor_empty_query_multi_project_omission_and_answers_no_match_cleanly() {
     let hub = create_fast_search_hub(false);
 
-    let empty_res = hub.call("fast_search", json!({ "query": "totally_nonexistent_xyzzy_token" }));
+    let empty_res = hub.call(
+        "fast_search",
+        json!({ "query": "totally_nonexistent_xyzzy_token" }),
+    );
     assert!(!empty_res.is_error);
     assert_eq!(empty_res.data, json!({ "items": [], "reason": "no_match" }));
 
-    let bad_cursor = hub.call("fast_search", json!({ "query": "CUPrescription", "cursor": "not-a-valid-cursor" }));
+    let bad_cursor = hub.call(
+        "fast_search",
+        json!({ "query": "CUPrescription", "cursor": "not-a-valid-cursor" }),
+    );
     assert!(bad_cursor.is_error);
     assert_eq!(bad_cursor.data["reason"], "invalid_field:cursor");
 

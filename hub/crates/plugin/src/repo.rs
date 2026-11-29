@@ -36,7 +36,14 @@ pub fn spawn_count() -> usize {
 /// Runs git in `root`; stdout without trailing whitespace, or None on failure, timeout or non-zero exit.
 pub fn git_quick(root: &Path, args: &[&str], timeout_ms: u64) -> Option<String> {
     SPAWNS.with(|c| c.set(c.get() + 1));
-    let mut child = Command::new("git").args(args).current_dir(root).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
     let mut stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut buf = Vec::new();
@@ -58,7 +65,9 @@ pub fn git_quick(root: &Path, args: &[&str], timeout_ms: u64) -> Option<String> 
     };
     let out = reader.join().ok()?;
     // Only the trailing whitespace goes: `status --porcelain` lines begin with a meaningful space.
-    status.success().then(|| String::from_utf8_lossy(&out).trim_end().to_string())
+    status
+        .success()
+        .then(|| String::from_utf8_lossy(&out).trim_end().to_string())
 }
 
 /// `git_quick` with the 1.5 s of the hooks.
@@ -78,7 +87,9 @@ fn read_json(file: &Path) -> Option<Map<String, Value>> {
 }
 
 fn basename(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// A config from `ctxhub.json`-style fields; defaults as in engine/config.ts.
@@ -90,11 +101,17 @@ fn to_config(o: &Map<String, Value>, root: &Path, origin: &str) -> RepoConfig {
         _ => Conventions::HisServer,
     };
     let exclude = match o.get("exclude").and_then(Value::as_array) {
-        Some(a) if a.iter().all(Value::is_string) => a.iter().filter_map(Value::as_str).map(String::from).collect(),
+        Some(a) if a.iter().all(Value::is_string) => a
+            .iter()
+            .filter_map(Value::as_str)
+            .map(String::from)
+            .collect(),
         _ => default_exclude(conventions),
     };
     RepoConfig {
-        project: nonempty(o.get("project")).map(String::from).unwrap_or_else(|| name.clone()),
+        project: nonempty(o.get("project"))
+            .map(String::from)
+            .unwrap_or_else(|| name.clone()),
         repo: nonempty(o.get("repo")).map(String::from).unwrap_or(name),
         origin: origin.to_string(),
         local_path: nonempty(o.get("local_path")).map(String::from),
@@ -104,9 +121,13 @@ fn to_config(o: &Map<String, Value>, root: &Path, origin: &str) -> RepoConfig {
             Conventions::Folder => "folder",
         }
         .into(),
-        default_branch: nonempty(o.get("default_branch")).unwrap_or("main").to_string(),
+        default_branch: nonempty(o.get("default_branch"))
+            .unwrap_or("main")
+            .to_string(),
         exclude,
-        feature_regex: nonempty(o.get("feature_regex")).unwrap_or(DEFAULT_FEATURE_REGEX).to_string(),
+        feature_regex: nonempty(o.get("feature_regex"))
+            .unwrap_or(DEFAULT_FEATURE_REGEX)
+            .to_string(),
     }
 }
 
@@ -130,7 +151,11 @@ pub fn write_atomic(file: &Path, content: &str) -> std::io::Result<()> {
 
 /// `path` made absolute and lexically normalised (`.` and `..` resolved), like Node's `path.resolve`.
 pub fn resolve(base: &Path, p: &Path) -> PathBuf {
-    let joined = if p.is_absolute() { p.to_path_buf() } else { base.join(p) };
+    let joined = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        base.join(p)
+    };
     let mut out = PathBuf::new();
     for c in joined.components() {
         match c {
@@ -149,7 +174,11 @@ pub fn relative(from: &Path, to: &Path) -> String {
     let (f, t): (Vec<_>, Vec<_>) = (from.components().collect(), to.components().collect());
     let common = f.iter().zip(&t).take_while(|(a, b)| a == b).count();
     let mut parts: Vec<String> = vec!["..".into(); f.len() - common];
-    parts.extend(t[common..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()));
+    parts.extend(
+        t[common..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
     parts.join("/")
 }
 
@@ -162,7 +191,11 @@ fn common_git_dir(root: &Path) -> Option<(PathBuf, bool)> {
         return Some((dot_git, false));
     }
     let text = std::fs::read_to_string(&dot_git).ok()?;
-    let gitdir = text.lines().find_map(|l| l.strip_prefix("gitdir:")).map(str::trim).filter(|g| !g.is_empty())?;
+    let gitdir = text
+        .lines()
+        .find_map(|l| l.strip_prefix("gitdir:"))
+        .map(str::trim)
+        .filter(|g| !g.is_empty())?;
     let dir = resolve(root, Path::new(gitdir));
     match std::fs::read_to_string(dir.join("commondir")) {
         Ok(c) => Some((resolve(&dir, Path::new(c.trim())), true)),
@@ -175,7 +208,9 @@ fn common_git_dir(root: &Path) -> Option<(PathBuf, bool)> {
 /// linked worktree. No process is started.
 pub fn main_worktree_root(root: &Path) -> PathBuf {
     let main = match common_git_dir(root) {
-        Some((dir, true)) if basename(&dir) == ".git" => dir.parent().map(Path::to_path_buf).unwrap_or(dir),
+        Some((dir, true)) if basename(&dir) == ".git" => {
+            dir.parent().map(Path::to_path_buf).unwrap_or(dir)
+        }
         Some((dir, true)) => dir,
         _ => root.to_path_buf(),
     };
@@ -196,14 +231,21 @@ fn ensure_git_excluded(root: &Path, workdir: &Path) {
     let file = resolve(root, &path);
     let current = std::fs::read_to_string(&file).unwrap_or_default();
     let line = ".ctxhub/";
-    if current.split('\n').any(|l| l.trim_end_matches('\r') == line) {
+    if current
+        .split('\n')
+        .any(|l| l.trim_end_matches('\r') == line)
+    {
         return;
     }
     let _ = (|| -> std::io::Result<()> {
         if let Some(dir) = file.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let sep = if current.is_empty() || current.ends_with('\n') { "" } else { "\n" };
+        let sep = if current.is_empty() || current.ends_with('\n') {
+            ""
+        } else {
+            "\n"
+        };
         std::fs::write(&file, format!("{current}{sep}{line}\n"))
     })();
 }
@@ -294,7 +336,9 @@ pub fn resolve_repo_answer(cwd: &Path) -> (Option<RepoContext>, bool) {
 
 fn strip_credentials(origin: &str) -> String {
     // a user, password or token in the remote URL is dropped here, before anything sends, writes or prints it
-    static CRED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^([a-z][a-z0-9+.-]*://)[^/]*@").unwrap());
+    static CRED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)^([a-z][a-z0-9+.-]*://)[^/]*@").unwrap()
+    });
     CRED.replace(origin, "${1}").into_owned()
 }
 
@@ -302,7 +346,9 @@ fn resolve_in(cwd: &Path, unknown: &mut bool) -> Option<RepoContext> {
     let folder = folder_root(cwd);
     let root = match &folder {
         Some(f) => f.clone(),
-        None => PathBuf::from(git_quick(cwd, &["rev-parse", "--show-toplevel"], 1500).filter(|s| !s.is_empty())?),
+        None => PathBuf::from(
+            git_quick(cwd, &["rev-parse", "--show-toplevel"], 1500).filter(|s| !s.is_empty())?,
+        ),
     };
     let is_git = folder.is_none();
     let workdir = workdir_of(&root);
@@ -311,15 +357,28 @@ fn resolve_in(cwd: &Path, unknown: &mut bool) -> Option<RepoContext> {
             let b = s.spawn(|| git(&root, &["rev-parse", "--abbrev-ref", "HEAD"]));
             let h = s.spawn(|| git(&root, &["rev-parse", "HEAD"]));
             let o = s.spawn(|| git(&root, &["config", "--get", "remote.origin.url"]));
-            (b.join().ok().flatten(), h.join().ok().flatten(), o.join().ok().flatten())
+            (
+                b.join().ok().flatten(),
+                h.join().ok().flatten(),
+                o.join().ok().flatten(),
+            )
         })
     } else {
         (None, None, None) // a folder has no git: no process is started
     };
     let origin = strip_credentials(&origin_out.unwrap_or_default());
     // a repo without a remote is known to the hub by the path of its main worktree (symlinks resolved), never by anything the hub could send back
-    let real = identity_path(&root).map(|r| main_worktree_root(&r)).unwrap_or_else(|_| root.clone());
-    let make = |cfg: RepoConfig| RepoContext { root: root.clone(), workdir: workdir.clone(), git: is_git, branch: branch.clone().unwrap_or_default(), head: head.clone().unwrap_or_default(), cfg };
+    let real = identity_path(&root)
+        .map(|r| main_worktree_root(&r))
+        .unwrap_or_else(|_| root.clone());
+    let make = |cfg: RepoConfig| RepoContext {
+        root: root.clone(),
+        workdir: workdir.clone(),
+        git: is_git,
+        branch: branch.clone().unwrap_or_default(),
+        head: head.clone().unwrap_or_default(),
+        cfg,
+    };
     // a folder is identified by the hub and its cache alone; a ctxhub.json inside it names nobody
     let ensure_excluded = |root: &Path, workdir: &Path| {
         if is_git {
@@ -327,7 +386,11 @@ fn resolve_in(cwd: &Path, unknown: &mut bool) -> Option<RepoContext> {
         }
     };
 
-    if let Some(own) = if is_git { read_json(&root.join("ctxhub.json")) } else { None } {
+    if let Some(own) = if is_git {
+        read_json(&root.join("ctxhub.json"))
+    } else {
+        None
+    } {
         ensure_excluded(&root, &workdir);
         return Some(make(to_config(&own, &root, &origin)));
     }
@@ -336,9 +399,16 @@ fn resolve_in(cwd: &Path, unknown: &mut bool) -> Option<RepoContext> {
     let cached = read_json(&cache_file);
     // a cache that names another folder was copied or moved here: the hub must say who this folder is
     let usable = cached.as_ref().is_some_and(|c| {
-        nonempty(c.get("project")).is_some() && nonempty(c.get("repo")).is_some() && (!c.contains_key("local_path") || c.get("local_path").and_then(Value::as_str) == real.to_str())
+        nonempty(c.get("project")).is_some()
+            && nonempty(c.get("repo")).is_some()
+            && (!c.contains_key("local_path")
+                || c.get("local_path").and_then(Value::as_str) == real.to_str())
     });
-    let cached_at = cached.as_ref().and_then(|c| c.get("fetched_at")?.as_str()).and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.timestamp_millis());
+    let cached_at = cached
+        .as_ref()
+        .and_then(|c| c.get("fetched_at")?.as_str())
+        .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+        .map(|t| t.timestamp_millis());
     if usable && cached_at.is_some_and(|at| chrono::Utc::now().timestamp_millis() - at < FRESH_MS) {
         ensure_excluded(&root, &workdir); // enrol wrote this cache; the first session start makes sure git ignores it
         return Some(make(to_config(cached.as_ref()?, &root, &origin)));
@@ -352,13 +422,29 @@ fn resolve_in(cwd: &Path, unknown: &mut bool) -> Option<RepoContext> {
         }
         r.body
     };
-    let by_path = |ask: &mut dyn FnMut(&str) -> Option<Value>| ask(&format!("path={}", encode_component(&real.to_string_lossy())));
-    let mut found = if origin.is_empty() { by_path(&mut ask) } else { ask(&format!("origin={}", encode_component(&origin))) };
+    let by_path = |ask: &mut dyn FnMut(&str) -> Option<Value>| {
+        ask(&format!(
+            "path={}",
+            encode_component(&real.to_string_lossy())
+        ))
+    };
+    let mut found = if origin.is_empty() {
+        by_path(&mut ask)
+    } else {
+        ask(&format!("origin={}", encode_component(&origin)))
+    };
     // a repo enrolled by path that has since gained a remote: the cache remembers it, so ask by path too
-    if found.is_none() && !origin.is_empty() && usable && nonempty(cached.as_ref()?.get("local_path")).is_some() {
+    if found.is_none()
+        && !origin.is_empty()
+        && usable
+        && nonempty(cached.as_ref()?.get("local_path")).is_some()
+    {
         found = by_path(&mut ask);
     }
-    if let Some(Value::Object(f)) = found.as_ref().filter(|f| nonempty(f.get("project")).is_some() && nonempty(f.get("repo")).is_some()) {
+    if let Some(Value::Object(f)) = found
+        .as_ref()
+        .filter(|f| nonempty(f.get("project")).is_some() && nonempty(f.get("repo")).is_some())
+    {
         let cfg = to_config(f, &root, &origin);
         let mut c = Map::new();
         c.insert("project".into(), json!(cfg.project));
@@ -373,8 +459,14 @@ fn resolve_in(cwd: &Path, unknown: &mut bool) -> Option<RepoContext> {
         if let Some(c0) = read_config() {
             c.insert("server_url".into(), json!(c0.server_url));
         }
-        c.insert("fetched_at".into(), json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)));
-        let _ = write_atomic(&cache_file, &serde_json::to_string_pretty(&Value::Object(c)).ok()?);
+        c.insert(
+            "fetched_at".into(),
+            json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+        );
+        let _ = write_atomic(
+            &cache_file,
+            &serde_json::to_string_pretty(&Value::Object(c)).ok()?,
+        );
         ensure_excluded(&root, &workdir);
         return Some(make(cfg));
     }
@@ -393,5 +485,12 @@ pub fn cached_context(root: &Path) -> Option<RepoContext> {
     let cached = read_json(&workdir.join("repo.json"))?;
     nonempty(cached.get("project"))?;
     nonempty(cached.get("repo"))?;
-    Some(RepoContext { root: root.to_path_buf(), workdir, git: root.join(".git").exists(), branch: String::new(), head: String::new(), cfg: to_config(&cached, root, "") })
+    Some(RepoContext {
+        root: root.to_path_buf(),
+        workdir,
+        git: root.join(".git").exists(),
+        branch: String::new(),
+        head: String::new(),
+        cfg: to_config(&cached, root, ""),
+    })
 }

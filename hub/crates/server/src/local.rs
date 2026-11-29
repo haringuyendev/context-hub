@@ -54,8 +54,17 @@ impl std::fmt::Display for AlreadyInitialized {
 impl std::error::Error for AlreadyInitialized {}
 
 /// Writes `config.json` and the 0600 `token` file into the config dir; a `fetch_allow` array already in `config.json` is kept.
-fn save_local_access(config_dir: &Path, data_dir: &Path, port: Option<u16>, install_dir: &Path, token: &str) -> Result<()> {
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(config_dir)?;
+fn save_local_access(
+    config_dir: &Path,
+    data_dir: &Path,
+    port: Option<u16>,
+    install_dir: &Path,
+    token: &str,
+) -> Result<()> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(config_dir)?;
     std::fs::set_permissions(config_dir, std::fs::Permissions::from_mode(0o700))?;
     let fetch_allow = std::fs::read_to_string(config_dir.join("config.json"))
         .ok()
@@ -71,10 +80,18 @@ fn save_local_access(config_dir: &Path, data_dir: &Path, port: Option<u16>, inst
         install_dir: install_dir.to_string_lossy().into_owned(),
         fetch_allow,
     };
-    std::fs::write(config_dir.join("config.json"), serde_json::to_string_pretty(&config)? + "\n")?;
+    std::fs::write(
+        config_dir.join("config.json"),
+        serde_json::to_string_pretty(&config)? + "\n",
+    )?;
     let token_file = config_dir.join("token");
     // 0600 on the open file before the token goes in, so an existing 0644 file is never readable with the new content
-    let mut out = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&token_file)?;
+    let mut out = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&token_file)?;
     out.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     std::io::Write::write_all(&mut out, format!("{token}\n").as_bytes())?;
     Ok(())
@@ -85,8 +102,16 @@ pub fn init(opts: &InitOptions) -> Result<InitReport> {
     let data = resolve(opts.data_dir);
     let token = {
         let store = Store::open(&data.join(DB_FILE))?;
-        if store.read(|c| Ok(c.query_row("SELECT 1 FROM users LIMIT 1", [], |_| Ok(())).optional()?.is_some()))? {
-            return Err(AlreadyInitialized(format!("hub trong {} đã khởi tạo (đã có user)", data.display())).into());
+        if store.read(|c| {
+            Ok(c.query_row("SELECT 1 FROM users LIMIT 1", [], |_| Ok(()))
+                .optional()?
+                .is_some())
+        })? {
+            return Err(AlreadyInitialized(format!(
+                "hub trong {} đã khởi tạo (đã có user)",
+                data.display()
+            ))
+            .into());
         }
         create_user(&store, opts.owner, Role::Admin)?
     };
@@ -105,7 +130,13 @@ pub struct RestoreOptions<'a> {
 /// Brings a hub back from a backup file into an empty (or missing) directory; the owner gets a new token, written to the config dir.
 pub fn restore(file: &Path, opts: &RestoreOptions) -> Result<Restored> {
     let restored = backup::restore(file, opts.data_dir, opts.owner)?;
-    save_local_access(opts.config_dir, &resolve(opts.data_dir), opts.port, opts.install_dir, &restored.token)?;
+    save_local_access(
+        opts.config_dir,
+        &resolve(opts.data_dir),
+        opts.port,
+        opts.install_dir,
+        &restored.token,
+    )?;
     Ok(restored)
 }
 

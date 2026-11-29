@@ -27,14 +27,25 @@ pub struct CtxhubConfig {
 impl CtxhubConfig {
     /// `feature_regex` compiled with `fancy-regex` (the default uses look-around, which `regex` cannot compile).
     pub fn feature_regex_compiled(&self) -> Result<fancy_regex::Regex> {
-        fancy_regex::Regex::new(&self.feature_regex).with_context(|| format!("invalid feature_regex {:?}", self.feature_regex))
+        fancy_regex::Regex::new(&self.feature_regex)
+            .with_context(|| format!("invalid feature_regex {:?}", self.feature_regex))
     }
 }
 
 pub const DEFAULT_FEATURE_REGEX: &str = "(?<![A-Za-z0-9])([A-Z][A-Z0-9]{1,2})F([0-9]{5})(?![0-9])";
 
-const DEFAULT_EXCLUDE: [&str; 10] =
-    [".env*", "*.pem", "*.key", "appsettings.*.json", "Deploy/Data/**", "bin/**", "obj/**", ".gitnexus/**", ".git/**", "node_modules/**"];
+const DEFAULT_EXCLUDE: [&str; 10] = [
+    ".env*",
+    "*.pem",
+    "*.key",
+    "appsettings.*.json",
+    "Deploy/Data/**",
+    "bin/**",
+    "obj/**",
+    ".gitnexus/**",
+    ".git/**",
+    "node_modules/**",
+];
 const GENERIC_EXTRA: [&str; 4] = ["dist/**", "build/**", ".next/**", "coverage/**"];
 
 /// A folder has no .gitignore to lean on, so this list is its only filter; `.ctxhub/` is the plugin's own workdir.
@@ -60,7 +71,12 @@ struct Fields {
     server_url: Option<String>,
 }
 
-fn string_field(obj: &Map<String, Value>, key: &str, label: &str, strict: bool) -> Result<Option<String>> {
+fn string_field(
+    obj: &Map<String, Value>,
+    key: &str,
+    label: &str,
+    strict: bool,
+) -> Result<Option<String>> {
     match obj.get(key) {
         None => Ok(None),
         Some(Value::String(s)) if !s.is_empty() => Ok(Some(s.clone())),
@@ -75,7 +91,9 @@ fn read_fields(file: &Path, label: &str, strict: bool) -> Result<Fields> {
     if !file.exists() {
         return Ok(Fields::default());
     }
-    let parsed = std::fs::read_to_string(file).map_err(|e| anyhow!(e)).and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| anyhow!(e)));
+    let parsed = std::fs::read_to_string(file)
+        .map_err(|e| anyhow!(e))
+        .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| anyhow!(e)));
     let raw = match parsed {
         Ok(v) => v,
         Err(e) if strict => bail!("{label}: invalid JSON ({e})"),
@@ -105,7 +123,9 @@ fn read_fields(file: &Path, label: &str, strict: bool) -> Result<Fields> {
         }
     }
     if let Some(e) = obj.get("exclude") {
-        let list: Option<Vec<String>> = e.as_array().and_then(|a| a.iter().map(|x| x.as_str().map(String::from)).collect());
+        let list: Option<Vec<String>> = e
+            .as_array()
+            .and_then(|a| a.iter().map(|x| x.as_str().map(String::from)).collect());
         match list {
             Some(l) => f.exclude = Some(l),
             None if strict => bail!("{label}: \"exclude\" must be an array of strings"),
@@ -136,17 +156,35 @@ pub fn configured_repo_name(root: &Path) -> Result<Option<String>> {
 /// Without either file the conventions are `his-server`.
 pub fn load_repo_config(root: &Path) -> Result<CtxhubConfig> {
     let abs = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
-    let name = abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = abs
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let user = read_fields(&root.join("ctxhub.json"), "ctxhub.json", true)?;
     let cached = read_fields(&workdir_of(root).join("repo.json"), "repo.json", false)?;
-    let conventions = user.conventions.or(cached.conventions).unwrap_or(Conventions::HisServer);
+    let conventions = user
+        .conventions
+        .or(cached.conventions)
+        .unwrap_or(Conventions::HisServer);
     Ok(CtxhubConfig {
-        project: user.project.or(cached.project).unwrap_or_else(|| name.clone()),
+        project: user
+            .project
+            .or(cached.project)
+            .unwrap_or_else(|| name.clone()),
         repo: user.repo.or(cached.repo).unwrap_or(name),
         conventions,
-        default_branch: user.default_branch.or(cached.default_branch).unwrap_or_else(|| "main".into()),
-        feature_regex: user.feature_regex.or(cached.feature_regex).unwrap_or_else(|| DEFAULT_FEATURE_REGEX.into()),
-        exclude: user.exclude.or(cached.exclude).unwrap_or_else(|| default_exclude(conventions)),
+        default_branch: user
+            .default_branch
+            .or(cached.default_branch)
+            .unwrap_or_else(|| "main".into()),
+        feature_regex: user
+            .feature_regex
+            .or(cached.feature_regex)
+            .unwrap_or_else(|| DEFAULT_FEATURE_REGEX.into()),
+        exclude: user
+            .exclude
+            .or(cached.exclude)
+            .unwrap_or_else(|| default_exclude(conventions)),
         server_url: user.server_url.or(cached.server_url),
     })
 }
@@ -164,7 +202,11 @@ pub fn normalize_fetch_allow(list: &[Value]) -> Vec<String> {
     let valid = |h: &str| {
         let b = h.as_bytes();
         let edge = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
-        !b.is_empty() && edge(b[0]) && edge(b[b.len() - 1]) && b.iter().all(|&c| edge(c) || c == b'.' || c == b'_' || c == b'-')
+        !b.is_empty()
+            && edge(b[0])
+            && edge(b[b.len() - 1])
+            && b.iter()
+                .all(|&c| edge(c) || c == b'.' || c == b'_' || c == b'-')
     };
     list.iter()
         .filter_map(Value::as_str)
@@ -180,19 +222,37 @@ pub fn load_client_config(dir: &Path) -> Result<ClientConfig> {
 
 /// `env` lookup is injected so tests need not touch the process environment.
 /// Token precedence as plugin/core/config.ts: `CTXHUB_TOKEN` (trimmed, non-empty), else the `token` file.
-pub fn load_client_config_with(dir: &Path, env: &dyn Fn(&str) -> Option<String>) -> Result<ClientConfig> {
+pub fn load_client_config_with(
+    dir: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<ClientConfig> {
     let file = dir.join("config.json");
-    let raw: Value = serde_json::from_str(&std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?)
-        .with_context(|| format!("parsing {}", file.display()))?;
-    let server = raw.get("server_url").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("{}: missing server_url", file.display()))?;
-    let token = match env("CTXHUB_TOKEN").map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+    let raw: Value = serde_json::from_str(
+        &std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?,
+    )
+    .with_context(|| format!("parsing {}", file.display()))?;
+    let server = raw
+        .get("server_url")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("{}: missing server_url", file.display()))?;
+    let token = match env("CTXHUB_TOKEN")
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+    {
         Some(t) => t,
-        None => std::fs::read_to_string(dir.join("token")).map(|t| t.trim().to_string()).unwrap_or_default(),
+        None => std::fs::read_to_string(dir.join("token"))
+            .map(|t| t.trim().to_string())
+            .unwrap_or_default(),
     };
     Ok(ClientConfig {
         server: server.to_string(),
         token,
-        fetch_allow: raw.get("fetch_allow").and_then(Value::as_array).map(|a| normalize_fetch_allow(a)).unwrap_or_default(),
+        fetch_allow: raw
+            .get("fetch_allow")
+            .and_then(Value::as_array)
+            .map(|a| normalize_fetch_allow(a))
+            .unwrap_or_default(),
         // an explicit `CTXHUB_SANDBOX` setting; the full decision, with the repo's files, is `sandbox_on`
         sandbox: match env("CTXHUB_SANDBOX").as_deref() {
             Some("0") => Some(false),
@@ -206,7 +266,11 @@ pub fn load_client_config_with(dir: &Path, env: &dyn Fn(&str) -> Option<String>)
 pub fn config_dir() -> PathBuf {
     match std::env::var_os("CTXHUB_CONFIG_DIR") {
         Some(v) if !v.is_empty() => PathBuf::from(v),
-        _ => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".config").join("ctxhub"),
+        _ => std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join(".config")
+            .join("ctxhub"),
     }
 }
 
@@ -218,7 +282,10 @@ fn read_json(file: &Path) -> Option<Value> {
 fn context_mode_on(file: &Path) -> bool {
     read_json(file)
         .and_then(|v| v.get("enabledPlugins").and_then(Value::as_object).cloned())
-        .is_some_and(|p| p.iter().any(|(k, v)| k.starts_with("context-mode@") && v == &Value::Bool(true)))
+        .is_some_and(|p| {
+            p.iter()
+                .any(|(k, v)| k.starts_with("context-mode@") && v == &Value::Bool(true))
+        })
 }
 
 /// The nearest directory at or above `dir` with a `.git` entry or a `.ctxhub/repo.json`.
@@ -245,7 +312,9 @@ pub fn sandbox_on(cwd: &Path, env: &dyn Fn(&str) -> Option<String>, home: &Path)
     }
     let root = root_of_dir(cwd);
     if let Some(r) = &root {
-        if read_json(&r.join("ctxhub.json")).and_then(|v| v.get("sandbox").cloned()) == Some(Value::Bool(false)) {
+        if read_json(&r.join("ctxhub.json")).and_then(|v| v.get("sandbox").cloned())
+            == Some(Value::Bool(false))
+        {
             return false;
         }
     }

@@ -50,7 +50,10 @@ pub struct SandboxConfig<'a> {
 
 const MAX_REASON_BYTES: usize = 600;
 const SKIP_EXT: [&str; 7] = ["png", "jpg", "jpeg", "gif", "webp", "pdf", "ipynb"];
-const SOURCE_EXT: [&str; 19] = ["cs", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "go", "rs", "java", "kt", "swift", "sql", "css", "scss", "html", "vue", "svelte"];
+const SOURCE_EXT: [&str; 19] = [
+    "cs", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "go", "rs", "java", "kt", "swift", "sql",
+    "css", "scss", "html", "vue", "svelte",
+];
 const INFO_FLAGS: [&str; 4] = ["--version", "-v", "--help", "-h"];
 const LIMITER_VERBS: [&str; 5] = ["head", "tail", "grep", "wc", "rg"];
 
@@ -58,21 +61,41 @@ static BUILD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(bun (test|run (test|build))|npm (test|run (test|build))|pnpm (test|build)|yarn (test|build)|npx tsc|bunx tsc|tsc|dotnet (build|test)|cargo (build|test)|go (test|build)|mvn|gradle)(\s|$)").unwrap()
 });
 static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"]*"|'[^']*'|\S+"#).unwrap());
-static ENV_ASSIGN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").unwrap());
+static ENV_ASSIGN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").unwrap());
 static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"]*"|'[^']*'"#).unwrap());
-static REDIRECT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|[^0-9&>])>>?\s*[^&\s]").unwrap());
+static REDIRECT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(^|[^0-9&>])>>?\s*[^&\s]").unwrap());
 static FD_REDIRECT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9]>>?\s*[^&\s]").unwrap());
 static SHELL_SAFE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_./+-]+$").unwrap());
 
 fn exec_call(adapter: Option<&AgentAdapter>, args: &ExecArgs) -> String {
     match adapter {
         Some(a) => a.exec_call(args),
-        None => format!("{EXEC_TOOL}({})", json!({"language": args.language, "code": args.code, "cwd": args.cwd, "intent": args.intent})),
+        None => format!(
+            "{EXEC_TOOL}({})",
+            json!({"language": args.language, "code": args.code, "cwd": args.cwd, "intent": args.intent})
+        ),
     }
 }
 
-fn decision(kind: Kind, why: &str, language: &str, code: &str, cwd: &str, adapter: Option<&AgentAdapter>) -> Decision {
-    let call = exec_call(adapter, &ExecArgs { language: language.into(), code: code.into(), cwd: cwd.into(), intent: "<điều cần tìm>".into() });
+fn decision(
+    kind: Kind,
+    why: &str,
+    language: &str,
+    code: &str,
+    cwd: &str,
+    adapter: Option<&AgentAdapter>,
+) -> Decision {
+    let call = exec_call(
+        adapter,
+        &ExecArgs {
+            language: language.into(),
+            code: code.into(),
+            cwd: cwd.into(),
+            intent: "<điều cần tìm>".into(),
+        },
+    );
     let reason = format!("{why}\nGọi thay: {call}\nCần xem đầy đủ: thêm tiền tố CTXHUB_RAW=1");
     (reason.len() <= MAX_REASON_BYTES).then_some(Denial { kind, reason })
 }
@@ -120,7 +143,11 @@ fn split_command(command: &str) -> Option<Vec<String>> {
     let masked = mask_of(&chars)?;
     let mut parts: Vec<String> = vec![];
     let (mut start, mut i) = (0, 0);
-    let slice = |from: usize, to: usize| chars[from.min(chars.len())..to.min(chars.len())].iter().collect::<String>();
+    let slice = |from: usize, to: usize| {
+        chars[from.min(chars.len())..to.min(chars.len())]
+            .iter()
+            .collect::<String>()
+    };
     while i < masked.len() {
         let two = masked.get(i + 1).copied();
         let len = match (masked[i], two) {
@@ -137,7 +164,13 @@ fn split_command(command: &str) -> Option<Vec<String>> {
         start = i;
     }
     parts.push(slice(start, chars.len()));
-    Some(parts.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect())
+    Some(
+        parts
+            .into_iter()
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
+            .collect(),
+    )
 }
 
 fn words(segment: &str) -> Vec<String> {
@@ -147,7 +180,9 @@ fn words(segment: &str) -> Vec<String> {
             let w = m.as_str();
             let mut cs = w.chars();
             match (cs.next(), w.chars().next_back()) {
-                (Some(a @ ('"' | '\'')), Some(b)) if a == b && w.chars().count() >= 2 => w[1..w.len() - 1].to_string(),
+                (Some(a @ ('"' | '\'')), Some(b)) if a == b && w.chars().count() >= 2 => {
+                    w[1..w.len() - 1].to_string()
+                }
                 _ => w.to_string(),
             }
         })
@@ -164,7 +199,10 @@ fn redirects_to_file(segment: &str) -> bool {
 }
 
 fn limits(segment: &str) -> bool {
-    words(segment).first().is_some_and(|w| LIMITER_VERBS.contains(&w.as_str())) || redirects_to_file(segment)
+    words(segment)
+        .first()
+        .is_some_and(|w| LIMITER_VERBS.contains(&w.as_str()))
+        || redirects_to_file(segment)
 }
 
 fn big_file(path: &str, cwd: &str) -> Option<PathBuf> {
@@ -174,7 +212,9 @@ fn big_file(path: &str, cwd: &str) -> Option<PathBuf> {
 }
 
 fn has_nul(path: &Path) -> bool {
-    let Ok(mut f) = std::fs::File::open(path) else { return true };
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return true;
+    };
     let mut buf = [0u8; 512];
     let n = f.read(&mut buf).unwrap_or(0);
     buf[..n].contains(&0)
@@ -191,13 +231,26 @@ fn classify(segment: &str, cwd: &str) -> Option<Hit> {
     let verb = w.first().map(String::as_str).unwrap_or("");
     let plain = w.join(" ");
     if verb == "curl" || verb == "wget" {
-        return Some(Hit { kind: Kind::Http, why: HTTP });
+        return Some(Hit {
+            kind: Kind::Http,
+            why: HTTP,
+        });
     }
-    if (plain.starts_with("bun -e") || plain.starts_with("node -e") || plain.starts_with("deno eval")) && segment.contains("fetch(") {
-        return Some(Hit { kind: Kind::Http, why: HTTP });
+    if (plain.starts_with("bun -e")
+        || plain.starts_with("node -e")
+        || plain.starts_with("deno eval"))
+        && segment.contains("fetch(")
+    {
+        return Some(Hit {
+            kind: Kind::Http,
+            why: HTTP,
+        });
     }
     if BUILD.is_match(&plain) && !w.iter().any(|a| INFO_FLAGS.contains(&a.as_str())) {
-        return Some(Hit { kind: Kind::Build, why: "Lệnh build/test thường in rất nhiều dòng." });
+        return Some(Hit {
+            kind: Kind::Build,
+            why: "Lệnh build/test thường in rất nhiều dòng.",
+        });
     }
     let rest = w.get(1..).unwrap_or(&[]);
     let file = match verb {
@@ -209,7 +262,10 @@ fn classify(segment: &str, cwd: &str) -> Option<Hit> {
         _ => None,
     };
     if file.is_some_and(|f| big_file(&f, cwd).is_some()) {
-        return Some(Hit { kind: Kind::Dump, why: "File này lớn hơn 16 KB, đổ cả file sẽ tràn ngữ cảnh." });
+        return Some(Hit {
+            kind: Kind::Dump,
+            why: "File này lớn hơn 16 KB, đổ cả file sẽ tràn ngữ cảnh.",
+        });
     }
     None
 }
@@ -220,7 +276,9 @@ fn decide_bash(command: &str, cwd: &str, cfg: &SandboxConfig) -> Decision {
     }
     let parts = split_command(command)?;
     for (i, part) in parts.iter().enumerate() {
-        let Some(hit) = classify(part, cwd) else { continue };
+        let Some(hit) = classify(part, cwd) else {
+            continue;
+        };
         if redirects_to_file(part) || parts[i + 1..].iter().any(|p| limits(p)) {
             return None;
         }
@@ -241,11 +299,19 @@ fn shell_quote(p: &str) -> String {
 }
 
 fn decide_read(input: &Value, cwd: &str, cfg: &SandboxConfig) -> Decision {
-    let file = input.get("file_path").and_then(Value::as_str).filter(|f| !f.is_empty())?;
-    if input.get("offset").is_some_and(|v| !v.is_null()) || input.get("limit").is_some_and(|v| !v.is_null()) {
+    let file = input
+        .get("file_path")
+        .and_then(Value::as_str)
+        .filter(|f| !f.is_empty())?;
+    if input.get("offset").is_some_and(|v| !v.is_null())
+        || input.get("limit").is_some_and(|v| !v.is_null())
+    {
         return None;
     }
-    let ext = Path::new(file).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let ext = Path::new(file)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     if SKIP_EXT.contains(&ext.as_str()) || SOURCE_EXT.contains(&ext.as_str()) {
         return None;
     }
@@ -253,7 +319,14 @@ fn decide_read(input: &Value, cwd: &str, cfg: &SandboxConfig) -> Decision {
     if has_nul(&abs) {
         return None;
     }
-    decision(Kind::Read, "File này lớn hơn 16 KB, đọc cả file sẽ tràn ngữ cảnh.", "shell", &format!("cat {}", shell_quote(&abs.to_string_lossy())), cwd, cfg.adapter)
+    decision(
+        Kind::Read,
+        "File này lớn hơn 16 KB, đọc cả file sẽ tràn ngữ cảnh.",
+        "shell",
+        &format!("cat {}", shell_quote(&abs.to_string_lossy())),
+        cwd,
+        cfg.adapter,
+    )
 }
 
 /// True when `child` (real path) is `root` or below it.
@@ -265,7 +338,11 @@ pub fn is_inside(child: &Path, root: &Path) -> bool {
 /// data file, is sent to hub_exec; every other call, and every doubt, runs.
 pub fn decide(event: &ToolEvent, cfg: &SandboxConfig) -> Decision {
     match event.tool.as_str() {
-        "Bash" => decide_bash(event.input.get("command").and_then(Value::as_str)?, &event.cwd, cfg),
+        "Bash" => decide_bash(
+            event.input.get("command").and_then(Value::as_str)?,
+            &event.cwd,
+            cfg,
+        ),
         "Read" => decide_read(&event.input, &event.cwd, cfg),
         _ => None,
     }

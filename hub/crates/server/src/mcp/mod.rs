@@ -38,7 +38,10 @@ const INVALID_PARAMS: i64 = -32602;
 
 /// The /mcp endpoint, behind the bearer authentication.
 pub fn service(state: AppState) -> Router {
-    Router::new().route("/mcp", any(endpoint)).layer(from_fn_with_state(state.clone(), authenticate)).with_state(state)
+    Router::new()
+        .route("/mcp", any(endpoint))
+        .layer(from_fn_with_state(state.clone(), authenticate))
+        .with_state(state)
 }
 
 fn rpc_error(id: Value, code: i64, message: &str) -> Value {
@@ -50,25 +53,51 @@ fn rpc_result(id: Value, result: Value) -> Value {
 }
 
 fn json_response(status: StatusCode, body: &Value) -> Response {
-    (status, [(CONTENT_TYPE, "application/json")], body.to_string()).into_response()
+    (
+        status,
+        [(CONTENT_TYPE, "application/json")],
+        body.to_string(),
+    )
+        .into_response()
 }
 
-async fn endpoint(State(state): State<AppState>, Extension(user): Extension<User>, req: Request) -> Result<Response, ApiError> {
+async fn endpoint(
+    State(state): State<AppState>,
+    Extension(user): Extension<User>,
+    req: Request,
+) -> Result<Response, ApiError> {
     if req.method() != Method::POST {
-        return Ok(json_response(StatusCode::METHOD_NOT_ALLOWED, &rpc_error(Value::Null, -32000, "Method not allowed.")));
+        return Ok(json_response(
+            StatusCode::METHOD_NOT_ALLOWED,
+            &rpc_error(Value::Null, -32000, "Method not allowed."),
+        ));
     }
     let (parts, body) = req.into_parts();
     let bytes = read_limited(&parts.headers, body, mcp_max_bytes(user.role)).await?;
     let Ok(message) = serde_json::from_slice::<Value>(&bytes) else {
-        return Ok(json_response(StatusCode::BAD_REQUEST, &rpc_error(Value::Null, PARSE_ERROR, "Parse error: Invalid JSON")));
+        return Ok(json_response(
+            StatusCode::BAD_REQUEST,
+            &rpc_error(Value::Null, PARSE_ERROR, "Parse error: Invalid JSON"),
+        ));
     };
-    let (Some(method), id) = (message.get("method").and_then(Value::as_str), message.get("id").cloned()) else {
+    let (Some(method), id) = (
+        message.get("method").and_then(Value::as_str),
+        message.get("id").cloned(),
+    ) else {
         // a response of the client, or something that is no message at all
-        let ok = message.is_object() && (message.get("result").is_some() || message.get("error").is_some());
+        let ok = message.is_object()
+            && (message.get("result").is_some() || message.get("error").is_some());
         return Ok(if ok {
             StatusCode::ACCEPTED.into_response()
         } else {
-            json_response(StatusCode::BAD_REQUEST, &rpc_error(Value::Null, INVALID_REQUEST, "Invalid Request: not a JSON-RPC message"))
+            json_response(
+                StatusCode::BAD_REQUEST,
+                &rpc_error(
+                    Value::Null,
+                    INVALID_REQUEST,
+                    "Invalid Request: not a JSON-RPC message",
+                ),
+            )
         });
     };
     let Some(id) = id else {
@@ -76,14 +105,24 @@ async fn endpoint(State(state): State<AppState>, Extension(user): Extension<User
         return Ok(StatusCode::ACCEPTED.into_response());
     };
     let params = message.get("params").cloned().unwrap_or(Value::Null);
-    Ok(json_response(StatusCode::OK, &dispatch(&state, &user, method, id, &params).await))
+    Ok(json_response(
+        StatusCode::OK,
+        &dispatch(&state, &user, method, id, &params).await,
+    ))
 }
 
 async fn dispatch(state: &AppState, user: &User, method: &str, id: Value, params: &Value) -> Value {
     match method {
         "initialize" => {
-            let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
-            let protocol = PROTOCOLS.iter().copied().find(|p| *p == asked).unwrap_or(LATEST_PROTOCOL);
+            let asked = params
+                .get("protocolVersion")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let protocol = PROTOCOLS
+                .iter()
+                .copied()
+                .find(|p| *p == asked)
+                .unwrap_or(LATEST_PROTOCOL);
             rpc_result(
                 id,
                 json!({
@@ -95,7 +134,10 @@ async fn dispatch(state: &AppState, user: &User, method: &str, id: Value, params
             )
         }
         "ping" => rpc_result(id, json!({})),
-        "tools/list" => rpc_result(id, json!({ "tools": tools::TOOLS.iter().map(tools::ToolDef::listed).collect::<Vec<_>>() })),
+        "tools/list" => rpc_result(
+            id,
+            json!({ "tools": tools::TOOLS.iter().map(tools::ToolDef::listed).collect::<Vec<_>>() }),
+        ),
         "tools/call" => call(state, user, id, params).await,
         _ => rpc_error(id, METHOD_NOT_FOUND, &format!("Method not found: {method}")),
     }
@@ -111,12 +153,23 @@ fn tool_result(text: String, is_error: bool) -> Value {
 
 async fn call(state: &AppState, user: &User, id: Value, params: &Value) -> Value {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
-        return rpc_error(id, INVALID_PARAMS, "MCP error -32602: Invalid params: name is required");
+        return rpc_error(
+            id,
+            INVALID_PARAMS,
+            "MCP error -32602: Invalid params: name is required",
+        );
     };
     let Some(def) = tools::tool(name) else {
-        return rpc_error(id, INVALID_PARAMS, &format!("MCP error -32602: Tool {name} not found"));
+        return rpc_error(
+            id,
+            INVALID_PARAMS,
+            &format!("MCP error -32602: Tool {name} not found"),
+        );
     };
-    let given = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let given = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
     let args = match args::check_args(&def.schema(), &given) {
         Ok(a) => a,
         Err(why) => {
@@ -124,12 +177,27 @@ async fn call(state: &AppState, user: &User, id: Value, params: &Value) -> Value
             return rpc_result(id, tool_result(text, true));
         }
     };
-    let (store, dir, user, name) = (state.store.clone(), state.data_dir.clone(), user.clone(), def.name);
-    match tokio::task::spawn_blocking(move || tool_calls::call_tool(&store, &dir, &user, name, &args)).await {
+    let (store, dir, user, name) = (
+        state.store.clone(),
+        state.data_dir.clone(),
+        user.clone(),
+        def.name,
+    );
+    match tokio::task::spawn_blocking(move || {
+        tool_calls::call_tool(&store, &dir, &user, name, &args)
+    })
+    .await
+    {
         Ok(out) => rpc_result(id, tool_result(out.text, out.is_error)),
         Err(e) => {
             eprintln!("tool {name}: {e}");
-            rpc_result(id, tool_result(json!({ "error": 500, "reason": "internal" }).to_string(), true))
+            rpc_result(
+                id,
+                tool_result(
+                    json!({ "error": 500, "reason": "internal" }).to_string(),
+                    true,
+                ),
+            )
         }
     }
 }

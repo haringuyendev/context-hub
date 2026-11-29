@@ -15,7 +15,8 @@ pub struct SessionWork {
     pub dirty: bool,
 }
 
-static TICKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9]+-[0-9]+(?![0-9])").unwrap());
+static TICKET: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9]+-[0-9]+(?![0-9])").unwrap());
 const COMMIT_MARK: &str = "\u{1}";
 
 fn unique(xs: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -30,7 +31,10 @@ fn repo_relative(ctx: &RepoContext, path: &str) -> Option<String> {
         return None;
     }
     let work = relative(&ctx.root, &ctx.workdir);
-    if !work.is_empty() && !work.starts_with("..") && (rel == work || rel.starts_with(&format!("{work}/"))) {
+    if !work.is_empty()
+        && !work.starts_with("..")
+        && (rel == work || rel.starts_with(&format!("{work}/")))
+    {
         return None;
     }
     Some(rel)
@@ -40,20 +44,44 @@ fn repo_relative(ctx: &RepoContext, path: &str) -> Option<String> {
 /// files. Merges are a pull's, not work; the author date survives a rebase, so a replayed older commit stays out.
 fn own_commits(ctx: &RepoContext, j: &Journal) -> (Vec<String>, Vec<String>) {
     let none = (vec![], vec![]);
-    let Some(email) = git(&ctx.root, &["config", "user.email"]).filter(|e| !e.is_empty()) else { return none };
+    let Some(email) = git(&ctx.root, &["config", "user.email"]).filter(|e| !e.is_empty()) else {
+        return none;
+    };
     // quotePath off: a non-ASCII path comes back as itself, not as a C-quoted string
     let range = format!("{}..HEAD", j.start_head);
     let format = format!("--format={COMMIT_MARK}%H\t%ce\t%aI");
-    let Some(log) = git(&ctx.root, &["-c", "core.quotePath=false", "log", "--no-merges", &range, "--name-only", &format]).filter(|l| !l.is_empty()) else { return none };
-    let started = chrono::DateTime::parse_from_rfc3339(&j.started_at).map(|t| t.timestamp()).ok();
+    let Some(log) = git(
+        &ctx.root,
+        &[
+            "-c",
+            "core.quotePath=false",
+            "log",
+            "--no-merges",
+            &range,
+            "--name-only",
+            &format,
+        ],
+    )
+    .filter(|l| !l.is_empty()) else {
+        return none;
+    };
+    let started = chrono::DateTime::parse_from_rfc3339(&j.started_at)
+        .map(|t| t.timestamp())
+        .ok();
     let since = started.map(|s| s * 1000); // commit dates have whole seconds
     let (mut hashes, mut files) = (vec![], vec![]);
     for block in log.split(COMMIT_MARK).skip(1) {
         let mut lines = block.split('\n');
         let head = lines.next().unwrap_or("");
         let mut fields = head.split('\t');
-        let (hash, committer, date) = (fields.next().unwrap_or(""), fields.next().unwrap_or(""), fields.next().unwrap_or(""));
-        let authored = chrono::DateTime::parse_from_rfc3339(date).map(|t| t.timestamp_millis()).ok();
+        let (hash, committer, date) = (
+            fields.next().unwrap_or(""),
+            fields.next().unwrap_or(""),
+            fields.next().unwrap_or(""),
+        );
+        let authored = chrono::DateTime::parse_from_rfc3339(date)
+            .map(|t| t.timestamp_millis())
+            .ok();
         if committer != email || !matches!((authored, since), (Some(a), Some(s)) if a >= s) {
             continue;
         }
@@ -67,28 +95,58 @@ fn own_commits(ctx: &RepoContext, j: &Journal) -> (Vec<String>, Vec<String>) {
 pub fn session_work(ctx: &RepoContext, j: &Journal) -> SessionWork {
     if !ctx.git {
         // a folder: only what the tools edited, and no git to ask
-        return SessionWork { files: unique(j.edited.iter().filter_map(|p| repo_relative(ctx, p))), commits: vec![], dirty: false };
+        return SessionWork {
+            files: unique(j.edited.iter().filter_map(|p| repo_relative(ctx, p))),
+            commits: vec![],
+            dirty: false,
+        };
     }
     let before: HashSet<&String> = j.start_dirty.iter().collect();
-    let now_dirty: Vec<String> = dirty_files(&ctx.root).into_iter().filter(|p| !before.contains(p)).collect();
+    let now_dirty: Vec<String> = dirty_files(&ctx.root)
+        .into_iter()
+        .filter(|p| !before.contains(p))
+        .collect();
     let (hashes, commit_files) = own_commits(ctx, j);
-    let files = unique(j.edited.iter().cloned().chain(now_dirty.iter().cloned()).chain(commit_files).filter_map(|p| repo_relative(ctx, &p)));
+    let files = unique(
+        j.edited
+            .iter()
+            .cloned()
+            .chain(now_dirty.iter().cloned())
+            .chain(commit_files)
+            .filter_map(|p| repo_relative(ctx, &p)),
+    );
     let dirty_now: HashSet<&String> = now_dirty.iter().collect();
     let dirty = files.iter().any(|f| dirty_now.contains(f));
-    SessionWork { files, commits: hashes, dirty }
+    SessionWork {
+        files,
+        commits: hashes,
+        dirty,
+    }
 }
 
 /// `work` without what the last note already covered: its files, and commits up to `noted_head` (commits are newest first).
 pub fn unnoted(work: &SessionWork, j: &Journal) -> SessionWork {
     let noted: HashSet<&String> = j.noted_files.iter().collect();
-    let files: Vec<String> = work.files.iter().filter(|f| !noted.contains(f)).cloned().collect();
-    let at = j.noted_head.as_ref().and_then(|h| work.commits.iter().position(|c| c == h));
+    let files: Vec<String> = work
+        .files
+        .iter()
+        .filter(|f| !noted.contains(f))
+        .cloned()
+        .collect();
+    let at = j
+        .noted_head
+        .as_ref()
+        .and_then(|h| work.commits.iter().position(|c| c == h));
     let commits = match at {
         Some(at) => work.commits[..at].to_vec(),
         None => work.commits.clone(),
     };
     let dirty = work.dirty && !files.is_empty();
-    SessionWork { files, commits, dirty }
+    SessionWork {
+        files,
+        commits,
+        dirty,
+    }
 }
 
 /// References for a note: the files, plus feature codes and tickets found in branch name, commit messages and paths.
@@ -100,14 +158,30 @@ pub fn note_refs(ctx: &RepoContext, work: &SessionWork) -> NoteRefs {
         args.extend(work.commits.iter().map(String::as_str));
         git(&ctx.root, &args).unwrap_or_default()
     };
-    let text = [ctx.branch.as_str(), &messages].into_iter().chain(work.files.iter().map(String::as_str)).collect::<Vec<_>>().join("\n");
+    let text = [ctx.branch.as_str(), &messages]
+        .into_iter()
+        .chain(work.files.iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join("\n");
     let mut features = vec![];
     if !ctx.cfg.feature_regex.is_empty() {
         // a broken feature_regex only costs the feature codes
         if let Ok(re) = Regex::new(&ctx.cfg.feature_regex) {
-            features = re.find_iter(&text).filter_map(Result::ok).map(|m| m.as_str().to_string()).collect();
+            features = re
+                .find_iter(&text)
+                .filter_map(Result::ok)
+                .map(|m| m.as_str().to_string())
+                .collect();
         }
     }
-    let tickets = TICKET.find_iter(&text).filter_map(Result::ok).map(|m| m.as_str().to_string());
-    NoteRefs { files: work.files.clone(), symbols: vec![], features: unique(features), tickets: unique(tickets) }
+    let tickets = TICKET
+        .find_iter(&text)
+        .filter_map(Result::ok)
+        .map(|m| m.as_str().to_string());
+    NoteRefs {
+        files: work.files.clone(),
+        symbols: vec![],
+        features: unique(features),
+        tickets: unique(tickets),
+    }
 }

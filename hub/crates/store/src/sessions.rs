@@ -31,12 +31,18 @@ const KINDS: [&str; 5] = ["user", "conclusion", "command", "edit", "compaction"]
 const LABELS: [&str; 4] = ["human", "agent", "tool", "repo-note"];
 
 pub fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 /// The retention window in days: `CTXHUB_SESSION_DAYS` when it is a positive number, else 365.
 pub fn session_days() -> f64 {
-    std::env::var("CTXHUB_SESSION_DAYS").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|n| n.is_finite() && *n > 0.0).unwrap_or(DEFAULT_SESSION_DAYS)
+    std::env::var("CTXHUB_SESSION_DAYS")
+        .ok()
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|n| n.is_finite() && *n > 0.0)
+        .unwrap_or(DEFAULT_SESSION_DAYS)
 }
 
 pub fn can_read_sessions(user: &User) -> bool {
@@ -53,10 +59,16 @@ pub fn purge_expired(c: &mut Connection, now: i64, days: f64) -> Result<usize> {
     let cutoff = iso_of(now - (days * DAY_MS) as i64);
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute("DELETE FROM session_record_fts WHERE rowid IN (SELECT id FROM session_record WHERE received_at < ?1)", [&cutoff])?;
-    let removed = tx.execute("DELETE FROM session_record WHERE received_at < ?1", [&cutoff])?;
+    let removed = tx.execute(
+        "DELETE FROM session_record WHERE received_at < ?1",
+        [&cutoff],
+    )?;
     tx.execute("DELETE FROM session WHERE last_at < ?1 AND NOT EXISTS (SELECT 1 FROM session_record r WHERE r.session_id = session.id)", [&cutoff])?;
     // Candidates not accepted are session-derived text too; an accepted one became knowledge and stays.
-    tx.execute("DELETE FROM candidate WHERE state IN ('pending','rejected') AND created_at < ?1", [&cutoff])?;
+    tx.execute(
+        "DELETE FROM candidate WHERE state IN ('pending','rejected') AND created_at < ?1",
+        [&cutoff],
+    )?;
     tx.commit()?;
     Ok(removed)
 }
@@ -79,7 +91,11 @@ pub fn purge_store_if_due(store: &Store, now: i64) -> Result<()> {
 
 /// `f` on a read connection, after the hourly purge when that is due. A read of the session log must not queue behind a long write
 /// (an ingest holds the writer for seconds): only the purge, once an hour, takes the writer.
-pub fn read_purging<T>(store: &Store, now: i64, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+pub fn read_purging<T>(
+    store: &Store,
+    now: i64,
+    f: impl FnOnce(&Connection) -> Result<T>,
+) -> Result<T> {
     if now - store.last_purge.load(Ordering::Relaxed) >= PURGE_EVERY_MS {
         purge_store_if_due(store, now)?;
     }
@@ -99,15 +115,28 @@ pub(crate) fn on_open(c: &mut Connection) -> Result<()> {
 /// edge is dropped whole. Masking first and cutting the masked text would not do this, because markers shrink text and pull the cut
 /// window edge into the stored part.
 fn mask_and_cut(s: &str, max: usize) -> String {
-    let window_end = s.char_indices().nth(MASK_WINDOW_CHARS).map_or(s.len(), |(i, _)| i);
+    let window_end = s
+        .char_indices()
+        .nth(MASK_WINDOW_CHARS)
+        .map_or(s.len(), |(i, _)| i);
     let window = &s[..window_end];
     let longer = window_end < s.len();
-    let keep = if longer { window.char_indices().nth(MASK_WINDOW_CHARS - MASK_EDGE_CHARS).map_or(window.len(), |(i, _)| i) } else { window.len() };
+    let keep = if longer {
+        window
+            .char_indices()
+            .nth(MASK_WINDOW_CHARS - MASK_EDGE_CHARS)
+            .map_or(window.len(), |(i, _)| i)
+    } else {
+        window.len()
+    };
     let masked = mask_session_text_keep(window, keep);
     if masked.chars().count() <= max {
         return masked;
     }
-    let cut_end = masked.char_indices().nth(max).map_or(masked.len(), |(i, _)| i);
+    let cut_end = masked
+        .char_indices()
+        .nth(max)
+        .map_or(masked.len(), |(i, _)| i);
     let cut = &masked[..cut_end];
     match (cut.rfind("[ctxhub:"), cut.rfind(']')) {
         (Some(open), close) if close.is_none_or(|c| open > c) => cut[..open].to_string(),
@@ -123,13 +152,19 @@ fn str_field(v: &Value, name: &str) -> Result<String> {
 }
 
 fn int_of(v: &Value) -> Option<i64> {
-    v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 9e15).map(|f| f as i64))
+    v.as_i64().or_else(|| {
+        v.as_f64()
+            .filter(|f| f.fract() == 0.0 && f.abs() < 9e15)
+            .map(|f| f as i64)
+    })
 }
 
 fn opt_int(r: &Value, name: &str) -> Result<Option<i64>> {
     match r.get(name) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => int_of(v).map(Some).ok_or_else(|| HttpError::new(422, format!("invalid_field:{name}")).into()),
+        Some(v) => int_of(v)
+            .map(Some)
+            .ok_or_else(|| HttpError::new(422, format!("invalid_field:{name}")).into()),
     }
 }
 
@@ -151,11 +186,29 @@ struct Clean {
 }
 
 fn clean_or_throw(r: &Value) -> Result<Clean> {
-    let Value::Object(o) = r else { return Err(bad("records")) };
-    let seq = o.get("seq").and_then(int_of).filter(|s| *s >= 1).ok_or_else(|| bad("seq"))?;
-    let kind = o.get("kind").and_then(Value::as_str).filter(|k| KINDS.contains(k)).ok_or_else(|| bad("kind"))?;
-    let label = o.get("label").and_then(Value::as_str).filter(|k| LABELS.contains(k)).ok_or_else(|| bad("label"))?;
-    let at = o.get("at").and_then(Value::as_str).and_then(parse_date_ms).ok_or_else(|| bad("at"))?;
+    let Value::Object(o) = r else {
+        return Err(bad("records"));
+    };
+    let seq = o
+        .get("seq")
+        .and_then(int_of)
+        .filter(|s| *s >= 1)
+        .ok_or_else(|| bad("seq"))?;
+    let kind = o
+        .get("kind")
+        .and_then(Value::as_str)
+        .filter(|k| KINDS.contains(k))
+        .ok_or_else(|| bad("kind"))?;
+    let label = o
+        .get("label")
+        .and_then(Value::as_str)
+        .filter(|k| LABELS.contains(k))
+        .ok_or_else(|| bad("label"))?;
+    let at = o
+        .get("at")
+        .and_then(Value::as_str)
+        .and_then(parse_date_ms)
+        .ok_or_else(|| bad("at"))?;
     let string_or_absent = |name: &str| match o.get(name) {
         None => Ok(None),
         Some(Value::String(s)) => Ok(Some(mask_and_cut(s, MAX_TEXT_CHARS))),
@@ -278,17 +331,36 @@ pub struct SessionView {
 }
 
 /// A stored session with its records in `seq` order (at most `limit`, from `from` on); None when there is none.
-pub fn get_session(store: &Store, user: &User, id: i64, from: i64, limit: i64, now: i64) -> Result<Option<SessionView>> {
+pub fn get_session(
+    store: &Store,
+    user: &User,
+    id: i64,
+    from: i64,
+    limit: i64,
+    now: i64,
+) -> Result<Option<SessionView>> {
     if !can_read_sessions(user) {
         return Err(denied(user));
     }
     read_purging(store, now, |c| {
         let head: Option<(String, String, String, String, String, String, String)> = {
             let mut q = c.prepare("SELECT agent, agent_session, repo, branch, head, started_at, last_at FROM session WHERE id = ?1")?;
-            let mut rows = q.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?;
+            let mut rows = q.query_map([id], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            })?;
             rows.next().transpose()?
         };
-        let Some((agent, agent_session, repo, branch, head, started_at, last_at)) = head else { return Ok(None) };
+        let Some((agent, agent_session, repo, branch, head, started_at, last_at)) = head else {
+            return Ok(None);
+        };
         let mut q = c.prepare(
             "SELECT seq, epoch, kind, label, text, file, line, end_line, exit_code, at FROM session_record WHERE session_id = ?1 AND seq > ?2 ORDER BY id LIMIT ?3",
         )?;
@@ -301,6 +373,16 @@ pub fn get_session(store: &Store, user: &User, id: i64, from: i64, limit: i64, n
                 }))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(Some(SessionView { id, agent, agent_session, repo, branch, head, started_at, last_at, records }))
+        Ok(Some(SessionView {
+            id,
+            agent,
+            agent_session,
+            repo,
+            branch,
+            head,
+            started_at,
+            last_at,
+            records,
+        }))
     })
 }

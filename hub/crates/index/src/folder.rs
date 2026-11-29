@@ -16,22 +16,42 @@ pub fn list_folder_files(root: &Path, exclude: &[String], max: usize) -> Vec<Str
     out
 }
 
-fn visit(root: &Path, rel: &str, excluded: &crate::walk::Matcher, max: usize, out: &mut Vec<String>) {
+fn visit(
+    root: &Path,
+    rel: &str,
+    excluded: &crate::walk::Matcher,
+    max: usize,
+    out: &mut Vec<String>,
+) {
     if out.len() >= max {
         return;
     }
-    let Ok(read) = std::fs::read_dir(root.join(rel)) else { return }; // unreadable folder
-    let mut entries: Vec<_> = read.flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), e)).collect();
+    let Ok(read) = std::fs::read_dir(root.join(rel)) else {
+        return;
+    }; // unreadable folder
+    let mut entries: Vec<_> = read
+        .flatten()
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e))
+        .collect();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     for (name, entry) in entries {
         if out.len() >= max {
             return;
         }
-        let child = if rel.is_empty() { name } else { format!("{rel}/{name}") };
-        let Ok(kind) = entry.file_type() else { continue };
+        let child = if rel.is_empty() {
+            name
+        } else {
+            format!("{rel}/{name}")
+        };
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
         if kind.is_dir() {
             // pruned when a file directly inside would be excluded (e.g. "node_modules/**"), as `walk` does
-            if excluded(&child) || excluded(&format!("{child}/x")) || root.join(&child).join(".git").exists() {
+            if excluded(&child)
+                || excluded(&format!("{child}/x"))
+                || root.join(&child).join(".git").exists()
+            {
                 continue;
             }
             visit(root, &child, excluded, max, out);

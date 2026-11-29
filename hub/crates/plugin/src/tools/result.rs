@@ -20,11 +20,17 @@ impl ToolResult {
 }
 
 pub fn ok(text: impl Into<String>) -> ToolResult {
-    ToolResult { text: text.into(), is_error: false }
+    ToolResult {
+        text: text.into(),
+        is_error: false,
+    }
 }
 
 pub fn fail(text: impl Into<String>) -> ToolResult {
-    ToolResult { text: text.into(), is_error: true }
+    ToolResult {
+        text: text.into(),
+        is_error: true,
+    }
 }
 
 /// `str(v)`: the value when it is a string.

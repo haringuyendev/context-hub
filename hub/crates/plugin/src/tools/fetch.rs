@@ -4,9 +4,9 @@ use super::{fail, ok, ToolCtx, ToolResult};
 use crate::config::read_config;
 use crate::output_store::{OutputKind, Put};
 use crate::usage::report_usage;
-use serde_json::{json, Value};
 use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
+use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
 use std::sync::LazyLock;
@@ -51,7 +51,12 @@ fn blocked_v6(ip: Ipv6Addr) -> bool {
         return true; // ::, ::1 and IPv4-compatible
     }
     if first == 0x64 && g[1] == 0xff9b && g[2..6].iter().all(|x| *x == 0) {
-        return blocked_v4(Ipv4Addr::new((g[6] >> 8) as u8, (g[6] & 255) as u8, (g[7] >> 8) as u8, (g[7] & 255) as u8)); // NAT64
+        return blocked_v4(Ipv4Addr::new(
+            (g[6] >> 8) as u8,
+            (g[6] & 255) as u8,
+            (g[7] >> 8) as u8,
+            (g[7] & 255) as u8,
+        )); // NAT64
     }
     (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 || (first & 0xff00) == 0xff00
 }
@@ -69,11 +74,21 @@ pub fn is_blocked_address(ip: &str) -> bool {
 }
 
 fn media_type(header: Option<&str>) -> String {
-    header.unwrap_or("").split(';').next().unwrap_or("").trim().to_lowercase()
+    header
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase()
 }
 
 fn is_text_type(t: &str) -> bool {
-    t.starts_with("text/") || t == "application/json" || t == "application/xml" || t.ends_with("+json") || t.ends_with("+xml")
+    t.starts_with("text/")
+        || t == "application/json"
+        || t == "application/xml"
+        || t.ends_with("+json")
+        || t.ends_with("+xml")
 }
 
 fn is_html(t: &str) -> bool {
@@ -83,11 +98,19 @@ fn is_html(t: &str) -> bool {
 /// Page text without script/style blocks, comments and tags.
 pub fn html_to_text(html: &str) -> String {
     static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<!--[\s\S]*?-->").unwrap());
-    static BLOCK: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"(?i)<(script|style)\b[\s\S]*?</\1\s*>").unwrap());
-    static BREAKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)</?(p|div|br|li|tr|h[1-6]|section|article|header|footer|table|ul|ol|pre)\b[^>]*>").unwrap());
+    static BLOCK: LazyLock<FancyRegex> =
+        LazyLock::new(|| FancyRegex::new(r"(?i)<(script|style)\b[\s\S]*?</\1\s*>").unwrap());
+    static BREAKS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)</?(p|div|br|li|tr|h[1-6]|section|article|header|footer|table|ul|ol|pre)\b[^>]*>",
+        )
+        .unwrap()
+    });
     static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]*>").unwrap());
-    static ENTITY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)&(#x[0-9a-f]+|#\d+|[a-z]+);").unwrap());
-    static BLANKS: LazyLock<Regex> = LazyLock::new(|| Regex::new("[ \t\u{000c}\u{000b}\u{00a0}]+").unwrap());
+    static ENTITY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)&(#x[0-9a-f]+|#\d+|[a-z]+);").unwrap());
+    static BLANKS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new("[ \t\u{000c}\u{000b}\u{00a0}]+").unwrap());
     static AROUND_NL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" *\n *").unwrap());
     static MANY_NL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n{3,}").unwrap());
     let s = COMMENT.replace_all(html, " ");
@@ -101,7 +124,10 @@ pub fn html_to_text(html: &str) -> String {
                 Some(h) => u32::from_str_radix(h, 16).ok(),
                 None => num.parse::<u32>().ok(),
             };
-            return n.filter(|n| *n > 0).and_then(char::from_u32).map_or(" ".to_string(), |c| c.to_string());
+            return n
+                .filter(|n| *n > 0)
+                .and_then(char::from_u32)
+                .map_or(" ".to_string(), |c| c.to_string());
         }
         match e.to_lowercase().as_str() {
             "amp" => "&".into(),
@@ -133,10 +159,26 @@ pub fn fetch_text(asked: &str) -> Result<(String, u16), String> {
 /// `fetch_text` with its seams.
 pub fn fetch_text_with(asked: &str, deps: &FetchDeps) -> Result<(String, u16), String> {
     let mut url = Url::parse(asked).map_err(|_| "url không hợp lệ".to_string())?;
-    let allow: HashSet<String> = read_config().and_then(|c| c.fetch_allow).unwrap_or_default().into_iter().collect();
-    let agent: ureq::Agent = ureq::Agent::config_builder().max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).timeout_global(Some(deps.timeout.unwrap_or(FETCH_TIMEOUT))).build().into();
+    let allow: HashSet<String> = read_config()
+        .and_then(|c| c.fetch_allow)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .http_status_as_error(false)
+        .timeout_global(Some(deps.timeout.unwrap_or(FETCH_TIMEOUT)))
+        .build()
+        .into();
     let timeout_msg = || "quá 15 giây, đã hủy".to_string();
-    let net = |e: ureq::Error| if matches!(e, ureq::Error::Timeout(_)) { timeout_msg() } else { format!("tải lỗi: {e}") };
+    let net = |e: ureq::Error| {
+        if matches!(e, ureq::Error::Timeout(_)) {
+            timeout_msg()
+        } else {
+            format!("tải lỗi: {e}")
+        }
+    };
     let mut response = None;
     for hop in 0..=MAX_REDIRECTS {
         if !matches!(url.scheme(), "http" | "https") {
@@ -145,25 +187,51 @@ pub fn fetch_text_with(asked: &str, deps: &FetchDeps) -> Result<(String, u16), S
         if !url.username().is_empty() || url.password().is_some() {
             return Err("url không được chứa tài khoản".into());
         }
-        let host = url.host_str().unwrap_or("").trim_start_matches('[').trim_end_matches(']').to_lowercase();
+        let host = url
+            .host_str()
+            .unwrap_or("")
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_lowercase();
         if !allow.contains(&host) {
             let addrs: Vec<String> = match host.parse::<IpAddr>() {
                 Ok(ip) => vec![ip.to_string()],
                 Err(_) => match deps.resolve {
                     Some(resolve) => resolve(&host).map_err(|e| format!("tải lỗi: {e}"))?,
-                    None => (host.as_str(), 80).to_socket_addrs().map_err(|e| format!("tải lỗi: {e}"))?.map(|a| a.ip().to_string()).collect(),
+                    None => (host.as_str(), 80)
+                        .to_socket_addrs()
+                        .map_err(|e| format!("tải lỗi: {e}"))?
+                        .map(|a| a.ip().to_string())
+                        .collect(),
                 },
             };
             if addrs.is_empty() || addrs.iter().any(|a| is_blocked_address(a)) {
-                return Err("từ chối: địa chỉ nội bộ; thêm host vào fetch_allow trong config nếu cần".into());
+                return Err(
+                    "từ chối: địa chỉ nội bộ; thêm host vào fetch_allow trong config nếu cần"
+                        .into(),
+                );
             }
         }
         #[cfg(feature = "test-seams")]
-        let target = deps.transport.map_or_else(|| url.to_string(), |send_to| send_to(url.as_str()));
+        let target = deps
+            .transport
+            .map_or_else(|| url.to_string(), |send_to| send_to(url.as_str()));
         #[cfg(not(feature = "test-seams"))]
         let target = url.to_string();
-        let res = agent.get(&target).header("accept", "text/*, application/json, application/xml").header("user-agent", "ctxhub-plugin").call().map_err(net)?;
-        let next = if (300..400).contains(&res.status().as_u16()) { res.headers().get("location").and_then(|v| v.to_str().ok()).map(String::from) } else { None };
+        let res = agent
+            .get(&target)
+            .header("accept", "text/*, application/json, application/xml")
+            .header("user-agent", "ctxhub-plugin")
+            .call()
+            .map_err(net)?;
+        let next = if (300..400).contains(&res.status().as_u16()) {
+            res.headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .map(String::from)
+        } else {
+            None
+        };
         let Some(next) = next else {
             response = Some(res);
             break;
@@ -171,30 +239,52 @@ pub fn fetch_text_with(asked: &str, deps: &FetchDeps) -> Result<(String, u16), S
         if hop == MAX_REDIRECTS {
             return Err("quá 5 lần chuyển hướng".into());
         }
-        url = url.join(&next).map_err(|_| "chuyển hướng tới url không hợp lệ".to_string())?;
+        url = url
+            .join(&next)
+            .map_err(|_| "chuyển hướng tới url không hợp lệ".to_string())?;
     }
     let mut res = response.ok_or_else(|| "không tải được".to_string())?;
     let status = res.status().as_u16();
     if status >= 400 {
         return Err(format!("máy chủ trả HTTP {status}"));
     }
-    let kind = media_type(res.headers().get("content-type").and_then(|v| v.to_str().ok()));
+    let kind = media_type(
+        res.headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok()),
+    );
     if !is_text_type(&kind) {
-        return Err(format!("loại nội dung không nhận: {}", if kind.is_empty() { "không rõ" } else { &kind }));
+        return Err(format!(
+            "loại nội dung không nhận: {}",
+            if kind.is_empty() { "không rõ" } else { &kind }
+        ));
     }
-    let declared = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<usize>().ok());
+    let declared = res
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<usize>().ok());
     if declared.is_some_and(|n| n > FETCH_MAX_BYTES) {
         return Err("trang lớn hơn 5 MB".into());
     }
-    let body = res.body_mut().with_config().limit(FETCH_MAX_BYTES as u64 + 1).read_to_vec().map_err(|e| match e {
-        ureq::Error::BodyExceedsLimit(_) => "trang lớn hơn 5 MB".to_string(),
-        other => net(other),
-    })?;
+    let body = res
+        .body_mut()
+        .with_config()
+        .limit(FETCH_MAX_BYTES as u64 + 1)
+        .read_to_vec()
+        .map_err(|e| match e {
+            ureq::Error::BodyExceedsLimit(_) => "trang lớn hơn 5 MB".to_string(),
+            other => net(other),
+        })?;
     if body.len() > FETCH_MAX_BYTES {
         return Err("trang lớn hơn 5 MB".into());
     }
     let raw = String::from_utf8_lossy(&body).into_owned();
-    let content = if is_html(&kind) { html_to_text(&raw) } else { raw };
+    let content = if is_html(&kind) {
+        html_to_text(&raw)
+    } else {
+        raw
+    };
     if content.trim().is_empty() {
         return Err("trang không có nội dung chữ".into());
     }
@@ -203,7 +293,11 @@ pub fn fetch_text_with(asked: &str, deps: &FetchDeps) -> Result<(String, u16), S
 
 /// hub_fetch: downloads a page, stores its text under the label (default: the URL) and answers with the id, chunk count, size and status.
 pub fn fetch_tool(args: &Value, ctx: &ToolCtx, deps: &FetchDeps) -> ToolResult {
-    let asked = args.get("url").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    let asked = args
+        .get("url")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
     if asked.is_empty() {
         return fail("thiếu url");
     }
@@ -211,8 +305,15 @@ pub fn fetch_tool(args: &Value, ctx: &ToolCtx, deps: &FetchDeps) -> ToolResult {
         Ok(page) => page,
         Err(e) => return fail(e),
     };
-    let Some(s) = (ctx.store)() else { return fail("không mở được kho output cục bộ") };
-    let label = args.get("label").and_then(Value::as_str).map(str::trim).filter(|l| !l.is_empty()).unwrap_or(asked);
+    let Some(s) = (ctx.store)() else {
+        return fail("không mở được kho output cục bộ");
+    };
+    let label = args
+        .get("label")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .unwrap_or(asked);
     let put = match s.put(&Put::new(&ctx.session, label, &content).kind(OutputKind::Url)) {
         Ok(p) => p,
         Err(e) => return fail(format!("tải lỗi: {e}")),

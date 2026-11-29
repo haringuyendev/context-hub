@@ -41,7 +41,16 @@ pub static REVERSAL_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
 
 /// True when `text` says an approach was undone. Curly apostrophes and composed/decomposed marks do not matter.
 pub fn detect_reversal(text: &str) -> bool {
-    let t: String = text.nfc().map(|c| if matches!(c, '\u{2018}' | '\u{2019}' | '\u{02bc}') { '\'' } else { c }).collect();
+    let t: String = text
+        .nfc()
+        .map(|c| {
+            if matches!(c, '\u{2018}' | '\u{2019}' | '\u{02bc}') {
+                '\''
+            } else {
+                c
+            }
+        })
+        .collect();
     REVERSAL_PATTERNS.iter().any(|p| match p.is_match(&t) {
         Ok(hit) => hit,
         Err(e) => {
@@ -92,7 +101,9 @@ fn evidence_before(c: &Connection, session_id: i64, record_id: i64) -> Result<Ev
         )
         .optional()?;
     let mut q = c.prepare("SELECT kind, file FROM session_record WHERE session_id = ?1 AND id < ?2 ORDER BY id DESC LIMIT ?3")?;
-    let recent = q.query_map(params![session_id, record_id, EDIT_WINDOW], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
+    let recent = q.query_map(params![session_id, record_id, EDIT_WINDOW], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+    })?;
     let mut files: Vec<String> = Vec::new();
     for row in recent {
         let (kind, file) = row?;
@@ -103,13 +114,28 @@ fn evidence_before(c: &Connection, session_id: i64, record_id: i64) -> Result<Ev
         }
     }
     Ok(Evidence {
-        command: command.map(|(text, exit_code)| CommandEvidence { text: text.unwrap_or_default().chars().take(MAX_COMMAND_CHARS).collect(), exit_code }),
+        command: command.map(|(text, exit_code)| CommandEvidence {
+            text: text
+                .unwrap_or_default()
+                .chars()
+                .take(MAX_COMMAND_CHARS)
+                .collect(),
+            exit_code,
+        }),
         files,
     })
 }
 
 /// Called by `ingest_records` for a newly stored `user` or `conclusion` record; does nothing when the text is no reversal.
-pub fn note_reversal(c: &Connection, project_id: i64, repo: &str, session_id: i64, record_id: i64, text: &str, now: &str) -> Result<bool> {
+pub fn note_reversal(
+    c: &Connection,
+    project_id: i64,
+    repo: &str,
+    session_id: i64,
+    record_id: i64,
+    text: &str,
+    now: &str,
+) -> Result<bool> {
     if !detect_reversal(text) {
         return Ok(false);
     }
@@ -121,7 +147,8 @@ pub fn note_reversal(c: &Connection, project_id: i64, repo: &str, session_id: i6
     Ok(changed > 0)
 }
 
-const COLUMNS: &str = "id, project_id, repo, session_id, record_id, text, evidence_json, state, created_at";
+const COLUMNS: &str =
+    "id, project_id, repo, session_id, record_id, text, evidence_json, state, created_at";
 
 fn view(r: &rusqlite::Row) -> rusqlite::Result<Candidate> {
     let evidence: String = r.get(6)?;
@@ -138,14 +165,23 @@ fn view(r: &rusqlite::Row) -> rusqlite::Result<Candidate> {
     })
 }
 
-pub fn list_candidates(c: &Connection, project_id: i64, state: Option<&str>) -> Result<Vec<Candidate>> {
+pub fn list_candidates(
+    c: &Connection,
+    project_id: i64,
+    state: Option<&str>,
+) -> Result<Vec<Candidate>> {
     let mut q = c.prepare(&format!("SELECT {COLUMNS} FROM candidate WHERE project_id = ?1 AND (?2 IS NULL OR state = ?2) ORDER BY id"))?;
     let rows = q.query_map(params![project_id, state], view)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn get_candidate(c: &Connection, id: i64) -> Result<Option<Candidate>> {
-    Ok(c.query_row(&format!("SELECT {COLUMNS} FROM candidate WHERE id = ?1"), [id], view).optional()?)
+    Ok(c.query_row(
+        &format!("SELECT {COLUMNS} FROM candidate WHERE id = ?1"),
+        [id],
+        view,
+    )
+    .optional()?)
 }
 
 /// What a reviewer may add when accepting; the defaults are the candidate's text as body and its evidence as refs.
@@ -188,18 +224,35 @@ fn own_candidate(c: &Connection, project: &str, id: i64) -> Result<Candidate> {
 /// names the session it came from and refs the edited files of the evidence. Role: dev or admin. Unless `extra.status` says
 /// otherwise the item is active. The claim and the write share one transaction, so a refused write leaves the candidate pending.
 #[allow(clippy::too_many_arguments)] // the eight parameters of acceptCandidate in src/candidates.ts
-pub fn accept_candidate(store: &Store, data_dir: &Path, user: &User, project: &str, id: i64, kind: &str, title: &str, extra: &AcceptExtra) -> Result<String> {
+pub fn accept_candidate(
+    store: &Store,
+    data_dir: &Path,
+    user: &User,
+    project: &str,
+    id: i64,
+    kind: &str,
+    title: &str,
+    extra: &AcceptExtra,
+) -> Result<String> {
     require_role(user, &[Role::Dev, Role::Admin])?;
     let mut created: Option<PathBuf> = None;
     let result = store.write(|c| {
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let cand = own_candidate(&tx, project, id)?;
-        if tx.execute("UPDATE candidate SET state = 'accepted' WHERE id = ?1 AND state = 'pending'", [id])? == 0 {
+        if tx.execute(
+            "UPDATE candidate SET state = 'accepted' WHERE id = ?1 AND state = 'pending'",
+            [id],
+        )? == 0
+        {
             return Err(HttpError::new(409, "candidate_not_pending").into());
         }
         let evidence = evidence_line(&cand.evidence);
         let body = extra.body.clone().unwrap_or_else(|| {
-            let full = if evidence.is_empty() { cand.text.clone() } else { format!("{}\n\n{evidence}", cand.text) };
+            let full = if evidence.is_empty() {
+                cand.text.clone()
+            } else {
+                format!("{}\n\n{evidence}", cand.text)
+            };
             full.chars().take(MAX_BODY_CHARS).collect()
         });
         let mut files: Vec<String> = extra.files.clone();
@@ -214,12 +267,24 @@ pub fn accept_candidate(store: &Store, data_dir: &Path, user: &User, project: &s
         });
         let known = repo_enrolled(&tx, project, &cand.repo)?;
         let o = input.as_object_mut().unwrap();
-        for (k, v) in [("repo", known.then(|| cand.repo.clone())), ("key", extra.key.clone().filter(|k| !k.is_empty())), ("status", extra.status.clone()), ("agent", extra.agent.clone())] {
+        for (k, v) in [
+            ("repo", known.then(|| cand.repo.clone())),
+            ("key", extra.key.clone().filter(|k| !k.is_empty())),
+            ("status", extra.status.clone()),
+            ("agent", extra.agent.clone()),
+        ] {
             if let Some(v) = v {
                 o.insert(k.into(), Value::String(v));
             }
         }
-        let done = put_knowledge_in(&tx, data_dir, user, &input, Some(cand.session_id), &mut created)?;
+        let done = put_knowledge_in(
+            &tx,
+            data_dir,
+            user,
+            &input,
+            Some(cand.session_id),
+            &mut created,
+        )?;
         tx.commit()?;
         Ok(done.key)
     });
@@ -234,7 +299,11 @@ pub fn reject_candidate(store: &Store, user: &User, project: &str, id: i64) -> R
     require_role(user, &[Role::Dev, Role::Admin])?;
     store.write(|c| {
         own_candidate(c, project, id)?;
-        if c.execute("UPDATE candidate SET state = 'rejected' WHERE id = ?1 AND state = 'pending'", [id])? == 0 {
+        if c.execute(
+            "UPDATE candidate SET state = 'rejected' WHERE id = ?1 AND state = 'pending'",
+            [id],
+        )? == 0
+        {
             return Err(HttpError::new(409, "candidate_not_pending").into());
         }
         Ok(())

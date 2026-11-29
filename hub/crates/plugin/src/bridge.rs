@@ -29,7 +29,10 @@ impl BridgeOpts {
     pub fn from_env() -> BridgeOpts {
         BridgeOpts {
             bin: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("ctxhub")),
-            session: std::env::var("CLAUDE_SESSION_ID").ok().filter(|s| !s.is_empty()).unwrap_or_else(random_session),
+            session: std::env::var("CLAUDE_SESSION_ID")
+                .ok()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(random_session),
             project_dir: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         }
     }
@@ -39,12 +42,22 @@ impl BridgeOpts {
 fn random_session() -> String {
     let mut b = [0u8; 16];
     if getrandom::fill(&mut b).is_err() {
-        b = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos().to_le_bytes()).unwrap_or([7; 16]);
+        b = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos().to_le_bytes())
+            .unwrap_or([7; 16]);
     }
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..]
+    )
 }
 
 fn failure(id: &Value, code: i64, message: &str) -> Value {
@@ -84,14 +97,20 @@ impl<W: Write + Send> Bridge<W> {
                 "protocolVersion": m.body.pointer("/params/protocolVersion").cloned().unwrap_or(Value::Null),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "context-hub", "version": env!("CARGO_PKG_VERSION")}}}),
-            Some("tools/list") => json!({"jsonrpc": "2.0", "id": m.id, "result": {"tools": tool_list()}}),
+            Some("tools/list") => {
+                json!({"jsonrpc": "2.0", "id": m.id, "result": {"tools": tool_list()}})
+            }
             _ => failure(&m.id, -32000, why),
         };
         self.write(&answer);
     }
 
     fn serve_local(&self, m: &Message, name: &str) {
-        let args = m.body.pointer("/params/arguments").cloned().unwrap_or(Value::Null);
+        let args = m
+            .body
+            .pointer("/params/arguments")
+            .cloned()
+            .unwrap_or(Value::Null);
         let ctx = self.local.lock().unwrap_or_else(|e| e.into_inner());
         let result = call(name, &args, &ctx).unwrap_or_else(|e| json!({"content": [{"type": "text", "text": format!("{name}: {e}")}], "isError": true}));
         drop(ctx);
@@ -105,22 +124,43 @@ impl<W: Write + Send> Bridge<W> {
             return true;
         }
         *checked = true;
-        matches!(ensure_server(cfg, &self.bin), Ok(EnsureOutcome::Running | EnsureOutcome::Started { .. }))
+        matches!(
+            ensure_server(cfg, &self.bin),
+            Ok(EnsureOutcome::Running | EnsureOutcome::Started { .. })
+        )
     }
 
     fn forward(&self, line: &str) {
         let body: Value = match serde_json::from_str(line) {
             Ok(v @ Value::Object(_)) => v,
-            _ => return self.write(&failure(&Value::Null, -32700, "dòng không phải JSON-RPC hợp lệ")),
+            _ => {
+                return self.write(&failure(
+                    &Value::Null,
+                    -32700,
+                    "dòng không phải JSON-RPC hợp lệ",
+                ))
+            }
         };
-        let m = Message { id: body.get("id").cloned().unwrap_or(Value::Null), is_request: body.get("id").is_some(), body };
+        let m = Message {
+            id: body.get("id").cloned().unwrap_or(Value::Null),
+            is_request: body.get("id").is_some(),
+            body,
+        };
         if m.is_request && m.body.get("method").and_then(Value::as_str) == Some("tools/call") {
-            if let Some(name) = m.body.pointer("/params/name").and_then(Value::as_str).filter(|n| is_local_tool(n)) {
+            if let Some(name) = m
+                .body
+                .pointer("/params/name")
+                .and_then(Value::as_str)
+                .filter(|n| is_local_tool(n))
+            {
                 return self.serve_local(&m, name);
             }
         }
         let (Some(cfg), Some(token)) = (read_config(), read_token()) else {
-            return self.unreachable(&m, "chưa có cấu hình hub: chạy `ctxhub admin init` hoặc enrol");
+            return self.unreachable(
+                &m,
+                "chưa có cấu hình hub: chạy `ctxhub admin init` hoặc enrol",
+            );
         };
         let url = format!("{}/mcp", cfg.server_url.trim_end_matches('/'));
         self.ensure(&cfg, false);
@@ -128,18 +168,26 @@ impl<W: Write + Send> Bridge<W> {
         if res.is_none() && self.ensure(&cfg, true) {
             res = post(&url, &token, line); // the hub went away mid-session and came back
         }
-        let Some(res) = res else { return self.unreachable(&m, &format!("không kết nối được hub {}", cfg.server_url)) };
+        let Some(res) = res else {
+            return self.unreachable(&m, &format!("không kết nối được hub {}", cfg.server_url));
+        };
         if !m.is_request {
             return; // a notification gets no answer
         }
         let Some(mut answer) = reply_json(&res.content_type, &res.body) else {
-            return self.unreachable(&m, &format!("hub trả lời không đọc được (HTTP {})", res.status));
+            return self.unreachable(
+                &m,
+                &format!("hub trả lời không đọc được (HTTP {})", res.status),
+            );
         };
         if answer.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
             return self.unreachable(&m, &format!("hub từ chối yêu cầu (HTTP {})", res.status));
         }
         if m.body.get("method").and_then(Value::as_str) == Some("tools/list") {
-            if let Some(tools) = answer.pointer_mut("/result/tools").and_then(Value::as_array_mut) {
+            if let Some(tools) = answer
+                .pointer_mut("/result/tools")
+                .and_then(Value::as_array_mut)
+            {
                 tools.extend(tool_list());
             }
         }
@@ -155,7 +203,13 @@ struct Posted {
 
 /// Posts one message; None when the hub could not be reached. The token only ever travels in the bearer header.
 fn post(url: &str, token: &str, line: &str) -> Option<Posted> {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(REQUEST_TIMEOUT)).http_status_as_error(false).max_idle_connections(0).proxy(None).build().into();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(REQUEST_TIMEOUT))
+        .http_status_as_error(false)
+        .max_idle_connections(0)
+        .proxy(None)
+        .build()
+        .into();
     let mut res = agent
         .post(url)
         .header("authorization", format!("Bearer {token}"))
@@ -163,14 +217,32 @@ fn post(url: &str, token: &str, line: &str) -> Option<Posted> {
         .header("accept", "application/json, text/event-stream")
         .send(line)
         .ok()?;
-    let content_type = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    Some(Posted { status: res.status().as_u16(), content_type, body: res.body_mut().read_to_string().unwrap_or_default() })
+    let content_type = res
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    Some(Posted {
+        status: res.status().as_u16(),
+        content_type,
+        body: res.body_mut().read_to_string().unwrap_or_default(),
+    })
 }
 
 /// Reads `stdin` line by line until it ends, answering on `stdout`; returns when every message has been answered.
-pub fn run<R: BufRead, W: Write + Send + 'static>(stdin: R, stdout: W, opts: BridgeOpts) -> anyhow::Result<()> {
+pub fn run<R: BufRead, W: Write + Send + 'static>(
+    stdin: R,
+    stdout: W,
+    opts: BridgeOpts,
+) -> anyhow::Result<()> {
     let local = LocalCtx::new(&opts.project_dir, &opts.project_dir, opts.session).with_hub();
-    let bridge = Arc::new(Bridge { out: Mutex::new(stdout), local: Mutex::new(local), checked: Mutex::new(false), bin: opts.bin });
+    let bridge = Arc::new(Bridge {
+        out: Mutex::new(stdout),
+        local: Mutex::new(local),
+        checked: Mutex::new(false),
+        bin: opts.bin,
+    });
     let mut jobs: Vec<std::thread::JoinHandle<()>> = vec![];
     for line in stdin.lines() {
         let Ok(line) = line else { break };
@@ -190,7 +262,11 @@ pub fn run<R: BufRead, W: Write + Send + 'static>(stdin: R, stdout: W, opts: Bri
 
 /// `ctxhub bridge`.
 pub fn cli() -> ExitCode {
-    match run(std::io::stdin().lock(), std::io::stdout(), BridgeOpts::from_env()) {
+    match run(
+        std::io::stdin().lock(),
+        std::io::stdout(),
+        BridgeOpts::from_env(),
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
     }

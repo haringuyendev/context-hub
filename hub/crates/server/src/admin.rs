@@ -54,7 +54,18 @@ fn failure(e: anyhow::Error) -> Fail {
     format!("{e:#}")
 }
 
-const STRING_OPTIONS: [&str; 10] = ["days", "role", "default-branch", "owner", "port", "kind", "project", "as", "title", "state"];
+const STRING_OPTIONS: [&str; 10] = [
+    "days",
+    "role",
+    "default-branch",
+    "owner",
+    "port",
+    "kind",
+    "project",
+    "as",
+    "title",
+    "state",
+];
 
 /// The command line as Node's `parseArgs` reads it with these options: `--name value`, `--name=value`, the flag `--dry-run`, positionals anywhere.
 struct Parsed {
@@ -64,7 +75,11 @@ struct Parsed {
 }
 
 fn parse(args: &[String]) -> std::result::Result<Parsed, Fail> {
-    let mut out = Parsed { positionals: Vec::new(), values: HashMap::new(), dry_run: false };
+    let mut out = Parsed {
+        positionals: Vec::new(),
+        values: HashMap::new(),
+        dry_run: false,
+    };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         if arg == "--" {
@@ -104,7 +119,9 @@ fn parse(args: &[String]) -> std::result::Result<Parsed, Fail> {
 }
 
 fn port_option(p: &Parsed) -> std::result::Result<Option<u16>, Fail> {
-    let Some(raw) = p.values.get("port") else { return Ok(None) };
+    let Some(raw) = p.values.get("port") else {
+        return Ok(None);
+    };
     match raw.trim().parse::<u32>() {
         Ok(n) if (1..=65535).contains(&n) => Ok(Some(n as u16)),
         _ => fail("--port phải là số nguyên từ 1 đến 65535"),
@@ -116,7 +133,10 @@ fn env_var(k: &str) -> Option<String> {
 }
 
 fn default_owner() -> String {
-    ["USER", "LOGNAME", "USERNAME"].iter().find_map(|k| env_var(k).filter(|v| !v.is_empty())).unwrap_or_else(|| "admin".into())
+    ["USER", "LOGNAME", "USERNAME"]
+        .iter()
+        .find_map(|k| env_var(k).filter(|v| !v.is_empty()))
+        .unwrap_or_else(|| "admin".into())
 }
 
 /// The folder the plugin finds the binary in (`install_dir` of `config.json`) and the binary itself.
@@ -155,11 +175,24 @@ fn dispatch(p: &Parsed) -> Done {
 
 fn run_migrate(data_dir: &Path) -> Done {
     let data = resolve(data_dir);
-    println!("sẽ chuyển {}/hub.sqlite từ schema của hub Bun sang schema mới:", data.display());
-    println!("  1. sao lưu file vào {}/backup-<thời điểm>/hub.sqlite", data.display());
-    println!("  2. chuyển đồ thị khám phá và các đoạn tri thức sang bảng mới, bỏ các bảng dẫn xuất cũ");
-    println!("  3. nạp lại các submission hiện hành từ {}/submissions", data.display());
-    println!("dừng server Bun trước khi chạy; hub.sqlite chưa có hoặc đã ở schema mới thì không làm gì");
+    println!(
+        "sẽ chuyển {}/hub.sqlite từ schema của hub Bun sang schema mới:",
+        data.display()
+    );
+    println!(
+        "  1. sao lưu file vào {}/backup-<thời điểm>/hub.sqlite",
+        data.display()
+    );
+    println!(
+        "  2. chuyển đồ thị khám phá và các đoạn tri thức sang bảng mới, bỏ các bảng dẫn xuất cũ"
+    );
+    println!(
+        "  3. nạp lại các submission hiện hành từ {}/submissions",
+        data.display()
+    );
+    println!(
+        "dừng server Bun trước khi chạy; hub.sqlite chưa có hoặc đã ở schema mới thì không làm gì"
+    );
     let report = migrate_from_bun(&data, &IngestReingest).map_err(failure)?;
     if report.backup.as_os_str().is_empty() {
         println!("không có gì để chuyển: không có hub.sqlite hoặc file đã ở schema mới");
@@ -168,9 +201,15 @@ fn run_migrate(data_dir: &Path) -> Done {
         if !report.kept_tables.is_empty() {
             println!("giữ nguyên các bảng: {}", report.kept_tables.join(", "));
         }
-        println!("đã chuyển {} nút khám phá, nạp lại {} submission", report.discovery_nodes, report.reingested);
+        println!(
+            "đã chuyển {} nút khám phá, nạp lại {} submission",
+            report.discovery_nodes, report.reingested
+        );
         if report.orphans_dropped > 0 {
-            println!("bỏ {} đoạn ghi chú/tài liệu/tri thức mà submission của chúng đã bị xóa", report.orphans_dropped);
+            println!(
+                "bỏ {} đoạn ghi chú/tài liệu/tri thức mà submission của chúng đã bị xóa",
+                report.orphans_dropped
+            );
         }
     }
     Ok(())
@@ -187,10 +226,23 @@ fn run_local(p: &Parsed, data_dir: &Path) -> Done {
             let owner = p.values.get("owner").cloned().unwrap_or_else(default_owner);
             let port = port_option(p)?;
             let mut fresh = true;
-            match local::init(&InitOptions { data_dir, config_dir: &cfg, owner: &owner, port, install_dir: &install_dir }) {
+            match local::init(&InitOptions {
+                data_dir,
+                config_dir: &cfg,
+                owner: &owner,
+                port,
+                install_dir: &install_dir,
+            }) {
                 Ok(_) => {
-                    println!("đã khởi tạo hub trong {}, admin {owner}", shown_data.display());
-                    println!("token của {owner} ghi vào {} (quyền 0600); cấu hình ở {}", local::token_file(&cfg).display(), cfg.join("config.json").display());
+                    println!(
+                        "đã khởi tạo hub trong {}, admin {owner}",
+                        shown_data.display()
+                    );
+                    println!(
+                        "token của {owner} ghi vào {} (quyền 0600); cấu hình ở {}",
+                        local::token_file(&cfg).display(),
+                        cfg.join("config.json").display()
+                    );
                 }
                 Err(e) => match e.downcast_ref::<AlreadyInitialized>() {
                     Some(already) => {
@@ -210,22 +262,45 @@ fn run_local(p: &Parsed, data_dir: &Path) -> Done {
             }
             println!("hub_exec, hub_batch, hub_fetch, hub_purge không được cho phép sẵn: Claude Code sẽ hỏi xác nhận mỗi lần chạy, như các tool chạy lệnh khác");
             if fresh {
-                println!("chạy server: HOST=127.0.0.1 PORT={} CTXHUB_DATA={} {} serve", port.unwrap_or(7777), shown_data.display(), exe.display());
+                println!(
+                    "chạy server: HOST=127.0.0.1 PORT={} CTXHUB_DATA={} {} serve",
+                    port.unwrap_or(7777),
+                    shown_data.display(),
+                    exe.display()
+                );
             }
             Ok(())
         }
         ("backup", 2) => {
             let file = Path::new(&p.positionals[1]);
             backup::backup(data_dir, file).map_err(failure)?;
-            println!("đã sao lưu {} vào {} (quyền 0600)", shown_data.display(), resolve(file).display());
+            println!(
+                "đã sao lưu {} vào {} (quyền 0600)",
+                shown_data.display(),
+                resolve(file).display()
+            );
             Ok(())
         }
         ("restore", 2) => {
             let port = port_option(p)?;
             let owner = p.values.get("owner").map(String::as_str);
-            let restored = local::restore(Path::new(&p.positionals[1]), &RestoreOptions { data_dir, config_dir: &cfg, owner, port, install_dir: &install_dir })
-                .map_err(failure)?;
-            println!("đã khôi phục vào {}; token mới của {} ghi vào {} (quyền 0600)", shown_data.display(), restored.owner, local::token_file(&cfg).display());
+            let restored = local::restore(
+                Path::new(&p.positionals[1]),
+                &RestoreOptions {
+                    data_dir,
+                    config_dir: &cfg,
+                    owner,
+                    port,
+                    install_dir: &install_dir,
+                },
+            )
+            .map_err(failure)?;
+            println!(
+                "đã khôi phục vào {}; token mới của {} ghi vào {} (quyền 0600)",
+                shown_data.display(),
+                restored.owner,
+                local::token_file(&cfg).display()
+            );
             println!("token cũ không còn dùng được; token, .ctxhub/ của từng repo và hook git không nằm trong file sao lưu");
             Ok(())
         }
@@ -234,7 +309,16 @@ fn run_local(p: &Parsed, data_dir: &Path) -> Done {
 }
 
 fn project_id(store: &Store, slug: &str) -> std::result::Result<i64, Fail> {
-    let id = store.read(|c| Ok(c.query_row("SELECT id FROM projects WHERE slug = ?1", [slug], |r| r.get::<_, i64>(0)).optional()?)).map_err(failure)?;
+    let id = store
+        .read(|c| {
+            Ok(
+                c.query_row("SELECT id FROM projects WHERE slug = ?1", [slug], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .optional()?,
+            )
+        })
+        .map_err(failure)?;
     id.ok_or_else(|| format!("project {slug} không tồn tại"))
 }
 
@@ -267,13 +351,27 @@ fn run_db(p: &Parsed, store: &Store, data_dir: &Path) -> Done {
         ["user", "list"] => {
             let rows: Vec<(String, String, String, Option<String>)> = store
                 .read(|c| {
-                    let mut st = c.prepare("SELECT name, role, created_at, revoked_at FROM users ORDER BY id")?;
-                    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
+                    let mut st = c.prepare(
+                        "SELECT name, role, created_at, revoked_at FROM users ORDER BY id",
+                    )?;
+                    let rows = st
+                        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                        .collect::<rusqlite::Result<_>>()?;
                     Ok(rows)
                 })
                 .map_err(failure)?;
             for (name, role, created, revoked) in rows {
-                let line = [name, role, created, if revoked.is_some() { "revoked".into() } else { String::new() }].join("\t");
+                let line = [
+                    name,
+                    role,
+                    created,
+                    if revoked.is_some() {
+                        "revoked".into()
+                    } else {
+                        String::new()
+                    },
+                ]
+                .join("\t");
                 println!("{}", line.trim_end());
             }
         }
@@ -291,19 +389,41 @@ fn run_db(p: &Parsed, store: &Store, data_dir: &Path) -> Done {
                 })
                 .map_err(failure)?;
             for (id, kind, created, submitter, repo, branch, commit) in rows {
-                let repo = if repo.is_empty() { String::new() } else { format!("{repo}@{branch}") };
+                let repo = if repo.is_empty() {
+                    String::new()
+                } else {
+                    format!("{repo}@{branch}")
+                };
                 let short: String = commit.chars().take(7).collect();
-                let line = [id.to_string(), kind, created, submitter.unwrap_or_default(), repo, short].join("  ");
+                let line = [
+                    id.to_string(),
+                    kind,
+                    created,
+                    submitter.unwrap_or_default(),
+                    repo,
+                    short,
+                ]
+                .join("  ");
                 println!("{}", line.trim_end());
             }
         }
         ["submission", "delete", raw] => {
             let id = id_arg(raw)?;
             let row: Option<(String, String)> = store
-                .read(|c| Ok(c.query_row("SELECT repo, branch FROM submissions WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))
+                .read(|c| {
+                    Ok(c.query_row(
+                        "SELECT repo, branch FROM submissions WHERE id = ?1",
+                        [id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?)
+                })
                 .map_err(failure)?;
             let r = delete_submission(store, data_dir, id).map_err(failure)?;
-            println!("deleted submission {id} ({}, project {})", r.kind, r.project);
+            println!(
+                "deleted submission {id} ({}, project {})",
+                r.kind, r.project
+            );
             if let (true, Some((repo, branch))) = (r.cleared_repo_state, row) {
                 println!("repo state cleared for {repo}@{branch}; the next submission is treated as first");
             }
@@ -315,17 +435,40 @@ fn run_db(p: &Parsed, store: &Store, data_dir: &Path) -> Done {
                 Some(s @ ("pending" | "accepted" | "rejected")) => Some(s),
                 Some(_) => return fail("--state phải là pending, accepted hoặc rejected"),
             };
-            let items = store.read(|c| list_candidates(c, project, state)).map_err(failure)?;
+            let items = store
+                .read(|c| list_candidates(c, project, state))
+                .map_err(failure)?;
             for c in items {
-                let text: String = c.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
-                println!("{}", [c.id.to_string(), c.state, c.repo, c.session_id.to_string(), text].join("\t"));
+                let text: String = c
+                    .text
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(120)
+                    .collect();
+                println!(
+                    "{}",
+                    [
+                        c.id.to_string(),
+                        c.state,
+                        c.repo,
+                        c.session_id.to_string(),
+                        text
+                    ]
+                    .join("\t")
+                );
             }
         }
         ["candidate", action @ ("accept" | "reject"), raw] => {
             let id = id_arg(raw)?;
-            let Some(slug) = v("project").filter(|s| !s.is_empty()) else { return fail("thiếu --project <slug>") };
+            let Some(slug) = v("project").filter(|s| !s.is_empty()) else {
+                return fail("thiếu --project <slug>");
+            };
             project_id(store, slug)?;
-            let Some(as_name) = v("as").filter(|s| !s.is_empty()) else { return fail("thiếu --as <user> (admin hoặc dev đang duyệt)") };
+            let Some(as_name) = v("as").filter(|s| !s.is_empty()) else {
+                return fail("thiếu --as <user> (admin hoặc dev đang duyệt)");
+            };
             let actor: Option<User> = store
                 .read(|c| {
                     Ok(c.query_row(
@@ -337,22 +480,43 @@ fn run_db(p: &Parsed, store: &Store, data_dir: &Path) -> Done {
                 })
                 .map_err(failure)?
                 .map(|(id, name, role)| User { id, name, role: role.parse().unwrap_or(Role::Dev) });
-            let Some(actor) = actor else { return fail(format!("--as {as_name}: không phải admin hoặc dev còn hiệu lực")) };
+            let Some(actor) = actor else {
+                return fail(format!(
+                    "--as {as_name}: không phải admin hoặc dev còn hiệu lực"
+                ));
+            };
             if *action == "reject" {
                 reject_candidate(store, &actor, slug, id).map_err(failure)?;
                 println!("ứng viên {raw} đã bị từ chối bởi {}", actor.name);
             } else {
-                let Some(kind) = v("kind").filter(|k| KNOWLEDGE_KINDS.contains(k)) else { return fail("--kind phải là decision, convention, fact hoặc guide") };
-                let Some(title) = v("title").filter(|t| !t.is_empty()) else { return fail("thiếu --title <t>") };
-                let extra = AcceptExtra { agent: Some("admin-cli".into()), ..AcceptExtra::default() };
-                let key = accept_candidate(store, data_dir, &actor, slug, id, kind, title, &extra).map_err(failure)?;
-                println!("ứng viên {raw} thành mục tri thức {key} (duyệt bởi {})", actor.name);
+                let Some(kind) = v("kind").filter(|k| KNOWLEDGE_KINDS.contains(k)) else {
+                    return fail("--kind phải là decision, convention, fact hoặc guide");
+                };
+                let Some(title) = v("title").filter(|t| !t.is_empty()) else {
+                    return fail("thiếu --title <t>");
+                };
+                let extra = AcceptExtra {
+                    agent: Some("admin-cli".into()),
+                    ..AcceptExtra::default()
+                };
+                let key = accept_candidate(store, data_dir, &actor, slug, id, kind, title, &extra)
+                    .map_err(failure)?;
+                println!(
+                    "ứng viên {raw} thành mục tri thức {key} (duyệt bởi {})",
+                    actor.name
+                );
             }
         }
         ["repo", "list"] => {
             for r in list_repos(store, None).map_err(failure)? {
-                let conventions = serde_json::to_value(r.conventions).ok().and_then(|c| c.as_str().map(String::from)).unwrap_or_default();
-                println!("{}", [r.project, r.repo, r.origin, conventions, r.default_branch].join("\t"));
+                let conventions = serde_json::to_value(r.conventions)
+                    .ok()
+                    .and_then(|c| c.as_str().map(String::from))
+                    .unwrap_or_default();
+                println!(
+                    "{}",
+                    [r.project, r.repo, r.origin, conventions, r.default_branch].join("\t")
+                );
             }
         }
         ["log", "scrub"] => {
@@ -384,13 +548,28 @@ fn run_db(p: &Parsed, store: &Store, data_dir: &Path) -> Done {
             }
         }
         ["project", "add", slug, name] => {
-            let Some(branch) = v("default-branch").filter(|b| !b.is_empty()) else { return fail("thiếu --default-branch <b>") };
-            let exists = store.read(|c| Ok(c.query_row("SELECT 1 FROM projects WHERE slug = ?1", [slug], |_| Ok(())).optional()?.is_some())).map_err(failure)?;
+            let Some(branch) = v("default-branch").filter(|b| !b.is_empty()) else {
+                return fail("thiếu --default-branch <b>");
+            };
+            let exists = store
+                .read(|c| {
+                    Ok(
+                        c.query_row("SELECT 1 FROM projects WHERE slug = ?1", [slug], |_| Ok(()))
+                            .optional()?
+                            .is_some(),
+                    )
+                })
+                .map_err(failure)?;
             if exists {
                 return fail(format!("project {slug} đã tồn tại"));
             }
             store
-                .write(|c| Ok(c.execute("INSERT INTO projects(slug, name, default_branch) VALUES (?1, ?2, ?3)", [slug, name, branch])?))
+                .write(|c| {
+                    Ok(c.execute(
+                        "INSERT INTO projects(slug, name, default_branch) VALUES (?1, ?2, ?3)",
+                        [slug, name, branch],
+                    )?)
+                })
                 .map_err(failure)?;
             println!("project {slug} đã tạo");
         }

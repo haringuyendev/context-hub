@@ -41,8 +41,18 @@ fn cut_bytes(s: &str, max: usize) -> String {
 /// The last line of a failed command's output that reads like an error, else the last line that is not generic; never a stack
 /// frame; None when nothing specific is left.
 pub fn error_line_of(output: &str) -> Option<String> {
-    static ERRORISH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)error|lỗi|fail|exception|fatal|cannot|not found|denied|refused").unwrap());
-    let lines: Vec<&str> = output.split('\n').map(|l| l.trim_end_matches('\r').trim()).filter(|l| !is_generic_line(l)).collect();
-    let line = lines.iter().rev().find(|l| ERRORISH.is_match(l)).or(lines.last())?;
+    static ERRORISH: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)error|lỗi|fail|exception|fatal|cannot|not found|denied|refused").unwrap()
+    });
+    let lines: Vec<&str> = output
+        .split('\n')
+        .map(|l| l.trim_end_matches('\r').trim())
+        .filter(|l| !is_generic_line(l))
+        .collect();
+    let line = lines
+        .iter()
+        .rev()
+        .find(|l| ERRORISH.is_match(l))
+        .or(lines.last())?;
     Some(cut_bytes(line, ERROR_LINE_BYTES))
 }

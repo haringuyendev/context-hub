@@ -3,7 +3,12 @@ use ctxhub_store::toollog::{scrub_args_json, scrub_tool_log};
 use ctxhub_store::Store;
 use serde_json::json;
 
-const SECRETS: [&str; 4] = ["SECRET-DOING", "SECRET-TEXT", "SECRET-SUMMARY", "SECRET-RAW"];
+const SECRETS: [&str; 4] = [
+    "SECRET-DOING",
+    "SECRET-TEXT",
+    "SECRET-SUMMARY",
+    "SECRET-RAW",
+];
 
 fn sections() -> serde_json::Value {
     json!({ "doing": "SECRET-DOING", "next": "-" })
@@ -20,7 +25,10 @@ fn seeded() -> Store {
     ];
     s.write(|c| {
         for (tool, args) in &rows {
-            c.execute("INSERT INTO tool_log(tool, args_json, result_count) VALUES (?1, ?2, 1)", [tool, args.as_str()])?;
+            c.execute(
+                "INSERT INTO tool_log(tool, args_json, result_count) VALUES (?1, ?2, 1)",
+                [tool, args.as_str()],
+            )?;
         }
         Ok(())
     })
@@ -31,7 +39,9 @@ fn seeded() -> Store {
 fn rows(s: &Store) -> Vec<(String, String)> {
     s.read(|c| {
         let mut st = c.prepare("SELECT tool, args_json FROM tool_log ORDER BY id")?;
-        let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+        let v = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(v)
     })
     .unwrap()
@@ -55,10 +65,22 @@ fn log_scrub_replaces_raw_argument_text_in_old_rows_with_sizes_and_leaves_curren
         parsed(&after[1].1),
         json!({ "kind": "session-note", "project": "his", "text": { "bytes": 11 }, "summary": { "bytes": 14 } })
     );
-    assert_eq!(after[2], (before[2].0.clone(), r#"{"query":{"bytes":11},"project":"his"}"#.to_string()));
+    assert_eq!(
+        after[2],
+        (
+            before[2].0.clone(),
+            r#"{"query":{"bytes":11},"project":"his"}"#.to_string()
+        )
+    );
     assert_eq!(after[3], before[3]);
-    assert_eq!(parsed(&after[4].1), json!({ "bytes": "not json SECRET-RAW".len() }));
-    assert_eq!(after.iter().map(|a| &a.0).collect::<Vec<_>>(), before.iter().map(|b| &b.0).collect::<Vec<_>>());
+    assert_eq!(
+        parsed(&after[4].1),
+        json!({ "bytes": "not json SECRET-RAW".len() })
+    );
+    assert_eq!(
+        after.iter().map(|a| &a.0).collect::<Vec<_>>(),
+        before.iter().map(|b| &b.0).collect::<Vec<_>>()
+    );
     let all = format!("{after:?}");
     for secret in SECRETS {
         assert!(!all.contains(secret), "{secret} still in the log");

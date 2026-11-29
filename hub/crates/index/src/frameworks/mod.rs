@@ -23,10 +23,10 @@ pub(crate) mod java;
 pub mod mediatr;
 pub mod nest;
 pub mod next;
-pub mod spring;
 pub(crate) mod python;
 pub(crate) mod rust;
 pub mod rust_services;
+pub mod spring;
 pub(crate) mod text;
 
 pub trait Framework {
@@ -42,13 +42,26 @@ pub trait Framework {
 /// The route frameworks in the order they run: his-server, ASP.NET, NestJS, Express, Next.js.
 /// The DI pass is not a route framework; use `di::Di`.
 pub fn all() -> Vec<Box<dyn Framework>> {
-    vec![Box::new(hisserver::HisServer), Box::new(aspnet::Aspnet), Box::new(nest::Nest), Box::new(express::Express), Box::new(next::Next)]
+    vec![
+        Box::new(hisserver::HisServer),
+        Box::new(aspnet::Aspnet),
+        Box::new(nest::Nest),
+        Box::new(express::Express),
+        Box::new(next::Next),
+    ]
 }
 
 /// Every route framework the indexer runs: the five of `all()`, then the Python ones (FastAPI, Flask, Django), Spring, then the Rust ones (axum, actix-web).
 pub fn every() -> Vec<Box<dyn Framework>> {
     let mut frameworks = all();
-    frameworks.extend([Box::new(fastapi::FastApi) as Box<dyn Framework>, Box::new(flask::Flask), Box::new(django::Django), Box::new(spring::Spring), Box::new(axum::Axum), Box::new(actix::Actix)]);
+    frameworks.extend([
+        Box::new(fastapi::FastApi) as Box<dyn Framework>,
+        Box::new(flask::Flask),
+        Box::new(django::Django),
+        Box::new(spring::Spring),
+        Box::new(axum::Axum),
+        Box::new(actix::Actix),
+    ]);
     frameworks
 }
 
@@ -73,8 +86,13 @@ pub(crate) fn is_cs_path(path: &str) -> bool {
 }
 
 pub(crate) fn is_ts_path(path: &str) -> bool {
-    let Some(dot) = path.rfind('.') else { return false };
-    matches!(&path[dot..], ".ts" | ".tsx" | ".js" | ".jsx" | ".mjs" | ".cjs" | ".mts" | ".cts")
+    let Some(dot) = path.rfind('.') else {
+        return false;
+    };
+    matches!(
+        &path[dot..],
+        ".ts" | ".tsx" | ".js" | ".jsx" | ".mjs" | ".cjs" | ".mts" | ".cts"
+    )
 }
 
 /// What the passes read: the parsed files keyed by path, the source text, and the graph symbols.
@@ -98,16 +116,38 @@ impl<'a> Repo<'a> {
         }
         let mut ts = BTreeMap::new();
         for f in &files.ts {
-            let path = f.symbols.first().map(|s| s.loc.file.as_str()).or_else(|| f.imports.first().map(|i| i.file.as_str()));
+            let path = f
+                .symbols
+                .first()
+                .map(|s| s.loc.file.as_str())
+                .or_else(|| f.imports.first().map(|i| i.file.as_str()));
             if let Some(p) = path {
                 ts.insert(p, f);
             }
         }
-        let mut paths: BTreeSet<&str> = files.sources.keys().map(String::as_str).filter(|p| is_cs_path(p) || is_ts_path(p)).collect();
+        let mut paths: BTreeSet<&str> = files
+            .sources
+            .keys()
+            .map(String::as_str)
+            .filter(|p| is_cs_path(p) || is_ts_path(p))
+            .collect();
         paths.extend(cs.keys().copied());
         paths.extend(ts.keys().copied());
-        let ids = files.cs.iter().flat_map(|f| &f.symbols).chain(files.ts.iter().flat_map(|f| &f.symbols)).map(|s| s.id.as_str()).collect();
-        Repo { files, symbols: graph_symbols(files), paths, cs, ts, ids }
+        let ids = files
+            .cs
+            .iter()
+            .flat_map(|f| &f.symbols)
+            .chain(files.ts.iter().flat_map(|f| &f.symbols))
+            .map(|s| s.id.as_str())
+            .collect();
+        Repo {
+            files,
+            symbols: graph_symbols(files),
+            paths,
+            cs,
+            ts,
+            ids,
+        }
     }
 
     pub fn read(&self, path: &str) -> &'a str {
@@ -136,11 +176,17 @@ impl<'a> Repo<'a> {
     }
 
     pub fn raw_calls_in(&self, path: &str) -> &'a [RawCall] {
-        self.cs.get(path).map(|f| f.raw_calls.as_slice()).unwrap_or_default()
+        self.cs
+            .get(path)
+            .map(|f| f.raw_calls.as_slice())
+            .unwrap_or_default()
     }
 
     pub fn imports_in(&self, path: &str) -> &'a [TsImport] {
-        self.ts.get(path).map(|f| f.imports.as_slice()).unwrap_or_default()
+        self.ts
+            .get(path)
+            .map(|f| f.imports.as_slice())
+            .unwrap_or_default()
     }
 
     pub fn has_symbol(&self, id: &str) -> bool {

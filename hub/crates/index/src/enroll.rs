@@ -3,10 +3,14 @@
 use crate::assemble::iso_now;
 use crate::git::{git, repo_name};
 use crate::http;
-use crate::setup::{default_branch, exclude_workdir, git_path, hook_text, upgrade_bun_hooks, write_hook, HOOKS};
+use crate::setup::{
+    default_branch, exclude_workdir, git_path, hook_text, upgrade_bun_hooks, write_hook, HOOKS,
+};
 use crate::submit::{hub_url, read_token};
 use anyhow::{anyhow, bail, Result};
-use ctxhub_core::config::{config_dir, default_exclude, workdir_of, Conventions, DEFAULT_FEATURE_REGEX};
+use ctxhub_core::config::{
+    config_dir, default_exclude, workdir_of, Conventions, DEFAULT_FEATURE_REGEX,
+};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -61,7 +65,9 @@ struct Cached<'a> {
 /// `dir` itself when it is a git repo, then the repos below it, at most `SCAN_LEVELS` folders deep; a `.git` file (worktree) counts like a `.git` folder.
 pub fn find_repos(dir: &Path) -> Vec<PathBuf> {
     fn walk(folder: &Path, level: usize, found: &mut Vec<PathBuf>) {
-        let Ok(read) = std::fs::read_dir(folder) else { return }; // unreadable folder: nothing to enrol there
+        let Ok(read) = std::fs::read_dir(folder) else {
+            return;
+        }; // unreadable folder: nothing to enrol there
         let mut names: Vec<String> = read
             .flatten()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
@@ -78,7 +84,11 @@ pub fn find_repos(dir: &Path) -> Vec<PathBuf> {
             }
         }
     }
-    let mut found = if dir.join(".git").exists() { vec![dir.to_path_buf()] } else { vec![] };
+    let mut found = if dir.join(".git").exists() {
+        vec![dir.to_path_buf()]
+    } else {
+        vec![]
+    };
     walk(dir, 1, &mut found);
     found
 }
@@ -96,19 +106,27 @@ fn identity_path(path: &Path) -> Result<PathBuf> {
 
 /// The top of the git work tree holding `path`; None when it is in none.
 fn git_top(path: &Path) -> Option<PathBuf> {
-    git(path, &["rev-parse", "--show-toplevel"]).ok().map(|s| PathBuf::from(s.trim()))
+    git(path, &["rev-parse", "--show-toplevel"])
+        .ok()
+        .map(|s| PathBuf::from(s.trim()))
 }
 
 /// The root of the main worktree of the repo at `root` (real path): `root` itself unless it is a linked worktree, then the folder
 /// holding the shared `.git`, or the shared git directory for a bare repo. Same rule as `mainWorktreeRoot` in plugin/core/repo.ts.
 fn main_worktree_root(root: &Path) -> Result<PathBuf> {
-    let found = git(root, &["rev-parse", "--git-dir", "--git-common-dir"]).ok().and_then(|out| {
-        let mut dirs = out.trim().split('\n').map(|p| identity_path(&root.join(p)));
-        Some((dirs.next()?.ok()?, dirs.next()?.ok()?))
-    });
+    let found = git(root, &["rev-parse", "--git-dir", "--git-common-dir"])
+        .ok()
+        .and_then(|out| {
+            let mut dirs = out.trim().split('\n').map(|p| identity_path(&root.join(p)));
+            Some((dirs.next()?.ok()?, dirs.next()?.ok()?))
+        });
     match found {
         Some((git_dir, common)) if git_dir != common => {
-            Ok(if common.file_name().is_some_and(|n| n == ".git") { common.parent().map(Path::to_path_buf).unwrap_or(common) } else { common })
+            Ok(if common.file_name().is_some_and(|n| n == ".git") {
+                common.parent().map(Path::to_path_buf).unwrap_or(common)
+            } else {
+                common
+            })
         }
         _ => identity_path(root),
     }
@@ -116,8 +134,16 @@ fn main_worktree_root(root: &Path) -> Result<PathBuf> {
 
 /// The name the hub already has for the repo at `path`; None when it has none or cannot be asked.
 fn enrolled_name(path: &str, hub: &Hub) -> Option<String> {
-    let res = http::get(&format!("{}/api/repo", hub.url), &[("path", path)], &hub.token, TIMEOUT).ok()?;
-    res.ok().then(|| res.text("repo").filter(|r| !r.is_empty()).map(String::from)).flatten()
+    let res = http::get(
+        &format!("{}/api/repo", hub.url),
+        &[("path", path)],
+        &hub.token,
+        TIMEOUT,
+    )
+    .ok()?;
+    res.ok()
+        .then(|| res.text("repo").filter(|r| !r.is_empty()).map(String::from))
+        .flatten()
 }
 
 /// Sends the config to the hub; true when the hub created the repo.
@@ -126,10 +152,23 @@ fn post_repo(body: &EnrolBody, opts: &EnrollOptions, hub: &Hub) -> Result<bool> 
     if opts.move_ {
         json["move"] = true.into();
     }
-    let res = http::post_json(&format!("{}/api/repos", hub.url), &json, &hub.token, TIMEOUT).map_err(|e| anyhow!("không kết nối được hub {}: {e}", hub.url))?;
+    let res = http::post_json(
+        &format!("{}/api/repos", hub.url),
+        &json,
+        &hub.token,
+        TIMEOUT,
+    )
+    .map_err(|e| anyhow!("không kết nối được hub {}: {e}", hub.url))?;
     if !res.ok() {
-        let status = ureq::http::StatusCode::from_u16(res.status).ok().and_then(|s| s.canonical_reason()).unwrap_or("");
-        bail!("hub từ chối: {} {}", res.status, res.text("reason").unwrap_or(status));
+        let status = ureq::http::StatusCode::from_u16(res.status)
+            .ok()
+            .and_then(|s| s.canonical_reason())
+            .unwrap_or("");
+        bail!(
+            "hub từ chối: {} {}",
+            res.status,
+            res.text("reason").unwrap_or(status)
+        );
     }
     Ok(res.body.as_ref().and_then(|b| b.get("created")) == Some(&true.into()))
 }
@@ -157,15 +196,27 @@ fn write_cache(root: &Path, body: &EnrolBody, hub: &Hub) -> Result<PathBuf> {
 }
 
 /// Enrols a folder that is in no git repo, by its path, with the `folder` convention. No git hook, no `.gitignore`.
-fn enroll_folder(path: &Path, top: Option<PathBuf>, opts: &EnrollOptions, hub: &Hub) -> Result<String> {
+fn enroll_folder(
+    path: &Path,
+    top: Option<PathBuf>,
+    opts: &EnrollOptions,
+    hub: &Hub,
+) -> Result<String> {
     if let Some(top) = top {
-        bail!("thư mục nằm trong repo git {}", identity_path(&top)?.display());
+        bail!(
+            "thư mục nằm trong repo git {}",
+            identity_path(&top)?.display()
+        );
     }
     if opts.conventions.is_some_and(|c| c != Conventions::Folder) {
         bail!("thư mục không phải repo git chỉ dùng quy ước folder");
     }
     let real = identity_path(path)?;
-    let name = opts.name.clone().unwrap_or_else(|| real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+    let name = opts.name.clone().unwrap_or_else(|| {
+        real.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    });
     let body = EnrolBody {
         project: opts.project.clone(),
         repo: name.clone(),
@@ -178,7 +229,12 @@ fn enroll_folder(path: &Path, top: Option<PathBuf>, opts: &EnrollOptions, hub: &
     };
     let created = post_repo(&body, opts, hub)?;
     write_cache(&real, &body, hub)?;
-    Ok(format!("đã ghi danh {} -> {}/{name} ({}, folder)", real.display(), opts.project, if created { "mới" } else { "cập nhật" }))
+    Ok(format!(
+        "đã ghi danh {} -> {}/{name} ({}, folder)",
+        real.display(),
+        opts.project,
+        if created { "mới" } else { "cập nhật" }
+    ))
 }
 
 fn enroll_one(path: &Path, opts: &EnrollOptions, hub: &Hub) -> Result<String> {
@@ -195,20 +251,34 @@ fn enroll_one(path: &Path, opts: &EnrollOptions, hub: &Hub) -> Result<String> {
         bail!("chưa có commit");
     }
     // a token in the remote URL never leaves this machine
-    let origin = without_userinfo(git(&root, &["config", "--get", "remote.origin.url"]).unwrap_or_default().trim());
+    let origin = without_userinfo(
+        git(&root, &["config", "--get", "remote.origin.url"])
+            .unwrap_or_default()
+            .trim(),
+    );
     // No remote: the hub knows this repo by the real path of its main worktree, on this machine and at this location only.
     // A linked worktree is the same repo as its main worktree, so it takes the name already enrolled for it.
-    let local_path = if origin.is_empty() { Some(main_worktree_root(&root)?) } else { None };
+    let local_path = if origin.is_empty() {
+        Some(main_worktree_root(&root)?)
+    } else {
+        None
+    };
     let linked = match &local_path {
         Some(p) => *p != identity_path(&root)?,
         None => false,
     };
     let name = match (&opts.name, &local_path) {
         (Some(n), _) => n.clone(),
-        (None, Some(p)) if linked => enrolled_name(&p.to_string_lossy(), hub).unwrap_or_else(|| repo_name(p)),
+        (None, Some(p)) if linked => {
+            enrolled_name(&p.to_string_lossy(), hub).unwrap_or_else(|| repo_name(p))
+        }
         _ => repo_name(&root),
     };
-    let conventions = opts.conventions.unwrap_or(if name == "his-server" { Conventions::HisServer } else { Conventions::Generic });
+    let conventions = opts.conventions.unwrap_or(if name == "his-server" {
+        Conventions::HisServer
+    } else {
+        Conventions::Generic
+    });
     let body = EnrolBody {
         project: opts.project.clone(),
         repo: name.clone(),
@@ -237,7 +307,10 @@ fn enroll_one(path: &Path, opts: &EnrollOptions, hub: &Hub) -> Result<String> {
         // the hooks the Bun version installed call a program that is gone: with --git-hooks they are rewritten, without it nothing in .git changes
         let upgraded = upgrade_bun_hooks(&root)?;
         if !upgraded.is_empty() {
-            parts.push(format!("hook của bản Bun chuyển sang bản Rust: {}", upgraded.join(", ")));
+            parts.push(format!(
+                "hook của bản Bun chuyển sang bản Rust: {}",
+                upgraded.join(", ")
+            ));
         }
         parts.push(install_hooks(&root)?);
     }
@@ -257,8 +330,19 @@ fn install_hooks(root: &Path) -> Result<String> {
         write_hook(&file, &text)?;
         installed.push(name);
     }
-    let installed = if installed.is_empty() { "không".to_string() } else { installed.join(", ") };
-    Ok(format!("hook cài: {installed}{}", if kept.is_empty() { String::new() } else { format!("; giữ nguyên: {}", kept.join(", ")) }))
+    let installed = if installed.is_empty() {
+        "không".to_string()
+    } else {
+        installed.join(", ")
+    };
+    Ok(format!(
+        "hook cài: {installed}{}",
+        if kept.is_empty() {
+            String::new()
+        } else {
+            format!("; giữ nguyên: {}", kept.join(", "))
+        }
+    ))
 }
 
 /// `ctxhub index enroll`: one line per repo; 0 when every repo was enrolled, 1 when any failed or none was found.
@@ -276,7 +360,10 @@ pub fn enroll(opts: EnrollOptions) -> Result<i32> {
             let all = std::path::absolute(all)?;
             let found = find_repos(&all);
             if found.is_empty() {
-                eprintln!("không có repo git nào dưới {} (quét tới {SCAN_LEVELS} cấp)", all.display());
+                eprintln!(
+                    "không có repo git nào dưới {} (quét tới {SCAN_LEVELS} cấp)",
+                    all.display()
+                );
                 return Ok(1);
             }
             found

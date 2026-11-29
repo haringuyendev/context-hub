@@ -1,7 +1,9 @@
 //! Broad discovery search (src/queries/fast-search.ts): community-clustered discovery graphs (the `discovery:` nodes of the unified graph),
 //! graph-hop expansion, and the unified hub search (docs, knowledge, notes, features, commits). Answers within 6,144 bytes and pages
 //! through `more`.
-use super::common::{find_project, project_of, select_states, Answer, RepoState, Source, SourceKind};
+use super::common::{
+    find_project, project_of, select_states, Answer, RepoState, Source, SourceKind,
+};
 use super::graph_impact::staleness_for;
 use super::r#ref::{at_of, encode_ref, with_ref};
 use super::search::{search, SearchKind, SearchOptions};
@@ -30,21 +32,64 @@ pub const FAST_SEARCH_DESCRIPTION: &str = "Tra cứu khám phá diện rộng tr
 
 const STOP_WORDS: &[&str] = &[
     // Vietnamese
-    "anh", "chi", "em", "toi", "minh", "ban", "va", "la", "cua", "cho", "voi", "trong", "tren", "duoi", "mot", "nhung", "cac", "nhieu", "khong", "chua", "co", "duoc", "bi",
-    "boi", "tai", "theo", "ve", "nay", "kia", "do", "day", "thi", "ma", "de", "neu", "khi", "cung", "van", "con", "lai", "nua", "roi", "da", "dang", "se", "can", "muon",
-    "giup", "lam", "hay", "the", "nao", "gi", "sao", "nhu", "tu", "den", "ra", "vao", "len", "xuong", "rat", "hon", "qua", "xem", "tim", "tong", "quan",
-    // English
-    "the", "and", "for", "with", "this", "that", "from", "are", "was", "were", "have", "has", "had", "not", "but", "you", "your", "can", "could", "should", "would", "will",
-    "please", "how", "what", "why", "when", "where", "which", "who", "there", "their", "then", "than", "into", "out", "about", "just", "also", "some", "any", "all", "get",
-    "got", "let", "need", "want", "help", "show", "find",
+    "anh", "chi", "em", "toi", "minh", "ban", "va", "la", "cua", "cho", "voi", "trong", "tren",
+    "duoi", "mot", "nhung", "cac", "nhieu", "khong", "chua", "co", "duoc", "bi", "boi", "tai",
+    "theo", "ve", "nay", "kia", "do", "day", "thi", "ma", "de", "neu", "khi", "cung", "van", "con",
+    "lai", "nua", "roi", "da", "dang", "se", "can", "muon", "giup", "lam", "hay", "the", "nao",
+    "gi", "sao", "nhu", "tu", "den", "ra", "vao", "len", "xuong", "rat", "hon", "qua", "xem",
+    "tim", "tong", "quan", // English
+    "the", "and", "for", "with", "this", "that", "from", "are", "was", "were", "have", "has",
+    "had", "not", "but", "you", "your", "can", "could", "should", "would", "will", "please", "how",
+    "what", "why", "when", "where", "which", "who", "there", "their", "then", "than", "into",
+    "out", "about", "just", "also", "some", "any", "all", "get", "got", "let", "need", "want",
+    "help", "show", "find",
 ];
 const RELATIONAL_TERMS: &[&str] = &[
-    "call", "calls", "caller", "callers", "callee", "callees", "link", "links", "linked", "connect", "connects", "connected", "related", "relation", "depend", "depends",
-    "dependency", "dependencies", "import", "imports", "extend", "extends", "implement", "implements", "use", "uses", "used", "flow", "flows", "hub", "community", "cluster",
-    "goi", "lien", "ket", "noi", "phu", "thuoc", "cum",
+    "call",
+    "calls",
+    "caller",
+    "callers",
+    "callee",
+    "callees",
+    "link",
+    "links",
+    "linked",
+    "connect",
+    "connects",
+    "connected",
+    "related",
+    "relation",
+    "depend",
+    "depends",
+    "dependency",
+    "dependencies",
+    "import",
+    "imports",
+    "extend",
+    "extends",
+    "implement",
+    "implements",
+    "use",
+    "uses",
+    "used",
+    "flow",
+    "flows",
+    "hub",
+    "community",
+    "cluster",
+    "goi",
+    "lien",
+    "ket",
+    "noi",
+    "phu",
+    "thuoc",
+    "cum",
 ];
 
-static TEST_PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(^|/)(test|tests|spec|specs|__tests__|HIS\.Tests)/|\.(test|spec)\.[a-z0-9]+$").unwrap());
+static TEST_PATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(^|/)(test|tests|spec|specs|__tests__|HIS\.Tests)/|\.(test|spec)\.[a-z0-9]+$")
+        .unwrap()
+});
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct FastSearchArgs {
@@ -84,13 +129,21 @@ struct EdgeRow {
 
 /// A JSON number that prints as an integer when it is one, as JS does.
 fn num(f: f64) -> Value {
-    if f.fract() == 0.0 && f.abs() < 1e15 { Value::from(f as i64) } else { Value::from(f) }
+    if f.fract() == 0.0 && f.abs() < 1e15 {
+        Value::from(f as i64)
+    } else {
+        Value::from(f)
+    }
 }
 
 fn d_variants(token: &str) -> Vec<String> {
     let folded = fold_text(token);
     let replaced = fold_text(&token.replace(['đ', 'Đ'], "d"));
-    if folded == replaced { vec![folded] } else { vec![folded, replaced] }
+    if folded == replaced {
+        vec![folded]
+    } else {
+        vec![folded, replaced]
+    }
 }
 
 fn tokenize_fast_query(raw: &str) -> Vec<String> {
@@ -101,7 +154,8 @@ fn tokenize_fast_query(raw: &str) -> Vec<String> {
         pieces.extend(split_identifier(part));
         for p in pieces {
             for v in d_variants(&p) {
-                let clean = v.trim_matches(|c: char| !c.is_ascii_lowercase() && !c.is_ascii_digit());
+                let clean =
+                    v.trim_matches(|c: char| !c.is_ascii_lowercase() && !c.is_ascii_digit());
                 if clean.chars().count() >= 2 {
                     tokens.push(clean.to_string());
                 }
@@ -109,9 +163,20 @@ fn tokenize_fast_query(raw: &str) -> Vec<String> {
         }
     }
     let stop = |t: &str| STOP_WORDS.contains(&t);
-    let filtered: Vec<&String> = tokens.iter().filter(|t| !stop(t) && !RELATIONAL_TERMS.contains(&t.as_str())).collect();
-    let chosen: Vec<&String> = if filtered.is_empty() { tokens.iter().filter(|t| !stop(t)).collect() } else { filtered };
-    let chosen: Vec<&String> = if chosen.is_empty() { tokens.iter().collect() } else { chosen };
+    let filtered: Vec<&String> = tokens
+        .iter()
+        .filter(|t| !stop(t) && !RELATIONAL_TERMS.contains(&t.as_str()))
+        .collect();
+    let chosen: Vec<&String> = if filtered.is_empty() {
+        tokens.iter().filter(|t| !stop(t)).collect()
+    } else {
+        filtered
+    };
+    let chosen: Vec<&String> = if chosen.is_empty() {
+        tokens.iter().collect()
+    } else {
+        chosen
+    };
     let mut out: Vec<String> = Vec::new();
     for t in chosen {
         if !out.contains(t) {
@@ -127,7 +192,11 @@ fn build_ref(state: &RepoState, file: &str, line: i64) -> Option<(String, String
         return None;
     }
     let lower = file.to_lowercase();
-    let kind = if [".md", ".mdx", ".txt"].iter().any(|e| lower.ends_with(e)) { SourceKind::Doc } else { SourceKind::Code };
+    let kind = if [".md", ".mdx", ".txt"].iter().any(|e| lower.ends_with(e)) {
+        SourceKind::Doc
+    } else {
+        SourceKind::Code
+    };
     let src = Source {
         submission_id: state.submission_id,
         repo: Some(state.repo.clone()),
@@ -142,12 +211,20 @@ fn build_ref(state: &RepoState, file: &str, line: i64) -> Option<(String, String
 }
 
 fn safe_fts_match(terms: &[String]) -> Option<String> {
-    let parts: Vec<String> = terms.iter().filter_map(|t| fts_terms(t)).map(|s| format!("{s}*")).collect();
+    let parts: Vec<String> = terms
+        .iter()
+        .filter_map(|t| fts_terms(t))
+        .map(|s| format!("{s}*"))
+        .collect();
     (!parts.is_empty()).then(|| parts.join(" OR "))
 }
 
 fn safe_trigram_match(terms: &[String]) -> Option<String> {
-    let parts: Vec<String> = terms.iter().filter(|t| t.chars().count() >= TRIGRAM_MIN).map(|t| format!("\"{}\"", t.replace('"', "\"\""))).collect();
+    let parts: Vec<String> = terms
+        .iter()
+        .filter(|t| t.chars().count() >= TRIGRAM_MIN)
+        .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
+        .collect();
     (!parts.is_empty()).then(|| parts.join(" OR "))
 }
 
@@ -157,7 +234,10 @@ fn score_seed(node: &DNode, terms: &[String], demote_tests: bool) -> (f64, Vec<S
     let mut matched: Vec<String> = Vec::new();
     let mut bonus = 0.0;
     for term in terms {
-        if node.search_text.contains(term.as_str()) || folded_label.contains(term.as_str()) || folded_file.contains(term.as_str()) {
+        if node.search_text.contains(term.as_str())
+            || folded_label.contains(term.as_str())
+            || folded_file.contains(term.as_str())
+        {
             matched.push(term.clone());
             if folded_label == *term {
                 bonus += 5.0;
@@ -175,7 +255,8 @@ fn score_seed(node: &DNode, terms: &[String], demote_tests: bool) -> (f64, Vec<S
         return (0.0, matched);
     }
     let coverage = matched.len() as f64 / terms.len().max(1) as f64;
-    let mut score = coverage * coverage * 10.0 + bonus + ((node.degree.max(0) as f64).ln_1p() / 5.0).min(1.0);
+    let mut score =
+        coverage * coverage * 10.0 + bonus + ((node.degree.max(0) as f64).ln_1p() / 5.0).min(1.0);
     if matches!(node.kind.as_str(), "endpoint" | "document" | "entity") {
         score += 0.5;
     }
@@ -247,16 +328,26 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
     let demote_tests = args.demote_tests != Some(false);
 
     let slug = project_of(c, args.project.as_deref(), args.repo.as_deref())?;
-    let Some(project) = find_project(c, &slug)? else { return Ok(note_source(serde_json::to_value(super::common::empty("project_not_found"))?, None)) };
+    let Some(project) = find_project(c, &slug)? else {
+        return Ok(note_source(
+            serde_json::to_value(super::common::empty("project_not_found"))?,
+            None,
+        ));
+    };
     let all_states = select_states(c, &project, args.branch.as_deref())?;
     let states: Vec<RepoState> = match &args.repo {
         Some(r) => all_states.into_iter().filter(|s| &s.repo == r).collect(),
         None => all_states,
     };
     if let (Some(repo), true) = (&args.repo, states.is_empty()) {
-        let exists = c.prepare("SELECT 1 FROM submissions WHERE project_id = ?1 AND repo = ?2 LIMIT 1")?.exists(params![project.id, repo])?;
+        let exists = c
+            .prepare("SELECT 1 FROM submissions WHERE project_id = ?1 AND repo = ?2 LIMIT 1")?
+            .exists(params![project.id, repo])?;
         if !exists {
-            return Ok(note_source(serde_json::to_value(super::common::empty("repo_not_found"))?, None));
+            return Ok(note_source(
+                serde_json::to_value(super::common::empty("repo_not_found"))?,
+                None,
+            ));
         }
     }
 
@@ -275,13 +366,14 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
         }
     };
     let mut community_hits: CommunityHits = Vec::new();
-    let hit_community = |hits: &mut CommunityHits, rsk: &str, repo: &str, community: Option<i64>| {
-        let Some(id) = community else { return };
-        match hits.iter_mut().find(|h| h.0 .0 == rsk && h.0 .1 == id) {
-            Some(h) => h.1 .1 += 1,
-            None => hits.push(((rsk.to_string(), id), (repo.to_string(), 1))),
-        }
-    };
+    let hit_community =
+        |hits: &mut CommunityHits, rsk: &str, repo: &str, community: Option<i64>| {
+            let Some(id) = community else { return };
+            match hits.iter_mut().find(|h| h.0 .0 == rsk && h.0 .1 == id) {
+                Some(h) => h.1 .1 += 1,
+                None => hits.push(((rsk.to_string(), id), (repo.to_string(), 1))),
+            }
+        };
     let mut seen_seed_keys: HashSet<String> = HashSet::new();
 
     for state in &states {
@@ -316,7 +408,11 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
                 }
             }
             if candidates.is_empty() && !terms.is_empty() {
-                let like = terms.iter().map(|_| "f.text LIKE ?").collect::<Vec<_>>().join(" OR ");
+                let like = terms
+                    .iter()
+                    .map(|_| "f.text LIKE ?")
+                    .collect::<Vec<_>>()
+                    .join(" OR ");
                 let mut q = c.prepare(&format!(
                     "SELECT {NODE_COLS}, f.text FROM node n JOIN node_fts f ON f.rowid = n.id
                      WHERE n.rsk = ? AND substr(n.key, 1, 10) = '{DISCOVERY}' AND ({like}) LIMIT 60"
@@ -337,12 +433,20 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
                 .filter(|n| include_external || n.kind != "external")
                 .map(|n| {
                     let (score, matched) = score_seed(&n, &terms, demote_tests);
-                    Scored { node: n, score, matched }
+                    Scored {
+                        node: n,
+                        score,
+                        matched,
+                    }
                 })
                 .filter(|s| s.score > 0.0)
                 .collect();
             scored.sort_by(|a, b| {
-                b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then(b.node.degree.cmp(&a.node.degree)).then(a.node.key.cmp(&b.node.key))
+                b.score
+                    .partial_cmp(&a.score)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(b.node.degree.cmp(&a.node.degree))
+                    .then(a.node.key.cmp(&b.node.key))
             });
             // Keep the top `limit` plus one per query term, so one prolific term does not starve the others.
             let mut selected: Vec<usize> = (0..scored.len().min(limit_n)).collect();
@@ -352,7 +456,9 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
                     break;
                 }
                 if !selected.iter().any(|&i| scored[i].matched.contains(term)) {
-                    if let Some(extra) = (0..scored.len()).find(|i| !picked.contains(i) && scored[*i].matched.contains(term)) {
+                    if let Some(extra) = (0..scored.len())
+                        .find(|i| !picked.contains(i) && scored[*i].matched.contains(term))
+                    {
                         selected.push(extra);
                         picked.insert(extra);
                     }
@@ -389,7 +495,8 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
             }
 
             if depth > 0 && !selected.is_empty() {
-                let seed_nodes: Vec<DNode> = selected.iter().map(|&i| scored[i].node.clone()).collect();
+                let seed_nodes: Vec<DNode> =
+                    selected.iter().map(|&i| scored[i].node.clone()).collect();
                 let mut visited: HashSet<i64> = seed_nodes.iter().map(|n| n.id).collect();
                 let mut frontier: Vec<DNode> = seed_nodes.clone();
                 let mut state_neighbors: Vec<Neighbor> = Vec::new();
@@ -399,11 +506,20 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
                         break;
                     }
                     // Guard against exploding through god nodes beyond hop 1
-                    let expandable: Vec<&DNode> = if hop == 1 { frontier.iter().collect() } else { frontier.iter().filter(|n| (n.degree as f64) < hub_threshold).collect() };
+                    let expandable: Vec<&DNode> = if hop == 1 {
+                        frontier.iter().collect()
+                    } else {
+                        frontier
+                            .iter()
+                            .filter(|n| (n.degree as f64) < hub_threshold)
+                            .collect()
+                    };
                     if expandable.is_empty() {
                         break;
                     }
-                    let ids = serde_json::to_string(&expandable.iter().map(|n| n.id).collect::<Vec<_>>())?;
+                    let ids = serde_json::to_string(
+                        &expandable.iter().map(|n| n.id).collect::<Vec<_>>(),
+                    )?;
                     let edges = edges_touching(c, &ids)?;
                     let frontier_set: HashSet<i64> = expandable.iter().map(|n| n.id).collect();
                     let mut neighbor_ids: Vec<i64> = Vec::new();
@@ -429,21 +545,45 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
                             pairs.push((e.dst, e.src));
                         }
                         for (via, target_id) in pairs {
-                            let Some(target) = cache.get(&target_id) else { continue };
-                            if (!include_external && target.kind == "external") || visited.contains(&target_id) {
+                            let Some(target) = cache.get(&target_id) else {
+                                continue;
+                            };
+                            if (!include_external && target.kind == "external")
+                                || visited.contains(&target_id)
+                            {
                                 continue;
                             }
                             visited.insert(target_id);
                             next_frontier.push(target.clone());
                             let via_key = cache.get(&via).map_or(String::new(), |n| n.key.clone());
-                            step.push(Neighbor { node: target.clone(), hop, via: via_key, relation: e.relation.clone(), confidence: e.confidence.clone(), weight: e.weight });
-                            induced.insert((e.src, e.dst, e.relation.clone()), EdgeRow { src: e.src, dst: e.dst, relation: e.relation.clone(), confidence: e.confidence.clone(), weight: e.weight });
+                            step.push(Neighbor {
+                                node: target.clone(),
+                                hop,
+                                via: via_key,
+                                relation: e.relation.clone(),
+                                confidence: e.confidence.clone(),
+                                weight: e.weight,
+                            });
+                            induced.insert(
+                                (e.src, e.dst, e.relation.clone()),
+                                EdgeRow {
+                                    src: e.src,
+                                    dst: e.dst,
+                                    relation: e.relation.clone(),
+                                    confidence: e.confidence.clone(),
+                                    weight: e.weight,
+                                },
+                            );
                         }
                     }
                     step.sort_by(|a, b| {
                         confidence_rank(&a.confidence)
                             .cmp(&confidence_rank(&b.confidence))
-                            .then(b.weight.partial_cmp(&a.weight).unwrap_or(std::cmp::Ordering::Equal))
+                            .then(
+                                b.weight
+                                    .partial_cmp(&a.weight)
+                                    .unwrap_or(std::cmp::Ordering::Equal),
+                            )
                             .then(b.node.degree.cmp(&a.node.degree))
                     });
                     state_neighbors.extend(step.into_iter().take(limit_n * 2));
@@ -491,9 +631,22 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
                         touch(&mut touched_files, &n.node.file);
                     }
                     touch(&mut touched_symbols, &n.node.label);
-                    hit_community(&mut community_hits, &state.rsk, &state.repo, n.node.community);
+                    hit_community(
+                        &mut community_hits,
+                        &state.rsk,
+                        &state.repo,
+                        n.node.community,
+                    );
                 }
-                load_nodes(c, &state.rsk, &induced.values().flat_map(|e| [e.src, e.dst]).collect::<Vec<_>>(), &mut cache)?;
+                load_nodes(
+                    c,
+                    &state.rsk,
+                    &induced
+                        .values()
+                        .flat_map(|e| [e.src, e.dst])
+                        .collect::<Vec<_>>(),
+                    &mut cache,
+                )?;
                 for e in induced.values().take(limit_n * 4) {
                     let key = |id: i64| cache.get(&id).map_or(String::new(), |n| n.key.clone());
                     edge_items.push(json!({ "repo": state.repo, "src": key(e.src), "dst": key(e.dst), "relation": e.relation, "confidence": e.confidence }));
@@ -505,7 +658,9 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
                 "SELECT {NODE_COLS}, node_fts.text FROM node_fts JOIN node n ON n.id = node_fts.rowid
                  WHERE n.rsk = ?1 AND n.kind = 'symbol' AND substr(n.key, 1, 10) <> '{DISCOVERY}' AND node_fts MATCH ?2 LIMIT ?3"
             ))?;
-            let rows: Vec<DNode> = q.query_map(params![state.rsk, expr, limit], |r| dnode(r, 8))?.collect::<rusqlite::Result<_>>()?;
+            let rows: Vec<DNode> = q
+                .query_map(params![state.rsk, expr, limit], |r| dnode(r, 8))?
+                .collect::<rusqlite::Result<_>>()?;
             for r in &rows {
                 let mut item = Map::new();
                 item.insert("repo".into(), json!(state.repo));
@@ -537,11 +692,24 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
                 let by_id: HashMap<i64, &DNode> = rows.iter().map(|r| (r.id, r)).collect();
                 let mut seen_n: HashSet<i64> = by_id.keys().copied().collect();
                 let found = q.query_map(params![ids, limit * 2], |r| {
-                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, i64>(6)?, r.get::<_, String>(7)?, r.get::<_, String>(3)?))
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, i64>(6)?,
+                        r.get::<_, String>(7)?,
+                        r.get::<_, String>(3)?,
+                    ))
                 })?;
                 for row in found {
                     let (dst, relation, confidence, label, file, line, src_key, dst_key) = row?;
-                    let conf = if confidence == "high" { "EXTRACTED" } else { "INFERRED" };
+                    let conf = if confidence == "high" {
+                        "EXTRACTED"
+                    } else {
+                        "INFERRED"
+                    };
                     edge_items.push(json!({ "repo": state.repo, "src": src_key, "dst": dst_key, "relation": relation, "confidence": conf }));
                     if !seen_n.contains(&dst) && !file.is_empty() {
                         seen_n.insert(dst);
@@ -569,21 +737,55 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
         }
     }
 
-    seeds.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(b.2.cmp(&a.2)));
-    let top_seeds: Vec<Value> = seeds.into_iter().take(limit_n).map(|s| Value::Object(s.0)).collect();
+    seeds.sort_by(|a, b| {
+        b.1.partial_cmp(&a.1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(b.2.cmp(&a.2))
+    });
+    let top_seeds: Vec<Value> = seeds
+        .into_iter()
+        .take(limit_n)
+        .map(|s| Value::Object(s.0))
+        .collect();
 
     // Unified enrichment across docs, knowledge, work notes, features, and commits (plus files/symbols only when seeds are empty)
-    let search_query = if terms.is_empty() { query.clone() } else { terms.join(" ") };
-    let mut kinds = vec![SearchKind::Knowledge, SearchKind::Doc, SearchKind::Note, SearchKind::Feature, SearchKind::Commit];
+    let search_query = if terms.is_empty() {
+        query.clone()
+    } else {
+        terms.join(" ")
+    };
+    let mut kinds = vec![
+        SearchKind::Knowledge,
+        SearchKind::Doc,
+        SearchKind::Note,
+        SearchKind::Feature,
+        SearchKind::Commit,
+    ];
     if top_seeds.is_empty() {
         kinds.extend([SearchKind::File, SearchKind::Symbol]);
     }
-    let raw = search(c, &search_query, &SearchOptions { project: Some(&slug), kinds, limit: Some(limit_n.min(10)), branch: args.branch.as_deref() })?;
+    let raw = search(
+        c,
+        &search_query,
+        &SearchOptions {
+            project: Some(&slug),
+            kinds,
+            limit: Some(limit_n.min(10)),
+            branch: args.branch.as_deref(),
+        },
+    )?;
     let unified: Vec<Value> = match raw {
         Answer::Found(hits) => hits
             .into_iter()
             .filter(|h| args.repo.is_none() || h.source.repo == args.repo)
-            .filter(|h| !(h.kind == SearchKind::Symbol && seen_seed_keys.contains(&format!("{}:{}", h.source.repo.as_deref().unwrap_or(""), h.title))))
+            .filter(|h| {
+                !(h.kind == SearchKind::Symbol
+                    && seen_seed_keys.contains(&format!(
+                        "{}:{}",
+                        h.source.repo.as_deref().unwrap_or(""),
+                        h.title
+                    )))
+            })
             .take(8)
             .map(|mut h| {
                 h.snippet = cut_text(&h.snippet, 180);
@@ -593,20 +795,41 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
         Answer::Empty(_) => Vec::new(),
     };
 
-    let note_refs = note_refs_of(c, project.id, args.repo.as_deref(), &touched_files, &touched_symbols)?;
+    let note_refs = note_refs_of(
+        c,
+        project.id,
+        args.repo.as_deref(),
+        &touched_files,
+        &touched_symbols,
+    )?;
 
-    if top_seeds.is_empty() && neighbor_items.is_empty() && unified.is_empty() && note_refs.is_empty() {
-        return Ok(note_source(serde_json::to_value(super::common::empty("no_match"))?, None));
+    if top_seeds.is_empty()
+        && neighbor_items.is_empty()
+        && unified.is_empty()
+        && note_refs.is_empty()
+    {
+        return Ok(note_source(
+            serde_json::to_value(super::common::empty("no_match"))?,
+            None,
+        ));
     }
 
     // Matched community summaries
     let mut communities: Vec<Value> = Vec::new();
     community_hits.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
     for ((_, id), (repo, matched)) in community_hits.iter().take(6) {
-        let row: Option<(String, i64, Option<String>)> =
-            c.query_row("SELECT coalesce(label, ''), coalesce(size, 0), attrs FROM community WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok();
+        let row: Option<(String, i64, Option<String>)> = c
+            .query_row(
+                "SELECT coalesce(label, ''), coalesce(size, 0), attrs FROM community WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .ok();
         if let Some((label, size, attrs)) = row {
-            let cohesion = attrs.and_then(|a| serde_json::from_str::<Value>(&a).ok()).and_then(|v| v.get("cohesion").cloned()).unwrap_or(Value::Null);
+            let cohesion = attrs
+                .and_then(|a| serde_json::from_str::<Value>(&a).ok())
+                .and_then(|v| v.get("cohesion").cloned())
+                .unwrap_or(Value::Null);
             communities.push(json!({ "repo": repo, "id": id, "label": cut_text(&label, 80), "cohesion": cohesion, "node_count": size, "matched": matched }));
         }
     }
@@ -619,7 +842,11 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
     let mut cursor_args = Map::new();
     cursor_args.insert("query".into(), json!(query));
     cursor_args.insert("project".into(), json!(slug));
-    for (k, v) in [("repo", &args.repo), ("branch", &args.branch), ("head", &args.head)] {
+    for (k, v) in [
+        ("repo", &args.repo),
+        ("branch", &args.branch),
+        ("head", &args.head),
+    ] {
         if let Some(v) = v {
             cursor_args.insert(k.into(), json!(v));
         }
@@ -640,8 +867,19 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
         ("neighbors".to_string(), neighbor_items),
         ("edges".to_string(), edge_items),
     ];
-    let base = json!({ "query": query, "depth": depth, "repos": repos, "communities": communities });
-    Ok(page_object_sourced(&base, &lists, &Call { tool: "fast_search".into(), args: cursor_args, key: None }, start, FAST_SEARCH_BYTES))
+    let base =
+        json!({ "query": query, "depth": depth, "repos": repos, "communities": communities });
+    Ok(page_object_sourced(
+        &base,
+        &lists,
+        &Call {
+            tool: "fast_search".into(),
+            args: cursor_args,
+            key: None,
+        },
+        start,
+        FAST_SEARCH_BYTES,
+    ))
 }
 
 fn edge_row(r: &rusqlite::Row) -> rusqlite::Result<EdgeRow> {
@@ -659,13 +897,24 @@ fn edges_touching(c: &Connection, ids: &str) -> Result<Vec<EdgeRow>> {
         "SELECT src, dst, kind, confidence, weight FROM edge
          WHERE src IN (SELECT value FROM json_each(?1)) OR dst IN (SELECT value FROM json_each(?1))",
     )?;
-    let rows = q.query_map([ids], edge_row)?.collect::<rusqlite::Result<_>>()?;
+    let rows = q
+        .query_map([ids], edge_row)?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(rows)
 }
 
 /// Loads the discovery nodes of `rsk` named by `ids` that are not in the cache yet.
-fn load_nodes(c: &Connection, rsk: &str, ids: &[i64], cache: &mut HashMap<i64, DNode>) -> Result<()> {
-    let missing: Vec<i64> = ids.iter().copied().filter(|i| !cache.contains_key(i)).collect();
+fn load_nodes(
+    c: &Connection,
+    rsk: &str,
+    ids: &[i64],
+    cache: &mut HashMap<i64, DNode>,
+) -> Result<()> {
+    let missing: Vec<i64> = ids
+        .iter()
+        .copied()
+        .filter(|i| !cache.contains_key(i))
+        .collect();
     if missing.is_empty() {
         return Ok(());
     }
@@ -673,7 +922,9 @@ fn load_nodes(c: &Connection, rsk: &str, ids: &[i64], cache: &mut HashMap<i64, D
         "SELECT {NODE_COLS}, f.text FROM node n LEFT JOIN node_fts f ON f.rowid = n.id
          WHERE n.rsk = ?1 AND substr(n.key, 1, 10) = '{DISCOVERY}' AND n.id IN (SELECT value FROM json_each(?2))"
     ))?;
-    for r in q.query_map(params![rsk, serde_json::to_string(&missing)?], |r| dnode(r, 8))? {
+    for r in q.query_map(params![rsk, serde_json::to_string(&missing)?], |r| {
+        dnode(r, 8)
+    })? {
         let n = r?;
         cache.insert(n.id, n);
     }
@@ -681,7 +932,13 @@ fn load_nodes(c: &Connection, rsk: &str, ids: &[i64], cache: &mut HashMap<i64, D
 }
 
 /// Related work notes linked via `note_refs` on touched files / symbols.
-fn note_refs_of(c: &Connection, project_id: i64, repo: Option<&str>, files: &[String], symbols: &[String]) -> Result<Vec<Value>> {
+fn note_refs_of(
+    c: &Connection,
+    project_id: i64,
+    repo: Option<&str>,
+    files: &[String],
+    symbols: &[String],
+) -> Result<Vec<Value>> {
     let files: Vec<&String> = files.iter().take(20).collect();
     let symbols: Vec<&String> = symbols.iter().take(20).collect();
     if files.is_empty() && symbols.is_empty() {
@@ -702,8 +959,23 @@ fn note_refs_of(c: &Connection, project_id: i64, repo: Option<&str>, files: &[St
         clauses.join(" OR ")
     ))?;
     let rows = q.query_map(
-        params![project_id, serde_json::to_string(&files)?, serde_json::to_string(&symbols)?, repo],
-        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?)),
+        params![
+            project_id,
+            serde_json::to_string(&files)?,
+            serde_json::to_string(&symbols)?,
+            repo
+        ],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+            ))
+        },
     )?;
     let mut seen: HashSet<i64> = HashSet::new();
     let mut out = Vec::new();
@@ -713,9 +985,24 @@ fn note_refs_of(c: &Connection, project_id: i64, repo: Option<&str>, files: &[St
             continue;
         }
         let summary = serde_json::from_str::<Value>(&sections_json)
-            .map(|s| ["doing", "done", "decisions", "next"].iter().filter_map(|k| s.get(*k).and_then(Value::as_str).filter(|v| !v.is_empty())).collect::<Vec<_>>().join(" · "))
+            .map(|s| {
+                ["doing", "done", "decisions", "next"]
+                    .iter()
+                    .filter_map(|k| s.get(*k).and_then(Value::as_str).filter(|v| !v.is_empty()))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            })
             .unwrap_or_default();
-        let src = Source { submission_id: id, repo: Some(repo.clone()), branch: Some(branch), commit: Some(commit), file: "note.md".into(), line: Some(1), end_line: None, kind: SourceKind::Note };
+        let src = Source {
+            submission_id: id,
+            repo: Some(repo.clone()),
+            branch: Some(branch),
+            commit: Some(commit),
+            file: "note.md".into(),
+            line: Some(1),
+            end_line: None,
+            kind: SourceKind::Note,
+        };
         out.push(json!({
             "repo": repo, "matched": matched, "session_id": session_id,
             "summary": cut_text(if summary.is_empty() { &session_id } else { &summary }, 180),

@@ -8,7 +8,9 @@ const NAME: &str = "ctxhub";
 
 /// Copies `bin` into `<repo_root>/plugin/bin/ctxhub` and `$HOME/.local/bin/ctxhub`.
 pub fn install(repo_root: &Path, bin: &Path) -> Result<()> {
-    let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).context("HOME chưa đặt; không biết chép vào .local/bin ở đâu")?;
+    let home = std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .context("HOME chưa đặt; không biết chép vào .local/bin ở đâu")?;
     install_to(repo_root, bin, Path::new(&home))
 }
 
@@ -16,9 +18,15 @@ pub fn install(repo_root: &Path, bin: &Path) -> Result<()> {
 pub fn install_to(repo_root: &Path, bin: &Path, home: &Path) -> Result<()> {
     let plugin = repo_root.join("plugin");
     if !plugin.is_dir() {
-        bail!("{} không có thư mục plugin/; chạy từ gốc repo hoặc dùng --repo-root.", repo_root.display());
+        bail!(
+            "{} không có thư mục plugin/; chạy từ gốc repo hoặc dùng --repo-root.",
+            repo_root.display()
+        );
     }
-    for dest in [plugin.join("bin").join(NAME), home.join(".local").join("bin").join(NAME)] {
+    for dest in [
+        plugin.join("bin").join(NAME),
+        home.join(".local").join("bin").join(NAME),
+    ] {
         place(bin, &dest)?;
         println!("Đã chép {} vào {}.", NAME, dest.display());
     }

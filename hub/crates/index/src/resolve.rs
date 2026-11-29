@@ -54,7 +54,9 @@ fn is_self(receiver: &str) -> bool {
 fn is_plain_receiver(receiver: &str) -> bool {
     receiver.split('.').all(|seg| {
         let mut chars = seg.chars();
-        chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
+        chars
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
             && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
     })
 }
@@ -74,7 +76,10 @@ pub(crate) use ctxhub_core::posix::{dirname, join_posix};
 fn without_ext(path: &str) -> &str {
     let name_start = path.rfind('/').map_or(0, |i| i + 1);
     let name = &path[name_start..];
-    let stem = name.strip_suffix(".ts").filter(|s| s.ends_with(".d")).map(|s| &s[..s.len() - 2]);
+    let stem = name
+        .strip_suffix(".ts")
+        .filter(|s| s.ends_with(".d"))
+        .map(|s| &s[..s.len() - 2]);
     match (stem, name.rfind('.')) {
         (Some(s), _) => &path[..name_start + s.len()],
         (None, Some(dot)) if dot > 0 => &path[..name_start + dot],
@@ -92,7 +97,9 @@ pub fn qualified_matches<'a>(types: Vec<&'a GSymbol>, type_name: &str) -> Vec<&'
         .copied()
         .filter(|t| {
             let full = format!("{}.{}", t.module, t.qualified);
-            full == type_name || full.ends_with(&format!(".{type_name}")) || t.qualified == type_name
+            full == type_name
+                || full.ends_with(&format!(".{type_name}"))
+                || t.qualified == type_name
         })
         .collect();
     if qualified.is_empty() {
@@ -109,10 +116,11 @@ pub fn visible_type<'a>(
     imported_files: &[String],
     from_file: Option<&str>,
 ) -> Option<&'a GSymbol> {
-    let mut narrowed = types
-        .iter()
-        .copied()
-        .filter(|t| visible_modules.contains(&t.module) || imported_files.contains(&t.file) || Some(t.file.as_str()) == from_file);
+    let mut narrowed = types.iter().copied().filter(|t| {
+        visible_modules.contains(&t.module)
+            || imported_files.contains(&t.file)
+            || Some(t.file.as_str()) == from_file
+    });
     let first = narrowed.next()?;
     narrowed.next().is_none().then_some(first)
 }
@@ -126,7 +134,8 @@ impl Hasher for FxHasher {
         for chunk in bytes.chunks(8) {
             let mut word = [0u8; 8];
             word[..chunk.len()].copy_from_slice(chunk);
-            self.0 = (self.0.rotate_left(5) ^ u64::from_le_bytes(word)).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+            self.0 = (self.0.rotate_left(5) ^ u64::from_le_bytes(word))
+                .wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
         }
     }
 
@@ -163,22 +172,34 @@ pub fn resolve_edges(input: &ResolveInput) -> (Vec<GEdge>, Vec<GUnresolved>) {
     for call in &input.raw_calls {
         match ix.resolve(call) {
             Err(cause) => {
-                let at = *unresolved_at.entry((call.from.as_str(), cause)).or_insert_with(|| {
-                    unresolved.push(GUnresolved { symbol: call.from.clone(), cause: cause.to_string(), count: 0 });
-                    unresolved.len() - 1
-                });
+                let at = *unresolved_at
+                    .entry((call.from.as_str(), cause))
+                    .or_insert_with(|| {
+                        unresolved.push(GUnresolved {
+                            symbol: call.from.clone(),
+                            cause: cause.to_string(),
+                            count: 0,
+                        });
+                        unresolved.len() - 1
+                    });
                 unresolved[at].count += 1;
             }
             Ok(hits) => {
                 // a list the receiver cache also holds is the same list for every call that reuses it
-                if Rc::strong_count(&hits) > 1 && !emitted.insert((call.from.as_str(), Rc::as_ptr(&hits))) {
+                if Rc::strong_count(&hits) > 1
+                    && !emitted.insert((call.from.as_str(), Rc::as_ptr(&hits)))
+                {
                     continue;
                 }
                 for &(dst, reason) in hits.iter() {
                     if !seen.insert((call.from.as_str(), dst)) {
                         continue;
                     }
-                    let confidence = if reason == "name-unique-guess" { "low" } else { "high" };
+                    let confidence = if reason == "name-unique-guess" {
+                        "low"
+                    } else {
+                        "high"
+                    };
                     edges.push(GEdge {
                         src: call.from.clone(),
                         dst: dst.to_string(),
@@ -203,8 +224,14 @@ fn input_of(files: &ParsedFiles) -> ResolveInput {
     for cs in &files.cs {
         input.raw_calls.extend(cs.raw_calls.iter().cloned());
         for s in &cs.symbols {
-            let module = cs.namespace.clone().unwrap_or_else(|| dirname(&s.loc.file).to_string());
-            input.usings.entry(s.loc.file.clone()).or_insert_with(|| cs.usings.clone());
+            let module = cs
+                .namespace
+                .clone()
+                .unwrap_or_else(|| dirname(&s.loc.file).to_string());
+            input
+                .usings
+                .entry(s.loc.file.clone())
+                .or_insert_with(|| cs.usings.clone());
             add_symbol(&mut input, s, module, true);
         }
     }
@@ -227,11 +254,20 @@ fn input_of(files: &ParsedFiles) -> ResolveInput {
                 receiver: c.receiver.clone(),
                 receiver_type: None,
                 arg0_type: None,
-                loc: Loc { file: path.clone(), line: c.line, end_line: None },
+                loc: Loc {
+                    file: path.clone(),
+                    line: c.line,
+                    end_line: None,
+                },
             });
         }
         for i in &facts.imports {
-            input.imports.push(TsImport { file: path.clone(), spec: generic_spec(&i.module), names: i.names.clone(), ..TsImport::default() });
+            input.imports.push(TsImport {
+                file: path.clone(),
+                spec: generic_spec(&i.module),
+                names: i.names.clone(),
+                ..TsImport::default()
+            });
         }
     }
     input
@@ -242,17 +278,29 @@ pub fn graph_symbols(files: &ParsedFiles) -> Vec<GSymbol> {
     let mut out = Vec::new();
     for cs in &files.cs {
         for s in &cs.symbols {
-            out.push(gsymbol(s, cs.namespace.clone().unwrap_or_else(|| dirname(&s.loc.file).to_string())));
+            out.push(gsymbol(
+                s,
+                cs.namespace
+                    .clone()
+                    .unwrap_or_else(|| dirname(&s.loc.file).to_string()),
+            ));
         }
     }
     for ts in &files.ts {
-        out.extend(ts.symbols.iter().map(|s| gsymbol(s, dirname(&s.loc.file).to_string())));
+        out.extend(
+            ts.symbols
+                .iter()
+                .map(|s| gsymbol(s, dirname(&s.loc.file).to_string())),
+        );
     }
     out
 }
 
 pub fn gsymbol(s: &ctxhub_core::format::Symbol, module: String) -> GSymbol {
-    let qualified = s.container.as_ref().map_or_else(|| s.name.clone(), |c| format!("{c}.{}", s.name));
+    let qualified = s
+        .container
+        .as_ref()
+        .map_or_else(|| s.name.clone(), |c| format!("{c}.{}", s.name));
     GSymbol {
         id: s.id.clone(),
         kind: s.kind.clone(),
@@ -266,7 +314,12 @@ pub fn gsymbol(s: &ctxhub_core::format::Symbol, module: String) -> GSymbol {
     }
 }
 
-fn add_symbol(input: &mut ResolveInput, s: &ctxhub_core::format::Symbol, module: String, csharp: bool) {
+fn add_symbol(
+    input: &mut ResolveInput,
+    s: &ctxhub_core::format::Symbol,
+    module: String,
+    csharp: bool,
+) {
     input.symbols.push(gsymbol(s, module));
     if is_type(&s.kind) {
         let supers = supertypes_of(&s.signature, csharp);
@@ -295,7 +348,8 @@ fn generic_spec(module: &str) -> String {
 fn word_at(s: &str, word: &str) -> Option<usize> {
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
     s.match_indices(word).map(|(i, _)| i).find(|&i| {
-        !s[..i].chars().next_back().is_some_and(is_word) && !s[i + word.len()..].chars().next().is_some_and(is_word)
+        !s[..i].chars().next_back().is_some_and(is_word)
+            && !s[i + word.len()..].chars().next().is_some_and(is_word)
     })
 }
 
@@ -306,7 +360,10 @@ fn supertypes_of(signature: &str, csharp: bool) -> Vec<String> {
         clean = strip_angle_pairs(&clean);
     }
     let lists: Vec<String> = if csharp {
-        let tail = clean.match_indices(':').map(|(i, _)| &clean[i + 1..]).find(|t| !t.contains('{'));
+        let tail = clean
+            .match_indices(':')
+            .map(|(i, _)| &clean[i + 1..])
+            .find(|t| !t.contains('{'));
         vec![tail.unwrap_or("").to_string()]
     } else {
         let implements = word_at(&clean, "implements");
@@ -326,7 +383,11 @@ fn supertypes_of(signature: &str, csharp: bool) -> Vec<String> {
             let cut = word_at(n, "where").filter(|&i| i > 0).unwrap_or(n.len());
             n[..cut].trim().to_string()
         })
-        .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '$' | '.')))
+        .filter(|n| {
+            !n.is_empty()
+                && n.chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '$' | '.'))
+        })
         .collect()
 }
 
@@ -410,7 +471,11 @@ impl<'a> Index<'a> {
             list.push(file);
         }
         let mut impls: Vec<(&str, &GSymbol)> = Vec::new();
-        for imp in input.symbols.iter().filter(|s| s.kind == "class" && input.supertypes.contains_key(&s.id)) {
+        for imp in input
+            .symbols
+            .iter()
+            .filter(|s| s.kind == "class" && input.supertypes.contains_key(&s.id))
+        {
             let imp = ix.by_id[imp.id.as_str()];
             for sup in ix.supertypes_of(imp) {
                 if sup.kind == "interface" {
@@ -429,17 +494,25 @@ impl<'a> Index<'a> {
     }
 
     fn types(&self, name: &str) -> Vec<&'a GSymbol> {
-        self.named(name).iter().copied().filter(|s| is_type(&s.kind)).collect()
+        self.named(name)
+            .iter()
+            .copied()
+            .filter(|s| is_type(&s.kind))
+            .collect()
     }
 
     fn member_id(&self, owner: &GSymbol, name: &str) -> Option<&'a GSymbol> {
-        self.by_id.get(format!("{}.{name}", owner.id).as_str()).copied()
+        self.by_id
+            .get(format!("{}.{name}", owner.id).as_str())
+            .copied()
     }
 
     /// The class or interface a member is declared in, found by its qualified name in the same file.
     fn owner_of(&self, sym: &GSymbol) -> Option<&'a GSymbol> {
         let dot = sym.qualified.rfind('.')?;
-        let owner = self.by_id.get(format!("{}#{}", sym.file, &sym.qualified[..dot]).as_str())?;
+        let owner = self
+            .by_id
+            .get(format!("{}#{}", sym.file, &sym.qualified[..dot]).as_str())?;
         is_type(&owner.kind).then_some(*owner)
     }
 
@@ -457,8 +530,13 @@ impl<'a> Index<'a> {
             [] => TypeFor::None,
             [one] => TypeFor::One(one),
             _ => {
-                let imported: Vec<String> = self.imported_files(file, &types[0].name).iter().map(|(f, _)| f.clone()).collect();
-                visible_type(&types, &self.visible_modules(module, file), &imported, None).map_or(TypeFor::Ambiguous, TypeFor::One)
+                let imported: Vec<String> = self
+                    .imported_files(file, &types[0].name)
+                    .iter()
+                    .map(|(f, _)| f.clone())
+                    .collect();
+                visible_type(&types, &self.visible_modules(module, file), &imported, None)
+                    .map_or(TypeFor::Ambiguous, TypeFor::One)
             }
         }
     }
@@ -476,27 +554,51 @@ impl<'a> Index<'a> {
                 }
             }
         }
-        self.supertype_cache.borrow_mut().insert(&ty.id, found.clone());
+        self.supertype_cache
+            .borrow_mut()
+            .insert(&ty.id, found.clone());
         found
     }
 
     /// `name` declared on a supertype of `owner` (never on `owner` itself).
     fn inherited_member(&self, owner: &'a GSymbol, name: &str) -> Option<&'a GSymbol> {
         let mut visited: HashSet<&str> = HashSet::from([owner.id.as_str()]);
-        self.supertypes_of(owner).into_iter().find_map(|t| self.member_of(t, name, &mut visited))
+        self.supertypes_of(owner)
+            .into_iter()
+            .find_map(|t| self.member_of(t, name, &mut visited))
     }
 
     /// The member `name` of a type, looked up on the type then its supertypes.
-    fn member_of(&self, ty: &'a GSymbol, name: &str, visited: &mut HashSet<&'a str>) -> Option<&'a GSymbol> {
+    fn member_of(
+        &self,
+        ty: &'a GSymbol,
+        name: &str,
+        visited: &mut HashSet<&'a str>,
+    ) -> Option<&'a GSymbol> {
         if !visited.insert(&ty.id) {
             return None;
         }
-        self.member_id(ty, name).or_else(|| self.supertypes_of(ty).into_iter().find_map(|t| self.member_of(t, name, visited)))
+        self.member_id(ty, name).or_else(|| {
+            self.supertypes_of(ty)
+                .into_iter()
+                .find_map(|t| self.member_of(t, name, visited))
+        })
     }
 
-    fn by_receiver_type(&self, type_name: &str, name: &str, from: Option<&GSymbol>, file: &str) -> Hit<'a> {
+    fn by_receiver_type(
+        &self,
+        type_name: &str,
+        name: &str,
+        from: Option<&GSymbol>,
+        file: &str,
+    ) -> Hit<'a> {
         let module = from.map(|f| f.module.as_str());
-        let key = (type_name.to_string(), name.to_string(), module.map(str::to_string), file.to_string());
+        let key = (
+            type_name.to_string(),
+            name.to_string(),
+            module.map(str::to_string),
+            file.to_string(),
+        );
         if let Some(hit) = self.receiver_cache.borrow().get(&key) {
             return hit.clone();
         }
@@ -505,7 +607,13 @@ impl<'a> Index<'a> {
         hit
     }
 
-    fn receiver_type_hit(&self, type_name: &str, name: &str, module: Option<&str>, file: &str) -> Hit<'a> {
+    fn receiver_type_hit(
+        &self,
+        type_name: &str,
+        name: &str,
+        module: Option<&str>,
+        file: &str,
+    ) -> Hit<'a> {
         let ty = match self.type_for(type_name, module, file) {
             TypeFor::None => return Err("external"),
             TypeFor::Ambiguous => return Err("unknown-receiver"),
@@ -516,7 +624,11 @@ impl<'a> Index<'a> {
             out.push((own.id.as_str(), "receiver-type"));
         }
         if ty.kind == "interface" {
-            out.extend(self.fanout(ty, name).into_iter().map(|id| (id, "interface-fanout")));
+            out.extend(
+                self.fanout(ty, name)
+                    .into_iter()
+                    .map(|id| (id, "interface-fanout")),
+            );
         }
         if out.is_empty() {
             Err("external")
@@ -556,15 +668,25 @@ impl<'a> Index<'a> {
         if recv.is_none_or(is_self) {
             let owner = from.and_then(|f| self.owner_of(f));
             let is_base = matches!(recv, Some("base" | "super"));
-            if let Some(member) = owner.filter(|_| !is_base).and_then(|o| self.member_id(o, name)) {
+            if let Some(member) = owner
+                .filter(|_| !is_base)
+                .and_then(|o| self.member_id(o, name))
+            {
                 return Ok(Rc::new(vec![(member.id.as_str(), "same-class")]));
             }
-            if let Some(inherited) = owner.and_then(|o| self.inherited_member(o, name)).filter(|i| i.id != call.from) {
+            if let Some(inherited) = owner
+                .and_then(|o| self.inherited_member(o, name))
+                .filter(|i| i.id != call.from)
+            {
                 return Ok(Rc::new(vec![(inherited.id.as_str(), "receiver-type")]));
             }
             if recv.is_none() {
-                let local: Vec<(&str, &'static str)> =
-                    self.named(name).iter().filter(|s| s.file == file && s.id != call.from).map(|s| (s.id.as_str(), "same-file")).collect();
+                let local: Vec<(&str, &'static str)> = self
+                    .named(name)
+                    .iter()
+                    .filter(|s| s.file == file && s.id != call.from)
+                    .map(|s| (s.id.as_str(), "same-file"))
+                    .collect();
                 if !local.is_empty() {
                     return Ok(Rc::new(local));
                 }
@@ -600,11 +722,20 @@ impl<'a> Index<'a> {
                 .filter_map(|t| self.member_id(t, name))
                 .map(|m| (m.id.as_str(), "using-visible"))
                 .collect();
-            return if members.is_empty() { Err("unknown-receiver") } else { Ok(Rc::new(members)) };
+            return if members.is_empty() {
+                Err("unknown-receiver")
+            } else {
+                Ok(Rc::new(members))
+            };
         }
 
         if recv.is_none() {
-            let all: Vec<&GSymbol> = self.named(name).iter().copied().filter(|s| s.id != call.from).collect();
+            let all: Vec<&GSymbol> = self
+                .named(name)
+                .iter()
+                .copied()
+                .filter(|s| s.id != call.from)
+                .collect();
             match all.as_slice() {
                 [one] => return Ok(Rc::new(vec![(one.id.as_str(), "name-unique-guess")])),
                 [] => return Err("external"),
@@ -631,7 +762,11 @@ impl<'a> Index<'a> {
             let mut next = Vec::new();
             for (f, n) in &frontier {
                 for imp in self.imports_by_file.get(f.as_str()).into_iter().flatten() {
-                    let aliased = if depth > 0 { imp.aliases.as_ref().and_then(|a| a.get(n)) } else { None };
+                    let aliased = if depth > 0 {
+                        imp.aliases.as_ref().and_then(|a| a.get(n))
+                    } else {
+                        None
+                    };
                     let local = aliased.unwrap_or(n);
                     let forwards = aliased.is_some()
                         || imp.names.contains(n)
@@ -655,7 +790,9 @@ impl<'a> Index<'a> {
             depth += 1;
         }
         let out = Rc::new(out);
-        self.import_cache.borrow_mut().insert(cache_key, out.clone());
+        self.import_cache
+            .borrow_mut()
+            .insert(cache_key, out.clone());
         out
     }
 
@@ -672,7 +809,10 @@ impl<'a> Index<'a> {
         if let Some(cached) = self.alias_cache.borrow().get(&cache_key) {
             return cached.clone();
         }
-        let tail = ["@/", "~/", "#/"].iter().find_map(|p| spec.strip_prefix(p)).unwrap_or(spec);
+        let tail = ["@/", "~/", "#/"]
+            .iter()
+            .find_map(|p| spec.strip_prefix(p))
+            .unwrap_or(spec);
         let mut found = Vec::new();
         // a bare package name (`express`) is no path, except in languages that import modules by name
         if tail != spec || spec.contains('/') || generic {
@@ -686,7 +826,9 @@ impl<'a> Index<'a> {
                 }
             }
         }
-        self.alias_cache.borrow_mut().insert(cache_key, found.clone());
+        self.alias_cache
+            .borrow_mut()
+            .insert(cache_key, found.clone());
         found
     }
 }

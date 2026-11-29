@@ -49,34 +49,73 @@ fn last_part(s: &str) -> &str {
 
 /// The precomputed summary of a feature (written at ingest, see summary.rs) merged across the repos in scope: the top symbols, routes,
 /// entities, docs and notes it names and its size. One row read per repo, never the edges. None when no summary names the code.
-pub fn feature_summary_overview(c: &rusqlite::Connection, project: &str, q: &str, branch: Option<&str>, repo: Option<&str>) -> Result<Option<Value>> {
+pub fn feature_summary_overview(
+    c: &rusqlite::Connection,
+    project: &str,
+    q: &str,
+    branch: Option<&str>,
+    repo: Option<&str>,
+) -> Result<Option<Value>> {
     let term = q.trim();
-    if term.is_empty() || !term.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+    if term.is_empty()
+        || !term
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
         return Ok(None);
     }
     let code = term.to_uppercase();
-    let Answer::Found(scope) = super::common::code_scope(c, project, branch)? else { return Ok(None) };
+    let Answer::Found(scope) = super::common::code_scope(c, project, branch)? else {
+        return Ok(None);
+    };
     let mut top: Vec<Value> = Vec::new();
-    let (mut routes, mut entities, mut docs, mut notes): (Vec<String>, Vec<String>, Vec<String>, Vec<String>) = Default::default();
+    let (mut routes, mut entities, mut docs, mut notes): (
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+        Vec<String>,
+    ) = Default::default();
     let mut size = 0;
     let mut found = false;
-    for state in scope.states.iter().filter(|s| repo.is_none_or(|r| s.repo == r)) {
+    for state in scope
+        .states
+        .iter()
+        .filter(|s| repo.is_none_or(|r| s.repo == r))
+    {
         let body: Option<String> = c
             .query_row("SELECT body FROM summary WHERE rsk = ?1 AND scope_kind = 'feature' AND scope_key = ?2", rusqlite::params![state.rsk, code], |r| r.get(0))
             .ok();
-        let Some(body) = body.and_then(|b| serde_json::from_str::<Value>(&b).ok()) else { continue };
+        let Some(body) = body.and_then(|b| serde_json::from_str::<Value>(&b).ok()) else {
+            continue;
+        };
         found = true;
         for mut s in body["top_symbols"].as_array().cloned().unwrap_or_default() {
             // Cite it: where it is and the ref that opens it.
             if let Some(file) = s["file"].as_str().filter(|f| !f.is_empty()) {
-                let src = super::common::code_source(state, file, s["line"].as_i64(), None, super::common::SourceKind::Code);
+                let src = super::common::code_source(
+                    state,
+                    file,
+                    s["line"].as_i64(),
+                    None,
+                    super::common::SourceKind::Code,
+                );
                 s["ref"] = json!(encode_ref(&src));
                 s["at"] = json!(at_of(&src));
             }
             top.push(s);
         }
-        for (list, key) in [(&mut routes, "routes"), (&mut entities, "entities"), (&mut docs, "docs"), (&mut notes, "notes")] {
-            for v in body[key].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        for (list, key) in [
+            (&mut routes, "routes"),
+            (&mut entities, "entities"),
+            (&mut docs, "docs"),
+            (&mut notes, "notes"),
+        ] {
+            for v in body[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
                 if !list.iter().any(|x| x == v) {
                     list.push(v.to_string());
                 }
@@ -104,13 +143,33 @@ pub fn feature_summary_overview(c: &rusqlite::Connection, project: &str, q: &str
     if let Some(n) = name {
         feature["name"] = json!(n);
     }
-    Ok(Some(json!({ "feature": feature, "top_symbols": top, "routes": routes, "entities": entities, "docs": docs, "notes": notes, "size": size })))
+    Ok(Some(
+        json!({ "feature": feature, "top_symbols": top, "routes": routes, "entities": entities, "docs": docs, "notes": notes, "size": size }),
+    ))
 }
 
-pub fn feature_view(c: &rusqlite::Connection, project: &str, q: &str, branch: Option<&str>, repo: Option<&str>) -> Result<FeatureViewResult> {
+pub fn feature_view(
+    c: &rusqlite::Connection,
+    project: &str,
+    q: &str,
+    branch: Option<&str>,
+    repo: Option<&str>,
+) -> Result<FeatureViewResult> {
     let term = q.trim();
-    let mut code = if !term.is_empty() && term.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') { term.to_uppercase() } else { String::new() };
-    let mut found = if code.is_empty() { Answer::empty("feature_not_found") } else { get_feature(c, project, &code, branch)? };
+    let mut code = if !term.is_empty()
+        && term
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+    {
+        term.to_uppercase()
+    } else {
+        String::new()
+    };
+    let mut found = if code.is_empty() {
+        Answer::empty("feature_not_found")
+    } else {
+        get_feature(c, project, &code, branch)?
+    };
     if let Answer::Empty(e) = &found {
         if e.reason != "feature_not_found" {
             return Ok(FeatureViewResult::Empty(e.clone()));
@@ -122,7 +181,15 @@ pub fn feature_view(c: &rusqlite::Connection, project: &str, q: &str, branch: Op
             Answer::Empty(e) => return Ok(FeatureViewResult::Empty(e)),
         };
         if listed.len() > 1 {
-            return Ok(FeatureViewResult::Ambiguous(listed.into_iter().map(|f| FeatureCandidate { code: f.code, name: f.name }).collect()));
+            return Ok(FeatureViewResult::Ambiguous(
+                listed
+                    .into_iter()
+                    .map(|f| FeatureCandidate {
+                        code: f.code,
+                        name: f.name,
+                    })
+                    .collect(),
+            ));
         }
         code = listed[0].code.clone();
         found = get_feature(c, project, &code, branch)?;
@@ -130,20 +197,38 @@ pub fn feature_view(c: &rusqlite::Connection, project: &str, q: &str, branch: Op
             return Ok(FeatureViewResult::Empty(e.clone()));
         }
     }
-    let Answer::Found(full) = found else { return Ok(FeatureViewResult::Empty(empty("feature_not_found"))) };
+    let Answer::Found(full) = found else {
+        return Ok(FeatureViewResult::Empty(empty("feature_not_found")));
+    };
     let in_repo = |r: &Option<String>| repo.is_none_or(|want| r.as_deref() == Some(want));
-    let endpoints: Vec<_> = full.endpoints.iter().filter(|e| in_repo(&e.source.repo)).collect();
-    let entities: Vec<_> = full.entities.iter().filter(|e| in_repo(&e.source.repo)).collect();
+    let endpoints: Vec<_> = full
+        .endpoints
+        .iter()
+        .filter(|e| in_repo(&e.source.repo))
+        .collect();
+    let entities: Vec<_> = full
+        .entities
+        .iter()
+        .filter(|e| in_repo(&e.source.repo))
+        .collect();
 
     let handler_of = |request: Option<&str>| -> Option<&str> {
         let request = request.filter(|r| !r.is_empty())?;
-        full.handlers.iter().find(|h| h.request == request || last_part(&h.request) == last_part(request)).map(|h| h.handler.as_str())
+        full.handlers
+            .iter()
+            .find(|h| h.request == request || last_part(&h.request) == last_part(request))
+            .map(|h| h.handler.as_str())
     };
-    let controller_method = |e: &super::code::EndpointRow| (!e.controller.is_empty() && !e.method.is_empty()).then(|| format!("{}.{}", e.controller, e.method));
+    let controller_method = |e: &super::code::EndpointRow| {
+        (!e.controller.is_empty() && !e.method.is_empty())
+            .then(|| format!("{}.{}", e.controller, e.method))
+    };
     let eps: Vec<Value> = endpoints
         .iter()
         .map(|e| {
-            let handler = handler_of(e.sends.as_deref()).map(str::to_string).or_else(|| controller_method(e));
+            let handler = handler_of(e.sends.as_deref())
+                .map(str::to_string)
+                .or_else(|| controller_method(e));
             let (at, r) = cite(&e.source);
             let mut o = json!({ "method": e.verb, "path": e.route });
             if let Some(h) = handler {
@@ -166,10 +251,21 @@ pub fn feature_view(c: &rusqlite::Connection, project: &str, q: &str, branch: Op
         let Some(name) = name else { continue };
         let key = format!("{}\n{}", e.source.repo.as_deref().unwrap_or(""), name);
         if seen.insert(key) {
-            targets.push((name, e.source.repo.clone().unwrap_or_default(), e.source.file.clone()));
+            targets.push((
+                name,
+                e.source.repo.clone().unwrap_or_default(),
+                e.source.file.clone(),
+            ));
         }
     }
-    let named: Vec<NamedTarget> = targets.iter().map(|(n, r, f)| NamedTarget { name: n, repo: r, file: f }).collect();
+    let named: Vec<NamedTarget> = targets
+        .iter()
+        .map(|(n, r, f)| NamedTarget {
+            name: n,
+            repo: r,
+            file: f,
+        })
+        .collect();
     let (light, skipped) = callees_of_named(c, project, &named, branch)?;
     let mut callee_names: HashSet<String> = HashSet::new();
     let mut callees: Vec<Value> = Vec::new();
@@ -182,13 +278,31 @@ pub fn feature_view(c: &rusqlite::Connection, project: &str, q: &str, branch: Op
             _ => s.name.clone(),
         };
         if callee_names.insert(name.clone()) {
-            callees.push(json!({ "name": name, "source": at_of(&s.source), "ref": encode_ref(&s.source) }));
+            callees.push(
+                json!({ "name": name, "source": at_of(&s.source), "ref": encode_ref(&s.source) }),
+            );
         }
     }
 
-    let flow_answer = find_flows(c, project, &code, &FlowOptions { branch, repo, max_bytes: Some(usize::MAX), ..Default::default() })?;
+    let flow_answer = find_flows(
+        c,
+        project,
+        &code,
+        &FlowOptions {
+            branch,
+            repo,
+            max_bytes: Some(usize::MAX),
+            ..Default::default()
+        },
+    )?;
     let (flows, absent) = match flow_answer {
-        Answer::Found(v) => (v.get("flows").and_then(Value::as_array).cloned().unwrap_or_default(), v.get("graph").and_then(Value::as_str) == Some("absent")),
+        Answer::Found(v) => (
+            v.get("flows")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            v.get("graph").and_then(Value::as_str) == Some("absent"),
+        ),
         Answer::Empty(_) => (Vec::new(), false),
     };
 
@@ -209,6 +323,12 @@ pub fn feature_view(c: &rusqlite::Connection, project: &str, q: &str, branch: Op
         callees_skipped: skipped,
         graph_absent: absent,
         tables,
-        files: full.feature.files.iter().take(FILE_LIMIT).cloned().collect(),
+        files: full
+            .feature
+            .files
+            .iter()
+            .take(FILE_LIMIT)
+            .cloned()
+            .collect(),
     })))
 }

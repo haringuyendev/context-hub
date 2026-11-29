@@ -28,10 +28,30 @@ fn wait_for(file: &Path, needle: &str) -> String {
 #[test]
 fn a_wrong_command_or_flag_prints_the_usage_and_exits_1() {
     let hub = Hub::start();
-    for args in [vec![], vec!["bogus"], vec!["run", "--nope"], vec!["run", "--out"], vec!["enroll", "--repo", "x"], vec!["enroll", "--project", "p"], vec!["enroll", "--project", "p", "--repo", "x", "--conventions", "folder"]] {
+    for args in [
+        vec![],
+        vec!["bogus"],
+        vec!["run", "--nope"],
+        vec!["run", "--out"],
+        vec!["enroll", "--repo", "x"],
+        vec!["enroll", "--project", "p"],
+        vec![
+            "enroll",
+            "--project",
+            "p",
+            "--repo",
+            "x",
+            "--conventions",
+            "folder",
+        ],
+    ] {
         let r = hub.index(&args, &[]);
         assert_eq!(r.code, 1, "{args:?}");
-        assert!(r.stderr.starts_with("usage: ctxhub index run [--full]"), "{args:?}: {}", r.stderr);
+        assert!(
+            r.stderr.starts_with("usage: ctxhub index run [--full]"),
+            "{args:?}: {}",
+            r.stderr
+        );
     }
 }
 
@@ -39,9 +59,16 @@ fn a_wrong_command_or_flag_prints_the_usage_and_exits_1() {
 fn run_writes_the_index_and_its_meta_and_says_so() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = tmp.dir().join("mini-his");
-    assert!(Command::new("cp").args(["-R", &s(&hubtest::fixtures().join("mini-his")), &s(&repo)]).status().unwrap().success());
+    assert!(Command::new("cp")
+        .args(["-R", &s(&hubtest::fixtures().join("mini-his")), &s(&repo)])
+        .status()
+        .unwrap()
+        .success());
     let out = tmp.dir().join("elsewhere").join("index.json.gz");
-    let r = hub.index(&["run", "--full", "--repo", &s(&repo), "--out", &s(&out)], &[]);
+    let r = hub.index(
+        &["run", "--full", "--repo", &s(&repo), "--out", &s(&out)],
+        &[],
+    );
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(r.stdout.starts_with("indexed "), "{}", r.stdout);
     assert!(r.stdout.contains(" files in ") && r.stdout.contains("KB, "));
@@ -56,7 +83,11 @@ fn submit_without_a_token_exits_1_and_says_how_to_set_one() {
     let mut tmp = Tmp::default();
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
     let empty = tmp.dir();
-    let r = ctxhub(&["index", "submit", "--repo", &s(&repo)], None, &[("CTXHUB_CONFIG_DIR", &s(&empty)), ("HOME", &s(&empty))]);
+    let r = ctxhub(
+        &["index", "submit", "--repo", &s(&repo)],
+        None,
+        &[("CTXHUB_CONFIG_DIR", &s(&empty)), ("HOME", &s(&empty))],
+    );
     assert_eq!(r.code, 1);
     assert!(r.stderr.contains("thiếu token"));
 }
@@ -65,10 +96,18 @@ fn submit_without_a_token_exits_1_and_says_how_to_set_one() {
 fn submit_builds_the_index_and_posts_it_to_the_hub() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&repo)]).code, 0);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&repo)])
+            .code,
+        0
+    );
     let r = hub.index(&["submit", "--repo", &s(&repo)], &[]);
     assert_eq!((r.code, r.stderr.as_str()), (0, ""));
-    assert!(r.stdout.contains("indexed ") && r.stdout.contains("submitted #"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("indexed ") && r.stdout.contains("submitted #"),
+        "{}",
+        r.stdout
+    );
     let meta = read_json(&repo.join(".ctxhub").join("index.meta.json"));
     assert_eq!(meta["commit"], git(&repo, &["rev-parse", "HEAD"]));
 }
@@ -77,9 +116,17 @@ fn submit_builds_the_index_and_posts_it_to_the_hub() {
 fn submit_to_a_hub_that_is_down_exits_1() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
-    let r = hub.index(&["submit", "--repo", &s(&repo)], &[("CTXHUB_URL", "http://127.0.0.1:1")]);
+    let r = hub.index(
+        &["submit", "--repo", &s(&repo)],
+        &[("CTXHUB_URL", "http://127.0.0.1:1")],
+    );
     assert_eq!(r.code, 1);
-    assert!(r.stderr.contains("không kết nối được server http://127.0.0.1:1"), "{}", r.stderr);
+    assert!(
+        r.stderr
+            .contains("không kết nối được server http://127.0.0.1:1"),
+        "{}",
+        r.stderr
+    );
 }
 
 #[test]
@@ -88,7 +135,10 @@ fn submit_with_a_secret_in_the_summary_exits_2_and_sends_nothing() {
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
     let summary = tmp.dir().join("summary.md");
     std::fs::write(&summary, "password = hunter2hunter2\n").unwrap();
-    let r = hub.index(&["submit", "--repo", &s(&repo), "--summary", &s(&summary)], &[]);
+    let r = hub.index(
+        &["submit", "--repo", &s(&repo), "--summary", &s(&summary)],
+        &[],
+    );
     assert_eq!(r.code, 2);
     assert!(r.stderr.contains("secrets found in summary"));
     assert!(!repo.join(".ctxhub").join("index.json.gz").exists());
@@ -101,21 +151,55 @@ fn setup_writes_config_hook_exclude_and_token_and_is_safe_to_run_again() {
     let cfg = tmp.dir().join("cfg");
     let env = [("CTXHUB_CONFIG_DIR", s(&cfg))];
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let r = hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet", "--server", "http://hub.example", "--token", "t0ken"], &env);
+    let r = hub.index(
+        &[
+            "setup",
+            "--repo",
+            &s(&repo),
+            "--project",
+            "medviet",
+            "--server",
+            "http://hub.example",
+            "--token",
+            "t0ken",
+        ],
+        &env,
+    );
     assert_eq!((r.code, r.stderr.as_str()), (0, ""));
     let config = read_json(&repo.join("ctxhub.json"));
-    for (k, v) in [("project", "medviet"), ("repo", "his-server"), ("conventions", "his-server"), ("default_branch", "main"), ("server_url", "http://hub.example")] {
+    for (k, v) in [
+        ("project", "medviet"),
+        ("repo", "his-server"),
+        ("conventions", "his-server"),
+        ("default_branch", "main"),
+        ("server_url", "http://hub.example"),
+    ] {
         assert_eq!(config[k], v, "{k}");
     }
     let hook = repo.join(".git").join("hooks").join("post-commit");
     let text = std::fs::read_to_string(&hook).unwrap();
-    assert_ne!(std::fs::metadata(&hook).unwrap().permissions().mode() & 0o111, 0);
-    assert!(text.contains(&format!("CTXHUB='{}'", s(hubtest::binary()))) && text.contains("index run --repo"), "{text}");
+    assert_ne!(
+        std::fs::metadata(&hook).unwrap().permissions().mode() & 0o111,
+        0
+    );
+    assert!(
+        text.contains(&format!("CTXHUB='{}'", s(hubtest::binary())))
+            && text.contains("index run --repo"),
+        "{text}"
+    );
     assert!(text.contains(r#""$0" index run --repo "$1" && "$0" index submit --repo "$1""#));
-    assert!(std::fs::read_to_string(repo.join(".git").join("info").join("exclude")).unwrap().lines().any(|l| l == ".ctxhub/"));
+    assert!(
+        std::fs::read_to_string(repo.join(".git").join("info").join("exclude"))
+            .unwrap()
+            .lines()
+            .any(|l| l == ".ctxhub/")
+    );
     let token = cfg.join("token");
     assert_eq!(std::fs::read_to_string(&token).unwrap(), "t0ken\n");
-    assert_eq!(std::fs::metadata(&token).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        std::fs::metadata(&token).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
 
     let again = hub.index(&["setup", "--repo", &s(&repo)], &env);
     assert_eq!(again.code, 0);
@@ -132,7 +216,9 @@ fn setup_without_a_config_needs_a_project_and_outside_git_it_refuses() {
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
     let r = hub.index(&["setup", "--repo", &s(&repo)], &[]);
     assert_eq!(r.code, 1);
-    assert!(r.stderr.contains("chưa có ctxhub.json: cần --project <slug>"));
+    assert!(r
+        .stderr
+        .contains("chưa có ctxhub.json: cần --project <slug>"));
     let plain = tmp.dir();
     let r = hub.index(&["setup", "--repo", &s(&plain), "--project", "p"], &[]);
     assert_eq!(r.code, 1);
@@ -143,8 +229,16 @@ fn setup_without_a_config_needs_a_project_and_outside_git_it_refuses() {
 fn the_post_commit_hook_indexes_and_submits_and_logs_to_git_ctxhub_log() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&repo)]).code, 0);
-    assert_eq!(hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[]).code, 0);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&repo)])
+            .code,
+        0
+    );
+    assert_eq!(
+        hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[])
+            .code,
+        0
+    );
     let hook = repo.join(".git").join("hooks").join("post-commit");
     let status = Command::new("sh")
         .arg(&hook)
@@ -157,7 +251,10 @@ fn the_post_commit_hook_indexes_and_submits_and_logs_to_git_ctxhub_log() {
         .unwrap();
     assert!(status.success()); // the hook returns at once; the work runs in the background
     let log = wait_for(&repo.join(".git").join("ctxhub.log"), "submitted #");
-    assert!(log.contains("indexed ") && log.contains("submitted #"), "{log}");
+    assert!(
+        log.contains("indexed ") && log.contains("submitted #"),
+        "{log}"
+    );
 }
 
 // ---- hooks the Bun version installed (cutover): they call a program that is gone ----
@@ -183,15 +280,32 @@ fn hook_of(repo: &Path, name: &str) -> String {
 fn setup_rewrites_the_three_hooks_of_the_bun_version_and_they_index_and_log() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&repo)]).code, 0);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&repo)])
+            .code,
+        0
+    );
     put_hooks(&repo, BUN_HOOK);
     let r = hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     for name in HOOK_NAMES {
         let text = hook_of(&repo, name);
-        assert!(text.contains("index run") && text.contains("index submit"), "{name}: {text}");
-        assert!(!text.contains("engine/cli.ts") && !text.contains("/gone/"), "{name}: {text}");
-        assert_eq!(std::fs::metadata(repo.join(".git").join("hooks").join(name)).unwrap().permissions().mode() & 0o777, 0o755);
+        assert!(
+            text.contains("index run") && text.contains("index submit"),
+            "{name}: {text}"
+        );
+        assert!(
+            !text.contains("engine/cli.ts") && !text.contains("/gone/"),
+            "{name}: {text}"
+        );
+        assert_eq!(
+            std::fs::metadata(repo.join(".git").join("hooks").join(name))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o755
+        );
     }
     let status = Command::new("sh")
         .arg(repo.join(".git").join("hooks").join("post-commit"))
@@ -204,7 +318,10 @@ fn setup_rewrites_the_three_hooks_of_the_bun_version_and_they_index_and_log() {
         .unwrap();
     assert!(status.success());
     let log = wait_for(&repo.join(".git").join("ctxhub.log"), "submitted #");
-    assert!(log.contains("indexed ") && log.contains("submitted #"), "{log}");
+    assert!(
+        log.contains("indexed ") && log.contains("submitted #"),
+        "{log}"
+    );
 }
 
 #[test]
@@ -212,9 +329,17 @@ fn enroll_leaves_a_bun_hook_alone_without_git_hooks_and_rewrites_it_with_git_hoo
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
     put_hooks(&repo, BUN_HOOK);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&repo)]).code, 0);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&repo)])
+            .code,
+        0
+    );
     for name in HOOK_NAMES {
-        assert_eq!(hook_of(&repo, name), BUN_HOOK, "{name} changed without --git-hooks");
+        assert_eq!(
+            hook_of(&repo, name),
+            BUN_HOOK,
+            "{name} changed without --git-hooks"
+        );
     }
     let r = hub.enroll(&["--project", "medviet", "--repo", &s(&repo), "--git-hooks"]);
     assert_eq!(r.code, 0);
@@ -227,10 +352,18 @@ fn enroll_leaves_a_bun_hook_alone_without_git_hooks_and_rewrites_it_with_git_hoo
 fn a_bun_hook_with_one_line_of_the_users_added_is_not_touched_by_setup() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&repo)]).code, 0);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&repo)])
+            .code,
+        0
+    );
     let one_more = format!("{BUN_HOOK}echo mine\n");
     put_hooks(&repo, &one_more);
-    assert_eq!(hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[]).code, 0);
+    assert_eq!(
+        hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[])
+            .code,
+        0
+    );
     for name in HOOK_NAMES {
         assert_eq!(hook_of(&repo, name), one_more, "{name}");
     }
@@ -240,18 +373,38 @@ fn a_bun_hook_with_one_line_of_the_users_added_is_not_touched_by_setup() {
 fn the_hook_runs_the_binary_pinned_in_home_local_bin_when_it_is_there_else_the_running_one() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let first = make_repo(&tmp.dir(), Some(HIS), true);
-    assert_eq!(hub.index(&["setup", "--repo", &s(&first), "--project", "medviet"], &[]).code, 0);
+    assert_eq!(
+        hub.index(
+            &["setup", "--repo", &s(&first), "--project", "medviet"],
+            &[]
+        )
+        .code,
+        0
+    );
     let exe = hubtest::binary().to_path_buf();
-    assert!(hook_of(&first, "post-commit").contains(&s(&exe)), "no pinned binary: the running one");
+    assert!(
+        hook_of(&first, "post-commit").contains(&s(&exe)),
+        "no pinned binary: the running one"
+    );
     let pinned_dir = hub.home.join(".local").join("bin");
     std::fs::create_dir_all(&pinned_dir).unwrap();
     let pinned = pinned_dir.join("ctxhub");
     std::fs::write(&pinned, "#!/bin/sh\n").unwrap();
     std::fs::set_permissions(&pinned, std::fs::Permissions::from_mode(0o755)).unwrap();
     let second = make_repo(&tmp.dir(), Some("git@example.com:org/other.git"), true);
-    assert_eq!(hub.index(&["setup", "--repo", &s(&second), "--project", "medviet"], &[]).code, 0);
+    assert_eq!(
+        hub.index(
+            &["setup", "--repo", &s(&second), "--project", "medviet"],
+            &[]
+        )
+        .code,
+        0
+    );
     let hook = hook_of(&second, "post-commit");
-    assert!(hook.contains(&s(&pinned)) && !hook.contains(&s(&exe)), "{hook}");
+    assert!(
+        hook.contains(&s(&pinned)) && !hook.contains(&s(&exe)),
+        "{hook}"
+    );
 }
 
 #[test]
@@ -265,8 +418,16 @@ fn a_hook_of_the_user_is_not_touched_by_setup_or_enroll_even_one_that_carries_ou
     let extended = format!("{BUN_HOOK}echo one\necho two\necho three\necho four\n");
     std::fs::write(hooks.join("post-commit"), mine).unwrap();
     std::fs::write(hooks.join("post-merge"), &extended).unwrap();
-    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&repo)]).code, 0);
-    assert_eq!(hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[]).code, 0);
+    assert_eq!(
+        hub.enroll(&["--project", "medviet", "--repo", &s(&repo)])
+            .code,
+        0
+    );
+    assert_eq!(
+        hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[])
+            .code,
+        0
+    );
     assert_eq!(hook_of(&repo, "post-commit"), mine);
     assert_eq!(hook_of(&repo, "post-merge"), extended);
     assert!(!hooks.join("post-rewrite").exists());

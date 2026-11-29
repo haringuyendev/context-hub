@@ -28,7 +28,12 @@ fn load(with_graph: bool) -> Ctx {
         his.graph = None;
     }
     hub.submit_index("his", &index_as(&his, "his-server", "main", "abc1234"));
-    Ctx { hub, ba, his, seq: Cell::new(0) }
+    Ctx {
+        hub,
+        ba,
+        his,
+        seq: Cell::new(0),
+    }
 }
 
 fn ctx() -> Ctx {
@@ -53,15 +58,37 @@ impl Ctx {
     }
 
     fn refused(&self, user: &User, args: Value) -> HttpError {
-        self.try_hub_as(user, args).expect_err("expected a refusal").downcast_ref::<HttpError>().expect("HttpError").clone()
+        self.try_hub_as(user, args)
+            .expect_err("expected a refusal")
+            .downcast_ref::<HttpError>()
+            .expect("HttpError")
+            .clone()
     }
 
     fn commit_of(&self) -> String {
-        self.hub.store.read(|c| Ok(c.query_row("SELECT \"commit\" FROM submissions ORDER BY id LIMIT 1", [], |r| r.get(0))?)).unwrap()
+        self.hub
+            .store
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT \"commit\" FROM submissions ORDER BY id LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap()
     }
 
     fn repo_of(&self) -> String {
-        self.hub.store.read(|c| Ok(c.query_row("SELECT repo FROM submissions ORDER BY id LIMIT 1", [], |r| r.get(0))?)).unwrap()
+        self.hub
+            .store
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT repo FROM submissions ORDER BY id LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap()
     }
 
     fn rec(&self, over: Value) -> Value {
@@ -84,25 +111,59 @@ impl Ctx {
     }
 
     fn document(&self, name: &str, text: &str) {
-        ingest_document(&self.hub.store, self.hub.data_dir(), &DocumentSubmission { user_id: self.hub.dev.id, project: "his", filename: name, bytes: text.as_bytes(), note: None }).unwrap();
+        ingest_document(
+            &self.hub.store,
+            self.hub.data_dir(),
+            &DocumentSubmission {
+                user_id: self.hub.dev.id,
+                project: "his",
+                filename: name,
+                bytes: text.as_bytes(),
+                note: None,
+            },
+        )
+        .unwrap();
     }
 
     fn prescription_file(&self) -> String {
-        self.his.symbols.iter().find(|x| x.name.contains("Prescription")).unwrap().loc.file.clone()
+        self.his
+            .symbols
+            .iter()
+            .find(|x| x.name.contains("Prescription"))
+            .unwrap()
+            .loc
+            .file
+            .clone()
     }
 
     fn hit_ref(&self, kind: Option<&str>) -> String {
         let found = self.hub(json!({ "mode": "find", "q": "prescription" }));
-        found["items"].as_array().unwrap().iter().find(|i| i["type"] == "hit" && kind.is_none_or(|k| i["kind"] == k)).unwrap()["ref"].as_str().unwrap().to_string()
+        found["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["type"] == "hit" && kind.is_none_or(|k| i["kind"] == k))
+            .unwrap()["ref"]
+            .as_str()
+            .unwrap()
+            .to_string()
     }
 }
 
 fn of_kind(r: &Value, kind: &str) -> Vec<Value> {
-    r["items"].as_array().unwrap().iter().filter(|i| i["type"] == kind).cloned().collect()
+    r["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["type"] == kind)
+        .cloned()
+        .collect()
 }
 
 fn long_records(c: &Ctx, n: usize) -> Vec<Value> {
-    (0..n).map(|i| c.rec(json!({ "text": format!("bản ghi số {i} {}", "nội dung dài ".repeat(10)) }))).collect()
+    (0..n)
+        .map(|i| c.rec(json!({ "text": format!("bản ghi số {i} {}", "nội dung dài ".repeat(10)) })))
+        .collect()
 }
 
 fn note_args() -> Value {
@@ -114,7 +175,9 @@ fn note_args() -> Value {
 }
 
 fn submissions_of(c: &Ctx, kind: &str) -> i64 {
-    c.hub.count(&format!("SELECT COUNT(*) FROM submissions WHERE kind = '{kind}'"))
+    c.hub.count(&format!(
+        "SELECT COUNT(*) FROM submissions WHERE kind = '{kind}'"
+    ))
 }
 
 #[test]
@@ -122,7 +185,9 @@ fn mode_find_on_prescription_returns_the_flow_the_feature_and_hits_in_one_reply_
     let c = ctx();
     let r = c.hub(json!({ "mode": "find", "q": "prescription" }));
     assert!(!of_kind(&r, "flow").is_empty());
-    assert!(of_kind(&r, "feature").iter().any(|f| f["code"] == "M02F00720"));
+    assert!(of_kind(&r, "feature")
+        .iter()
+        .any(|f| f["code"] == "M02F00720"));
     assert!(!of_kind(&r, "hit").is_empty());
     assert!(bytes(&r) <= HubMode::Find.bytes());
     assert_eq!(HubMode::Find.bytes(), 4096);
@@ -131,10 +196,19 @@ fn mode_find_on_prescription_returns_the_flow_the_feature_and_hits_in_one_reply_
 #[test]
 fn mode_get_may_return_up_to_8192_bytes() {
     let c = ctx();
-    let text = (0..130).map(|i| format!("dòng {i} của tài liệu zebrafish dài khoảng năm mươi ký tự")).collect::<Vec<_>>().join("\n");
+    let text = (0..130)
+        .map(|i| format!("dòng {i} của tài liệu zebrafish dài khoảng năm mươi ký tự"))
+        .collect::<Vec<_>>()
+        .join("\n");
     c.document("spec.md", &text);
     let found = c.hub(json!({ "mode": "find", "q": "zebrafish" }));
-    let doc = found["items"].as_array().unwrap().iter().find(|h| h["type"] == "hit" && h["kind"] == "doc").expect("a doc hit").clone();
+    let doc = found["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["type"] == "hit" && h["kind"] == "doc")
+        .expect("a doc hit")
+        .clone();
     let got = c.hub(json!({ "mode": "get", "ref": doc["ref"] }));
     assert!(bytes(&got) > 4096);
     assert!(bytes(&got) <= 8192);
@@ -142,7 +216,12 @@ fn mode_get_may_return_up_to_8192_bytes() {
     assert!(got.get("more").is_none());
     assert_eq!(HubMode::Get.bytes(), 8192);
     assert_eq!(HubMode::Recall.bytes(), 8192);
-    for m in [HubMode::Find, HubMode::Symbol, HubMode::Impact, HubMode::Changes] {
+    for m in [
+        HubMode::Find,
+        HubMode::Symbol,
+        HubMode::Impact,
+        HubMode::Changes,
+    ] {
         assert_eq!(m.bytes(), 4096);
     }
     assert!(mode_of(Some("note")).is_err());
@@ -158,10 +237,19 @@ fn aliases_search_read_and_history_map_to_their_modes() {
     assert_eq!(mode_of(Some("search")).unwrap(), HubMode::Find);
     assert_eq!(mode_of(Some("read")).unwrap(), HubMode::Get);
     assert_eq!(mode_of(Some("history")).unwrap(), HubMode::Changes);
-    assert_eq!(c.hub(json!({ "mode": "search", "q": "prescription" })), c.hub(json!({ "mode": "find", "q": "prescription" })));
+    assert_eq!(
+        c.hub(json!({ "mode": "search", "q": "prescription" })),
+        c.hub(json!({ "mode": "find", "q": "prescription" }))
+    );
     let r = c.hit_ref(None);
-    assert_eq!(c.hub(json!({ "mode": "read", "ref": r })), c.hub(json!({ "mode": "get", "ref": r })));
-    assert_eq!(c.hub(json!({ "mode": "history" })), c.hub(json!({ "mode": "changes" })));
+    assert_eq!(
+        c.hub(json!({ "mode": "read", "ref": r })),
+        c.hub(json!({ "mode": "get", "ref": r }))
+    );
+    assert_eq!(
+        c.hub(json!({ "mode": "history" })),
+        c.hub(json!({ "mode": "changes" }))
+    );
 }
 
 #[test]
@@ -171,38 +259,65 @@ fn an_unknown_mode_is_refused_naming_the_field() {
     assert_eq!((e.status, e.message.as_str()), (422, "invalid_field:mode"));
     let r = c.hub.call("hub", json!({ "mode": "teleport", "q": "x" }));
     assert!(r.is_error);
-    assert_eq!(r.data, json!({ "error": 422, "reason": "invalid_field:mode" }));
+    assert_eq!(
+        r.data,
+        json!({ "error": 422, "reason": "invalid_field:mode" })
+    );
 }
 
 #[test]
 fn mode_recall_returns_the_latest_handoff_for_the_repo() {
     let c = ctx();
-    let recs = vec![c.rec(json!({ "text": "Hãy sửa lỗi kê đơn thuốc." })), c.rec(json!({ "kind": "conclusion", "label": "agent", "text": "Đã xong phần cột mới." }))];
+    let recs = vec![
+        c.rec(json!({ "text": "Hãy sửa lỗi kê đơn thuốc." })),
+        c.rec(json!({ "kind": "conclusion", "label": "agent", "text": "Đã xong phần cột mới." })),
+    ];
     c.put_records(recs, "s-1");
-    let r = c.hub(json!({ "mode": "recall", "repo": c.repo_of(), "branch": "main", "head": "aaa111" }));
-    assert!(r["handoff"].as_str().unwrap().contains("Hãy sửa lỗi kê đơn thuốc"));
+    let r =
+        c.hub(json!({ "mode": "recall", "repo": c.repo_of(), "branch": "main", "head": "aaa111" }));
+    assert!(r["handoff"]
+        .as_str()
+        .unwrap()
+        .contains("Hãy sửa lỗi kê đơn thuốc"));
     assert!(bytes(&r) <= 8192);
 }
 
 #[test]
-fn mode_recall_with_an_all_digits_q_is_a_session_id_that_sessions_handoff_and_a_page_of_its_records() {
+fn mode_recall_with_an_all_digits_q_is_a_session_id_that_sessions_handoff_and_a_page_of_its_records(
+) {
     let c = ctx();
-    let first = vec![c.rec(json!({ "text": "Hãy sửa lỗi kê đơn thuốc." })), c.rec(json!({ "kind": "conclusion", "label": "agent", "text": "Đã xong phần cột mới." }))];
+    let first = vec![
+        c.rec(json!({ "text": "Hãy sửa lỗi kê đơn thuốc." })),
+        c.rec(json!({ "kind": "conclusion", "label": "agent", "text": "Đã xong phần cột mới." })),
+    ];
     c.put_records(first, "s-first");
     let second = vec![c.rec(json!({ "text": "Phiên thứ hai về hóa đơn." }))];
     c.put_records(second, "s-second");
     let r = c.hub(json!({ "mode": "recall", "q": "1" }));
     assert_eq!(r["session"]["id"], 1);
-    assert!(r["handoff"].as_str().unwrap().contains("Hãy sửa lỗi kê đơn thuốc"));
-    assert!(r["records"].as_array().unwrap().iter().any(|x| x["text"] == "Đã xong phần cột mới."));
+    assert!(r["handoff"]
+        .as_str()
+        .unwrap()
+        .contains("Hãy sửa lỗi kê đơn thuốc"));
+    assert!(r["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|x| x["text"] == "Đã xong phần cột mới."));
     assert!(!r.to_string().contains("Phiên thứ hai"));
-    assert_eq!(c.hub(json!({ "mode": "recall", "q": "999" }))["reason"], "session_not_found");
+    assert_eq!(
+        c.hub(json!({ "mode": "recall", "q": "999" }))["reason"],
+        "session_not_found"
+    );
 }
 
 #[test]
 fn mode_recall_with_other_text_searches_the_masked_session_records() {
     let c = ctx();
-    let recs = vec![c.rec(json!({ "text": "Lỗi hóa đơn xuất hiện khi thanh toán." })), c.rec(json!({ "text": "Việc khác hẳn." }))];
+    let recs = vec![
+        c.rec(json!({ "text": "Lỗi hóa đơn xuất hiện khi thanh toán." })),
+        c.rec(json!({ "text": "Việc khác hẳn." })),
+    ];
     c.put_records(recs, "s-1");
     let r = c.hub(json!({ "mode": "recall", "q": "hóa đơn" }));
     assert_eq!(r["hits"].as_array().unwrap().len(), 1);
@@ -213,16 +328,24 @@ fn mode_recall_with_other_text_searches_the_masked_session_records() {
 fn mode_recall_is_refused_for_a_ba_like_the_other_dev_only_tools() {
     let c = ctx();
     let e = c.refused(&c.ba, json!({ "mode": "recall", "q": "1" }));
-    assert_eq!((e.status, e.message.as_str()), (403, "role ba không được phép"));
+    assert_eq!(
+        (e.status, e.message.as_str()),
+        (403, "role ba không được phép")
+    );
 }
 
 #[test]
 fn mode_note_is_refused_as_an_unknown_mode_naming_the_field_notes_go_through_hub_note() {
     let c = ctx();
     let before = submissions_of(&c, "work-note");
-    let via_hub = c.hub.call("hub", json!({ "mode": "note", "note": note_args() }));
+    let via_hub = c
+        .hub
+        .call("hub", json!({ "mode": "note", "note": note_args() }));
     assert!(via_hub.is_error);
-    assert_eq!(via_hub.data, json!({ "error": 422, "reason": "invalid_field:mode" }));
+    assert_eq!(
+        via_hub.data,
+        json!({ "error": 422, "reason": "invalid_field:mode" })
+    );
     let via_old = c.hub.call("hub_note", note_args());
     let mut keys: Vec<&String> = via_old.data.as_object().unwrap().keys().collect();
     keys.sort();
@@ -234,9 +357,18 @@ fn mode_note_is_refused_as_an_unknown_mode_naming_the_field_notes_go_through_hub
 fn mode_impact_passes_head_and_returns_staleness() {
     let c = ctx();
     let target = "M02_Prescription";
-    assert_eq!(c.hub(json!({ "mode": "impact", "q": target, "head": c.commit_of() }))["staleness"], "current");
-    assert_eq!(c.hub(json!({ "mode": "impact", "q": target, "head": "ffffffffffff" }))["staleness"], "unknown");
-    assert_eq!(c.hub(json!({ "mode": "impact", "q": target }))["staleness"], "unknown");
+    assert_eq!(
+        c.hub(json!({ "mode": "impact", "q": target, "head": c.commit_of() }))["staleness"],
+        "current"
+    );
+    assert_eq!(
+        c.hub(json!({ "mode": "impact", "q": target, "head": "ffffffffffff" }))["staleness"],
+        "unknown"
+    );
+    assert_eq!(
+        c.hub(json!({ "mode": "impact", "q": target }))["staleness"],
+        "unknown"
+    );
 }
 
 #[test]
@@ -253,10 +385,16 @@ fn every_code_answer_carries_staleness_unknown_without_a_head() {
         json!({ "mode": "symbol", "q": "NoSuchThing" }),
     ];
     for a in calls {
-        assert_eq!((a.clone(), c.hub(a.clone())["staleness"].clone()), (a.clone(), json!("unknown")));
+        assert_eq!(
+            (a.clone(), c.hub(a.clone())["staleness"].clone()),
+            (a.clone(), json!("unknown"))
+        );
         let mut with_head = a.clone();
         with_head["head"] = json!(c.commit_of());
-        assert_eq!((a.clone(), c.hub(with_head)["staleness"].clone()), (a, json!("current")));
+        assert_eq!(
+            (a.clone(), c.hub(with_head)["staleness"].clone()),
+            (a, json!("current"))
+        );
     }
 }
 
@@ -264,11 +402,19 @@ fn every_code_answer_carries_staleness_unknown_without_a_head() {
 fn every_more_tool_returned_by_hub_is_a_registered_tool() {
     let c = ctx();
     for i in 0..12 {
-        c.document(&format!("doc{i}.md"), &format!("prescription note {i} {}", "padding text ".repeat(20)));
+        c.document(
+            &format!("doc{i}.md"),
+            &format!("prescription note {i} {}", "padding text ".repeat(20)),
+        );
     }
     let recs = long_records(&c, 80);
     c.put_records(recs, "s-1");
-    let firsts = [json!({ "mode": "find", "q": "prescription" }), json!({ "mode": "changes" }), json!({ "mode": "recall", "q": "1" }), json!({ "mode": "impact", "q": "M02_Prescription" })];
+    let firsts = [
+        json!({ "mode": "find", "q": "prescription" }),
+        json!({ "mode": "changes" }),
+        json!({ "mode": "recall", "q": "1" }),
+        json!({ "mode": "impact", "q": "M02_Prescription" }),
+    ];
     let mut paged = 0;
     for first in firsts {
         let mode = mode_of(first["mode"].as_str()).unwrap();
@@ -298,7 +444,10 @@ fn a_cursor_of_one_mode_is_refused_in_another() {
     c.put_records(recs, "s-1");
     let r = c.hub(json!({ "mode": "recall", "q": "1" }));
     assert!(r.get("more").is_some());
-    let e = c.refused(&c.hub.dev, json!({ "mode": "changes", "cursor": r["more"]["args"]["cursor"] }));
+    let e = c.refused(
+        &c.hub.dev,
+        json!({ "mode": "changes", "cursor": r["more"]["args"]["cursor"] }),
+    );
     assert_eq!(e.message, "invalid_field:cursor");
 }
 
@@ -310,15 +459,20 @@ fn the_description_holds_the_trigger_sentence() {
     assert!(!HUB_DESCRIPTION.contains("Chỉ mode note ghi"));
     assert!(HUB_DESCRIPTION.contains("mode feature"));
     assert!(HUB_DESCRIPTION.contains("mode overview"));
-    assert!(HUB_DESCRIPTION.find("mode feature").unwrap() < HUB_DESCRIPTION.find("find (q)").unwrap());
+    assert!(
+        HUB_DESCRIPTION.find("mode feature").unwrap() < HUB_DESCRIPTION.find("find (q)").unwrap()
+    );
 }
 
 fn listed(name: &str) -> Value {
-    ctxhub_server::mcp::tools::tool(name).unwrap_or_else(|| panic!("{name}")).listed()
+    ctxhub_server::mcp::tools::tool(name)
+        .unwrap_or_else(|| panic!("{name}"))
+        .listed()
 }
 
 #[test]
-fn the_tools_list_description_of_hub_holds_the_trigger_sentence_and_hub_carries_read_only_hint_true() {
+fn the_tools_list_description_of_hub_holds_the_trigger_sentence_and_hub_carries_read_only_hint_true(
+) {
     let trigger = "Gọi trước lần sửa đầu tiên, trước khi lập kế hoạch, trước khi nói X không tồn tại, trước khi gỡ lại một lỗi cũ. Không gọi cho câu hỏi lập trình chung.";
     let tool = listed("hub");
     let d = tool["description"].as_str().unwrap();
@@ -347,8 +501,19 @@ fn the_tool_list_has_the_13_old_tools_plus_hub_and_fast_search() {
     assert!(TOOL_NAMES.contains(&"hub"));
     assert!(TOOL_NAMES.contains(&"fast_search"));
     for old in [
-        "hub_projects", "hub_features", "hub_search", "hub_feature", "hub_symbol", "hub_impact", "hub_timeline", "hub_file", "hub_state", "hub_get", "hub_submit",
-        "hub_submit_document", "hub_note",
+        "hub_projects",
+        "hub_features",
+        "hub_search",
+        "hub_feature",
+        "hub_symbol",
+        "hub_impact",
+        "hub_timeline",
+        "hub_file",
+        "hub_state",
+        "hub_get",
+        "hub_submit",
+        "hub_submit_document",
+        "hub_note",
     ] {
         assert!(TOOL_NAMES.contains(&old), "{old}");
     }
@@ -359,9 +524,16 @@ fn hub_mode_note_by_a_ba_is_refused_as_an_unknown_mode_nothing_is_written() {
     let c = ctx();
     let ba2 = c.hub.user("ba2", Role::Ba);
     let before = submissions_of(&c, "work-note");
-    let r = c.hub.call_as(&ba2, "hub", json!({ "mode": "note", "note": { "junk": true } }));
+    let r = c.hub.call_as(
+        &ba2,
+        "hub",
+        json!({ "mode": "note", "note": { "junk": true } }),
+    );
     assert!(r.is_error);
-    assert_eq!(r.data, json!({ "error": 422, "reason": "invalid_field:mode" }));
+    assert_eq!(
+        r.data,
+        json!({ "error": 422, "reason": "invalid_field:mode" })
+    );
     assert_eq!(submissions_of(&c, "work-note"), before);
 }
 
@@ -372,10 +544,17 @@ fn no_session_record_text_query_or_answer_appears_in_tool_log_or_usage() {
     let recs = vec![c.rec(json!({ "text": format!("{rec_mark} lỗi hóa đơn {qry}") })), c.rec(json!({ "kind": "conclusion", "label": "agent", "text": format!("{rec_mark} đã sửa xong") }))];
     c.put_records(recs, "s-1");
     let replies = [
-        c.hub.call("hub", json!({ "mode": "recall", "q": qry, "project": "his", "repo": "his-server" })),
+        c.hub.call(
+            "hub",
+            json!({ "mode": "recall", "q": qry, "project": "his", "repo": "his-server" }),
+        ),
         c.hub.call("hub", json!({ "mode": "recall", "q": "1" })),
-        c.hub.call("hub", json!({ "mode": "find", "q": find, "project": "his" })),
-        c.hub.call("hub_search", json!({ "query": find, "project": "his" })),
+        c.hub.call(
+            "hub",
+            json!({ "mode": "find", "q": find, "project": "his" }),
+        ),
+        c.hub
+            .call("hub_search", json!({ "query": find, "project": "his" })),
     ];
     // the answers do carry the record text, so the check below is meaningful
     assert!(replies[0].data.to_string().contains(rec_mark));
@@ -386,7 +565,12 @@ fn no_session_record_text_query_or_answer_appears_in_tool_log_or_usage() {
             .read(|cn| {
                 let mut st = cn.prepare(sql)?;
                 let n = st.column_count();
-                let rows = st.query_map([], |r| Ok((0..n).map(|i| format!("{:?}", r.get_ref(i).unwrap())).collect::<Vec<_>>().join("|")))?;
+                let rows = st.query_map([], |r| {
+                    Ok((0..n)
+                        .map(|i| format!("{:?}", r.get_ref(i).unwrap()))
+                        .collect::<Vec<_>>()
+                        .join("|"))
+                })?;
                 let rows: Vec<String> = rows.collect::<rusqlite::Result<_>>()?;
                 Ok((rows.len(), rows.join("\n")))
             })
@@ -406,7 +590,11 @@ fn the_13_old_tools_still_answer_as_before_on_a_hub_without_a_graph() {
     let full = ctx();
     assert!(full.his.graph.is_some());
     let c = load(false);
-    assert_eq!(c.hub.count("SELECT count(*) FROM node WHERE kind IN ('route', 'contract', 'flow')"), 0);
+    assert_eq!(
+        c.hub
+            .count("SELECT count(*) FROM node WHERE kind IN ('route', 'contract', 'flow')"),
+        0
+    );
     let keys = |v: &Value| -> Vec<String> {
         let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
         k.sort();
@@ -422,25 +610,55 @@ fn the_13_old_tools_still_answer_as_before_on_a_hub_without_a_graph() {
     let projects = c.hub.call("hub_projects", json!({}));
     assert!(!projects.is_error);
     assert!(projects.data.is_array());
-    assert_eq!(keys(&projects.data[0]), ["default_branch", "name", "repos", "slug"]);
+    assert_eq!(
+        keys(&projects.data[0]),
+        ["default_branch", "name", "repos", "slug"]
+    );
     let features = c.hub.call("hub_features", json!({ "project": "his" }));
     assert!(!features.is_error);
-    assert!(features.data.as_array().unwrap().iter().any(|f| f["code"] == "M02F00720"));
+    assert!(features
+        .data
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["code"] == "M02F00720"));
     has(&features.data[0], &["code", "counts", "module", "name"]);
-    let feature = c.hub.call("hub_feature", json!({ "project": "his", "code": "M02F00720" }));
+    let feature = c.hub.call(
+        "hub_feature",
+        json!({ "project": "his", "code": "M02F00720" }),
+    );
     assert!(!feature.is_error);
     assert!(!feature.data["endpoints"].as_array().unwrap().is_empty());
-    let found = c.hub.call("hub_search", json!({ "query": "prescription", "project": "his" }));
+    let found = c.hub.call(
+        "hub_search",
+        json!({ "query": "prescription", "project": "his" }),
+    );
     assert!(!found.is_error);
-    let list = found.data.get("items").unwrap_or(&found.data).as_array().unwrap().clone();
-    let hit = list.iter().find(|h| h["kind"] != "feature").expect("a hit").clone();
+    let list = found
+        .data
+        .get("items")
+        .unwrap_or(&found.data)
+        .as_array()
+        .unwrap()
+        .clone();
+    let hit = list
+        .iter()
+        .find(|h| h["kind"] != "feature")
+        .expect("a hit")
+        .clone();
     has(&hit, &["kind", "ref", "snippet", "title"]);
-    let symbol = c.hub.call("hub_symbol", json!({ "project": "his", "name": "M02_Prescription" }));
+    let symbol = c.hub.call(
+        "hub_symbol",
+        json!({ "project": "his", "name": "M02_Prescription" }),
+    );
     assert!(!symbol.is_error);
     assert!(symbol.data.get("symbol").is_some());
     assert!(symbol.data.get("callers").is_some());
     assert!(symbol.data.get("graph").is_none());
-    let impact = c.hub.call("hub_impact", json!({ "project": "his", "target": "M02_Prescription" }));
+    let impact = c.hub.call(
+        "hub_impact",
+        json!({ "project": "his", "target": "M02_Prescription" }),
+    );
     assert!(!impact.is_error);
     assert_eq!(impact.data["resolution"], "by-name");
     assert_eq!(impact.data["graph"], "absent");
@@ -448,10 +666,16 @@ fn the_13_old_tools_still_answer_as_before_on_a_hub_without_a_graph() {
     let tl = c.hub.call("hub_timeline", json!({ "project": "his" }));
     assert!(!tl.is_error);
     has(&tl.data, &["commits", "submissions"]);
-    let state = c.hub.call("hub_state", json!({ "project": "his", "repo": "his-server" }));
+    let state = c.hub.call(
+        "hub_state",
+        json!({ "project": "his", "repo": "his-server" }),
+    );
     assert!(!state.is_error);
     assert!(state.data.get("notes").is_some());
-    let file = c.hub.call("hub_file", json!({ "project": "his", "repo": "his-server", "path": c.prescription_file() }));
+    let file = c.hub.call(
+        "hub_file",
+        json!({ "project": "his", "repo": "his-server", "path": c.prescription_file() }),
+    );
     assert!(!file.is_error);
     has(&file.data, &["commits", "notes", "symbols"]);
     let got = c.hub.call("hub_get", json!({ "ref": hit["ref"] }));
@@ -470,7 +694,8 @@ fn the_13_old_tools_still_answer_as_before_on_a_hub_without_a_graph() {
 }
 
 #[test]
-fn a_note_hub_note_or_a_stray_note_object_sent_to_hub_is_logged_as_its_size_only_never_the_section_text() {
+fn a_note_hub_note_or_a_stray_note_object_sent_to_hub_is_logged_as_its_size_only_never_the_section_text(
+) {
     let c = ctx();
     c.hub.exec("DELETE FROM tool_log");
     let (secret, doing) = ("password=Sup3rS3cretVal9", "NOTEMARK-4b1e doing text");
@@ -480,12 +705,18 @@ fn a_note_hub_note_or_a_stray_note_object_sent_to_hub_is_logged_as_its_size_only
         "sections": { "doing": format!("{doing} {secret}"), "done": "đã xong NOTEMARK-done", "decisions": "", "abandoned": "", "pointers": "", "next": "NOTEMARK-next" },
     });
     assert!(!c.hub.call("hub_note", note.clone()).is_error);
-    assert!(c.hub.call("hub", json!({ "mode": "note", "note": note })).is_error);
+    assert!(
+        c.hub
+            .call("hub", json!({ "mode": "note", "note": note }))
+            .is_error
+    );
     let rows: Vec<(String, String)> = c
         .hub
         .store
         .read(|cn| {
-            let mut st = cn.prepare("SELECT tool, args_json FROM tool_log WHERE tool IN ('hub', 'hub_note')")?;
+            let mut st = cn.prepare(
+                "SELECT tool, args_json FROM tool_log WHERE tool IN ('hub', 'hub_note')",
+            )?;
             let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
@@ -496,7 +727,8 @@ fn a_note_hub_note_or_a_stray_note_object_sent_to_hub_is_logged_as_its_size_only
             assert!(!args_json.contains(m), "{m}");
         }
     }
-    let via_note: Value = serde_json::from_str(&rows.iter().find(|r| r.0 == "hub_note").unwrap().1).unwrap();
+    let via_note: Value =
+        serde_json::from_str(&rows.iter().find(|r| r.0 == "hub_note").unwrap().1).unwrap();
     assert!(via_note["sections"]["bytes"].is_number());
     assert_eq!(via_note["sections"].as_object().unwrap().len(), 1);
 }
@@ -519,8 +751,14 @@ fn hub_find_with_a_repo_file_path_returns_the_same_notes_and_knowledge_as_hub_fi
         json!({ "kind": "knowledge", "project": "his", "knowledge": { "kind": "decision", "title": "Giữ hàm Save cũ", "body": "tránh: đổi chữ ký Save", "refs": { "files": [path] } } }),
     );
     assert!(!kn.is_error);
-    let via_file = c.hub.call("hub_file", json!({ "project": "his", "repo": repo, "path": path }));
-    let via_find = c.hub.call("hub", json!({ "mode": "find", "q": path, "project": "his" }));
+    let via_file = c.hub.call(
+        "hub_file",
+        json!({ "project": "his", "repo": repo, "path": path }),
+    );
+    let via_find = c.hub.call(
+        "hub",
+        json!({ "mode": "find", "q": path, "project": "his" }),
+    );
     assert!(!via_file.is_error);
     assert!(!via_find.is_error);
     assert_eq!(via_find.data["file"], json!({ "repo": repo, "path": path }));
@@ -534,7 +772,10 @@ fn hub_find_with_a_repo_file_path_returns_the_same_notes_and_knowledge_as_hub_fi
     }
     assert!(bytes(&via_find.data) <= HubMode::Find.bytes());
     // a plain word still runs the normal find
-    assert!(c.hub(json!({ "mode": "find", "q": "prescription" })).get("file").is_none());
+    assert!(c
+        .hub(json!({ "mode": "find", "q": "prescription" }))
+        .get("file")
+        .is_none());
 }
 
 #[test]
@@ -542,7 +783,9 @@ fn recall_by_session_id_cuts_each_record_text() {
     let c = ctx();
     let recs = vec![c.rec(json!({ "text": "x".repeat(2000) }))];
     c.put_records(recs, "s-long");
-    let id: i64 = c.hub.count("SELECT id FROM session WHERE agent_session = 's-long'");
+    let id: i64 = c
+        .hub
+        .count("SELECT id FROM session WHERE agent_session = 's-long'");
     let got = c.hub(json!({ "mode": "recall", "q": id.to_string() }));
     let records = got["records"].as_array().unwrap();
     assert!(!records.is_empty());

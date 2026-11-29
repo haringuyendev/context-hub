@@ -20,16 +20,31 @@ fn embedded(name: &str) -> Option<&'static str> {
 
 /// The path of template `name` (`summary.md` or `work-note.md`) that exists, whatever the layout.
 pub fn template_path(name: &str) -> PathBuf {
-    template_path_in(name, std::env::var_os("CLAUDE_PLUGIN_ROOT").filter(|v| !v.is_empty()).map(PathBuf::from).as_deref(), std::env::current_exe().ok().as_deref(), &config_dir())
+    template_path_in(
+        name,
+        std::env::var_os("CLAUDE_PLUGIN_ROOT")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .as_deref(),
+        std::env::current_exe().ok().as_deref(),
+        &config_dir(),
+    )
 }
 
 /// `template_path` with the plugin root, the binary and the config directory given.
-pub fn template_path_in(name: &str, plugin_root: Option<&Path>, exe: Option<&Path>, config: &Path) -> PathBuf {
+pub fn template_path_in(
+    name: &str,
+    plugin_root: Option<&Path>,
+    exe: Option<&Path>,
+    config: &Path,
+) -> PathBuf {
     let bin_dir = exe.and_then(Path::parent);
     let candidates = [
         plugin_root.map(|r| r.join("templates").join(name)),
         bin_dir.map(|d| d.join("plugin").join("templates").join(name)),
-        bin_dir.and_then(Path::parent).map(|d| d.join("templates").join(name)),
+        bin_dir
+            .and_then(Path::parent)
+            .map(|d| d.join("templates").join(name)),
     ];
     if let Some(found) = candidates.into_iter().flatten().find(|p| p.is_file()) {
         return found;

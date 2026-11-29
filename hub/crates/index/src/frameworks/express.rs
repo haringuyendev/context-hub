@@ -13,21 +13,35 @@ const IDENT: &str = r"[A-Za-z_$][\w$]*";
 const MAX_DEPTH: usize = 8;
 
 static ROUTER_DECL: LazyLock<Regex> = LazyLock::new(|| {
-    fre(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+)?=\s*(express\s*\(\s*\)|(?:express\.)?Router\s*\()")
+    fre(
+        r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+)?=\s*(express\s*\(\s*\)|(?:express\.)?Router\s*\()",
+    )
 });
-static VERB_CALL: LazyLock<Regex> =
-    LazyLock::new(|| fre(r#"\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete)\(\s*(?:(["'])((?:(?!\3).)*)\3|`([^`$]*)`)"#));
+static VERB_CALL: LazyLock<Regex> = LazyLock::new(|| {
+    fre(
+        r#"\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete)\(\s*(?:(["'])((?:(?!\3).)*)\3|`([^`$]*)`)"#,
+    )
+});
 static MOUNT_CONST: LazyLock<Regex> = LazyLock::new(|| {
-    fre(&format!(r#"\b({IDENT})\.use\(\s*(?:(["'])((?:(?!\2).)*)\2|`([^`$]*)`)\s*,\s*(?:[^,()]+,\s*)*({IDENT})\s*\)"#))
+    fre(&format!(
+        r#"\b({IDENT})\.use\(\s*(?:(["'])((?:(?!\2).)*)\2|`([^`$]*)`)\s*,\s*(?:[^,()]+,\s*)*({IDENT})\s*\)"#
+    ))
 });
-static MOUNT_BARE: LazyLock<Regex> = LazyLock::new(|| fre(&format!(r"\b({IDENT})\.use\(\s*({IDENT})\s*\)")));
-static MOUNT_DYNAMIC: LazyLock<Regex> =
-    LazyLock::new(|| fre(&format!(r#"\b({IDENT})\.use\(\s*[^"'`\s)][^,()]*,\s*(?:[^,()]+,\s*)*({IDENT})\s*\)"#)));
+static MOUNT_BARE: LazyLock<Regex> =
+    LazyLock::new(|| fre(&format!(r"\b({IDENT})\.use\(\s*({IDENT})\s*\)")));
+static MOUNT_DYNAMIC: LazyLock<Regex> = LazyLock::new(|| {
+    fre(&format!(
+        r#"\b({IDENT})\.use\(\s*[^"'`\s)][^,()]*,\s*(?:[^,()]+,\s*)*({IDENT})\s*\)"#
+    ))
+});
 static DETECT: LazyLock<Regex> = LazyLock::new(|| fre(r"\b(express\s*\(|Router\s*\()"));
 static EXPRESS_CALL: LazyLock<Regex> = LazyLock::new(|| fre(r"^express\s*\("));
-static EXPORT_DEFAULT: LazyLock<Regex> = LazyLock::new(|| fre(r"export\s+default\s+([A-Za-z_$][\w$]*)"));
-static NAMED_ARG: LazyLock<Regex> = LazyLock::new(|| fre(r"^\s*,\s*(?:[\w$.]+\s*,\s*)*([A-Za-z_$][\w$]*)\s*\)"));
-static INLINE_ID: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^(\w+) (.*):(\d+)$").unwrap());
+static EXPORT_DEFAULT: LazyLock<Regex> =
+    LazyLock::new(|| fre(r"export\s+default\s+([A-Za-z_$][\w$]*)"));
+static NAMED_ARG: LazyLock<Regex> =
+    LazyLock::new(|| fre(r"^\s*,\s*(?:[\w$.]+\s*,\s*)*([A-Za-z_$][\w$]*)\s*\)"));
+static INLINE_ID: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"^(\w+) (.*):(\d+)$").unwrap());
 
 struct Call {
     receiver: String,
@@ -55,7 +69,9 @@ struct Mount {
 type Routers = BTreeMap<String, BTreeSet<String>>;
 
 fn is_js_ext(path: &str) -> bool {
-    let Some(dot) = path.rfind('.') else { return false };
+    let Some(dot) = path.rfind('.') else {
+        return false;
+    };
     let ext = &path[dot + 1..];
     let ext = ext.strip_prefix(['c', 'm']).unwrap_or(ext);
     matches!(ext, "js" | "jsx" | "ts" | "tsx")
@@ -69,7 +85,10 @@ impl Framework for Express {
     }
 
     fn detect(&self, files: &ParsedFiles) -> bool {
-        files.sources.iter().any(|(f, text)| is_js_ext(f) && DETECT.is_match(text).unwrap_or(false))
+        files
+            .sources
+            .iter()
+            .any(|(f, text)| is_js_ext(f) && DETECT.is_match(text).unwrap_or(false))
     }
 
     fn routes(&self, files: &ParsedFiles) -> Vec<GRoute> {
@@ -82,11 +101,17 @@ impl Framework for Express {
             let decls = all_caps(&ROUTER_DECL, repo.read(file));
             for d in &decls {
                 if EXPRESS_CALL.is_match(&d[2]).unwrap_or(false) {
-                    apps.insert(Node { file: file.to_string(), name: d[1].to_string() });
+                    apps.insert(Node {
+                        file: file.to_string(),
+                        name: d[1].to_string(),
+                    });
                 }
             }
             if !decls.is_empty() {
-                routers.insert(file.to_string(), decls.iter().map(|d| d[1].to_string()).collect());
+                routers.insert(
+                    file.to_string(),
+                    decls.iter().map(|d| d[1].to_string()).collect(),
+                );
             }
         }
         let mounts = mounts_of(&repo, &routers, &parsed);
@@ -101,7 +126,10 @@ impl Framework for Express {
                 .map(|m| Call {
                     receiver: m[1].to_string(),
                     verb: m[2].to_string(),
-                    path: group(m, 4).or_else(|| group(m, 5)).unwrap_or("").to_string(),
+                    path: group(m, 4)
+                        .or_else(|| group(m, 5))
+                        .unwrap_or("")
+                        .to_string(),
                     line: line_at(text, m.get(0).unwrap().start()),
                     end: m.get(0).unwrap().end(),
                     handler: None,
@@ -109,14 +137,27 @@ impl Framework for Express {
                 .collect();
             for (id, verb, path, line) in inline_handlers(&repo, file) {
                 // the last inline function of a call is the handler, earlier ones middleware
-                if let Some(call) = calls.iter_mut().rev().find(|c| c.verb == verb && c.path == path && c.line <= line) {
+                if let Some(call) = calls
+                    .iter_mut()
+                    .rev()
+                    .find(|c| c.verb == verb && c.path == path && c.line <= line)
+                {
                     call.handler = Some(id);
                 }
             }
             for call in &calls {
                 let after = &text[call.end..floor_boundary(text, call.end + 300)];
-                let Some(handler) = call.handler.clone().or_else(|| named_handler(&repo, file, after, &parsed)) else { continue };
-                for prefix in prefixes_of(&Node { file: file.clone(), name: call.receiver.clone() }) {
+                let Some(handler) = call
+                    .handler
+                    .clone()
+                    .or_else(|| named_handler(&repo, file, after, &parsed))
+                else {
+                    continue;
+                };
+                for prefix in prefixes_of(&Node {
+                    file: file.clone(),
+                    name: call.receiver.clone(),
+                }) {
                     let Some(prefix) = prefix else { continue };
                     routes.push(GRoute {
                         verb: call.verb.to_uppercase(),
@@ -139,7 +180,12 @@ fn floor_boundary(text: &str, index: usize) -> usize {
     i
 }
 
-fn prefixes(mounts: &[Mount], apps: &HashSet<Node>, node: &Node, depth: usize) -> Vec<Option<String>> {
+fn prefixes(
+    mounts: &[Mount],
+    apps: &HashSet<Node>,
+    node: &Node,
+    depth: usize,
+) -> Vec<Option<String>> {
     let parents: Vec<&Mount> = mounts.iter().filter(|m| m.child == *node).collect();
     if parents.is_empty() {
         return vec![apps.contains(node).then(String::new)];
@@ -163,13 +209,28 @@ fn mounts_of(repo: &Repo, routers: &Routers, files: &BTreeSet<&str>) -> Vec<Moun
     for (file, names) in routers {
         let text = repo.read(file);
         let mut add = |parent: &str, child: &str, prefix: Option<&str>| {
-            let node = if names.contains(parent) { router_named(repo, file, child, routers, files) } else { None };
+            let node = if names.contains(parent) {
+                router_named(repo, file, child, routers, files)
+            } else {
+                None
+            };
             if let Some(child) = node {
-                mounts.push(Mount { parent: Node { file: file.clone(), name: parent.to_string() }, child, prefix: prefix.map(str::to_string) });
+                mounts.push(Mount {
+                    parent: Node {
+                        file: file.clone(),
+                        name: parent.to_string(),
+                    },
+                    child,
+                    prefix: prefix.map(str::to_string),
+                });
             }
         };
         for m in all_caps(&MOUNT_CONST, text) {
-            add(&m[1], &m[5], Some(group(&m, 3).or_else(|| group(&m, 4)).unwrap_or("")));
+            add(
+                &m[1],
+                &m[5],
+                Some(group(&m, 3).or_else(|| group(&m, 4)).unwrap_or("")),
+            );
         }
         for m in all_caps(&MOUNT_BARE, text) {
             add(&m[1], &m[2], Some(""));
@@ -182,25 +243,48 @@ fn mounts_of(repo: &Repo, routers: &Routers, files: &BTreeSet<&str>) -> Vec<Moun
 }
 
 /// The router `name` refers to in `file`: declared there, or imported from a file that declares one.
-fn router_named(repo: &Repo, file: &str, name: &str, routers: &Routers, files: &BTreeSet<&str>) -> Option<Node> {
+fn router_named(
+    repo: &Repo,
+    file: &str,
+    name: &str,
+    routers: &Routers,
+    files: &BTreeSet<&str>,
+) -> Option<Node> {
     if routers.get(file).is_some_and(|n| n.contains(name)) {
-        return Some(Node { file: file.to_string(), name: name.to_string() });
+        return Some(Node {
+            file: file.to_string(),
+            name: name.to_string(),
+        });
     }
     for imp in repo.imports_in(file) {
         let named = imp.names.iter().any(|n| n == name);
         if !named && imp.default.as_deref() != Some(name) {
             continue;
         }
-        let Some(target) = resolve_spec(file, &imp.spec, files) else { continue };
-        let Some(declared) = routers.get(&target) else { continue };
+        let Some(target) = resolve_spec(file, &imp.spec, files) else {
+            continue;
+        };
+        let Some(declared) = routers.get(&target) else {
+            continue;
+        };
         if named && declared.contains(name) {
-            return Some(Node { file: target, name: name.to_string() });
+            return Some(Node {
+                file: target,
+                name: name.to_string(),
+            });
         }
         if imp.default.as_deref() == Some(name) {
-            let exported = first_caps(&EXPORT_DEFAULT, repo.read(&target)).and_then(|c| group(&c, 1).map(str::to_string));
+            let exported = first_caps(&EXPORT_DEFAULT, repo.read(&target))
+                .and_then(|c| group(&c, 1).map(str::to_string));
             return match exported {
-                Some(e) if declared.contains(&e) => Some(Node { file: target, name: e }),
-                _ if declared.len() == 1 => declared.iter().next().map(|n| Node { file: target.clone(), name: n.clone() }),
+                Some(e) if declared.contains(&e) => Some(Node {
+                    file: target,
+                    name: e,
+                }),
+                _ if declared.len() == 1 => declared.iter().next().map(|n| Node {
+                    file: target.clone(),
+                    name: n.clone(),
+                }),
                 _ => None,
             };
         }
@@ -216,7 +300,12 @@ fn inline_handlers(repo: &Repo, file: &str) -> Vec<(String, String, String, u32)
         .filter(|s| s.file == file)
         .filter_map(|s| {
             let hit = INLINE_ID.captures(s.id.strip_prefix(&prefix)?)?;
-            Some((s.id.clone(), hit[1].to_string(), hit[2].to_string(), hit[3].parse().ok()?))
+            Some((
+                s.id.clone(),
+                hit[1].to_string(),
+                hit[2].to_string(),
+                hit[3].parse().ok()?,
+            ))
         })
         .collect()
 }
@@ -242,5 +331,8 @@ fn named_handler(repo: &Repo, file: &str, after: &str, files: &BTreeSet<&str>) -
 
 fn dedupe(routes: Vec<GRoute>) -> Vec<GRoute> {
     let mut seen = HashSet::new();
-    routes.into_iter().filter(|r| seen.insert(format!("{} {} {}", r.verb, r.path, r.handler))).collect()
+    routes
+        .into_iter()
+        .filter(|r| seen.insert(format!("{} {} {}", r.verb, r.path, r.handler)))
+        .collect()
 }

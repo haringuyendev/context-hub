@@ -14,7 +14,9 @@ pub struct LangSpec {
 impl LangSpec {
     /// The compiled `tags_query`, built once per language; `None` when the query does not compile.
     pub fn query(&self) -> Option<&Query> {
-        self.compiled.get_or_init(|| Query::new(&(self.language)(), self.tags_query).ok()).as_ref()
+        self.compiled
+            .get_or_init(|| Query::new(&(self.language)(), self.tags_query).ok())
+            .as_ref()
     }
 }
 
@@ -32,9 +34,17 @@ macro_rules! spec {
 
 static LANGS: [LangSpec; 16] = [
     spec!("csharp", [".cs"], tree_sitter_c_sharp::LANGUAGE),
-    spec!("typescript", [".ts", ".mts", ".cts"], tree_sitter_typescript::LANGUAGE_TYPESCRIPT),
+    spec!(
+        "typescript",
+        [".ts", ".mts", ".cts"],
+        tree_sitter_typescript::LANGUAGE_TYPESCRIPT
+    ),
     spec!("tsx", [".tsx"], tree_sitter_typescript::LANGUAGE_TSX),
-    spec!("javascript", [".js", ".mjs", ".cjs", ".jsx"], tree_sitter_javascript::LANGUAGE),
+    spec!(
+        "javascript",
+        [".js", ".mjs", ".cjs", ".jsx"],
+        tree_sitter_javascript::LANGUAGE
+    ),
     spec!("python", [".py"], tree_sitter_python::LANGUAGE),
     spec!("java", [".java"], tree_sitter_java::LANGUAGE),
     spec!("rust", [".rs"], tree_sitter_rust::LANGUAGE),
@@ -43,7 +53,11 @@ static LANGS: [LangSpec; 16] = [
     spec!("php", [".php"], tree_sitter_php::LANGUAGE_PHP),
     spec!("ruby", [".rb"], tree_sitter_ruby::LANGUAGE),
     spec!("c", [".c", ".h"], tree_sitter_c::LANGUAGE),
-    spec!("cpp", [".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"], tree_sitter_cpp::LANGUAGE),
+    spec!(
+        "cpp",
+        [".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"],
+        tree_sitter_cpp::LANGUAGE
+    ),
     spec!("swift", [".swift"], tree_sitter_swift::LANGUAGE),
     spec!("scala", [".scala"], tree_sitter_scala::LANGUAGE),
     spec!("bash", [".sh", ".bash"], tree_sitter_bash::LANGUAGE),
@@ -59,5 +73,7 @@ pub fn for_path(path: &str) -> Option<&'static LangSpec> {
     if lower.ends_with(".d.ts") || lower.ends_with(".d.mts") || lower.ends_with(".d.cts") {
         return None;
     }
-    LANGS.iter().find(|l| l.exts.iter().any(|e| lower.ends_with(e)))
+    LANGS
+        .iter()
+        .find(|l| l.exts.iter().any(|e| lower.ends_with(e)))
 }

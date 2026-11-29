@@ -19,13 +19,34 @@ struct Fix {
 }
 
 fn fix_with(server_url: &str) -> Fix {
-    let (c, w) = (tempfile::Builder::new().prefix("ctxhub-cfg-").tempdir().unwrap(), tempfile::Builder::new().prefix("ctxhub-work-").tempdir().unwrap());
-    let (cfg, work) = (std::fs::canonicalize(c.path()).unwrap(), std::fs::canonicalize(w.path()).unwrap());
-    std::fs::write(cfg.join("config.json"), json!({"server_url": server_url, "mode": "remote", "install_dir": ""}).to_string()).unwrap();
+    let (c, w) = (
+        tempfile::Builder::new()
+            .prefix("ctxhub-cfg-")
+            .tempdir()
+            .unwrap(),
+        tempfile::Builder::new()
+            .prefix("ctxhub-work-")
+            .tempdir()
+            .unwrap(),
+    );
+    let (cfg, work) = (
+        std::fs::canonicalize(c.path()).unwrap(),
+        std::fs::canonicalize(w.path()).unwrap(),
+    );
+    std::fs::write(
+        cfg.join("config.json"),
+        json!({"server_url": server_url, "mode": "remote", "install_dir": ""}).to_string(),
+    )
+    .unwrap();
     std::fs::write(cfg.join("token"), "tok-test").unwrap();
     std::fs::create_dir_all(cfg.join("home").join(".claude")).unwrap();
     let env = sdk::EnvGuard::new(&cfg, &cfg.join("home"));
-    Fix { _env: env, _dirs: (c, w), cfg, work }
+    Fix {
+        _env: env,
+        _dirs: (c, w),
+        cfg,
+        work,
+    }
 }
 
 fn fix() -> Fix {
@@ -55,24 +76,52 @@ fn cmd(label: &str, command: &str) -> Value {
 fn is_listed_served_locally_and_has_no_read_only_hint() {
     // tools/list of the bridge is the catalogue (local_tools::TOOLS) plus the hub's own tools; "served locally" is the routing of local_tools::call
     assert!(ctxhub_plugin::local_tools::is_local_tool("hub_batch"));
-    let def = ctxhub_plugin::local_tools::TOOLS.iter().find(|t| t.name == "hub_batch").unwrap();
-    assert!(def.annotations.is_none_or(|a| serde_json::from_str::<Value>(a).unwrap().get("readOnlyHint").is_none()));
+    let def = ctxhub_plugin::local_tools::TOOLS
+        .iter()
+        .find(|t| t.name == "hub_batch")
+        .unwrap();
+    assert!(def
+        .annotations
+        .is_none_or(|a| serde_json::from_str::<Value>(a)
+            .unwrap()
+            .get("readOnlyHint")
+            .is_none()));
 }
 
 #[test]
 fn runs_commands_in_order_stores_each_answers_queries_over_them() {
     let f = fix();
     let (_, r) = f.batch_json(json!({"commands": [cmd("a", "seq 1 30000"), cmd("b", "echo needle-9; exit 2")], "queries": ["needle-9"]}));
-    let rows: Vec<(Value, Value)> = r["commands"].as_array().unwrap().iter().map(|c| (c["label"].clone(), c["exit_code"].clone())).collect();
+    let rows: Vec<(Value, Value)> = r["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["label"].clone(), c["exit_code"].clone()))
+        .collect();
     assert_eq!(rows, [(json!("a"), json!(0)), (json!("b"), json!(2))]);
     assert!(r["commands"][0]["bytes"].as_u64().unwrap() > 100000);
-    assert!(r["commands"].as_array().unwrap().iter().all(|c| c["id"].is_string()));
+    assert!(r["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|c| c["id"].is_string()));
     assert_eq!(r["results"][0]["query"], json!("needle-9"));
     assert_eq!(r["results"][0]["hits"][0]["label"], json!("b"));
-    assert!(r["results"][0]["hits"][0]["text"].as_str().unwrap().contains("needle-9"));
+    assert!(r["results"][0]["hits"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("needle-9"));
     // the stored output is reachable by id (hub_find_output reads the same store)
     let store = Store::open(&f.cfg.join("sandbox")).unwrap();
-    let found = store.search("needle-9", &FindOpts { id: r["commands"][1]["id"].as_str().map(String::from), ..Default::default() }).unwrap();
+    let found = store
+        .search(
+            "needle-9",
+            &FindOpts {
+                id: r["commands"][1]["id"].as_str().map(String::from),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     assert!(found.hits.iter().any(|h| h.text.contains("needle-9")));
 }
 
@@ -80,16 +129,32 @@ fn runs_commands_in_order_stores_each_answers_queries_over_them() {
 fn commands_run_one_after_another_in_the_same_cwd() {
     let f = fix();
     let (_, r) = f.batch_json(json!({"commands": [cmd("w", "echo one > f.txt"), cmd("r", "cat f.txt")], "queries": ["one"]}));
-    let labels: Vec<&str> = r["results"][0]["hits"].as_array().unwrap().iter().map(|h| h["label"].as_str().unwrap()).collect();
+    let labels: Vec<&str> = r["results"][0]["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["label"].as_str().unwrap())
+        .collect();
     assert!(labels.contains(&"r"));
-    assert_eq!(std::fs::read_to_string(f.work.join("f.txt")).unwrap(), "one\n");
+    assert_eq!(
+        std::fs::read_to_string(f.work.join("f.txt")).unwrap(),
+        "one\n"
+    );
 }
 
 #[test]
 fn reply_4096_bytes_with_20_large_commands_and_many_queries() {
     let f = fix();
-    let commands: Vec<Value> = (0..20).map(|i| cmd(&format!("cmd-{i}-{}", "x".repeat(30)), &format!("seq 1 20000; echo marker-{i}"))).collect();
-    let (t, r) = f.batch_json(json!({"commands": commands, "queries": ["marker", "1999", "no-such-thing"]}));
+    let commands: Vec<Value> = (0..20)
+        .map(|i| {
+            cmd(
+                &format!("cmd-{i}-{}", "x".repeat(30)),
+                &format!("seq 1 20000; echo marker-{i}"),
+            )
+        })
+        .collect();
+    let (t, r) =
+        f.batch_json(json!({"commands": commands, "queries": ["marker", "1999", "no-such-thing"]}));
     assert!(t.len() <= 4096, "{}", t.len());
     assert_eq!(r["commands"].as_array().unwrap().len(), 20);
     assert_eq!(r["results"].as_array().unwrap().len(), 3);
@@ -100,21 +165,44 @@ fn reply_4096_bytes_with_20_large_commands_and_many_queries() {
 #[test]
 fn wide_cjk_labels_still_give_every_exit_code_within_4096_bytes() {
     let f = fix();
-    let commands: Vec<Value> = (0..20u32).map(|i| cmd(&char::from_u32(0x4e00 + i).unwrap().to_string().repeat(40), &format!("seq 1 20000; exit {}", i % 5))).collect();
+    let commands: Vec<Value> = (0..20u32)
+        .map(|i| {
+            cmd(
+                &char::from_u32(0x4e00 + i).unwrap().to_string().repeat(40),
+                &format!("seq 1 20000; exit {}", i % 5),
+            )
+        })
+        .collect();
     // five 60-char CJK queries push commands + queries past 4096 even with no hits, so labels must shrink
-    let queries: Vec<String> = (0..5u32).map(|i| char::from_u32(0x6a00 + i).unwrap().to_string().repeat(60)).collect();
+    let queries: Vec<String> = (0..5u32)
+        .map(|i| char::from_u32(0x6a00 + i).unwrap().to_string().repeat(60))
+        .collect();
     let (t, r) = f.batch_json(json!({"commands": commands, "queries": queries}));
     assert!(t.len() <= 4096, "{}", t.len());
-    let codes: Vec<i64> = r["commands"].as_array().unwrap().iter().map(|c| c["exit_code"].as_i64().unwrap()).collect();
+    let codes: Vec<i64> = r["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["exit_code"].as_i64().unwrap())
+        .collect();
     assert_eq!(codes, (0..20).map(|i| i % 5).collect::<Vec<i64>>());
-    assert!(r["commands"].as_array().unwrap().iter().any(|c| c["label"].as_str().unwrap().chars().count() < 40));
+    assert!(r["commands"].as_array().unwrap().iter().any(|c| c["label"]
+        .as_str()
+        .unwrap()
+        .chars()
+        .count()
+        < 40));
 }
 
 #[test]
 fn a_denied_command_stops_the_batch_before_anything_runs() {
     let f = fix();
     std::fs::create_dir_all(f.work.join(".claude")).unwrap();
-    std::fs::write(f.work.join(".claude").join("settings.json"), json!({"permissions": {"deny": ["Bash(git push:*)"]}}).to_string()).unwrap();
+    std::fs::write(
+        f.work.join(".claude").join("settings.json"),
+        json!({"permissions": {"deny": ["Bash(git push:*)"]}}).to_string(),
+    )
+    .unwrap();
     let r = f.batch(json!({"commands": [cmd("x", "touch made"), cmd("y", "git push")]}));
     assert!(r.is_error);
     assert!(r.text.contains("\"y\""), "{}", r.text);
@@ -138,7 +226,10 @@ fn more_than_20_commands_none_or_malformed_ones_are_errors() {
     assert!(f.batch(json!({"commands": []})).is_error);
     assert!(f.batch(json!({})).is_error);
     assert!(f.batch(json!({"commands": [{"label": "a"}]})).is_error);
-    assert!(f.batch(json!({"commands": [cmd("a", "true")], "queries": "x"})).is_error);
+    assert!(
+        f.batch(json!({"commands": [cmd("a", "true")], "queries": "x"}))
+            .is_error
+    );
 }
 
 #[test]
@@ -146,10 +237,21 @@ fn cwd_must_be_an_existing_directory_inside_the_project() {
     let f = fix();
     std::fs::create_dir(f.work.join("sub")).unwrap();
     std::fs::write(f.work.join("sub").join("here.txt"), "inside\n").unwrap();
-    let (_, ok) = f.batch_json(json!({"commands": [cmd("c", "cat here.txt")], "queries": ["inside"], "cwd": "sub"}));
-    assert!(ok["results"][0]["hits"][0]["text"].as_str().unwrap().contains("inside"));
-    assert!(f.batch(json!({"commands": [cmd("c", "true")], "cwd": std::env::temp_dir()})).is_error);
-    assert!(f.batch(json!({"commands": [cmd("c", "true")], "cwd": "missing"})).is_error);
+    let (_, ok) = f.batch_json(
+        json!({"commands": [cmd("c", "cat here.txt")], "queries": ["inside"], "cwd": "sub"}),
+    );
+    assert!(ok["results"][0]["hits"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("inside"));
+    assert!(
+        f.batch(json!({"commands": [cmd("c", "true")], "cwd": std::env::temp_dir()}))
+            .is_error
+    );
+    assert!(
+        f.batch(json!({"commands": [cmd("c", "true")], "cwd": "missing"}))
+            .is_error
+    );
 }
 
 #[test]
@@ -162,10 +264,15 @@ fn usage_is_reported_as_hub_batch_with_sizes_only() {
             seen.lock().unwrap().push(body);
             return Some(sdk::json_response(&json!({"ok": true})));
         }
-        Some(sdk::json_response(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"tools": []}})))
+        Some(sdk::json_response(
+            &json!({"jsonrpc": "2.0", "id": body["id"], "result": {"tools": []}}),
+        ))
     });
     let f = fix_with(&hub.url());
-    assert!(!f.batch(json!({"commands": [cmd("a", "echo secret-looking-text")]})).is_error);
+    assert!(
+        !f.batch(json!({"commands": [cmd("a", "echo secret-looking-text")]}))
+            .is_error
+    );
     for _ in 0..60 {
         if !usage.lock().unwrap().is_empty() {
             break;

@@ -21,7 +21,10 @@ fn ctx_of(sources: &[(String, String)]) -> ParsedFiles {
     let mut files = ParsedFiles::default();
     for (path, text) in sources {
         if path.ends_with(".rs") {
-            files.generic.push((path.clone(), extract(for_path(path).unwrap(), path, text.as_bytes()).unwrap()));
+            files.generic.push((
+                path.clone(),
+                extract(for_path(path).unwrap(), path, text.as_bytes()).unwrap(),
+            ));
         }
         files.sources.insert(path.clone(), text.clone());
     }
@@ -33,32 +36,57 @@ fn ctx(name: &str) -> ParsedFiles {
 }
 
 fn inline(sources: &[(&str, &str)]) -> ParsedFiles {
-    ctx_of(&sources.iter().map(|(p, t)| (p.to_string(), t.to_string())).collect::<Vec<_>>())
+    ctx_of(
+        &sources
+            .iter()
+            .map(|(p, t)| (p.to_string(), t.to_string()))
+            .collect::<Vec<_>>(),
+    )
 }
 
 fn tuples(routes: Vec<GRoute>) -> Vec<(String, String, String, String)> {
-    let mut v: Vec<_> = routes.into_iter().map(|r| (r.verb, r.path, r.handler, r.framework)).collect();
+    let mut v: Vec<_> = routes
+        .into_iter()
+        .map(|r| (r.verb, r.path, r.handler, r.framework))
+        .collect();
     v.sort();
     v
 }
 
 /// (verb, path, handler) of every route, sorted.
 fn found(fw: &dyn Framework, files: &ParsedFiles) -> Vec<(String, String, String)> {
-    let mut v: Vec<_> = fw.routes(files).into_iter().map(|r| (r.verb, r.path, r.handler)).collect();
+    let mut v: Vec<_> = fw
+        .routes(files)
+        .into_iter()
+        .map(|r| (r.verb, r.path, r.handler))
+        .collect();
     v.sort();
     v
 }
 
 fn want(rows: &[(&str, &str, &str)]) -> Vec<(String, String, String)> {
-    let mut v: Vec<_> = rows.iter().map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())).collect();
+    let mut v: Vec<_> = rows
+        .iter()
+        .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()))
+        .collect();
     v.sort();
     v
 }
 
 fn want_fixture(framework: &str, get: &str, post: &str) -> Vec<(String, String, String, String)> {
     let mut v = vec![
-        ("GET".to_string(), "/api/items/{}".to_string(), format!("src/handlers.rs#{get}"), framework.to_string()),
-        ("POST".to_string(), "/api/items".to_string(), format!("src/handlers.rs#{post}"), framework.to_string()),
+        (
+            "GET".to_string(),
+            "/api/items/{}".to_string(),
+            format!("src/handlers.rs#{get}"),
+            framework.to_string(),
+        ),
+        (
+            "POST".to_string(),
+            "/api/items".to_string(),
+            format!("src/handlers.rs#{post}"),
+            framework.to_string(),
+        ),
     ];
     v.sort();
     v
@@ -73,27 +101,62 @@ fn graph(ctx: &ParsedFiles, fw: &dyn Framework) -> Graph {
     edges.extend(route_edges(&routes));
     edges.extend(entity_edges);
     let mut symbols = graph_symbols(ctx);
-    symbols.extend(ctx.generic.iter().flat_map(|(p, f)| f.symbols.iter().map(|s| gsymbol(s, dirname(p).to_string()))));
-    Graph { files: vec![], symbols, edges, routes, entities, flows: vec![], unresolved: vec![], contracts: vec![] }
+    symbols.extend(
+        ctx.generic
+            .iter()
+            .flat_map(|(p, f)| f.symbols.iter().map(|s| gsymbol(s, dirname(p).to_string()))),
+    );
+    Graph {
+        files: vec![],
+        symbols,
+        edges,
+        routes,
+        entities,
+        flows: vec![],
+        unresolved: vec![],
+        contracts: vec![],
+    }
 }
 
 fn assert_flow(ctx: &ParsedFiles, fw: &dyn Framework, handler: &str, entity: &str) {
     let g = graph(ctx, fw);
     let found = flows(&g);
-    let flow = found.iter().find(|f| f.entry == handler && f.kind == "data").unwrap_or_else(|| panic!("no data flow from {handler}: {found:?}"));
+    let flow = found
+        .iter()
+        .find(|f| f.entry == handler && f.kind == "data")
+        .unwrap_or_else(|| panic!("no data flow from {handler}: {found:?}"));
     assert_eq!(flow.steps[0], handler);
     assert!(flow.steps.len() >= 3, "{:?}", flow.steps);
-    assert!(g.entities.iter().any(|e| e.id == entity), "entity {entity} missing: {:?}", g.entities);
-    assert!(g.edges.iter().any(|e| e.src == flow.terminal && e.dst == entity && e.kind == "uses_entity"));
+    assert!(
+        g.entities.iter().any(|e| e.id == entity),
+        "entity {entity} missing: {:?}",
+        g.entities
+    );
+    assert!(g
+        .edges
+        .iter()
+        .any(|e| e.src == flow.terminal && e.dst == entity && e.kind == "uses_entity"));
 }
 
 fn not_elsewhere(fw: &dyn Framework, own: &str) {
-    assert!(fw.detect(&ctx(own)), "{} must detect its own fixture", fw.id());
+    assert!(
+        fw.detect(&ctx(own)),
+        "{} must detect its own fixture",
+        fw.id()
+    );
     for other in FIXTURES.iter().filter(|f| **f != own) {
         assert!(!fw.detect(&ctx(other)), "{} detected {other}", fw.id());
     }
     // the other languages' fixtures, which the other frameworks own
-    for other in ["python-fastapi", "python-flask", "python-django", "java-spring", "rust", "go", "typescript"] {
+    for other in [
+        "python-fastapi",
+        "python-flask",
+        "python-django",
+        "java-spring",
+        "rust",
+        "go",
+        "typescript",
+    ] {
         assert!(!fw.detect(&ctx(other)), "{} detected {other}", fw.id());
     }
     let mut files = ParsedFiles::default();
@@ -105,12 +168,20 @@ fn not_elsewhere(fw: &dyn Framework, own: &str) {
 
 #[test]
 fn axum_routes() {
-    assert_eq!(tuples(Axum.routes(&ctx("rust-axum"))), want_fixture("axum", "read_item", "create_item"));
+    assert_eq!(
+        tuples(Axum.routes(&ctx("rust-axum"))),
+        want_fixture("axum", "read_item", "create_item")
+    );
 }
 
 #[test]
 fn axum_flow() {
-    assert_flow(&ctx("rust-axum"), &Axum, "src/handlers.rs#read_item", "src/models.rs#Item");
+    assert_flow(
+        &ctx("rust-axum"),
+        &Axum,
+        "src/handlers.rs#read_item",
+        "src/models.rs#Item",
+    );
 }
 
 #[test]
@@ -120,12 +191,20 @@ fn axum_not_detected_elsewhere() {
 
 #[test]
 fn actix_routes() {
-    assert_eq!(tuples(Actix.routes(&ctx("rust-actix"))), want_fixture("actix", "read_item", "create_item"));
+    assert_eq!(
+        tuples(Actix.routes(&ctx("rust-actix"))),
+        want_fixture("actix", "read_item", "create_item")
+    );
 }
 
 #[test]
 fn actix_flow() {
-    assert_flow(&ctx("rust-actix"), &Actix, "src/handlers.rs#read_item", "src/models.rs#Item");
+    assert_flow(
+        &ctx("rust-actix"),
+        &Actix,
+        "src/handlers.rs#read_item",
+        "src/models.rs#Item",
+    );
 }
 
 #[test]
@@ -241,7 +320,10 @@ fn r(client: Client) -> Router {
 }
 "#,
     )]);
-    assert_eq!(found(&Axum, &files), want(&[("GET", "/real", "src/a.rs#h")]));
+    assert_eq!(
+        found(&Axum, &files),
+        want(&[("GET", "/real", "src/a.rs#h")])
+    );
 }
 
 #[test]
@@ -324,7 +406,13 @@ fn app() {
 }
 "#,
     )]);
-    assert_eq!(found(&Actix, &files), want(&[("GET", "/v1/api/ping", "src/a.rs#ping"), ("GET", "/v2/ping", "src/a.rs#ping")]));
+    assert_eq!(
+        found(&Actix, &files),
+        want(&[
+            ("GET", "/v1/api/ping", "src/a.rs#ping"),
+            ("GET", "/v2/ping", "src/a.rs#ping")
+        ])
+    );
 }
 
 #[test]
@@ -347,7 +435,12 @@ fn build() {
     )]);
     assert_eq!(
         found(&Actix, &files),
-        want(&[("ANY", "/any", "src/a.rs#d"), ("GET", "/h", "src/a.rs#c"), ("GET", "/p/{}", "src/a.rs#a"), ("POST", "/p/{}", "src/a.rs#b")])
+        want(&[
+            ("ANY", "/any", "src/a.rs#d"),
+            ("GET", "/h", "src/a.rs#c"),
+            ("GET", "/p/{}", "src/a.rs#a"),
+            ("POST", "/p/{}", "src/a.rs#b")
+        ])
     );
 }
 
@@ -368,11 +461,21 @@ fn app() {
 }
 "#,
     )]);
-    assert_eq!(found(&Actix, &files), want(&[("GET", "/api/users", "src/a.rs#list"), ("POST", "/api/direct", "src/a.rs#list")]));
+    assert_eq!(
+        found(&Actix, &files),
+        want(&[
+            ("GET", "/api/users", "src/a.rs#list"),
+            ("POST", "/api/direct", "src/a.rs#list")
+        ])
+    );
 }
 
 fn edges_from(files: &ParsedFiles, src: &str) -> Vec<String> {
-    let mut v: Vec<String> = call_edges(files).into_iter().filter(|e| e.src == src && e.kind == "calls").map(|e| e.dst).collect();
+    let mut v: Vec<String> = call_edges(files)
+        .into_iter()
+        .filter(|e| e.src == src && e.kind == "calls")
+        .map(|e| e.dst)
+        .collect();
     v.sort();
     v
 }
@@ -396,7 +499,14 @@ async fn h(svc: web::Data<Svc>) { svc.run(); }
 "#,
     )]);
     assert_eq!(edges_from(&files, "src/a.rs#h"), vec!["src/a.rs#Svc.run"]);
-    assert_eq!(edges_from(&files, "src/a.rs#Svc.run"), vec!["src/a.rs#Repo.find", "src/a.rs#Repo.make", "src/a.rs#Svc.local"]);
+    assert_eq!(
+        edges_from(&files, "src/a.rs#Svc.run"),
+        vec![
+            "src/a.rs#Repo.find",
+            "src/a.rs#Repo.make",
+            "src/a.rs#Svc.local"
+        ]
+    );
 }
 
 #[test]
@@ -424,7 +534,10 @@ pub struct Svc { store: Box<dyn Store> }
 impl Svc { pub fn run(&self) { self.store.load() } }
 "#,
     )]);
-    assert_eq!(edges_from(&files, "src/a.rs#Svc.run"), vec!["src/a.rs#Mem.load"]);
+    assert_eq!(
+        edges_from(&files, "src/a.rs#Svc.run"),
+        vec!["src/a.rs#Mem.load"]
+    );
 }
 
 #[test]
@@ -447,7 +560,8 @@ pub struct Cake { id: u32 }
 "#,
     )]);
     let (entities, _) = entity_graph(&files);
-    let mut got: Vec<(String, Option<String>)> = entities.into_iter().map(|e| (e.id, e.table)).collect();
+    let mut got: Vec<(String, Option<String>)> =
+        entities.into_iter().map(|e| (e.id, e.table)).collect();
     got.sort();
     assert_eq!(
         got,
@@ -463,5 +577,20 @@ pub struct Cake { id: u32 }
 fn every_lists_the_rust_frameworks_after_spring() {
     let all = every();
     let ids: Vec<&str> = all.iter().map(|f| f.id()).collect();
-    assert_eq!(ids, ["hisserver", "aspnet", "nest", "express", "next", "fastapi", "flask", "django", "spring", "axum", "actix"]);
+    assert_eq!(
+        ids,
+        [
+            "hisserver",
+            "aspnet",
+            "nest",
+            "express",
+            "next",
+            "fastapi",
+            "flask",
+            "django",
+            "spring",
+            "axum",
+            "actix"
+        ]
+    );
 }

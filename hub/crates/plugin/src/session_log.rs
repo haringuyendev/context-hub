@@ -74,14 +74,19 @@ pub struct RawRecord {
 
 impl RawRecord {
     pub fn text(text: &str) -> RawRecord {
-        RawRecord { text: Some(text.to_string()), ..Default::default() }
+        RawRecord {
+            text: Some(text.to_string()),
+            ..Default::default()
+        }
     }
 }
 
 /// CTXHUB_SESSION_LOG=0 turns the session log off: no records are written or sent, no handoff packet is asked for (the bench sets it so a
 /// run neither fills the real log nor reads an earlier run).
 pub fn session_log_enabled() -> bool {
-    std::env::var("CTXHUB_SESSION_LOG").map(|v| v != "0").unwrap_or(true)
+    std::env::var("CTXHUB_SESSION_LOG")
+        .map(|v| v != "0")
+        .unwrap_or(true)
 }
 
 pub const MAX_RECORD_CHARS: usize = 2000;
@@ -104,7 +109,9 @@ const ABANDONED_TMP: Duration = Duration::from_secs(60);
 
 /// .env*, *.pem, *.key, *.pfx, id_rsa*, id_ed25519*, id_ecdsa* (by file name, whatever the folder).
 fn sensitive_name(name: &str) -> bool {
-    static KEY: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)^\.env|\.(pem|key|pfx)$|^id_(rsa|ed25519|ecdsa)").unwrap());
+    static KEY: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)^\.env|\.(pem|key|pfx)$|^id_(rsa|ed25519|ecdsa)").unwrap()
+    });
     KEY.is_match(name)
 }
 
@@ -114,7 +121,9 @@ pub fn is_sensitive_path(path: &str) -> bool {
 
 /// A shell command that names such a file anywhere (reads it, copies it, prints it).
 pub fn is_sensitive_command(command: &str) -> bool {
-    command.split(|c: char| c.is_whitespace() || "'\"<>|;&()=,\u{60}{}\\".contains(c)).any(|t| !t.is_empty() && is_sensitive_path(t))
+    command
+        .split(|c: char| c.is_whitespace() || "'\"<>|;&()=,\u{60}{}\\".contains(c))
+        .any(|t| !t.is_empty() && is_sensitive_path(t))
 }
 
 fn positive(n: Option<i64>) -> Option<i64> {
@@ -153,7 +162,9 @@ pub fn to_record(kind: RecordKind, raw: RawRecord) -> Option<SessionRecord> {
         at: raw.at.clone().unwrap_or_else(now_iso),
     };
     if kind == RecordKind::Edit {
-        let file = raw.file.filter(|f| !f.is_empty() && !is_sensitive_path(f))?;
+        let file = raw
+            .file
+            .filter(|f| !f.is_empty() && !is_sensitive_path(f))?;
         rec.file = Some(file);
         if let Some(line) = positive(raw.line) {
             rec.line = Some(line);
@@ -197,7 +208,9 @@ fn text_bytes(v: &Value) -> usize {
 /// Puts recs in the journal's list (newest MAX_RECORDS_PER_JOURNAL, about MAX_RECORD_BYTES of text) and hands out their seq; returns the
 /// first seq - 1 and the epoch.
 fn place(j: &mut Journal, recs: &[SessionRecord]) -> (u64, String) {
-    let base = j.next_seq.unwrap_or_else(|| j.records.as_ref().map_or(0, |r| r.len() as u64));
+    let base = j
+        .next_seq
+        .unwrap_or_else(|| j.records.as_ref().map_or(0, |r| r.len() as u64));
     j.next_seq = Some(base + recs.len() as u64);
     let epoch = j.epoch.get_or_insert_with(new_epoch).clone(); // a journal written before epochs existed
     let mut all = j.records.take().unwrap_or_default();
@@ -259,7 +272,8 @@ fn rec_prefix(session_id: &str) -> String {
 
 /// Files of builds before one-file-per-batch: <id>.records.jsonl and its .merging asides. Read once, then removed.
 fn is_legacy(id: &str, name: &str) -> bool {
-    name == format!("{id}.records.jsonl") || (name.starts_with(&format!("{id}.records.jsonl.")) && name.ends_with(".merging"))
+    name == format!("{id}.records.jsonl")
+        || (name.starts_with(&format!("{id}.records.jsonl.")) && name.ends_with(".merging"))
 }
 
 /// Records refused by either cap: one "<count>\n" line per refused batch, appended (O_APPEND, no lock); the merge adds them to records_dropped.
@@ -269,13 +283,22 @@ fn dropped_file(dir: &Path, id: &str) -> PathBuf {
 
 /// The batch's byte size, carried in its file name (-s<bytes>); 0 for a name from before sizes were in it.
 fn size_of_name(name: &str) -> usize {
-    name.strip_suffix(".jsonl").and_then(|n| n.rsplit_once("-s")).and_then(|(_, n)| n.parse().ok()).unwrap_or(0)
+    name.strip_suffix(".jsonl")
+        .and_then(|n| n.rsplit_once("-s"))
+        .and_then(|(_, n)| n.parse().ok())
+        .unwrap_or(0)
 }
 
 static APPEND_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 fn dir_names(dir: &Path) -> Vec<String> {
-    std::fs::read_dir(dir).map(|d| d.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
+    std::fs::read_dir(dir)
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Adds records for the session: each call writes its batch to a brand-new file (.tmp, then renamed to .jsonl so it appears complete), so
@@ -288,23 +311,42 @@ pub fn append_records(ctx: &RepoContext, session_id: &str, recs: Vec<SessionReco
     }
     let dir = sessions_dir(ctx);
     let id = safe_session_id(session_id);
-    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let stem = format!("{id}.rec.{now_ms:013}-{}-{:06}-{}", std::process::id(), APPEND_COUNT.fetch_add(1, Ordering::Relaxed), rand_base36(5));
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let stem = format!(
+        "{id}.rec.{now_ms:013}-{}-{:06}-{}",
+        std::process::id(),
+        APPEND_COUNT.fetch_add(1, Ordering::Relaxed),
+        rand_base36(5)
+    );
     let _ = (|| -> Option<()> {
         if !dir.join(format!("{id}.json")).exists() {
             return None;
         }
         // Both caps from one readdir and the names alone, never a stat per file: each batch file carries its byte size in its name, so the
         // pending size is a sum over names.
-        let body: String = recs.iter().filter_map(|r| serde_json::to_string(r).ok()).map(|l| l + "\n").collect();
+        let body: String = recs
+            .iter()
+            .filter_map(|r| serde_json::to_string(r).ok())
+            .map(|l| l + "\n")
+            .collect();
         let prefix = rec_prefix(&id);
         let (mut count, mut pending) = (0usize, 0usize);
-        for n in dir_names(&dir).iter().filter(|n| n.starts_with(&prefix) && n.ends_with(".jsonl")) {
+        for n in dir_names(&dir)
+            .iter()
+            .filter(|n| n.starts_with(&prefix) && n.ends_with(".jsonl"))
+        {
             count += 1;
             pending += size_of_name(n);
         }
         if count >= MAX_PENDING_FILES || pending > MAX_PENDING_BYTES {
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dropped_file(&dir, &id)) {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dropped_file(&dir, &id))
+            {
                 let _ = writeln!(f, "{}", recs.len()); // the count is best effort
             }
             return None;
@@ -331,33 +373,59 @@ pub fn merge_pending(ctx: &RepoContext, j: &mut Journal) -> Option<Box<dyn FnOnc
     let id = safe_session_id(&j.session_id);
     let mut names = dir_names(&dir);
     let prefix = rec_prefix(&id);
-    for n in names.iter().filter(|n| n.starts_with(&prefix) && n.ends_with(".tmp")) {
-        let old = std::fs::metadata(dir.join(n)).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > ABANDONED_TMP);
+    for n in names
+        .iter()
+        .filter(|n| n.starts_with(&prefix) && n.ends_with(".tmp"))
+    {
+        let old = std::fs::metadata(dir.join(n))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|a| a > ABANDONED_TMP);
         if old {
             let _ = std::fs::remove_file(dir.join(n));
         }
     }
-    let mut legacy: Vec<String> = names.iter().filter(|n| is_legacy(&id, n)).cloned().collect();
+    let mut legacy: Vec<String> = names
+        .iter()
+        .filter(|n| is_legacy(&id, n))
+        .cloned()
+        .collect();
     legacy.sort();
-    let mut recs_files: Vec<String> = names.iter().filter(|n| n.starts_with(&prefix) && n.ends_with(".jsonl")).cloned().collect();
+    let mut recs_files: Vec<String> = names
+        .iter()
+        .filter(|n| n.starts_with(&prefix) && n.ends_with(".jsonl"))
+        .cloned()
+        .collect();
     recs_files.sort();
     let files: Vec<String> = legacy.into_iter().chain(recs_files).collect();
     // Dropped-record counts: the live file is renamed aside under the lock and read; an aside left by a failed save is read first and the
     // live file waits, so no count is read twice or lost.
     let drop_aside = format!("{id}.dropped.merging");
-    if !names.contains(&drop_aside) && names.contains(&format!("{id}.dropped")) && std::fs::rename(dropped_file(&dir, &id), dir.join(&drop_aside)).is_ok() {
+    if !names.contains(&drop_aside)
+        && names.contains(&format!("{id}.dropped"))
+        && std::fs::rename(dropped_file(&dir, &id), dir.join(&drop_aside)).is_ok()
+    {
         names.push(drop_aside.clone());
     }
     let mut dropped = 0u64;
     if names.contains(&drop_aside) {
         if let Ok(text) = std::fs::read_to_string(dir.join(&drop_aside)) {
-            dropped = text.split('\n').filter_map(|l| l.parse::<u64>().ok()).filter(|n| *n > 0).sum();
+            dropped = text
+                .split('\n')
+                .filter_map(|l| l.parse::<u64>().ok())
+                .filter(|n| *n > 0)
+                .sum();
         }
         if dropped > 0 {
             j.records_dropped = Some(j.records_dropped.unwrap_or(0) + dropped);
         }
     }
-    let aside: Vec<String> = if names.contains(&drop_aside) { vec![drop_aside] } else { vec![] };
+    let aside: Vec<String> = if names.contains(&drop_aside) {
+        vec![drop_aside]
+    } else {
+        vec![]
+    };
     if files.is_empty() && aside.is_empty() {
         return None;
     }
@@ -381,7 +449,9 @@ pub fn merge_pending(ctx: &RepoContext, j: &mut Journal) -> Option<Box<dyn FnOnc
 
 /// Merges every session's pending records into its journal; for the flush, which must see them all.
 fn merge_all_pending(ctx: &RepoContext) {
-    static NAME: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^([A-Za-z0-9_-]+)\.(?:rec\.[^.]+\.jsonl|dropped(?:\.merging)?|records\.jsonl(?:\..+\.merging)?)$").unwrap());
+    static NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"^([A-Za-z0-9_-]+)\.(?:rec\.[^.]+\.jsonl|dropped(?:\.merging)?|records\.jsonl(?:\..+\.merging)?)$").unwrap()
+    });
     let mut ids: Vec<String> = vec![];
     for n in dir_names(&sessions_dir(ctx)) {
         if let Some(c) = NAME.captures(&n) {
@@ -411,7 +481,13 @@ pub fn record_at_cwd(cwd: &str, session_id: &str, recs: Vec<SessionRecord>) {
 /// The last non-empty paragraph of text.
 pub fn last_paragraph(text: &str) -> String {
     static BLANK: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\n\s*\n").unwrap());
-    BLANK.split(text).map(str::trim).filter(|p| !p.is_empty()).last().unwrap_or("").to_string()
+    BLANK
+        .split(text)
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .last()
+        .unwrap_or("")
+        .to_string()
 }
 
 // ---- sending: a queue file beside the journals, flushed with the work-note outbox ----
@@ -447,11 +523,21 @@ pub fn set_agent(id: &str) {
 }
 
 fn agent_id() -> String {
-    AGENT.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| "claude-code".to_string())
+    AGENT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_else(|| "claude-code".to_string())
 }
 
 /// Appends one line per record (seq = base + 1 + index). Never panics.
-fn enqueue_records(ctx: &RepoContext, session_id: &str, epoch: &str, base: u64, recs: &[SessionRecord]) {
+fn enqueue_records(
+    ctx: &RepoContext,
+    session_id: &str,
+    epoch: &str,
+    base: u64,
+    recs: &[SessionRecord],
+) {
     let agent = agent_id();
     let lines: String = recs
         .iter()
@@ -473,7 +559,11 @@ fn enqueue_records(ctx: &RepoContext, session_id: &str, epoch: &str, base: u64, 
         .collect();
     let file = queue_file(ctx);
     with_lock(&PathBuf::from(format!("{}.lock", file.display())), || {
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&file).ok()?;
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&file)
+            .ok()?;
         f.write_all(lines.as_bytes()).ok()?;
         if std::fs::metadata(&file).ok()?.len() as usize > MAX_QUEUE_BYTES {
             trim_queue(&file, ctx);
@@ -484,7 +574,9 @@ fn enqueue_records(ctx: &RepoContext, session_id: &str, epoch: &str, base: u64, 
 
 /// Drops the oldest lines until the file fits; written to a temp file and renamed. Call under the queue lock.
 fn trim_queue(file: &Path, ctx: &RepoContext) {
-    let Ok(text) = std::fs::read_to_string(file) else { return };
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return;
+    };
     let lines: Vec<&str> = text.split('\n').filter(|l| !l.is_empty()).collect();
     let mut bytes: usize = lines.iter().map(|l| l.len() + 1).sum();
     let mut drop = 0;
@@ -495,24 +587,47 @@ fn trim_queue(file: &Path, ctx: &RepoContext) {
     let tmp = PathBuf::from(format!("{}.{}.tmp", file.display(), std::process::id()));
     let kept: String = lines[drop..].iter().map(|l| format!("{l}\n")).collect();
     if std::fs::write(&tmp, kept).is_ok() && std::fs::rename(&tmp, file).is_ok() && drop > 0 {
-        log_send(ctx, &format!("outbox over its size limit, {drop} oldest records dropped, {} kept", lines.len() - drop));
+        log_send(
+            ctx,
+            &format!(
+                "outbox over its size limit, {drop} oldest records dropped, {} kept",
+                lines.len() - drop
+            ),
+        );
     }
 }
 
 fn read_queue(file: &Path) -> Vec<Queued> {
-    let Ok(raw) = std::fs::read_to_string(file) else { return vec![] };
-    raw.split('\n').filter(|l| !l.is_empty()).filter_map(|l| serde_json::from_str::<Queued>(l).ok()).filter(|q| q.rec.is_object()).collect() // a half-written last line is skipped
+    let Ok(raw) = std::fs::read_to_string(file) else {
+        return vec![];
+    };
+    raw.split('\n')
+        .filter(|l| !l.is_empty())
+        .filter_map(|l| serde_json::from_str::<Queued>(l).ok())
+        .filter(|q| q.rec.is_object())
+        .collect() // a half-written last line is skipped
 }
 
 /// What identifies a queued record: the same four parts the hub keys on.
 fn entry_key(q: &Queued) -> String {
-    format!("{}\0{}\0{}\0{}", q.agent, q.session, q.epoch.as_deref().unwrap_or(""), q.seq)
+    format!(
+        "{}\0{}\0{}\0{}",
+        q.agent,
+        q.session,
+        q.epoch.as_deref().unwrap_or(""),
+        q.seq
+    )
 }
 
 /// Removes the sent entries, keeping everything queued since the queue was read.
 fn drop_sent(file: &Path, sent: &std::collections::HashSet<String>) {
     with_lock(&PathBuf::from(format!("{}.lock", file.display())), || {
-        let rest: String = read_queue(file).iter().filter(|q| !sent.contains(&entry_key(q))).filter_map(|q| serde_json::to_string(q).ok()).map(|l| l + "\n").collect();
+        let rest: String = read_queue(file)
+            .iter()
+            .filter(|q| !sent.contains(&entry_key(q)))
+            .filter_map(|q| serde_json::to_string(q).ok())
+            .map(|l| l + "\n")
+            .collect();
         let tmp = PathBuf::from(format!("{}.{}.tmp", file.display(), std::process::id()));
         std::fs::write(&tmp, rest).ok()?;
         std::fs::rename(&tmp, file).ok()
@@ -527,7 +642,16 @@ fn refused(status: Option<u16>) -> bool {
 
 /// One line with counts only, never record text, in the repo's plugin log.
 fn log_send(ctx: &RepoContext, message: &str) {
-    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(ctx.workdir.join("ctxhub.log")).or_else(|_| std::fs::OpenOptions::new().create(true).append(true).open(ctx.workdir.join("ctxhub.log"))) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .append(true)
+        .open(ctx.workdir.join("ctxhub.log"))
+        .or_else(|_| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(ctx.workdir.join("ctxhub.log"))
+        })
+    {
         let _ = writeln!(f, "[{}] session log: {message}", now_iso()); // a log line is never worth a failure
     }
 }
@@ -559,7 +683,16 @@ pub fn flush_records_with(client: &HubClient, ctx: &RepoContext, deadline: Insta
     let mut order: Vec<String> = vec![];
     let mut groups: HashMap<String, Vec<Queued>> = HashMap::new();
     for q in queued {
-        let key = [q.session.as_str(), q.epoch.as_deref().unwrap_or(""), &q.agent, &q.project, &q.repo, &q.branch, &q.head].join("\0");
+        let key = [
+            q.session.as_str(),
+            q.epoch.as_deref().unwrap_or(""),
+            &q.agent,
+            &q.project,
+            &q.repo,
+            &q.branch,
+            &q.head,
+        ]
+        .join("\0");
         if !groups.contains_key(&key) {
             order.push(key.clone());
         }
@@ -597,12 +730,20 @@ pub fn flush_records_with(client: &HubClient, ctx: &RepoContext, deadline: Insta
                 })
                 .collect();
             let body = json!({"agent": f.agent, "session": f.session, "project": f.project, "repo": f.repo, "branch": f.branch, "head": f.head, "records": records});
-            let res = client.clone().with_timeout(left).call(Method::Post, "/api/session/records", &[], Some(&body));
+            let res = client.clone().with_timeout(left).call(
+                Method::Post,
+                "/api/session/records",
+                &[],
+                Some(&body),
+            );
             if let Some(b) = &res.body {
                 accepted += batch.len();
                 let rejected = b.get("rejected").and_then(Value::as_u64).unwrap_or(0);
                 if rejected > 0 {
-                    log_send(ctx, &format!("{rejected} of {} records refused by the hub", batch.len()));
+                    log_send(
+                        ctx,
+                        &format!("{rejected} of {} records refused by the hub", batch.len()),
+                    );
                 }
             } else if res.status.is_none() {
                 break 'outer; // no answer at all: the hub is down, the rest waits for the next flush
@@ -610,7 +751,14 @@ pub fn flush_records_with(client: &HubClient, ctx: &RepoContext, deadline: Insta
                 break; // hub busy or not allowing this one: keep this and the rest of the session for later
             }
             if res.body.is_none() {
-                log_send(ctx, &format!("batch of {} records dropped, hub answered {}", batch.len(), res.status.unwrap_or(0)));
+                log_send(
+                    ctx,
+                    &format!(
+                        "batch of {} records dropped, hub answered {}",
+                        batch.len(),
+                        res.status.unwrap_or(0)
+                    ),
+                );
             }
             done.extend(batch.iter().map(entry_key));
             at = end;
@@ -643,13 +791,20 @@ pub fn last_assistant_text(path: &str) -> Option<String> {
         lines.remove(0); // the first line is probably cut
     }
     for line in lines.iter().rev() {
-        let Ok(entry) = serde_json::from_str::<serde_json::Value>(line) else { continue };
-        let role = entry.pointer("/message/role").or_else(|| entry.get("type")).and_then(|r| r.as_str());
+        let Ok(entry) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let role = entry
+            .pointer("/message/role")
+            .or_else(|| entry.get("type"))
+            .and_then(|r| r.as_str());
         let content = entry.pointer("/message/content");
         if role == Some("user") {
             let is_prompt = match content {
                 Some(serde_json::Value::String(_)) => true,
-                Some(serde_json::Value::Array(a)) => a.iter().any(|b| b.get("type").and_then(|t| t.as_str()) == Some("text")),
+                Some(serde_json::Value::Array(a)) => a
+                    .iter()
+                    .any(|b| b.get("type").and_then(|t| t.as_str()) == Some("text")),
                 _ => false,
             };
             if is_prompt {
@@ -662,7 +817,12 @@ pub fn last_assistant_text(path: &str) -> Option<String> {
         }
         let text = match content {
             Some(serde_json::Value::String(s)) => s.clone(),
-            Some(serde_json::Value::Array(a)) => a.iter().filter(|b| b.get("type").and_then(|t| t.as_str()) == Some("text")).filter_map(|b| b.get("text")?.as_str()).collect::<Vec<_>>().join("\n"),
+            Some(serde_json::Value::Array(a)) => a
+                .iter()
+                .filter(|b| b.get("type").and_then(|t| t.as_str()) == Some("text"))
+                .filter_map(|b| b.get("text")?.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
             _ => String::new(),
         };
         if !text.trim().is_empty() {

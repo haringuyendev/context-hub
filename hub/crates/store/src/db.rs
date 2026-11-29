@@ -33,7 +33,8 @@ impl Store {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
         }
-        let mut writer = Connection::open(path).with_context(|| format!("open {}", path.display()))?;
+        let mut writer =
+            Connection::open(path).with_context(|| format!("open {}", path.display()))?;
         configure(&writer)?;
         writer.pragma_update(None, "journal_mode", "WAL")?;
         init_schema(&writer)?;
@@ -49,18 +50,31 @@ impl Store {
         }
         let mut readers = Vec::with_capacity(READ_POOL);
         for _ in 0..READ_POOL {
-            let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+            let c = Connection::open_with_flags(
+                path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?;
             configure(&c)?;
             readers.push(Mutex::new(c));
         }
-        Ok(Store { writer: Mutex::new(writer), readers, last_purge: AtomicI64::new(purged_at), deferred: Mutex::new(Vec::new()) })
+        Ok(Store {
+            writer: Mutex::new(writer),
+            readers,
+            last_purge: AtomicI64::new(purged_at),
+            deferred: Mutex::new(Vec::new()),
+        })
     }
 
     pub fn open_memory() -> Result<Store> {
         let writer = Connection::open_in_memory()?;
         configure(&writer)?;
         init_schema(&writer)?;
-        Ok(Store { writer: Mutex::new(writer), readers: Vec::new(), last_purge: AtomicI64::new(0), deferred: Mutex::new(Vec::new()) })
+        Ok(Store {
+            writer: Mutex::new(writer),
+            readers: Vec::new(),
+            last_purge: AtomicI64::new(0),
+            deferred: Mutex::new(Vec::new()),
+        })
     }
 
     /// Runs `f` on the single writer connection.
@@ -79,7 +93,10 @@ impl Store {
     /// Like `write`, but never waits for the writer: when another write holds it (a long ingest), `f` is left to run as soon as it is free.
     /// For lines of a log, which no reply may wait for. An error of `f` is printed (its kind only), not returned.
     pub fn write_or_defer(&self, f: impl FnOnce(&mut Connection) -> Result<()> + Send + 'static) {
-        self.deferred.lock().unwrap_or_else(|e| e.into_inner()).push(Box::new(f));
+        self.deferred
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Box::new(f));
         self.flush_stranded();
     }
 
@@ -87,7 +104,12 @@ impl Store {
     /// guard is dropped, and re-checks the queue, so a line parked in the last moment of a hold is not left for the next write).
     fn flush_stranded(&self) {
         loop {
-            if self.deferred.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+            if self
+                .deferred
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty()
+            {
                 return;
             }
             match self.writer.try_lock() {
@@ -100,7 +122,8 @@ impl Store {
 
     /// Runs the parked lines on `c`. A panic in one of them is caught: it must not poison the writer of an unrelated write.
     fn run_deferred(&self, c: &mut Connection) {
-        let batch: Vec<Deferred> = std::mem::take(&mut *self.deferred.lock().unwrap_or_else(|e| e.into_inner()));
+        let batch: Vec<Deferred> =
+            std::mem::take(&mut *self.deferred.lock().unwrap_or_else(|e| e.into_inner()));
         for f in batch {
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(c))) {
                 Ok(Ok(())) => {}
@@ -146,7 +169,11 @@ fn backfill_kind_tables(c: &Connection) -> Result<()> {
 }
 
 fn add_column_if_missing(c: &Connection, table: &str, column: &str, ddl: &str) -> Result<()> {
-    let has: bool = c.query_row(&format!("SELECT count(*) > 0 FROM pragma_table_info('{table}') WHERE name = ?1"), [column], |r| r.get(0))?;
+    let has: bool = c.query_row(
+        &format!("SELECT count(*) > 0 FROM pragma_table_info('{table}') WHERE name = ?1"),
+        [column],
+        |r| r.get(0),
+    )?;
     if !has {
         c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {ddl}"))?;
     }
@@ -156,7 +183,11 @@ fn add_column_if_missing(c: &Connection, table: &str, column: &str, ddl: &str) -
 /// A file that already has tables (a Bun hub) keeps its `user_version`: migrating its data is the migration's job, which then sets it.
 fn init_schema(c: &Connection) -> Result<()> {
     let fresh: bool = c.query_row("SELECT count(*) = 0 FROM sqlite_master", [], |r| r.get(0))?;
-    let had_kind_tables: bool = c.query_row("SELECT count(*) > 0 FROM sqlite_master WHERE name = 'symbol_fts'", [], |r| r.get(0))?;
+    let had_kind_tables: bool = c.query_row(
+        "SELECT count(*) > 0 FROM sqlite_master WHERE name = 'symbol_fts'",
+        [],
+        |r| r.get(0),
+    )?;
     c.execute_batch(SCHEMA)?;
     if !had_kind_tables && !fresh {
         backfill_kind_tables(c)?;

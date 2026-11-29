@@ -28,7 +28,9 @@ fn compiled(cfg: &CtxhubConfig) -> Option<Rc<FancyRegex>> {
 /// Unique feature codes in order of first appearance. Case-sensitive by design.
 /// An invalid `feature_regex` finds nothing.
 pub fn extract_feature_codes(text: &str, cfg: &CtxhubConfig) -> Vec<String> {
-    let Some(re) = compiled(cfg) else { return Vec::new() };
+    let Some(re) = compiled(cfg) else {
+        return Vec::new();
+    };
     let mut seen: Vec<String> = Vec::new();
     for m in re.find_iter(text).flatten() {
         let code = m.as_str().to_uppercase();
@@ -55,7 +57,16 @@ pub fn feature_of_path(path: &str, cfg: &CtxhubConfig) -> PathFeature {
     let parts: Vec<&str> = path.split('/').collect();
     let (file_name, dirs) = parts.split_last().map_or(("", &[][..]), |(f, d)| (*f, d));
     if let Some(code) = extract_feature_codes(file_name, cfg).into_iter().next() {
-        return PathFeature { module: Some(module_of(&code)), feature: Some(code) };
+        return PathFeature {
+            module: Some(module_of(&code)),
+            feature: Some(code),
+        };
     }
-    PathFeature { feature: None, module: dirs.iter().find(|p| MODULE_DIR.is_match(p)).map(|p| p.to_string()) }
+    PathFeature {
+        feature: None,
+        module: dirs
+            .iter()
+            .find(|p| MODULE_DIR.is_match(p))
+            .map(|p| p.to_string()),
+    }
 }

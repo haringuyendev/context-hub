@@ -57,18 +57,28 @@ fn size(r: &Reply) -> usize {
 
 /// Index of the longest item (the first one among equals), None for an empty list.
 fn longest(lens: impl Iterator<Item = usize>) -> Option<usize> {
-    lens.enumerate().fold(None, |m: Option<(usize, usize)>, (i, l)| match m {
-        Some((_, ml)) if l <= ml => m,
-        _ => Some((i, l)),
-    }).map(|(i, _)| i)
+    lens.enumerate()
+        .fold(None, |m: Option<(usize, usize)>, (i, l)| match m {
+            Some((_, ml)) if l <= ml => m,
+            _ => Some((i, l)),
+        })
+        .map(|(i, _)| i)
 }
 
 /// Makes the reply fit without ever failing after commands ran: trim the longest hit text, drop hits, then shrink labels and queries
 /// (longest first), then drop ids, and as a last resort drop the query results.
 fn fit(reply: &mut Reply, limit: usize) {
     while size(reply) > limit {
-        let hits: Vec<(usize, usize)> = reply.results.iter().enumerate().flat_map(|(ri, r)| (0..r.hits.len()).map(move |hi| (ri, hi))).collect();
-        if let Some(i) = longest(hits.iter().map(|(ri, hi)| len16(&reply.results[*ri].hits[*hi].text))) {
+        let hits: Vec<(usize, usize)> = reply
+            .results
+            .iter()
+            .enumerate()
+            .flat_map(|(ri, r)| (0..r.hits.len()).map(move |hi| (ri, hi)))
+            .collect();
+        if let Some(i) = longest(
+            hits.iter()
+                .map(|(ri, hi)| len16(&reply.results[*ri].hits[*hi].text)),
+        ) {
             let (ri, hi) = hits[i];
             let hit = &mut reply.results[ri].hits[hi];
             if len16(&hit.text) > 0 {
@@ -120,8 +130,14 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     }
     let mut parsed: Vec<(&str, &str)> = vec![];
     for (i, c) in commands.iter().enumerate() {
-        let label = c.get("label").and_then(Value::as_str).filter(|l| !l.is_empty());
-        let command = c.get("command").and_then(Value::as_str).filter(|l| !l.trim().is_empty());
+        let label = c
+            .get("label")
+            .and_then(Value::as_str)
+            .filter(|l| !l.is_empty());
+        let command = c
+            .get("command")
+            .and_then(Value::as_str)
+            .filter(|l| !l.trim().is_empty());
         match (label, command) {
             (Some(l), Some(c)) => parsed.push((l, c)),
             _ => return fail(format!("lệnh thứ {} thiếu label hoặc command", i + 1)),
@@ -129,8 +145,16 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     }
     let mut queries: Vec<String> = vec![];
     if let Some(q) = args.get("queries") {
-        let Some(list) = q.as_array().filter(|l| l.iter().all(Value::is_string)) else { return fail("queries phải là mảng chuỗi") };
-        queries = list.iter().filter_map(Value::as_str).filter(|q| !q.trim().is_empty()).take(MAX_QUERIES).map(String::from).collect();
+        let Some(list) = q.as_array().filter(|l| l.iter().all(Value::is_string)) else {
+            return fail("queries phải là mảng chuỗi");
+        };
+        queries = list
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|q| !q.trim().is_empty())
+            .take(MAX_QUERIES)
+            .map(String::from)
+            .collect();
     }
 
     let dir = match resolve_cwd(args.get("cwd"), ctx) {
@@ -139,39 +163,85 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     };
     for (label, command) in &parsed {
         if let Some(refusal) = check_shell(command, ctx) {
-            return fail(format!("lệnh \"{}\" bị dừng, chưa chạy lệnh nào. {refusal}", clip(label, LABEL_CHARS)));
+            return fail(format!(
+                "lệnh \"{}\" bị dừng, chưa chạy lệnh nào. {refusal}",
+                clip(label, LABEL_CHARS)
+            ));
         }
     }
-    let Some(s) = (ctx.store)() else { return fail("không mở được kho output cục bộ") };
+    let Some(s) = (ctx.store)() else {
+        return fail("không mở được kho output cục bộ");
+    };
 
     let limit = ctx.reply_limit.unwrap_or(REPLY_LIMIT).min(REPLY_LIMIT);
     let timeout = timeout_of(args.get("timeout_ms"));
-    let mut reply = Reply { commands: vec![], results: vec![] };
+    let mut reply = Reply {
+        commands: vec![],
+        results: vec![],
+    };
     let mut ids: Vec<String> = vec![];
     let mut source = 0usize;
     for (label, command) in &parsed {
-        let r = match run(ScriptOpts::new(Language::Shell, *command, dir.clone(), timeout, ctx.project_dir.clone())) {
+        let r = match run(ScriptOpts::new(
+            Language::Shell,
+            *command,
+            dir.clone(),
+            timeout,
+            ctx.project_dir.clone(),
+        )) {
             Ok(r) => r,
             Err(e) => return fail(e.to_string()),
         };
         let bytes = r.stdout.len();
         source += bytes;
-        let put = s.put(&Put::new(&ctx.session, label, &r.stdout).kind(OutputKind::Batch)).ok();
-        let mut row = Row { label: clip(label, LABEL_CHARS), exit_code: r.exit.unwrap_or(-1), bytes, id: None };
+        let put = s
+            .put(&Put::new(&ctx.session, label, &r.stdout).kind(OutputKind::Batch))
+            .ok();
+        let mut row = Row {
+            label: clip(label, LABEL_CHARS),
+            exit_code: r.exit.unwrap_or(-1),
+            bytes,
+            id: None,
+        };
         if let Some(p) = put {
             ids.push(p.id.clone());
             row.id = Some(p.id);
         }
         reply.commands.push(row);
     }
-    let empty = |q: &String| Answer { query: clip(q, QUERY_CHARS), hits: vec![] };
+    let empty = |q: &String| Answer {
+        query: clip(q, QUERY_CHARS),
+        hits: vec![],
+    };
     if !queries.is_empty() && !ids.is_empty() {
-        let base = size(&Reply { commands: reply.commands.clone(), results: queries.iter().map(empty).collect() });
+        let base = size(&Reply {
+            commands: reply.commands.clone(),
+            results: queries.iter().map(empty).collect(),
+        });
         let room = (limit.saturating_sub(base) / queries.len()).saturating_sub(48);
         for q in &queries {
-            let opts = FindOpts { ids: Some(ids.clone()), max_bytes: Some(room.max(64)), limit: Some(HITS_PER_QUERY), ..Default::default() };
-            let hits = s.search(q, &opts).map(|f| f.hits.into_iter().map(|h| Hit { label: clip(&h.label, LABEL_CHARS), text: h.text }).collect()).unwrap_or_default(); // no answer for this query
-            reply.results.push(Answer { query: clip(q, QUERY_CHARS), hits });
+            let opts = FindOpts {
+                ids: Some(ids.clone()),
+                max_bytes: Some(room.max(64)),
+                limit: Some(HITS_PER_QUERY),
+                ..Default::default()
+            };
+            let hits = s
+                .search(q, &opts)
+                .map(|f| {
+                    f.hits
+                        .into_iter()
+                        .map(|h| Hit {
+                            label: clip(&h.label, LABEL_CHARS),
+                            text: h.text,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(); // no answer for this query
+            reply.results.push(Answer {
+                query: clip(q, QUERY_CHARS),
+                hits,
+            });
         }
     } else {
         reply.results = queries.iter().map(empty).collect();

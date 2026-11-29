@@ -9,15 +9,27 @@ pub const EXEC_TOOL: &str = "mcp__plugin_context-hub_context-hub__hub_exec";
 const PREFIX: &str = "mcp__plugin_context-hub_context-hub__";
 const LEGACY_PREFIX: &str = "mcp__plugin_medviet-context-hub_context-hub__";
 pub const FIND_TOOL: &str = "mcp__plugin_context-hub_context-hub__hub_find_output";
-const PREALLOWED_NAMES: [&str; 5] = ["hub_find_output", "hub_resume", "hub_stats", "hub_doctor", "hub_index"];
+const PREALLOWED_NAMES: [&str; 5] = [
+    "hub_find_output",
+    "hub_resume",
+    "hub_stats",
+    "hub_doctor",
+    "hub_index",
+];
 
 pub fn preallowed_tools() -> Vec<String> {
-    PREALLOWED_NAMES.iter().map(|n| format!("{PREFIX}{n}")).collect()
+    PREALLOWED_NAMES
+        .iter()
+        .map(|n| format!("{PREFIX}{n}"))
+        .collect()
 }
 
 /// The same five as an init before 0.6.0 added them, under the plugin's old name medviet-context-hub; init removes exactly these.
 pub fn legacy_preallowed_tools() -> Vec<String> {
-    PREALLOWED_NAMES.iter().map(|n| format!("{LEGACY_PREFIX}{n}")).collect()
+    PREALLOWED_NAMES
+        .iter()
+        .map(|n| format!("{LEGACY_PREFIX}{n}"))
+        .collect()
 }
 
 /// The Claude Code user settings file init edits: CLAUDE_SETTINGS_PATH, else settings.json in CLAUDE_CONFIG_DIR (the folder Claude Code
@@ -63,7 +75,9 @@ pub fn allow_run_tool(settings_path: &Path) -> Result<Allowed> {
         None | Some(Value::Null) => json!({}),
         Some(p) => p.clone(),
     };
-    let Some(perm_map) = permissions.as_object() else { return skip(wrong_type) };
+    let Some(perm_map) = permissions.as_object() else {
+        return skip(wrong_type);
+    };
     let allow: Vec<Value> = match perm_map.get("allow") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(a)) => a.clone(),
@@ -71,8 +85,16 @@ pub fn allow_run_tool(settings_path: &Path) -> Result<Allowed> {
     };
     let legacy = legacy_preallowed_tools();
     // the old-name five go; any other entry, even an old-name hub_run, stays
-    let mut kept: Vec<Value> = allow.iter().filter(|t| !t.as_str().is_some_and(|s| legacy.iter().any(|l| l == s))).cloned().collect();
-    let missing: Vec<Value> = preallowed_tools().into_iter().map(Value::String).filter(|t| !kept.contains(t)).collect();
+    let mut kept: Vec<Value> = allow
+        .iter()
+        .filter(|t| !t.as_str().is_some_and(|s| legacy.iter().any(|l| l == s)))
+        .cloned()
+        .collect();
+    let missing: Vec<Value> = preallowed_tools()
+        .into_iter()
+        .map(Value::String)
+        .filter(|t| !kept.contains(t))
+        .collect();
     if missing.is_empty() && kept.len() == allow.len() {
         return Ok(Allowed::Present);
     }
@@ -89,7 +111,11 @@ pub fn allow_run_tool(settings_path: &Path) -> Result<Allowed> {
     }
     let tmp = PathBuf::from(format!("{shown}.tmp-ctxhub"));
     // the new file never gets a wider mode than the old one: created with it, and set exactly before the rename
-    let old_mode = if exists { Some(std::fs::metadata(settings_path)?.permissions().mode() & 0o7777) } else { None };
+    let old_mode = if exists {
+        Some(std::fs::metadata(settings_path)?.permissions().mode() & 0o7777)
+    } else {
+        None
+    };
     let mut open = std::fs::OpenOptions::new();
     open.write(true).create(true).truncate(true);
     if let Some(m) = old_mode {
