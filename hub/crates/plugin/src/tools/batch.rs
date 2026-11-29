@@ -2,18 +2,26 @@
 //! always within the reply limit once the commands have run.
 use super::exec::{check_shell, resolve_cwd, timeout_of};
 use super::{fail, ok, ToolCtx, ToolResult, REPLY_LIMIT};
-use crate::output_store::{FindOpts, OutputKind, Put};
-use crate::script_run::{run, Language, ScriptOpts};
+use crate::output_store::{mask, FindOpts, OutputKind, Put};
+use crate::sandbox_run::failure_excerpt;
+use crate::script_run::{run, Language, ScriptOpts, ScriptResult};
 use crate::tool_text::{len16, utf16_prefix};
 use crate::usage::report_usage;
 use serde::Serialize;
 use serde_json::Value;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 const MAX_COMMANDS: usize = 20;
 const MAX_QUERIES: usize = 5;
 const HITS_PER_QUERY: usize = 5;
 const LABEL_CHARS: usize = 40;
 const QUERY_CHARS: usize = 60;
+const CONCURRENCY_DEFAULT: usize = 4;
+const CONCURRENCY_MAX: usize = 8;
+const BUDGET_MAX_MS: u64 = 600_000;
 
 #[derive(Debug, Clone, Serialize)]
 struct Hit {
@@ -28,6 +36,11 @@ struct Row {
     bytes: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     id: Option<String>,
+    /// Head, error lines and tail of a failing command's output (exit code not 0), so no extra call is needed to see the error.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    excerpt: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    not_run: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -65,10 +78,99 @@ fn longest(lens: impl Iterator<Item = usize>) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
+/// Splits `room` bytes among outputs of the given lengths: an even share each, where an output shorter than its share takes only its
+/// length and leaves the rest to the longer ones. The result keeps the order of `lens`.
+fn share(lens: &[usize], room: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..lens.len()).collect();
+    order.sort_by_key(|&i| lens[i]);
+    let mut out = vec![0; lens.len()];
+    let mut left = room;
+    for (k, &i) in order.iter().enumerate() {
+        let part = lens[i].min(left / (lens.len() - k));
+        out[i] = part;
+        left -= part;
+    }
+    out
+}
+
+/// Runs the commands with `workers` threads, each taking the next command in turn; one worker is the old one-after-another run. With a
+/// budget, each command gets at most what is left of it, and a command not started before it runs out is not run (None). The results keep
+/// the order of `cmds`; a command the runner could not start carries its error text.
+fn run_all(
+    cmds: &[(&str, &str)],
+    dir: &Path,
+    timeout: u64,
+    project: &Path,
+    workers: usize,
+    budget: Option<Duration>,
+) -> Vec<Option<Result<ScriptResult, String>>> {
+    let start = Instant::now();
+    let next = AtomicUsize::new(0);
+    let slots: Vec<Mutex<Option<Result<ScriptResult, String>>>> =
+        cmds.iter().map(|_| Mutex::new(None)).collect();
+    let work = || loop {
+        let i = next.fetch_add(1, Ordering::SeqCst);
+        let Some((_, command)) = cmds.get(i) else {
+            return;
+        };
+        let limit = match budget {
+            None => timeout,
+            Some(b) => {
+                let left = b.saturating_sub(start.elapsed()).as_millis() as u64;
+                if left == 0 {
+                    continue;
+                }
+                timeout.min(left)
+            }
+        };
+        let r = run(ScriptOpts::new(
+            Language::Shell,
+            *command,
+            dir.to_path_buf(),
+            limit,
+            project.to_path_buf(),
+        ))
+        .map_err(|e| e.to_string());
+        if let Ok(mut s) = slots[i].lock() {
+            *s = Some(r);
+        }
+    };
+    std::thread::scope(|s| {
+        for _ in 0..workers.clamp(1, cmds.len().max(1)) {
+            s.spawn(work);
+        }
+    });
+    slots
+        .into_iter()
+        .map(|m| m.into_inner().ok().flatten())
+        .collect()
+}
+
+/// Bytes a JSON excerpt field adds beyond its text: the key, quotes and comma.
+const EXCERPT_KEY: usize = 14;
+/// Below this many UTF-16 units an excerpt says nothing useful and is dropped.
+const EXCERPT_MIN: usize = 16;
+
 /// Makes the reply fit without ever failing after commands ran: trim the longest hit text, drop hits, then shrink labels and queries
 /// (longest first), then drop ids, and as a last resort drop the query results.
 fn fit(reply: &mut Reply, limit: usize) {
     while size(reply) > limit {
+        if let Some(r) = longest(
+            reply
+                .commands
+                .iter()
+                .map(|c| c.excerpt.as_deref().map_or(0, len16)),
+        )
+        .filter(|r| reply.commands[*r].excerpt.is_some())
+        {
+            let c = &mut reply.commands[r];
+            let e = c.excerpt.take().unwrap_or_default();
+            let keep = (len16(&e) as f64 * 0.8).floor() as usize;
+            if keep >= EXCERPT_MIN {
+                c.excerpt = Some(cut(&e, keep));
+            }
+            continue;
+        }
         let hits: Vec<(usize, usize)> = reply
             .results
             .iter()
@@ -175,22 +277,63 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
 
     let limit = ctx.reply_limit.unwrap_or(REPLY_LIMIT).min(REPLY_LIMIT);
     let timeout = timeout_of(args.get("timeout_ms"));
+    let parallel = args
+        .get("parallel")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let (workers, budget) = if parallel {
+        let workers = args
+            .get("concurrency")
+            .and_then(Value::as_f64)
+            .filter(|n| n.is_finite())
+            .map_or(CONCURRENCY_DEFAULT, |n| {
+                n.clamp(1.0, CONCURRENCY_MAX as f64) as usize
+            });
+        let budget = args
+            .get("budget_ms")
+            .and_then(Value::as_f64)
+            .filter(|n| n.is_finite())
+            .map_or(BUDGET_MAX_MS, |n| {
+                n.clamp(1.0, BUDGET_MAX_MS as f64).ceil() as u64
+            });
+        (workers, Some(Duration::from_millis(budget)))
+    } else {
+        (1, None)
+    };
+    let results = run_all(&parsed, &dir, timeout, &ctx.project_dir, workers, budget);
     let mut reply = Reply {
         commands: vec![],
         results: vec![],
     };
     let mut ids: Vec<String> = vec![];
     let mut source = 0usize;
-    for (label, command) in &parsed {
-        let r = match run(ScriptOpts::new(
-            Language::Shell,
-            *command,
-            dir.clone(),
-            timeout,
-            ctx.project_dir.clone(),
-        )) {
+    let mut failed: Vec<(usize, String)> = vec![];
+    for ((label, _), r) in parsed.iter().zip(results) {
+        let Some(r) = r else {
+            reply.commands.push(Row {
+                label: clip(label, LABEL_CHARS),
+                exit_code: -1,
+                bytes: 0,
+                id: None,
+                excerpt: None,
+                not_run: true,
+            });
+            continue;
+        };
+        let r = match r {
             Ok(r) => r,
-            Err(e) => return fail(e.to_string()),
+            Err(e) => {
+                // the runner could not start it: the other commands' rows stay, this one says why
+                reply.commands.push(Row {
+                    label: clip(label, LABEL_CHARS),
+                    exit_code: -1,
+                    bytes: 0,
+                    id: None,
+                    excerpt: Some(cut(&mask(&e), 200)),
+                    not_run: false,
+                });
+                continue;
+            }
         };
         let bytes = r.stdout.len();
         source += bytes;
@@ -202,10 +345,15 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
             exit_code: r.exit.unwrap_or(-1),
             bytes,
             id: None,
+            excerpt: None,
+            not_run: false,
         };
         if let Some(p) = put {
             ids.push(p.id.clone());
             row.id = Some(p.id);
+        }
+        if row.exit_code != 0 {
+            failed.push((reply.commands.len(), mask(&r.stdout)));
         }
         reply.commands.push(row);
     }
@@ -213,6 +361,35 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
         query: clip(q, QUERY_CHARS),
         hits: vec![],
     };
+    // failing commands get their excerpt first; the queries share what is left
+    if !failed.is_empty() {
+        let frame = size(&Reply {
+            commands: reply.commands.clone(),
+            results: queries.iter().map(empty).collect(),
+        });
+        // each command can use at most its whole excerpt; share the room by that, build, measure the JSON (escaping makes it longer than
+        // the text) and give back the overflow, as hub_exec's fit_excerpt does
+        let caps: Vec<usize> = failed
+            .iter()
+            .map(|(_, out)| failure_excerpt(out, usize::MAX).len() + EXCERPT_KEY)
+            .collect();
+        let mut room = limit.saturating_sub(frame);
+        for _ in 0..12 {
+            for ((i, out), part) in failed.iter().zip(share(&caps, room)) {
+                let e = failure_excerpt(out, part.saturating_sub(EXCERPT_KEY));
+                reply.commands[*i].excerpt = (!e.is_empty()).then_some(e);
+            }
+            let over = size(&Reply {
+                commands: reply.commands.clone(),
+                results: queries.iter().map(empty).collect(),
+            })
+            .saturating_sub(limit);
+            if over == 0 || room == 0 {
+                break;
+            }
+            room = room.saturating_sub(over + 1);
+        }
+    }
     if !queries.is_empty() && !ids.is_empty() {
         let base = size(&Reply {
             commands: reply.commands.clone(),
@@ -251,4 +428,20 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     report_usage("hub_batch", text.len() as u64, source as u64);
     let _ = s.record_usage(&ctx.session, "hub_batch", text.len() as i64, source as i64); // best effort
     ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::share;
+
+    #[test]
+    fn share_gives_short_outputs_what_they_need_and_the_rest_to_long_ones() {
+        assert_eq!(share(&[10, 1000, 1000], 900), vec![10, 445, 445]);
+    }
+
+    #[test]
+    fn share_of_nothing_is_empty_and_no_room_gives_zero() {
+        assert_eq!(share(&[], 900), Vec::<usize>::new());
+        assert_eq!(share(&[50], 0), vec![0]);
+    }
 }

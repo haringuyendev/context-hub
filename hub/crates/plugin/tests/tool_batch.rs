@@ -286,3 +286,188 @@ fn usage_is_reported_as_hub_batch_with_sizes_only() {
     assert_eq!(first["tool"], json!("hub_batch"));
     assert!(first["served"].is_number() && first["source"].is_number());
 }
+
+#[test]
+fn a_failing_command_shows_its_error_lines_without_queries() {
+    let f = fix();
+    let (_, r) = f.batch_json(json!({"commands": [cmd("ok", "echo fine"), cmd("bad", "echo step; echo 'error: boom' >&2; exit 3")]}));
+    assert!(r["commands"][0].get("excerpt").is_none());
+    assert_eq!(r["commands"][1]["exit_code"], 3);
+    assert!(r["commands"][1]["excerpt"]
+        .as_str()
+        .unwrap()
+        .contains("error: boom"));
+}
+
+#[test]
+fn twenty_failing_commands_with_big_output_fit_4096_bytes() {
+    let f = fix();
+    let commands: Vec<Value> = (0..20)
+        .map(|i| {
+            cmd(
+                &format!("c{i}"),
+                &format!("seq 1 20000; echo 'lỗi: hỏng {i}'; exit 1"),
+            )
+        })
+        .collect();
+    let (t, r) = f.batch_json(json!({"commands": commands, "queries": ["hỏng"]}));
+    assert!(t.len() <= 4096, "{}", t.len());
+    let rows = r["commands"].as_array().unwrap();
+    assert_eq!(rows.len(), 20);
+    assert!(rows.iter().all(|c| c["exit_code"] == 1));
+    assert!(rows.iter().any(|c| c.get("excerpt").is_some()));
+}
+
+#[test]
+fn a_timed_out_command_gets_an_excerpt() {
+    let f = fix();
+    let (_, r) = f
+        .batch_json(json!({"commands": [cmd("slow", "echo started; sleep 5")], "timeout_ms": 300}));
+    assert_eq!(r["commands"][0]["exit_code"], 124);
+    assert!(r["commands"][0]["excerpt"]
+        .as_str()
+        .unwrap()
+        .contains("started"));
+}
+
+#[test]
+fn parallel_commands_finish_together_and_keep_their_order() {
+    let f = fix();
+    let t0 = std::time::Instant::now();
+    let (_, r) = f.batch_json(json!({"parallel": true, "commands": [cmd("a", "sleep 1; echo a"), cmd("b", "sleep 1; echo b"), cmd("c", "sleep 1; echo c")]}));
+    assert!(
+        t0.elapsed() < std::time::Duration::from_millis(2000),
+        "{:?}",
+        t0.elapsed()
+    );
+    let labels: Vec<&str> = r["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, ["a", "b", "c"]);
+}
+
+#[test]
+fn without_parallel_commands_still_run_one_after_another() {
+    let f = fix();
+    let t0 = std::time::Instant::now();
+    f.batch_json(json!({"commands": [cmd("a", "sleep 0.5"), cmd("b", "sleep 0.5")]}));
+    assert!(t0.elapsed() >= std::time::Duration::from_millis(1000));
+}
+
+#[test]
+fn an_exhausted_budget_marks_later_commands_not_run() {
+    let f = fix();
+    let (_, r) = f.batch_json(json!({"parallel": true, "concurrency": 1, "budget_ms": 500, "commands": [cmd("long", "sleep 2"), cmd("next", "echo next")]}));
+    assert_eq!(r["commands"][0]["exit_code"], 124);
+    assert_eq!(r["commands"][1]["not_run"], true);
+    assert_eq!(r["commands"][1]["exit_code"], -1);
+    assert_eq!(r["commands"][1]["bytes"], 0);
+    assert!(r["commands"][1].get("id").is_none());
+}
+
+#[test]
+fn concurrency_out_of_range_is_clamped_not_an_error() {
+    let f = fix();
+    for c in [json!(0), json!(100), json!("x")] {
+        let (_, r) = f.batch_json(
+            json!({"parallel": true, "concurrency": c, "commands": [cmd("a", "echo a")]}),
+        );
+        assert_eq!(r["commands"][0]["exit_code"], 0);
+    }
+}
+
+#[test]
+fn a_denied_command_stops_a_parallel_batch_before_anything_runs() {
+    let f = fix();
+    std::fs::create_dir_all(f.work.join(".claude")).unwrap();
+    std::fs::write(
+        f.work.join(".claude").join("settings.json"),
+        json!({"permissions": {"deny": ["Bash(git push:*)"]}}).to_string(),
+    )
+    .unwrap();
+    let r = f.batch(
+        json!({"parallel": true, "commands": [cmd("x", "touch made"), cmd("y", "git push")]}),
+    );
+    assert!(r.is_error);
+    assert!(r.text.contains("\"y\""), "{}", r.text);
+    assert!(!f.work.join("made").exists());
+}
+
+fn build_failure(i: usize) -> String {
+    format!("for n in $(seq 1 40); do echo \"   Compiling crate$n v0.1.0 (/work/crates/crate$n)\"; done; echo 'error[E0425]: cannot find value x{i}'; echo 'error: could not compile c{i}'; exit 101")
+}
+
+#[test]
+fn each_failing_build_shows_its_own_error_lines() {
+    let f = fix();
+    let commands: Vec<Value> = (0..4)
+        .map(|i| cmd(&format!("b{i}"), &build_failure(i)))
+        .collect();
+    let (_, r) = f.batch_json(json!({"commands": commands}));
+    for (i, row) in r["commands"].as_array().unwrap().iter().enumerate() {
+        let e = row["excerpt"].as_str().unwrap_or("");
+        assert!(e.contains(&format!("could not compile c{i}")), "{i}: {e}");
+    }
+}
+
+#[test]
+fn twenty_failing_commands_each_show_their_own_last_line() {
+    let f = fix();
+    let commands: Vec<Value> = (0..20)
+        .map(|i| {
+            cmd(
+                &format!("c{i}"),
+                &format!("seq 1 20000; echo 'lỗi: hỏng {i}'; exit 1"),
+            )
+        })
+        .collect();
+    let (t, r) = f.batch_json(json!({"commands": commands}));
+    assert!(t.len() <= 4096, "{}", t.len());
+    for (i, row) in r["commands"].as_array().unwrap().iter().enumerate() {
+        let e = row["excerpt"].as_str().unwrap_or("");
+        assert!(e.contains(&format!("hỏng {i}")), "{i}: {e}");
+    }
+}
+
+#[test]
+fn failing_excerpts_use_the_room_they_are_given() {
+    let f = fix();
+    let commands: Vec<Value> = (0..4)
+        .map(|i| cmd(&format!("b{i}"), &build_failure(i)))
+        .collect();
+    let (t, _) = f.batch_json(json!({"commands": commands}));
+    assert!(t.len() >= 3700 && t.len() <= 4096, "{}", t.len());
+}
+
+#[test]
+fn a_secret_in_a_failing_command_is_masked_in_its_excerpt() {
+    let f = fix();
+    let token = format!(
+        "ghp_{}",
+        "a1B2c3D4e5".repeat(4).chars().take(36).collect::<String>()
+    );
+    let (t, r) = f.batch_json(
+        json!({"commands": [cmd("leak", &format!("echo 'GITHUB_TOKEN={token}'; exit 1"))]}),
+    );
+    assert!(!t.contains(&token), "{t}");
+    assert!(r["commands"][0]["excerpt"].as_str().is_some());
+}
+
+#[test]
+fn a_command_the_runner_cannot_start_gets_a_row_not_a_failed_call() {
+    let f = fix();
+    std::fs::create_dir_all(f.cfg.join("sandbox")).unwrap();
+    std::fs::write(f.cfg.join("sandbox").join("tmp"), "not a directory").unwrap();
+    let (_, r) = f.batch_json(
+        json!({"parallel": true, "commands": [cmd("a", "echo a"), cmd("b", "echo b")]}),
+    );
+    let rows = r["commands"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|c| c["exit_code"] == -1));
+    assert!(rows
+        .iter()
+        .all(|c| !c["excerpt"].as_str().unwrap_or("").is_empty()));
+}
