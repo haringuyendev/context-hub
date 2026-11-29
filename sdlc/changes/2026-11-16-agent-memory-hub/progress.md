@@ -590,3 +590,9 @@ Mục "dropped" ngày 2026-11-16 trên master (thay bằng change context-hub-ru
 - Phiên này không làm task nào của change này. Change 2026-11-26-rename-context-hub (đã xong, push `dd89ddd`) đổi tên plugin `medviet-context-hub` thành `context-hub` (0.6.0, tool `mcp__plugin_context-hub_context-hub__*`) và sửa `init` theo CLAUDE_CONFIG_DIR.
 - Ảnh hưởng: các bước còn dở (Task 15, cài gói Codex/Antigravity vào cấu hình thật) phải dùng tên plugin và tên tool mới.
 - Giữ nguyên `next` và checkbox của plan.
+
+### 2026-11-29 — Hai + Claude (ghi nhận từ change context-hub-rust-port)
+- Phiên này không làm task nào của change này. Change 2026-11-26-context-hub-rust-port đã merge vào master (d811559, chưa push): hub chạy bằng binary Rust `ctxhub`, code Bun (`src/`, `engine/`, TS của plugin, `codex/install.ts`, `antigravity/install.ts`) đã gỡ, plugin 1.0.0; hub thật `~/.ctxhub` đã migrate (backup ở `~/.ctxhub/backup-2026-11-29-rust-cutover.tar.gz`).
+- Ảnh hưởng tới change này: các bước còn chờ Hai (chạy `bun run admin log scrub`, cài gói Codex/Antigravity bằng `bun codex/install.ts`/`antigravity/install.ts`) giờ thành `ctxhub admin log scrub`, `ctxhub install codex|antigravity`. Hook git của 20 repo medviet (trước trỏ worktree agent-memory-hub đã xóa) đã đổi sang `~/.local/bin/ctxhub`.
+- `next` giữ nguyên; không có checkbox nào đổi.
+
