@@ -18,7 +18,7 @@ async fn initialize_then_list_tools_with_bearer_dev() {
     assert_eq!(init["protocolVersion"], "2025-06-18");
     assert_eq!(
         init["serverInfo"],
-        json!({ "name": "context-hub", "version": "0.2.0" })
+        json!({ "name": "context-hub", "version": env!("CARGO_PKG_VERSION") })
     );
     assert_eq!(
         init["capabilities"],

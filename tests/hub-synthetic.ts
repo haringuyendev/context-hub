@@ -12,8 +12,8 @@ import { admin, freePort, onTeardown, spawnHub, tokenOf } from "./plugin-hook-ha
 type Graph = Record<string, any>;
 type IndexJson = Record<string, any>;
 
-/** The `engine_version` of the hand-made indexes: the hub refuses an index whose major number differs from its own crate version (hub/Cargo.toml, 0.x). */
-const SERVER_VERSION = "0.1.0";
+/** The `engine_version` of the hand-made indexes: the hub refuses an index whose major number differs from its own crate version (hub/Cargo.toml, 1.x). */
+const SERVER_VERSION = "1.0.0";
 export type AuthUser = { id: number; name: string; role: string };
 
 export type SessionOptions = { sessions: number; recordsPerSession: number; text?: (session: number, record: number) => string };

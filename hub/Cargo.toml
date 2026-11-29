@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/core", "crates/store", "crates/index", "crates/server", "crates/plugin", "crates/ctxhub"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 publish = false
 # File::try_lock (stable in 1.89) keeps the server start lock and the store lock; older toolchains do not build.

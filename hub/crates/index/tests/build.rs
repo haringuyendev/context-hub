@@ -553,3 +553,9 @@ fn an_unreadable_file_becomes_a_warning() {
     let index = build_index(&opts(dir.path())).unwrap();
     assert_eq!(index.warnings, vec![warn("src/Locked.cs", "unreadable")]);
 }
+
+#[test]
+fn engine_version_follows_the_crate_version() {
+    assert_eq!(ENGINE_VERSION, concat!("rust-", env!("CARGO_PKG_VERSION")));
+    assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.0", "one version for the crates, the plugin and serverInfo (hub/Cargo.toml)");
+}

@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "ctxhub"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -426,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "ctxhub-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "fancy-regex",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "ctxhub-index"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "ctxhub-core",
@@ -478,7 +478,7 @@ dependencies = [
 
 [[package]]
 name = "ctxhub-plugin"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "ctxhub-server"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "ctxhub-store"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

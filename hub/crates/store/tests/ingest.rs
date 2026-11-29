@@ -651,7 +651,7 @@ fn first_submission_is_replaced_stores_rows_files_and_meta() {
             summary.as_str(),
             engine.as_str()
         ),
-        ("code-index", user.id, "a1", 0, "Tóm tắt", "rust-0.1.0")
+        ("code-index", user.id, "a1", 0, "Tóm tắt", concat!("rust-", env!("CARGO_PKG_VERSION")))
     );
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&meta).unwrap(),

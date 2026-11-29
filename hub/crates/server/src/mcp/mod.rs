@@ -27,7 +27,7 @@ use ctxhub_store::auth::User;
 use serde_json::{json, Value};
 
 const SERVER_NAME: &str = "context-hub";
-const SERVER_VERSION: &str = "0.2.0";
+const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 const LATEST_PROTOCOL: &str = "2025-06-18";
 const PROTOCOLS: [&str; 4] = [LATEST_PROTOCOL, "2025-03-26", "2024-11-05", "2024-10-07"];
 

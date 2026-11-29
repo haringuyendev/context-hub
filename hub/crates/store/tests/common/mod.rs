@@ -215,7 +215,7 @@ fn loc(file: &str, line: u32, end: Option<u32>) -> Loc {
 pub fn make_index(commit: &str) -> IndexJson {
     let sym_id = format!("a.cs#Kham.Get_{commit}");
     IndexJson {
-        engine_version: "rust-0.1.0".into(),
+        engine_version: concat!("rust-", env!("CARGO_PKG_VERSION")).into(),
         repo: "his-server".into(),
         branch: "main".into(),
         commit: commit.into(),
