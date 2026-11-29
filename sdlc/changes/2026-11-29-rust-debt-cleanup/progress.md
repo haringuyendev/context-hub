@@ -2,8 +2,8 @@
 change: 2026-11-29-rust-debt-cleanup
 title: Dọn nợ kỹ thuật nhỏ của bản Rust
 owner: Hai
-stage: build
-next: ai-native-sdlc:review (range db7bd0d..0474ddf, chỉ các commit của change này)
+stage: review
+next: ai-native-sdlc:fix-review (#1 sandbox current_mode, #2 nguồn binary Antigravity) → finish, push
 blocked_by:
 test_lock: false
 approvals:
@@ -54,3 +54,7 @@ Cách làm: tự làm trong phiên này (các task nhỏ, cùng crate plugin), k
 - Task 9: mục tri thức plugin-name-context-hub lên version 2 (lệnh `ctxhub admin init`).
 - Phát hiện thêm, chưa làm: `select_states` dùng nhánh mặc định của project, không của repo (project medviet nhiều repo khác nhánh: his-server stable/main, web-emr production/...); chưa có lệnh admin đổi nhánh mặc định của project; USAGE của `ctxhub admin` còn in "hub-admin" (test admin_cli khẳng định); repo có `./data/hub.sqlite` (847 KB, 12:25) không rõ ai tạo.
 - Còn chờ Hai: xác nhận ca multi_repo đổi khẳng định (từ rust-port).
+
+### 2026-11-29 — Hai + Claude (review written)
+- Review toàn change (claude-fable-5-2, một reviewer): With fixes. 2 Important (#1 `current_mode` bỏ CLAUDE_CONFIG_DIR/CLAUDE_SETTINGS_PATH nên hook thật không theo; #2 tiền đề Task 2 sai: gói Antigravity chép binary, không ghi đường dẫn), 5 Nit. Chi tiết ở review.md.
+- master đã được phiên khác push tới dd87b75, gồm cả các commit Task 1–9 của change này.
