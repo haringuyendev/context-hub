@@ -5,7 +5,7 @@
 mod sdk;
 
 use ctxhub_plugin::local_tools::{call, LocalCtx, TOOLS};
-use ctxhub_plugin::tools::ops::{doctor_allow, doctor_tool_in};
+use ctxhub_plugin::tools::ops::{doctor_allow, doctor_tool_in, doctor_tool_in_env};
 use ctxhub_plugin::tools::ToolCtx;
 use regex::Regex;
 use serde_json::{json, Value};
@@ -367,4 +367,25 @@ fn hub_purge_all_does_not_delete_the_usage_lines_hub_stats_shows() {
     let t = f.text("hub_stats", json!({}));
     assert!(re(r"hub_find_output.*1").is_match(&t), "{t}");
     assert!(re(r"hub_index.*1").is_match(&t), "{t}");
+}
+
+// rust-debt-cleanup Task 3: hub_doctor reads the user settings from CLAUDE_SETTINGS_PATH / $CLAUDE_CONFIG_DIR as the Bash rules do.
+#[test]
+fn doctor_reads_the_allow_list_from_claude_settings_path_and_config_dir() {
+    let (_hub, url) = healthy();
+    let f = fix_with(&url, "remote", true, "s");
+    let home = tempfile::Builder::new().prefix("ctxhub-home-").tempdir().unwrap();
+    let elsewhere = tempfile::Builder::new().prefix("ctxhub-ccd-").tempdir().unwrap();
+    let body = json!({"enabledPlugins": {"context-hub@context-hub": true}, "permissions": {"allow": doctor_allow()}});
+    std::fs::write(elsewhere.path().join("settings.json"), body.to_string()).unwrap();
+    let no_store = || None;
+    let ctx = ToolCtx::new(&f.work, &f.work, "d", &no_store);
+    let none = doctor_tool_in_env(&ctx, home.path(), &|_| None);
+    assert!(re(r"LỖI 5 tool").is_match(&none.text), "{}", none.text);
+    let dir = elsewhere.path().to_string_lossy().into_owned();
+    let by_dir = doctor_tool_in_env(&ctx, home.path(), &|k| (k == "CLAUDE_CONFIG_DIR").then(|| dir.clone()));
+    assert!(by_dir.text.contains("ĐẠT 5 tool"), "{}", by_dir.text);
+    let file = elsewhere.path().join("settings.json").to_string_lossy().into_owned();
+    let by_path = doctor_tool_in_env(&ctx, home.path(), &|k| (k == "CLAUDE_SETTINGS_PATH").then(|| file.clone()));
+    assert!(by_path.text.contains("ĐẠT 5 tool"), "{}", by_path.text);
 }

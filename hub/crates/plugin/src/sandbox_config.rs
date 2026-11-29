@@ -49,7 +49,8 @@ pub fn sandbox_mode(cwd: &Path, env: &HashMap<String, String>, home: &Path) -> M
     {
         return Mode::Off;
     }
-    let mut files = vec![home.join(".claude").join("settings.json")];
+    // user files as the Bash rules read them: CLAUDE_SETTINGS_PATH, $CLAUDE_CONFIG_DIR/settings.json, ~/.claude/settings.json
+    let mut files = ctxhub_core::config::claude_user_settings_files(&|k| env.get(k).cloned(), home);
     if let Some(root) = &root {
         files.push(root.join(".claude").join("settings.json"));
         files.push(root.join(".claude").join("settings.local.json"));

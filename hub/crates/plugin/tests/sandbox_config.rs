@@ -109,3 +109,35 @@ fn is_raw_sees_the_prefix_only_at_the_start() {
     assert!(is_raw("CTXHUB_RAW=1 bun test"));
     assert!(!is_raw("echo CTXHUB_RAW=1 bun test"));
 }
+
+// rust-debt-cleanup Task 3: the user settings files are those the Bash rules read, not only ~/.claude/settings.json.
+#[test]
+fn context_mode_in_claude_config_dir_settings_turns_the_sandbox_off() {
+    let e = setup();
+    let ccd = e.home.parent().unwrap().join("ccd");
+    write_json(
+        &ccd.join("settings.json"),
+        json!({"enabledPlugins": {"context-mode@context-mode": true}}),
+    );
+    let dir = ccd.to_string_lossy().into_owned();
+    assert_eq!(sandbox_mode(&e.repo, &env(&[]), &e.home), Mode::On);
+    assert_eq!(
+        sandbox_mode(&e.repo, &env(&[("CLAUDE_CONFIG_DIR", &dir)]), &e.home),
+        Mode::Off
+    );
+}
+
+#[test]
+fn context_mode_in_claude_settings_path_turns_the_sandbox_off() {
+    let e = setup();
+    let file = e.home.parent().unwrap().join("elsewhere/settings.json");
+    write_json(
+        &file,
+        json!({"enabledPlugins": {"context-mode@context-mode": true}}),
+    );
+    let path = file.to_string_lossy().into_owned();
+    assert_eq!(
+        sandbox_mode(&e.repo, &env(&[("CLAUDE_SETTINGS_PATH", &path)]), &e.home),
+        Mode::Off
+    );
+}

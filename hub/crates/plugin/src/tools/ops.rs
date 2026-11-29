@@ -157,16 +157,26 @@ fn install_dir() -> String {
 
 /// hub_doctor. The fix commands name the `ctxhub` binary's subcommands (`<install>/ctxhub admin init`, `<install>/ctxhub serve`).
 pub fn doctor_tool_in(ctx: &ToolCtx, home: &Path) -> ToolResult {
+    doctor_tool_in_env(ctx, home, &|k| std::env::var(k).ok())
+}
+
+/// [doctor_tool_in] with the environment given: the user settings files are those the Bash rules read
+/// ([ctxhub_core::config::claude_user_settings_files]) plus `~/.claude/settings.local.json`.
+pub fn doctor_tool_in_env(ctx: &ToolCtx, home: &Path, env: &dyn Fn(&str) -> Option<String>) -> ToolResult {
     let cfg = read_config();
     let install = install_dir();
     let init = format!("{install}/ctxhub admin init");
     let root = root_of_dir(&ctx.project_dir).unwrap_or_else(|| ctx.project_dir.clone());
-    let files: Vec<PathBuf> = vec![
-        home.join(".claude").join("settings.json"),
+    let mut files: Vec<PathBuf> = ctxhub_core::config::claude_user_settings_files(env, home);
+    for f in [
         home.join(".claude").join("settings.local.json"),
         root.join(".claude").join("settings.json"),
         root.join(".claude").join("settings.local.json"),
-    ];
+    ] {
+        if !files.contains(&f) {
+            files.push(f);
+        }
+    }
     let settings: Vec<Value> = files
         .iter()
         .filter_map(|f| read_json(f))
