@@ -16,7 +16,7 @@ Nguồn quyết định: **(Hai)** là anh Hai đã nói; **(Claude quyết)** l
 - **R6** Indexer giữ nguyên lệnh và cờ: `run [--full] [--out] [--repo] [--graph-json]`, `submit [--summary] [--repo]`, `setup [--project] [--server] [--token] [--repo]`, `enroll --project (--repo|--all) [--conventions] [--git-hooks] [--name] [--move]`. Hook `post-commit` vẫn hoạt động và vẫn ghi lỗi vào `.git/ctxhub.log`.
 - **R7** Biến môi trường và file cấu hình giữ nguyên ý nghĩa: `CTXHUB_DATA`, `PORT`, `CTXHUB_CONFIG_DIR`, `CTXHUB_SANDBOX`, `CTXHUB_RAW`, `CLAUDE_SETTINGS_PATH`, `CLAUDE_CONFIG_DIR`, `config.json` (kể cả `fetch_allow`), `token`, `ctxhub.json` (kể cả `"sandbox": false`).
 - **R8** Token vẫn lưu dạng SHA-256 hex, nên token đang dùng vẫn đăng nhập được sau khi chuyển. Log tool chỉ ghi kích thước payload, không ghi nội dung. Secret được che trước khi ghi index, với cùng bộ mẫu như `engine/secrets.ts`.
-- **R9** Server nhận `index.json.gz` `format_version` `"1"` (bản Bun và các submission đã lưu) và bản mới `"2"` do indexer Rust tạo ra. Bản 2 là tập mở rộng của bản 1: giữ mọi trường của bản 1 và thêm ngôn ngữ, symbol, cạnh và phần tổng hợp. `GET /api/format` báo `"2"` **(Claude quyết)**.
+- **R9** Server nhận `index.json.gz` `format_version` `"1"` (bản Bun, các submission đã lưu và bản do indexer Rust tạo ra). Indexer Rust giữ `FORMAT_VERSION` `"1"`: phần nó thêm (ngôn ngữ, symbol, cạnh và phần tổng hợp) là trường tùy chọn, như `graph` và `discovery_graph` đã từng thêm; mọi trường cũ giữ nguyên. `GET /api/format` báo `"1"` (ruling ở plan, thay cho "2"; Hai chấp nhận 2026-11-27).
 - **R10** Vẫn nhận `graph.json` v1 của Graphify, qua `--graph-json` và qua `hub_submit` kind `discovery-graph`, như `normalizeGraphifyJson` hiện tại.
 
 ### Plugin và sandbox

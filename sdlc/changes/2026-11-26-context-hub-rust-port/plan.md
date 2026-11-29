@@ -27,7 +27,7 @@
 - Nhiều hook cùng lúc khi hub tắt → chỉ một server được bật, các hook khác chờ `/health` rồi dùng chung (Task 23).
 - File nguồn lỗi cú pháp, không phải UTF-8 hoặc rất lớn (> 1 MB, minified) → indexer bỏ qua, ghi vào `warnings` với lý do, không panic, phần còn lại của repo vẫn được index (Task 4).
 - Token tạo bởi bản Bun đăng nhập được với server Rust; token sai hoặc đã thu hồi → 401 với cùng thân lỗi như bản Bun (Task 2, Task 17).
-- `hub_exec` khi máy không có bun/node → lỗi rõ ràng nêu runtime thiếu; script chạy quá timeout → cả nhóm tiến trình bị kill và kết quả ghi "hết giờ" (Task 25).
+- `hub_exec` khi máy không có bun/node → lỗi rõ ràng nêu runtime thiếu; script chạy quá timeout → cả nhóm tiến trình bị kill và kết quả trả `exit_code` 124 (Task 25).
 
 ## Files that change
 
