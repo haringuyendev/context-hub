@@ -8,7 +8,7 @@ Context Hub index các repo ngay trên máy dev, giữ index, ghi chú làm vi�
 
 Tất cả nằm trong một binary Rust, `ctxhub`: server, bộ index, hook cho editor, cầu nối MCP và bộ cài.
 
-> **Trạng thái:** 1.0.0, tác giả dùng hằng ngày. Thông báo CLI, mô tả tool MCP và chỉ dẫn trả lời cho agent hiện bằng **tiếng Việt**.
+> **Trạng thái:** 1.0.0. Thông báo CLI, mô tả tool MCP và chỉ dẫn trả lời cho agent hiện bằng **tiếng Việt**.
 
 ```
  Máy dev                         Server hub                          BA / PO / dev
@@ -44,7 +44,9 @@ export PATH="$HOME/.local/bin:$PATH"
 export CTXHUB_DATA="$HOME/.ctxhub"   # nơi hub giữ dữ liệu (mặc định ./data); lệnh admin cũng đọc biến này
 ctxhub admin init --owner <tên-bạn>
 
-# 3. ghi danh các repo (project tự tạo ở lần đầu)
+# 3. chạy server ở terminal khác (cùng CTXHUB_DATA), rồi ghi danh các repo;
+#    project tự tạo ở lần đầu
+HOST=127.0.0.1 PORT=7777 ctxhub serve
 ctxhub index enroll --project <slug> --all <thư-mục-chứa-các-repo> --git-hooks
 
 # 4. cài plugin Claude Code
@@ -52,7 +54,7 @@ claude plugin marketplace add "$PWD"
 claude plugin install context-hub@context-hub
 ```
 
-Mở Claude Code trong một repo đã ghi danh. Plugin tự bật `ctxhub serve` ở `127.0.0.1` nếu hub đang tắt, và phiên mở đầu bằng một khối Context Hub ngắn (ghi chú mới nhất, tri thức đang hiệu lực, độ tươi của index). Muốn tự chạy server: `HOST=127.0.0.1 PORT=7777 ctxhub serve`.
+Mở Claude Code trong một repo đã ghi danh. Phiên mở đầu bằng một khối Context Hub ngắn (ghi chú mới nhất, tri thức đang hiệu lực, độ tươi của index). Về sau không cần giữ server chạy: khi phiên bắt đầu mà hub local đang tắt, plugin tự bật `ctxhub serve` ở `127.0.0.1`.
 
 `--git-hooks` cài hook `post-commit`, `post-merge`, `post-rewrite` để index lại và nộp chạy nền; hook sẵn có của bạn được giữ nguyên. Thư mục không phải repo git cũng ghi danh được: `ctxhub index enroll --project <slug> --repo <thư-mục>`.
 
@@ -60,10 +62,12 @@ Mở Claude Code trong một repo đã ghi danh. Plugin tự bật `ctxhub serve
 
 ```bash
 # trên server (hoặc: docker compose up --build, ./data gắn vào /data)
+export CTXHUB_DATA=/srv/ctxhub                # mọi lệnh admin và serve đều đọc biến này
+ctxhub admin project add shop "Shop" --default-branch main
 ctxhub admin user add alice --role admin     # mỗi lệnh in token của user một lần
 ctxhub admin user add bao   --role dev
 ctxhub admin user add chi   --role ba
-CTXHUB_DATA=/srv/ctxhub HOST=0.0.0.0 PORT=7777 ctxhub serve
+HOST=0.0.0.0 PORT=7777 ctxhub serve
 ```
 
 Đặt server sau HTTPS. Trên máy mỗi dev, sau `ctxhub install plugin`:
@@ -71,10 +75,10 @@ CTXHUB_DATA=/srv/ctxhub HOST=0.0.0.0 PORT=7777 ctxhub serve
 ```bash
 mkdir -p ~/.config/ctxhub && chmod 700 ~/.config/ctxhub
 echo '{"server_url": "https://hub.example.com"}' > ~/.config/ctxhub/config.json
-ctxhub index setup --repo <path> --project <slug> --server https://hub.example.com --token <token>
+ctxhub index setup --repo <path> --project shop --server https://hub.example.com --token <token>
 ```
 
-`setup` ghi `ctxhub.json` trong repo (không có secret), cài hook `post-commit` và lưu token vào `~/.config/ctxhub/token` với quyền 0600. Cầu nối MCP của plugin đọc địa chỉ server và token từ thư mục đó, không cần đặt biến môi trường. Nộp bằng tay: `ctxhub index submit`.
+`setup` ghi `ctxhub.json` trong repo (không có secret), cài hook `post-commit` và lưu token vào `~/.config/ctxhub/token` với quyền 0600. Cầu nối MCP của plugin đọc địa chỉ server và token từ thư mục đó, không cần đặt biến môi trường. Dòng `echo` thay `config.json` đang có (ví dụ file do `ctxhub admin init` ghi); nếu cũng chạy hub local thì sửa tay `server_url`. Nộp bằng tay: `ctxhub index submit`.
 
 ### Agent khác
 
@@ -83,7 +87,7 @@ ctxhub index setup --repo <path> --project <slug> --server https://hub.example.c
 | Claude Code | `claude plugin install context-hub@context-hub` | Đủ bộ hook và hộp output |
 | Codex CLI | `ctxhub install codex install --codex-home ~/.codex` | 6 hook, MCP server và một skill; `uninstall` chỉ gỡ những gì lệnh cài đã thêm |
 | Antigravity CLI (`agy`) | `ctxhub install antigravity install` | Plugin native của `agy`; hook còn thiếu được bù bằng rules và skill |
-| Claude Desktop (BA/PO) | `sh desktop/build.sh` → mở `context-hub.mcpb` | Hỏi địa chỉ server và token; xem [desktop/README.md](desktop/README.md) |
+| Claude Desktop (BA/PO) | `sh desktop/build.sh` → mở `context-hub.mcpb` | Hỏi địa chỉ server và token; chưa kiểm lại với 1.0.0; xem [desktop/README.md](desktop/README.md) |
 
 Ghi chú viết từ agent này hiện ở phiên của agent khác trên cùng repo. Phần nào mỗi agent tự động được, phần nào không: xem [docs/usage.vi.md](docs/usage.vi.md).
 
@@ -125,7 +129,7 @@ Plugin Claude Code thêm các tool cục bộ của hộp output (`hub_exec`, `h
 - Hub không gọi hệ thống ngoài (GitLab, Jira, Drive, ...), chỉ giữ những gì được nộp.
 - `hub_exec` và `hub_batch` chạy mã tùy ý trên máy bạn. Claude Code hỏi xác nhận mỗi lần gọi; luật Bash deny/ask trong settings chỉ được kiểm tốt nhất có thể (theo từng đoạn shell, không kiểm bên trong JS/TS), và ở chế độ bypass không bảo vệ hoàn toàn. `hub_fetch` từ chối địa chỉ nội bộ trừ khi được cho phép trong `fetch_allow`.
 
-Báo lỗ hổng bảo mật riêng qua nút *Report a vulnerability* của GitHub, đừng mở issue công khai.
+Báo lỗ hổng bảo mật riêng (security advisory của GitHub trên repo này), đừng mở issue công khai.
 
 ## Tài liệu
 

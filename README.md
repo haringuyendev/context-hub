@@ -8,7 +8,7 @@ Context Hub indexes your repositories on developer machines, keeps the index, th
 
 It ships as one Rust binary, `ctxhub`: server, indexer, editor hooks, MCP bridge and installers.
 
-> **Status:** 1.0.0, used daily by its author. Built for and with a Vietnamese-speaking team, so CLI messages, MCP tool descriptions and the agents' answering instructions are currently in **Vietnamese**. Translating them is a welcome contribution.
+> **Status:** 1.0.0. CLI messages, MCP tool descriptions and the agents' answering instructions are currently in **Vietnamese**. Translating them is a welcome contribution.
 
 ```
  Developer machine                Hub server                          BA / PO / dev
@@ -44,7 +44,9 @@ export PATH="$HOME/.local/bin:$PATH"
 export CTXHUB_DATA="$HOME/.ctxhub"   # where the hub keeps its data (default ./data); admin commands read it too
 ctxhub admin init --owner <your-name>
 
-# 3. enroll your repos (the project is created on first use)
+# 3. start the server in another terminal (same CTXHUB_DATA), then enroll your repos;
+#    the project is created on first use
+HOST=127.0.0.1 PORT=7777 ctxhub serve
 ctxhub index enroll --project <slug> --all <folder-with-your-repos> --git-hooks
 
 # 4. install the Claude Code plugin
@@ -52,7 +54,7 @@ claude plugin marketplace add "$PWD"
 claude plugin install context-hub@context-hub
 ```
 
-Open Claude Code in an enrolled repo. The plugin starts `ctxhub serve` on `127.0.0.1` by itself if the hub is not running, and the session begins with a short Context Hub block (latest notes, active knowledge, index freshness). You can also run the server yourself: `HOST=127.0.0.1 PORT=7777 ctxhub serve`.
+Open Claude Code in an enrolled repo. The session begins with a short Context Hub block (latest notes, active knowledge, index freshness). Later on you don't need to keep the server running: when a session starts and the local hub is down, the plugin starts `ctxhub serve` on `127.0.0.1` by itself.
 
 `--git-hooks` installs `post-commit`, `post-merge` and `post-rewrite` hooks that re-index and submit in the background; hooks you already have are left untouched. Folders that are not git repos can be enrolled too: `ctxhub index enroll --project <slug> --repo <folder>`.
 
@@ -60,10 +62,12 @@ Open Claude Code in an enrolled repo. The plugin starts `ctxhub serve` on `127.0
 
 ```bash
 # on the server (or: docker compose up --build, with ./data mounted at /data)
+export CTXHUB_DATA=/srv/ctxhub                # every admin command and serve read it
+ctxhub admin project add shop "Shop" --default-branch main
 ctxhub admin user add alice --role admin     # each command prints the user's token once
 ctxhub admin user add bao   --role dev
 ctxhub admin user add chi   --role ba
-CTXHUB_DATA=/srv/ctxhub HOST=0.0.0.0 PORT=7777 ctxhub serve
+HOST=0.0.0.0 PORT=7777 ctxhub serve
 ```
 
 Put the server behind HTTPS. On each developer machine, after `ctxhub install plugin`:
@@ -71,10 +75,10 @@ Put the server behind HTTPS. On each developer machine, after `ctxhub install pl
 ```bash
 mkdir -p ~/.config/ctxhub && chmod 700 ~/.config/ctxhub
 echo '{"server_url": "https://hub.example.com"}' > ~/.config/ctxhub/config.json
-ctxhub index setup --repo <path> --project <slug> --server https://hub.example.com --token <token>
+ctxhub index setup --repo <path> --project shop --server https://hub.example.com --token <token>
 ```
 
-`setup` writes `ctxhub.json` in the repo (no secrets), installs the `post-commit` hook and stores the token in `~/.config/ctxhub/token` with mode 0600. The plugin's MCP bridge reads the server address and token from that folder, so nothing needs to be exported. To submit by hand: `ctxhub index submit`.
+`setup` writes `ctxhub.json` in the repo (no secrets), installs the `post-commit` hook and stores the token in `~/.config/ctxhub/token` with mode 0600. The plugin's MCP bridge reads the server address and token from that folder, so nothing needs to be exported. The `echo` line replaces an existing `config.json`, such as one written by `ctxhub admin init`; edit `server_url` by hand if you also run a local hub. To submit by hand: `ctxhub index submit`.
 
 ### Other agents
 
@@ -83,7 +87,7 @@ ctxhub index setup --repo <path> --project <slug> --server https://hub.example.c
 | Claude Code | `claude plugin install context-hub@context-hub` | Full hook set and the output sandbox |
 | Codex CLI | `ctxhub install codex install --codex-home ~/.codex` | 6 hooks, MCP server and a skill; `uninstall` removes only what it added |
 | Antigravity CLI (`agy`) | `ctxhub install antigravity install` | Native `agy` plugin; missing hooks are covered by rules and a skill |
-| Claude Desktop (BA/PO) | `sh desktop/build.sh` → open `context-hub.mcpb` | Asks for server URL and token; see [desktop/README.md](desktop/README.md) |
+| Claude Desktop (BA/PO) | `sh desktop/build.sh` → open `context-hub.mcpb` | Asks for server URL and token; not re-tested with 1.0.0; see [desktop/README.md](desktop/README.md) |
 
 Notes written from one agent show up in the others' sessions on the same repo. What each agent can and cannot automate is listed in [docs/usage.vi.md](docs/usage.vi.md).
 
@@ -125,7 +129,7 @@ The Claude Code plugin adds local tools for the output sandbox (`hub_exec`, `hub
 - The hub never calls external systems (GitLab, Jira, Drive, ...). It only holds what people submit.
 - `hub_exec` and `hub_batch` run arbitrary code on your machine. Claude Code asks for confirmation on each call; Bash deny/ask rules from your settings are checked on a best-effort basis (per shell segment, not inside JS/TS), and in bypass mode they are not a complete guard. `hub_fetch` refuses internal addresses unless allowed in `fetch_allow`.
 
-Please report vulnerabilities privately through GitHub's *Report a vulnerability* button rather than a public issue.
+Please report vulnerabilities privately (a GitHub security advisory on this repository) rather than in a public issue.
 
 ## Documentation
 

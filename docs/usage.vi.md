@@ -65,7 +65,7 @@ claude plugin install context-hub@context-hub
 
 Lệnh nộp `ctxhub index submit [--summary <file>] [--repo <path>]`: index lại nếu `.ctxhub/index.json.gz` chưa có hoặc cũ hơn HEAD, rồi gửi lên `/api/submit`. Token lấy từ `CTXHUB_TOKEN`, không có thì từ `~/.config/ctxhub/token`; địa chỉ server lấy từ `CTXHUB_URL`, không có thì từ `server_url` trong `ctxhub.json`. Tóm tắt mặc định là tiêu đề commit HEAD kèm mã chức năng. Thoát 0 khi nộp xong hoặc `stale, bỏ qua` (409), 1 khi thiếu token/địa chỉ, lỗi mạng hoặc server từ chối, 2 khi còn secret.
 
-Cầu nối MCP của plugin (`ctxhub bridge`) đọc địa chỉ hub (`server_url` trong `~/.config/ctxhub/config.json`) và token (`~/.config/ctxhub/token`, hoặc `CTXHUB_TOKEN` nếu có đặt); người dùng không cần đặt biến môi trường. Hub local: `ctxhub admin init` ghi sẵn cả hai file.
+Cầu nối MCP của plugin (`ctxhub bridge`) đọc địa chỉ hub (`server_url` trong `~/.config/ctxhub/config.json`) và token (`~/.config/ctxhub/token`, hoặc `CTXHUB_TOKEN` nếu có đặt); người dùng không cần đặt biến môi trường. Hub local: `ctxhub admin init` ghi sẵn cả hai file. Hub ở máy khác: tự tạo `~/.config/ctxhub/config.json` với `{"server_url": "https://<hub>"}` (xem mục "Dùng cho nhóm" trong [README.vi.md](../README.vi.md)).
 
 Hook của plugin:
 - `post-commit` (git): chạy nền `ctxhub index run` rồi `submit`, không làm chậm commit; log ở `.git/ctxhub.log`.
@@ -134,7 +134,7 @@ Không sửa tay cấu hình và không đặt biến môi trường: hook và c
 
 ## Cài cho BA (Claude Desktop)
 
-BA/PO dùng Claude Desktop cài extension `.mcpb` (cầu nối `mcp-remote`, nhập địa chỉ server và token lúc cài). Build bằng `sh desktop/build.sh`; hướng dẫn cài và kiểm tra: [desktop/README.md](desktop/README.md).
+BA/PO dùng Claude Desktop cài extension `.mcpb` (cầu nối `mcp-remote`, nhập địa chỉ server và token lúc cài). Build bằng `sh desktop/build.sh`; hướng dẫn cài và kiểm tra: [desktop/README.md](../desktop/README.md).
 
 ## Tool MCP
 
@@ -149,7 +149,7 @@ Endpoint `/mcp` (Streamable HTTP), xác thực bằng `Authorization: Bearer <to
 
 `fast_search` tra cứu diện rộng trên đồ thị code. Các tool đọc riêng lẻ đời cũ vẫn chạy như trước; gói cài chỉ nhắc `hub`, `fast_search` và các tool ghi.
 
-Dữ liệu hub nhận (index, ghi chú công việc, mục tri thức, ghi danh repo, tài liệu) theo một chuẩn chung cho mọi agent, có số phiên bản: xem [docs/data-format.md](docs/data-format.md).
+Dữ liệu hub nhận (index, ghi chú công việc, mục tri thức, ghi danh repo, tài liệu) theo một chuẩn chung cho mọi agent, có số phiên bản: xem [docs/data-format.md](data-format.md).
 
 ## Vai trò
 
