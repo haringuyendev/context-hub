@@ -2,14 +2,15 @@
 change: 2026-11-26-context-hub-rust-port
 title: Context Hub hiện tại viết lại bằng Rust
 owner: Hai
-stage: review
-next: ai-native-sdlc:finish cùng Hai (chọn merge/PR; migrate hub thật; cài lại plugin 1.0.0; enroll --git-hooks; quyết #7 phiên bản)
+stage: done
+next: — (xong). Hai cài lại plugin 1.0.0 trong Claude Code; quyết dòng 7 review.md (phiên bản)
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-26 }
   spec: { by: Hai, at: 2026-11-27 }
   plan: { by: Hai, at: 2026-11-27, method: subagent-driven }
+  review: { by: Hai, at: 2026-11-29 }
 links: {}
 ---
 ## Log
@@ -81,4 +82,12 @@ links: {}
 - Review toàn nhánh 53dfe84..d27cc7d (opus, một reviewer): With fixes. 3 Important (serve mở hub Bun chưa migrate; chạy lại migrate xóa discovery graph; luật Bash bỏ qua CLAUDE_CONFIG_DIR), 4 Nit. Chi tiết ở review.md.
 - Tiếp: fix-review, rồi finish cùng Hai.
 - Fix-review: sửa 6/7 dòng review.md (00ea0cc..f0f26de): serve và ensure_server từ chối hub Bun chưa migrate, migrate giữ server.lock + dò /health; chạy lại migrate giữ discovery graph; luật Bash đọc mọi file settings (kể cả CLAUDE_CONFIG_DIR); codex install trỏ ~/.local/bin/ctxhub; sửa chữ plan/spec. `cargo test --workspace` 1656 pass, `bun test` 124 pass. Dòng 7 (phiên bản) chờ Hai.
+
+### 2026-11-29 — Hai + Claude (finish: merge local, đổi bản)
+- Hai chọn merge vào master tại máy. Merge fast-forward (53dfe84..6b05629) trên checkout chính; test kết quả merge: `cargo test --workspace` 1655/1656 lần đầu — 1 ca đỏ vì đọc `.DS_Store` của Finder trong checkout chính; sửa helper test bỏ qua file ẩn (commit test(server)…), chạy lại ca đó xanh; `bun test` nhóm A 124 pass.
+- Đổi bản trên máy thật: `ctxhub install plugin` (plugin/bin/ctxhub, ~/.local/bin/ctxhub); dừng server Bun (pid 3694, cổng 7777); `ctxhub admin backup ~/.ctxhub/backup-2026-11-29-rust-cutover.tar.gz` (173 MB, 0600); `ctxhub admin migrate`: giữ 14 bảng người dùng, chuyển 71.370 nút khám phá, nạp lại 70 submission; bản sao trước migrate ở `~/.ctxhub/data/backup-20261129T045200185Z`.
+- config.json: `install_dir` → `~/.local/bin` (bản Rust chạy `<install_dir>/ctxhub` cho job index). Server Rust bật qua hook session start (pid 60353, ~60 MB RSS); `/health` ok, `hub_search` ghi chú, `hub` find, `hub_state` his-server trả lời đúng.
+- Hook git của 20 repo medviet (post-commit, post-merge, post-rewrite) đổi sang mẫu Rust trỏ `~/.local/bin/ctxhub`; chỉ đổi file có dấu Context Hub; nhiều hook cũ trỏ worktree agent-memory-hub đã xóa (vốn đã hỏng).
+- Còn cho Hai: cài lại/cập nhật plugin context-hub 1.0.0 trong Claude Code (marketplace thư mục `~/Workspace/context_hub`) rồi mở phiên mới; quyết dòng 7 review.md; xác nhận ca multi_repo đổi khẳng định; worktree `.claude/worktrees/context-hub-rust-port` và nhánh giữ lại (host quản lý), xóa khi không cần.
+- Rulings I made và các minor để sau: đầy đủ trong `.ai-sdlc/sdd/2026-11-26-context-hub-rust-port/ledger.md` (worktree) và các mục Log ở trên; tóm tắt: R29 chưa đạt ở hub find/impact và RSS server; ingest còn một transaction dài; test luật Bash đọc CLAUDE_CONFIG_DIR thật; spec Design dòng ~139 còn ghi format "2"; install antigravity còn ghi current_exe().
 
