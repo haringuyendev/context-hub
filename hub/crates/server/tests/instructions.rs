@@ -31,7 +31,8 @@ fn files(dir: &Path) -> Vec<PathBuf> {
             if p.file_name().unwrap() != "node_modules" {
                 out.extend(files(&p));
             }
-        } else {
+        } else if !p.file_name().unwrap().to_string_lossy().starts_with('.') {
+            // Finder junk such as .DS_Store is never packaged.
             out.push(p);
         }
     }
