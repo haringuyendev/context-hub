@@ -303,7 +303,7 @@ Sau đó chạy `run --full` và `submit` một lần, như bước 3. Khi tạo
 
 ## d1. Một lần khi chuyển từ bản Bun (0.6) sang 1.0.0: hook git đã cài
 
-Hook `post-commit`, `post-merge`, `post-rewrite` do bản Bun cài gọi `bun <checkout>/engine/cli.ts`, file này đã gỡ nên repo ngừng tự index. Chạy một lần cho mỗi repo đã ghi danh: `ctxhub index enroll --project <slug> --all <thư-mục-chứa-các-repo>` (hoặc `ctxhub index setup --repo <repo>` cho từng repo). Cả hai nhận ra hook do bản Bun sinh ra (đủ dòng đánh dấu `"ctxhub-index setup" sinh ra từ plugin/bin/post-commit`, ngắn, không có dòng thêm của người dùng) và viết lại bằng bản Rust (`ctxhub index run` rồi `submit`, log ở `.git/ctxhub.log`). Hook của người dùng, hoặc hook Bun đã bị thêm dòng, được giữ nguyên.
+Hook `post-commit`, `post-merge`, `post-rewrite` do bản Bun cài gọi `bun <checkout>/engine/cli.ts`, file này đã gỡ nên repo ngừng tự index. Chạy một lần cho mỗi repo đã ghi danh: `ctxhub index enroll --project <slug> --all <thư-mục-chứa-các-repo> --git-hooks` (hoặc `ctxhub index setup --repo <repo>` cho từng repo). Chỉ hook đúng nguyên văn mẫu của bản Bun (9 dòng: ba dòng đầu và hai dòng cuối giống hệt, bốn dòng `BUN=`, `CLI=`, `REPO=`, `LOG=` mỗi dòng một giá trị trong nháy đơn) được viết lại bằng bản Rust (`ctxhub index run` rồi `submit`, log ở `.git/ctxhub.log`). Hook của người dùng, hoặc hook Bun có thêm hay sửa dù một dòng, được giữ nguyên. Hook chạy `$HOME/.local/bin/ctxhub` nếu file đó có và chạy được (chạy `ctxhub install plugin` trước để đặt binary ở đó), không thì binary đang chạy lệnh. `enroll` không có `--git-hooks` không đụng vào `.git`.
 
 ## d2. Hub trên máy mình: ghi danh, sao lưu, khôi phục
 
@@ -428,7 +428,7 @@ Chạy lại lệnh `install` thì cài đè (nâng cấp). Cần hub đã chạ
 | tra cứu theo prompt | tự động (`PreInvocation` có `invocationNum` 0, tức lần gọi model đầu của mỗi tin nhắn) |
 | nhật ký sửa file | tự động cho `edit_file`, `write_file` (lệnh thành công, `Path` tuyệt đối); `read_file` chỉ đánh dấu repo đã chạm |
 | nhắc viết ghi chú khi dừng lượt | tự động (`Stop` trả `decision: "continue"`; lần dừng sau lần ép tiếp, `executionNum` > 0, nộp file ghi chú và không chặn nữa) |
-| tool MCP của hub | cầu nối `plugin/bin/mcp-bridge.ts`, gọi qua `call_mcp_tool` (`ServerName` `ctxhub_context-hub`) |
+| tool MCP của hub | cầu nối `ctxhub bridge` (bản Bun: `plugin/bin/mcp-bridge.ts`), gọi qua `call_mcp_tool` (`ServerName` `ctxhub_context-hub`) |
 | gợi ý theo file | **không có**: hook sau tool không đưa được văn bản vào model. Bù bằng `rules/AGENTS.md` và skill `ctxhub` dặn gọi `hub_file` trước khi sửa file |
 | ghi chú tự động cuối phiên | **không có**: `agy` không có hook cuối phiên. Bù bằng rules/skill dặn viết ghi chú (file mà hook dừng lượt nêu, hoặc `hub_note` với `agent: "antigravity"`) trước khi kết thúc |
 

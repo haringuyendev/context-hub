@@ -89,3 +89,64 @@ fn a_symbol_lookup_by_name_qualified_name_or_file_uses_an_index_not_a_scan_of_th
         assert!(plan.contains(index), "{sql}: {plan}");
     }
 }
+
+#[test]
+fn a_line_parked_in_the_last_moment_of_a_hold_is_stored_without_any_further_write() {
+    let (store, writer, _dir) = holding(Duration::from_millis(1500));
+    // `first` runs while the holder drains the queue at the end of its hold; it parks `second` right then, after the drain took its batch
+    let s = store.clone();
+    store.write_or_defer(move |c| {
+        c.execute("INSERT INTO usage(user_id, agent_session, tool, mode, served_bytes, source_bytes) VALUES (1, NULL, 'first', NULL, 1, 1)", [])?;
+        let s2 = s.clone();
+        s.write_or_defer(move |c| {
+            let _keep = &s2;
+            c.execute("INSERT INTO usage(user_id, agent_session, tool, mode, served_bytes, source_bytes) VALUES (1, NULL, 'second', NULL, 1, 1)", [])?;
+            Ok(())
+        });
+        Ok(())
+    });
+    writer.join().unwrap(); // the holder's own write ends here; nothing else writes after it
+    let n: i64 = store.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM usage", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(n, 2, "the line parked during the final drain was left waiting");
+}
+
+#[test]
+fn a_panic_in_a_parked_line_does_not_stop_the_others_or_poison_the_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("hub.sqlite")).unwrap();
+    store.write_or_defer(|_c| panic!("boom"));
+    store.write_or_defer(|c| {
+        c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('p', 'P', 'main')", [])?;
+        Ok(())
+    });
+    store.write(|c| Ok(c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('q', 'Q', 'main')", []).map(|_| ())?)).unwrap();
+    let n: i64 = store.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM projects", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(n, 2);
+}
+
+#[test]
+fn what_is_parked_when_the_store_is_dropped_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hub.sqlite");
+    let store = Arc::new(Store::open(&path).unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let s = store.clone();
+    let holder = std::thread::spawn(move || {
+        s.write(|_c| {
+            tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+            Ok(())
+        })
+        .unwrap();
+    });
+    rx.recv().unwrap();
+    store.write_or_defer(|c| {
+        c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('late', 'L', 'main')", [])?;
+        Ok(())
+    });
+    holder.join().unwrap();
+    drop(store);
+    let again = Store::open(&path).unwrap();
+    let n: i64 = again.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM projects WHERE slug = 'late'", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(n, 1);
+}

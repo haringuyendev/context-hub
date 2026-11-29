@@ -208,14 +208,50 @@ fn setup_rewrites_the_three_hooks_of_the_bun_version_and_they_index_and_log() {
 }
 
 #[test]
-fn enroll_rewrites_the_bun_hooks_even_without_git_hooks() {
+fn enroll_leaves_a_bun_hook_alone_without_git_hooks_and_rewrites_it_with_git_hooks() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
     put_hooks(&repo, BUN_HOOK);
     assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&repo)]).code, 0);
     for name in HOOK_NAMES {
+        assert_eq!(hook_of(&repo, name), BUN_HOOK, "{name} changed without --git-hooks");
+    }
+    let r = hub.enroll(&["--project", "medviet", "--repo", &s(&repo), "--git-hooks"]);
+    assert_eq!(r.code, 0);
+    for name in HOOK_NAMES {
         assert!(hook_of(&repo, name).contains("index run"), "{name}");
     }
+}
+
+#[test]
+fn a_bun_hook_with_one_line_of_the_users_added_is_not_touched_by_setup() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let repo = make_repo(&tmp.dir(), Some(HIS), true);
+    assert_eq!(hub.enroll(&["--project", "medviet", "--repo", &s(&repo)]).code, 0);
+    let one_more = format!("{BUN_HOOK}echo mine\n");
+    put_hooks(&repo, &one_more);
+    assert_eq!(hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[]).code, 0);
+    for name in HOOK_NAMES {
+        assert_eq!(hook_of(&repo, name), one_more, "{name}");
+    }
+}
+
+#[test]
+fn the_hook_runs_the_binary_pinned_in_home_local_bin_when_it_is_there_else_the_running_one() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let first = make_repo(&tmp.dir(), Some(HIS), true);
+    assert_eq!(hub.index(&["setup", "--repo", &s(&first), "--project", "medviet"], &[]).code, 0);
+    let exe = hubtest::binary().to_path_buf();
+    assert!(hook_of(&first, "post-commit").contains(&s(&exe)), "no pinned binary: the running one");
+    let pinned_dir = hub.home.join(".local").join("bin");
+    std::fs::create_dir_all(&pinned_dir).unwrap();
+    let pinned = pinned_dir.join("ctxhub");
+    std::fs::write(&pinned, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&pinned, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let second = make_repo(&tmp.dir(), Some("git@example.com:org/other.git"), true);
+    assert_eq!(hub.index(&["setup", "--repo", &s(&second), "--project", "medviet"], &[]).code, 0);
+    let hook = hook_of(&second, "post-commit");
+    assert!(hook.contains(&s(&pinned)) && !hook.contains(&s(&exe)), "{hook}");
 }
 
 #[test]

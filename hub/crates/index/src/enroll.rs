@@ -233,12 +233,12 @@ fn enroll_one(path: &Path, opts: &EnrollOptions, hub: &Hub) -> Result<String> {
         if created { "mới" } else { "cập nhật" },
         conv.as_str().unwrap_or_default()
     )];
-    // hooks the Bun version installed call a program that is gone: they are ours, so they are rewritten even without --git-hooks
-    let upgraded = upgrade_bun_hooks(&root)?;
-    if !upgraded.is_empty() {
-        parts.push(format!("hook của bản Bun chuyển sang bản Rust: {}", upgraded.join(", ")));
-    }
     if opts.git_hooks {
+        // the hooks the Bun version installed call a program that is gone: with --git-hooks they are rewritten, without it nothing in .git changes
+        let upgraded = upgrade_bun_hooks(&root)?;
+        if !upgraded.is_empty() {
+            parts.push(format!("hook của bản Bun chuyển sang bản Rust: {}", upgraded.join(", ")));
+        }
         parts.push(install_hooks(&root)?);
     }
     Ok(parts.join("; "))

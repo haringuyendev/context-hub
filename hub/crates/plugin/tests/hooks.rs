@@ -218,7 +218,9 @@ fn writes_ctxhub_json_the_post_commit_hook_info_exclude_and_the_token_idempotent
     use std::os::unix::fs::PermissionsExt;
     let mut d = Dirs::default();
     let dir = repo(&mut d, None, Some("my repo"));
-    let e = env(&mut d, &[]);
+    // HOME is a temp folder: the hook runs $HOME/.local/bin/ctxhub when it exists, and the machine running the test may have installed one
+    let home = s(&d.dir());
+    let e = env(&mut d, &[("HOME", home)]);
     let (code, stdout, stderr) = cli_err(&["setup", "--repo", &s(&dir), "--project", "his", "--server", "http://hub.local:7777", "--token", "tok-123"], &e);
     assert_eq!(stderr, "");
     assert_eq!(code, 0);

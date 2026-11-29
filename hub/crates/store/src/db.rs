@@ -65,54 +65,47 @@ impl Store {
 
     /// Runs `f` on the single writer connection.
     pub fn write<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
-        let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
-        self.run_deferred(&mut c);
-        let out = f(&mut c);
-        self.run_deferred(&mut c); // what was left to wait while `f` held the writer (an ingest) goes in at once
+        let out = {
+            let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+            self.run_deferred(&mut c);
+            let out = f(&mut c);
+            self.run_deferred(&mut c); // what was left to wait while `f` held the writer (an ingest) goes in at once
+            out
+        };
+        self.flush_stranded(); // a line parked after that last drain, before the guard went
         out
     }
 
     /// Like `write`, but never waits for the writer: when another write holds it (a long ingest), `f` is left to run as soon as it is free.
     /// For lines of a log, which no reply may wait for. An error of `f` is printed (its kind only), not returned.
     pub fn write_or_defer(&self, f: impl FnOnce(&mut Connection) -> Result<()> + Send + 'static) {
-        let mut f: Option<Deferred> = Some(Box::new(f));
+        self.deferred.lock().unwrap_or_else(|e| e.into_inner()).push(Box::new(f));
+        self.flush_stranded();
+    }
+
+    /// Runs what is parked if the writer is free; when it is busy the holder runs it after it lets go (every holder calls this after its
+    /// guard is dropped, and re-checks the queue, so a line parked in the last moment of a hold is not left for the next write).
+    fn flush_stranded(&self) {
         loop {
+            if self.deferred.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+                return;
+            }
             match self.writer.try_lock() {
-                Ok(mut c) => {
-                    self.run_deferred(&mut c);
-                    if let Some(f) = f.take() {
-                        if let Err(e) = f(&mut c) {
-                            eprintln!("deferred write: {e:#}");
-                        }
-                    }
-                    return;
-                }
-                Err(TryLockError::Poisoned(p)) => {
-                    let mut c = p.into_inner();
-                    if let Some(f) = f.take() {
-                        let _ = f(&mut c);
-                    }
-                    return;
-                }
-                Err(TryLockError::WouldBlock) => {
-                    // park it, then look once more: the writer may have been freed between the failed try and the push
-                    if let Some(f) = f.take() {
-                        self.deferred.lock().unwrap_or_else(|e| e.into_inner()).push(f);
-                    }
-                    if self.writer.try_lock().is_err() {
-                        return;
-                    }
-                    // free now: the loop takes it and runs what was parked (`f` is None, so only the parked ones run)
-                }
+                Ok(mut c) => self.run_deferred(&mut c),
+                Err(TryLockError::Poisoned(p)) => self.run_deferred(&mut p.into_inner()),
+                Err(TryLockError::WouldBlock) => return,
             }
         }
     }
 
+    /// Runs the parked lines on `c`. A panic in one of them is caught: it must not poison the writer of an unrelated write.
     fn run_deferred(&self, c: &mut Connection) {
         let batch: Vec<Deferred> = std::mem::take(&mut *self.deferred.lock().unwrap_or_else(|e| e.into_inner()));
         for f in batch {
-            if let Err(e) = f(c) {
-                eprintln!("deferred write: {e:#}");
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(c))) {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => eprintln!("deferred write: {e:#}"),
+                Err(_) => eprintln!("deferred write: panicked"),
             }
         }
     }
@@ -179,4 +172,12 @@ fn init_schema(c: &Connection) -> Result<()> {
         c.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     Ok(())
+}
+
+/// What is still parked when the store goes (the server stops) is written now, if it can be.
+impl Drop for Store {
+    fn drop(&mut self) {
+        let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        self.run_deferred(&mut c);
+    }
 }

@@ -99,8 +99,8 @@ fn chunk_files_by_feature(c: &Connection, rsk: &str) -> Result<ChunkFiles> {
     let mut q = c.prepare("SELECT origin, file, features FROM chunk WHERE rsk = ?1 AND origin IN ('repo-doc', 'note')")?;
     let mut r = q.query([rsk])?;
     while let Some(row) = r.next()? {
-        let (origin, file, features): (String, String, Option<String>) = (row.get(0)?, row.get(1)?, row.get(2)?);
-        let Some(features) = features else { continue };
+        let (origin, file, features): (String, Option<String>, Option<String>) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        let (Some(file), Some(features)) = (file, features) else { continue };
         let Some(by_feature) = CHUNK_ORIGINS.iter().find(|o| **o == origin).and_then(|o| out.get_mut(o)) else { continue };
         let Ok(Value::Array(list)) = serde_json::from_str::<Value>(&features) else { continue };
         for f in list.iter().filter_map(Value::as_str) {

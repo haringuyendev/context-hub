@@ -41,9 +41,22 @@ pub fn default_branch(root: &Path) -> String {
     }
 }
 
+/// The binary a hook runs: `$HOME/.local/bin/ctxhub` when that file exists and is executable (a path that outlives a checkout or a build
+/// folder; `ctxhub install plugin` puts the binary there), else the binary running now.
+fn hook_binary() -> Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        let pinned = Path::new(&home).join(".local").join("bin").join("ctxhub");
+        if std::fs::metadata(&pinned).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0) {
+            return Ok(pinned);
+        }
+    }
+    Ok(std::env::current_exe()?)
+}
+
 /// The hook for `root`: the template with this binary as `CTXHUB`, so it runs `ctxhub index run`, then `ctxhub index submit`.
 pub fn hook_text(root: &Path) -> Result<String> {
-    let exe = std::env::current_exe()?;
+    let exe = hook_binary()?;
     let log = git(root, &["rev-parse", "--absolute-git-dir"])?;
     let log = Path::new(log.trim()).join("ctxhub.log");
     let value = |key: &str| match key {
@@ -86,14 +99,28 @@ pub fn write_hook(file: &Path, text: &str) -> Result<()> {
 
 /// The three git hooks Context Hub installs.
 pub const HOOKS: [&str; 3] = ["post-commit", "post-merge", "post-rewrite"];
-/// The line of the hook the Bun version wrote (plugin/bin/post-commit): it calls `bun <checkout>/engine/cli.ts`, which is gone.
-const BUN_HOOK_MARK: &str = "\"ctxhub-index setup\" sinh ra từ plugin/bin/post-commit";
 
-/// Whether the file is the hook text the Bun version wrote and nothing else: its mark line, a short script that starts with `#!/bin/sh`.
-/// A hook of the user's, or one with their lines added, does not qualify and is left alone.
+/// The hook text of the Bun version (plugin/bin/post-commit of v0.6.0-bun), 9 lines: lines 1 to 3 and 8 and 9 are fixed text, lines 4 to 7 set
+/// BUN, CLI, REPO and LOG to one single-quoted value each.
+const BUN_HOOK_FIXED: [(usize, &str); 5] = [
+    (0, "#!/bin/sh"),
+    (1, "# context-hub: sau mỗi commit, index repo rồi nộp lên hub, chạy nền nên commit không phải chờ."),
+    (2, "# Do \"ctxhub-index setup\" sinh ra từ plugin/bin/post-commit; kết quả ghi vào file LOG."),
+    (7, "nohup sh -c '\"$0\" \"$1\" run --repo \"$2\" && \"$0\" \"$1\" submit --repo \"$2\"' \"$BUN\" \"$CLI\" \"$REPO\" >>\"$LOG\" 2>&1 </dev/null &"),
+    (8, "exit 0"),
+];
+const BUN_HOOK_VARS: [&str; 4] = ["BUN", "CLI", "REPO", "LOG"];
+
+/// Whether the file is exactly the hook the Bun version wrote (its template with the four values filled in) and nothing else: one line more or
+/// less, or any line changed, and it is somebody's hook and is left alone.
 fn is_bun_hook(file: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(file) else { return false };
-    text.starts_with("#!/bin/sh") && text.contains(BUN_HOOK_MARK) && text.lines().count() <= 12
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() != 9 || !BUN_HOOK_FIXED.iter().all(|(i, want)| lines[*i] == *want) {
+        return false;
+    }
+    let value = regex::Regex::new(r"^[A-Z]+='(?:[^']|'\\'')*'$").expect("static pattern");
+    BUN_HOOK_VARS.iter().enumerate().all(|(n, name)| lines[3 + n].starts_with(&format!("{name}=")) && value.is_match(lines[3 + n]))
 }
 
 /// Rewrites the hooks of `root` that the Bun version installed with the Rust template; returns their names. A hook of anyone else is untouched.
