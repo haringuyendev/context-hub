@@ -3,7 +3,7 @@ change: 2026-11-29-rust-debt-cleanup
 title: Dọn nợ kỹ thuật nhỏ của bản Rust
 owner: Hai
 stage: review
-next: Hai chốt review #2 (nguồn binary cho install antigravity) → ai-native-sdlc:finish
+next: ai-native-sdlc:finish (Nit #3–#7 để sau; ca multi_repo của rust-port chờ Hai)
 blocked_by:
 test_lock: false
 approvals:
@@ -61,3 +61,4 @@ Cách làm: tự làm trong phiên này (các task nhỏ, cùng crate plugin), k
 
 ### 2026-11-29 — Hai + Claude (fix-review)
 - #1 fixed 50871dc (test hook mức tiến trình, RED→GREEN). Toàn bộ: clippy sạch, cargo test 1666 pass. #2 needs decision (đề xuất trả lại current_exe()). Nit #3–#7 để sau.
+- #2: Hai chọn trả lại current_exe(); b541b27 bỏ phần code và test của a552fa2. Kiểm: clippy crate plugin sạch; antigravity_adapter 31, install_assets 1, codex_install_binary 2 pass.
