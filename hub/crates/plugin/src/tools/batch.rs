@@ -4,17 +4,24 @@ use super::exec::{check_shell, resolve_cwd, timeout_of};
 use super::{fail, ok, ToolCtx, ToolResult, REPLY_LIMIT};
 use crate::output_store::{FindOpts, OutputKind, Put};
 use crate::sandbox_run::build_excerpt;
-use crate::script_run::{run, Language, ScriptOpts};
+use crate::script_run::{run, Language, ScriptOpts, ScriptResult};
 use crate::tool_text::{len16, utf16_prefix};
 use crate::usage::report_usage;
 use serde::Serialize;
 use serde_json::Value;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 const MAX_COMMANDS: usize = 20;
 const MAX_QUERIES: usize = 5;
 const HITS_PER_QUERY: usize = 5;
 const LABEL_CHARS: usize = 40;
 const QUERY_CHARS: usize = 60;
+const CONCURRENCY_DEFAULT: usize = 4;
+const CONCURRENCY_MAX: usize = 8;
+const BUDGET_MAX_MS: u64 = 600_000;
 
 #[derive(Debug, Clone, Serialize)]
 struct Hit {
@@ -84,6 +91,59 @@ fn share(lens: &[usize], room: usize) -> Vec<usize> {
         left -= part;
     }
     out
+}
+
+/// Runs the commands with `workers` threads, each taking the next command in turn; one worker is the old one-after-another run. With a
+/// budget, each command gets at most what is left of it, and a command not started before it runs out is not run (None). The results keep
+/// the order of `cmds`; the first runner error, if any, is returned once every thread has stopped.
+fn run_all(
+    cmds: &[(&str, &str)],
+    dir: &Path,
+    timeout: u64,
+    project: &Path,
+    workers: usize,
+    budget: Option<Duration>,
+) -> Result<Vec<Option<ScriptResult>>, String> {
+    let start = Instant::now();
+    let next = AtomicUsize::new(0);
+    let slots: Vec<Mutex<Option<Result<ScriptResult, String>>>> =
+        cmds.iter().map(|_| Mutex::new(None)).collect();
+    let work = || loop {
+        let i = next.fetch_add(1, Ordering::SeqCst);
+        let Some((_, command)) = cmds.get(i) else {
+            return;
+        };
+        let limit = match budget {
+            None => timeout,
+            Some(b) => {
+                let left = b.saturating_sub(start.elapsed()).as_millis() as u64;
+                if left == 0 {
+                    continue;
+                }
+                timeout.min(left)
+            }
+        };
+        let r = run(ScriptOpts::new(
+            Language::Shell,
+            *command,
+            dir.to_path_buf(),
+            limit,
+            project.to_path_buf(),
+        ))
+        .map_err(|e| e.to_string());
+        if let Ok(mut s) = slots[i].lock() {
+            *s = Some(r);
+        }
+    };
+    std::thread::scope(|s| {
+        for _ in 0..workers.clamp(1, cmds.len().max(1)) {
+            s.spawn(work);
+        }
+    });
+    slots
+        .into_iter()
+        .map(|m| m.into_inner().ok().flatten().transpose())
+        .collect()
 }
 
 /// Bytes a JSON excerpt field adds beyond its text: the key, quotes and comma.
@@ -217,6 +277,33 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
 
     let limit = ctx.reply_limit.unwrap_or(REPLY_LIMIT).min(REPLY_LIMIT);
     let timeout = timeout_of(args.get("timeout_ms"));
+    let parallel = args
+        .get("parallel")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let (workers, budget) = if parallel {
+        let workers = args
+            .get("concurrency")
+            .and_then(Value::as_f64)
+            .filter(|n| n.is_finite())
+            .map_or(CONCURRENCY_DEFAULT, |n| {
+                n.clamp(1.0, CONCURRENCY_MAX as f64) as usize
+            });
+        let budget = args
+            .get("budget_ms")
+            .and_then(Value::as_f64)
+            .filter(|n| n.is_finite())
+            .map_or(BUDGET_MAX_MS, |n| {
+                n.clamp(1.0, BUDGET_MAX_MS as f64).ceil() as u64
+            });
+        (workers, Some(Duration::from_millis(budget)))
+    } else {
+        (1, None)
+    };
+    let results = match run_all(&parsed, &dir, timeout, &ctx.project_dir, workers, budget) {
+        Ok(r) => r,
+        Err(e) => return fail(e),
+    };
     let mut reply = Reply {
         commands: vec![],
         results: vec![],
@@ -224,16 +311,17 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     let mut ids: Vec<String> = vec![];
     let mut source = 0usize;
     let mut failed: Vec<(usize, String)> = vec![];
-    for (label, command) in &parsed {
-        let r = match run(ScriptOpts::new(
-            Language::Shell,
-            *command,
-            dir.clone(),
-            timeout,
-            ctx.project_dir.clone(),
-        )) {
-            Ok(r) => r,
-            Err(e) => return fail(e.to_string()),
+    for ((label, _), r) in parsed.iter().zip(results) {
+        let Some(r) = r else {
+            reply.commands.push(Row {
+                label: clip(label, LABEL_CHARS),
+                exit_code: -1,
+                bytes: 0,
+                id: None,
+                excerpt: None,
+                not_run: true,
+            });
+            continue;
         };
         let bytes = r.stdout.len();
         source += bytes;
@@ -268,7 +356,10 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
             results: queries.iter().map(empty).collect(),
         });
         let room = limit.saturating_sub(frame);
-        let lens: Vec<usize> = failed.iter().map(|(_, out)| out.len() + EXCERPT_KEY).collect();
+        let lens: Vec<usize> = failed
+            .iter()
+            .map(|(_, out)| out.len() + EXCERPT_KEY)
+            .collect();
         for ((i, out), part) in failed.iter().zip(share(&lens, room)) {
             // escaping (newlines, quotes) makes the JSON longer than the text; fit trims what still overflows
             let budget = if part >= out.len() + EXCERPT_KEY {

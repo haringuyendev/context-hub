@@ -293,14 +293,22 @@ fn a_failing_command_shows_its_error_lines_without_queries() {
     let (_, r) = f.batch_json(json!({"commands": [cmd("ok", "echo fine"), cmd("bad", "echo step; echo 'error: boom' >&2; exit 3")]}));
     assert!(r["commands"][0].get("excerpt").is_none());
     assert_eq!(r["commands"][1]["exit_code"], 3);
-    assert!(r["commands"][1]["excerpt"].as_str().unwrap().contains("error: boom"));
+    assert!(r["commands"][1]["excerpt"]
+        .as_str()
+        .unwrap()
+        .contains("error: boom"));
 }
 
 #[test]
 fn twenty_failing_commands_with_big_output_fit_4096_bytes() {
     let f = fix();
     let commands: Vec<Value> = (0..20)
-        .map(|i| cmd(&format!("c{i}"), &format!("seq 1 20000; echo 'lỗi: hỏng {i}'; exit 1")))
+        .map(|i| {
+            cmd(
+                &format!("c{i}"),
+                &format!("seq 1 20000; echo 'lỗi: hỏng {i}'; exit 1"),
+            )
+        })
         .collect();
     let (t, r) = f.batch_json(json!({"commands": commands, "queries": ["hỏng"]}));
     assert!(t.len() <= 4096, "{}", t.len());
@@ -313,7 +321,77 @@ fn twenty_failing_commands_with_big_output_fit_4096_bytes() {
 #[test]
 fn a_timed_out_command_gets_an_excerpt() {
     let f = fix();
-    let (_, r) = f.batch_json(json!({"commands": [cmd("slow", "echo started; sleep 5")], "timeout_ms": 300}));
+    let (_, r) = f
+        .batch_json(json!({"commands": [cmd("slow", "echo started; sleep 5")], "timeout_ms": 300}));
     assert_eq!(r["commands"][0]["exit_code"], 124);
-    assert!(r["commands"][0]["excerpt"].as_str().unwrap().contains("started"));
+    assert!(r["commands"][0]["excerpt"]
+        .as_str()
+        .unwrap()
+        .contains("started"));
+}
+
+#[test]
+fn parallel_commands_finish_together_and_keep_their_order() {
+    let f = fix();
+    let t0 = std::time::Instant::now();
+    let (_, r) = f.batch_json(json!({"parallel": true, "commands": [cmd("a", "sleep 1; echo a"), cmd("b", "sleep 1; echo b"), cmd("c", "sleep 1; echo c")]}));
+    assert!(
+        t0.elapsed() < std::time::Duration::from_millis(2000),
+        "{:?}",
+        t0.elapsed()
+    );
+    let labels: Vec<&str> = r["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(labels, ["a", "b", "c"]);
+}
+
+#[test]
+fn without_parallel_commands_still_run_one_after_another() {
+    let f = fix();
+    let t0 = std::time::Instant::now();
+    f.batch_json(json!({"commands": [cmd("a", "sleep 0.5"), cmd("b", "sleep 0.5")]}));
+    assert!(t0.elapsed() >= std::time::Duration::from_millis(1000));
+}
+
+#[test]
+fn an_exhausted_budget_marks_later_commands_not_run() {
+    let f = fix();
+    let (_, r) = f.batch_json(json!({"parallel": true, "concurrency": 1, "budget_ms": 500, "commands": [cmd("long", "sleep 2"), cmd("next", "echo next")]}));
+    assert_eq!(r["commands"][0]["exit_code"], 124);
+    assert_eq!(r["commands"][1]["not_run"], true);
+    assert_eq!(r["commands"][1]["exit_code"], -1);
+    assert_eq!(r["commands"][1]["bytes"], 0);
+    assert!(r["commands"][1].get("id").is_none());
+}
+
+#[test]
+fn concurrency_out_of_range_is_clamped_not_an_error() {
+    let f = fix();
+    for c in [json!(0), json!(100), json!("x")] {
+        let (_, r) = f.batch_json(
+            json!({"parallel": true, "concurrency": c, "commands": [cmd("a", "echo a")]}),
+        );
+        assert_eq!(r["commands"][0]["exit_code"], 0);
+    }
+}
+
+#[test]
+fn a_denied_command_stops_a_parallel_batch_before_anything_runs() {
+    let f = fix();
+    std::fs::create_dir_all(f.work.join(".claude")).unwrap();
+    std::fs::write(
+        f.work.join(".claude").join("settings.json"),
+        json!({"permissions": {"deny": ["Bash(git push:*)"]}}).to_string(),
+    )
+    .unwrap();
+    let r = f.batch(
+        json!({"parallel": true, "commands": [cmd("x", "touch made"), cmd("y", "git push")]}),
+    );
+    assert!(r.is_error);
+    assert!(r.text.contains("\"y\""), "{}", r.text);
+    assert!(!f.work.join("made").exists());
 }
