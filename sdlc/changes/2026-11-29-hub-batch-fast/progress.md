@@ -2,8 +2,8 @@
 change: 2026-11-29-hub-batch-fast
 title: hub_batch trả lỗi ngay và chạy song song lệnh độc lập
 owner: Hai
-stage: build
-next: ai-native-sdlc:worktree → run
+stage: review
+next: fix pass (ai-native-sdlc:run bước 6) → ai-native-sdlc:finish
 blocked_by:
 test_lock: false
 approvals:
@@ -274,3 +274,5 @@ Expected: một commit với 3 file
 - Plan 3 task (excerpt + chia chỗ; parallel/concurrency/budget; mô tả tool + golden + AGENTS.md). Hai chọn Native (ai-native-sdlc:run): Claude làm trong phiên, một review cả nhánh ở cuối.
 ### 2026-11-29 — Hai + Claude (worktree)
 - Worktree `.claude/worktrees/hub-batch-fast`, nhánh `change/2026-11-29-hub-batch-fast` từ 68b8c51. Baseline xanh: cargo test --workspace 1665 pass, bun test nhóm A 124 pass.
+### 2026-11-29 — Hai + Claude (review written)
+- 3 task xong (ff4511f, 71f2ec1, e878f4c); workspace 1675 pass, clippy sạch, bun 124 pass. Review: 4 Important (excerpt mất dòng lỗi cuối, phí chỗ, chưa che secret, lỗi runner bỏ hết output), 3 Nit.
