@@ -2,14 +2,15 @@
 change: 2026-11-29-rust-debt-cleanup
 title: Dọn nợ kỹ thuật nhỏ của bản Rust
 owner: Hai
-stage: review
-next: ai-native-sdlc:finish (Nit #3–#7 để sau; ca multi_repo của rust-port chờ Hai)
+stage: done
+next: — (xong)
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-29 }
   spec: { by: Hai, at: 2026-11-29 }
   plan: { by: Hai, at: 2026-11-29, method: inline }
+  review: { by: Hai, at: 2026-11-29 }
 links: {}
 ---
 ## Design
@@ -62,3 +63,10 @@ Cách làm: tự làm trong phiên này (các task nhỏ, cùng crate plugin), k
 ### 2026-11-29 — Hai + Claude (fix-review)
 - #1 fixed 50871dc (test hook mức tiến trình, RED→GREEN). Toàn bộ: clippy sạch, cargo test 1666 pass. #2 needs decision (đề xuất trả lại current_exe()). Nit #3–#7 để sau.
 - #2: Hai chọn trả lại current_exe(); b541b27 bỏ phần code và test của a552fa2. Kiểm: clippy crate plugin sạch; antigravity_adapter 31, install_assets 1, codex_install_binary 2 pass.
+
+### 2026-11-29 — Hai + Claude (finish)
+- Làm thẳng trên master và đã push (238c21a), không có nhánh để merge; Hai yêu cầu đóng change.
+- Kiểm trên worktree sạch tại HEAD: `cargo test --workspace` 1665 pass / 0 fail / 6 ignored (ít hơn 1 vì bỏ test của a552fa2); `bun test` nhóm A 124 pass.
+- Rulings I made: projects.default_branch của context-hub sửa bằng SQL trên hub thật (có bản sao ~/.ctxhub/backup-2026-11-29-before-1.0.0-real.tar.gz); Task 4 chỉ đổi phần dựng môi trường test; `core/tests/format.rs` giữ "0.1.0" vì chỉ là hình dạng JSON.
+- Minor để sau: Nit #3–#7 trong review.md (test hooks.rs chập chờn khi máy tải; tài liệu còn ghi Rust 1.89+; bản sao `sandbox_on` ở core/config.rs; hằng số phiên bản gõ tay; `remove_var` trần trong 2 file test). Nợ ngoài change: select_states dùng nhánh mặc định của project; thiếu lệnh admin đổi nhánh project; USAGE admin còn in hub-admin.
+- Còn chờ Hai: xác nhận ca multi_repo (từ rust-port).
