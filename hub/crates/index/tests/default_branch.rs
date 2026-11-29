@@ -6,7 +6,12 @@ use ctxhub_index::setup::default_branch;
 use std::path::Path;
 
 fn git(dir: &Path, args: &[&str]) {
-    let ok = std::process::Command::new("git").args(args).current_dir(dir).status().unwrap().success();
+    let ok = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .unwrap()
+        .success();
     assert!(ok, "git {args:?}");
 }
 
@@ -42,7 +47,17 @@ fn without_origin_head_or_main_or_master_the_branch_checked_out() {
 fn origin_head_decides_when_there_is_one() {
     let d = repo("master");
     git(d.path(), &["branch", "develop"]);
-    git(d.path(), &["update-ref", "refs/remotes/origin/develop", "HEAD"]);
-    git(d.path(), &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"]);
+    git(
+        d.path(),
+        &["update-ref", "refs/remotes/origin/develop", "HEAD"],
+    );
+    git(
+        d.path(),
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/develop",
+        ],
+    );
     assert_eq!(default_branch(d.path()), "develop");
 }

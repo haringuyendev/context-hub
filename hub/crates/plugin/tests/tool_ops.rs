@@ -374,8 +374,14 @@ fn hub_purge_all_does_not_delete_the_usage_lines_hub_stats_shows() {
 fn doctor_reads_the_allow_list_from_claude_settings_path_and_config_dir() {
     let (_hub, url) = healthy();
     let f = fix_with(&url, "remote", true, "s");
-    let home = tempfile::Builder::new().prefix("ctxhub-home-").tempdir().unwrap();
-    let elsewhere = tempfile::Builder::new().prefix("ctxhub-ccd-").tempdir().unwrap();
+    let home = tempfile::Builder::new()
+        .prefix("ctxhub-home-")
+        .tempdir()
+        .unwrap();
+    let elsewhere = tempfile::Builder::new()
+        .prefix("ctxhub-ccd-")
+        .tempdir()
+        .unwrap();
     let body = json!({"enabledPlugins": {"context-hub@context-hub": true}, "permissions": {"allow": doctor_allow()}});
     std::fs::write(elsewhere.path().join("settings.json"), body.to_string()).unwrap();
     let no_store = || None;
@@ -383,9 +389,17 @@ fn doctor_reads_the_allow_list_from_claude_settings_path_and_config_dir() {
     let none = doctor_tool_in_env(&ctx, home.path(), &|_| None);
     assert!(re(r"LỖI 5 tool").is_match(&none.text), "{}", none.text);
     let dir = elsewhere.path().to_string_lossy().into_owned();
-    let by_dir = doctor_tool_in_env(&ctx, home.path(), &|k| (k == "CLAUDE_CONFIG_DIR").then(|| dir.clone()));
+    let by_dir = doctor_tool_in_env(&ctx, home.path(), &|k| {
+        (k == "CLAUDE_CONFIG_DIR").then(|| dir.clone())
+    });
     assert!(by_dir.text.contains("ĐẠT 5 tool"), "{}", by_dir.text);
-    let file = elsewhere.path().join("settings.json").to_string_lossy().into_owned();
-    let by_path = doctor_tool_in_env(&ctx, home.path(), &|k| (k == "CLAUDE_SETTINGS_PATH").then(|| file.clone()));
+    let file = elsewhere
+        .path()
+        .join("settings.json")
+        .to_string_lossy()
+        .into_owned();
+    let by_path = doctor_tool_in_env(&ctx, home.path(), &|k| {
+        (k == "CLAUDE_SETTINGS_PATH").then(|| file.clone())
+    });
     assert!(by_path.text.contains("ĐẠT 5 tool"), "{}", by_path.text);
 }

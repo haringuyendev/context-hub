@@ -342,7 +342,8 @@ pub fn run_ctxhub(args: &[&str], stdin: &str, env: &[(&str, &str)]) -> HookRun {
         }
     }
     // the user settings come from the test HOME only, not from the profile of whoever runs the tests
-    cmd.env_remove("CLAUDE_CONFIG_DIR").env_remove("CLAUDE_SETTINGS_PATH");
+    cmd.env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CLAUDE_SETTINGS_PATH");
     for (k, v) in env {
         cmd.env(k, v);
     }

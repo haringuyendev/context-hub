@@ -48,7 +48,17 @@ pub fn default_branch(root: &Path) -> String {
             .to_string();
     }
     for b in ["main", "master"] {
-        if git(root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]).is_ok() {
+        if git(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{b}"),
+            ],
+        )
+        .is_ok()
+        {
             return b.into();
         }
     }

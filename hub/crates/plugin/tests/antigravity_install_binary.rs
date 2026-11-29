@@ -30,7 +30,11 @@ fn antigravity_install_prefers_the_installed_binary_over_the_running_one() {
         .filter(|f| f.file_name().is_some_and(|n| n == "ctxhub"))
         .map(|f| std::fs::read(f).unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(packaged, vec![b"#!/bin/sh\n".to_vec()], "the package carries a copy of the installed binary");
+    assert_eq!(
+        packaged,
+        vec![b"#!/bin/sh\n".to_vec()],
+        "the package carries a copy of the installed binary"
+    );
 }
 
 fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {

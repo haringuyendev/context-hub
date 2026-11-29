@@ -103,7 +103,10 @@ fn run(args: &[String]) -> anyhow::Result<u8> {
                 Ok(0)
             }
             (Some("install"), _) => {
-                println!("{}", antigravity::install_via_agy(&antigravity::install_binary()?)?);
+                println!(
+                    "{}",
+                    antigravity::install_via_agy(&antigravity::install_binary()?)?
+                );
                 Ok(0)
             }
             (Some("uninstall"), _) => {

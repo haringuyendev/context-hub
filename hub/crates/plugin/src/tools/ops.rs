@@ -162,7 +162,11 @@ pub fn doctor_tool_in(ctx: &ToolCtx, home: &Path) -> ToolResult {
 
 /// [doctor_tool_in] with the environment given: the user settings files are those the Bash rules read
 /// ([ctxhub_core::config::claude_user_settings_files]) plus `~/.claude/settings.local.json`.
-pub fn doctor_tool_in_env(ctx: &ToolCtx, home: &Path, env: &dyn Fn(&str) -> Option<String>) -> ToolResult {
+pub fn doctor_tool_in_env(
+    ctx: &ToolCtx,
+    home: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> ToolResult {
     let cfg = read_config();
     let install = install_dir();
     let init = format!("{install}/ctxhub admin init");
