@@ -2,14 +2,15 @@
 change: 2026-11-29-hub-batch-fast
 title: hub_batch trả lỗi ngay và chạy song song lệnh độc lập
 owner: Hai
-stage: review
-next: ai-native-sdlc:finish (Hai chọn cách nhập nhánh)
+stage: done
+next: Hai review và merge PR
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-29 }
   spec: { by: Hai, at: 2026-11-29 }
   plan: { by: Hai, at: 2026-11-29 }
+  review: { by: Hai, at: 2026-11-29 }
 links: {}
 ---
 ## Design
@@ -281,3 +282,7 @@ Expected: một commit với 3 file
 - Rulings I made: (1) run_all trả Result (Task 2) — đã thay ở fix pass: lỗi runner thành dòng riêng; (2) excerpt lệnh lỗi đặt dòng lỗi + 5 dòng cuối trước phần đầu (failure_excerpt), thay build_excerpt của R1 — cost: đổi thứ tự section; (3) lệnh bị quỹ chung cắt trả 124 như quá timeout — cost: thêm cờ.
 - Deferred minors: #5 run_all giữ mọi output tới khi xong nhóm; #6 fit cắt excerpt trước hit; #7 doc module/fit chưa cập nhật.
 - Chưa xong: nhập nhánh change/2026-11-29-hub-batch-fast vào master (finish).
+### 2026-11-29 — Hai + Claude (review accepted, push + PR)
+- Hai chọn push + PR. review.md: 4 Important fixed b298379; 3 Nit (#5–#7) để Hai quyết.
+- Rulings I made: run_all trả Result (Task 2, đã thay ở fix pass); failure_excerpt thay build_excerpt cho lệnh lỗi; lệnh bị quỹ chung cắt trả 124.
+- Deferred minors: #5 giữ mọi output tới khi xong nhóm; #6 fit cắt excerpt trước hit; #7 doc module/fit.
