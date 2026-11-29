@@ -3,7 +3,7 @@ change: 2026-11-29-rust-debt-cleanup
 title: Dọn nợ kỹ thuật nhỏ của bản Rust
 owner: Hai
 stage: review
-next: ai-native-sdlc:fix-review (#1 sandbox current_mode, #2 nguồn binary Antigravity) → finish, push
+next: Hai chốt review #2 (nguồn binary cho install antigravity) → ai-native-sdlc:finish
 blocked_by:
 test_lock: false
 approvals:
@@ -58,3 +58,6 @@ Cách làm: tự làm trong phiên này (các task nhỏ, cùng crate plugin), k
 ### 2026-11-29 — Hai + Claude (review written)
 - Review toàn change (claude-fable-5-2, một reviewer): With fixes. 2 Important (#1 `current_mode` bỏ CLAUDE_CONFIG_DIR/CLAUDE_SETTINGS_PATH nên hook thật không theo; #2 tiền đề Task 2 sai: gói Antigravity chép binary, không ghi đường dẫn), 5 Nit. Chi tiết ở review.md.
 - master đã được phiên khác push tới dd87b75, gồm cả các commit Task 1–9 của change này.
+
+### 2026-11-29 — Hai + Claude (fix-review)
+- #1 fixed 50871dc (test hook mức tiến trình, RED→GREEN). Toàn bộ: clippy sạch, cargo test 1666 pass. #2 needs decision (đề xuất trả lại current_exe()). Nit #3–#7 để sau.
