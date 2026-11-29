@@ -283,6 +283,6 @@ Expected: một commit với 3 file
 - Deferred minors: #5 run_all giữ mọi output tới khi xong nhóm; #6 fit cắt excerpt trước hit; #7 doc module/fit chưa cập nhật.
 - Chưa xong: nhập nhánh change/2026-11-29-hub-batch-fast vào master (finish).
 ### 2026-11-29 — Hai + Claude (review accepted, push + PR)
-- Hai chọn push + PR. review.md: 4 Important fixed b298379; 3 Nit (#5–#7) để Hai quyết.
+- Hai chọn push + PR. PR opened: https://github.com/haringuyendev/context-hub/pull/1. review.md: 4 Important fixed b298379; 3 Nit (#5–#7) để Hai quyết.
 - Rulings I made: run_all trả Result (Task 2, đã thay ở fix pass); failure_excerpt thay build_excerpt cho lệnh lỗi; lệnh bị quỹ chung cắt trả 124.
 - Deferred minors: #5 giữ mọi output tới khi xong nhóm; #6 fit cắt excerpt trước hit; #7 doc module/fit.
