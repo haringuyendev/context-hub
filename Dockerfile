@@ -1,4 +1,4 @@
-FROM rust:1.89-bookworm AS build
+FROM rust:1.90-bookworm AS build
 WORKDIR /src
 COPY hub ./hub
 RUN cd hub && cargo build --release -p ctxhub
