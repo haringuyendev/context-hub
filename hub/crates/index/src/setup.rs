@@ -48,19 +48,9 @@ pub fn default_branch(root: &Path) -> String {
     }
 }
 
-/// The binary a hook runs: `$HOME/.local/bin/ctxhub` when that file exists and is executable (a path that outlives a checkout or a build
-/// folder; `ctxhub install plugin` puts the binary there), else the binary running now.
+/// The binary a hook runs (shared with `install codex`): see [ctxhub_core::config::installed_binary].
 fn hook_binary() -> Result<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
-        let pinned = Path::new(&home).join(".local").join("bin").join("ctxhub");
-        if std::fs::metadata(&pinned)
-            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        {
-            return Ok(pinned);
-        }
-    }
-    Ok(std::env::current_exe()?)
+    ctxhub_core::config::installed_binary()
 }
 
 /// The hook for `root`: the template with this binary as `CTXHUB`, so it runs `ctxhub index run`, then `ctxhub index submit`.

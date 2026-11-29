@@ -552,9 +552,15 @@ impl AppServer for CodexAppServer {
     }
 }
 
-/// `ctxhub install codex install` with the running binary.
+/// The binary the Codex hooks and MCP server launch: the installed `~/.local/bin/ctxhub` when there is one, as the git hook uses
+/// (a worktree build must not end up in ~/.codex), else the running binary.
+pub fn install_binary() -> Result<std::path::PathBuf> {
+    ctxhub_core::config::installed_binary()
+}
+
+/// `ctxhub install codex install` with [install_binary].
 pub fn install(home: &Path) -> Result<()> {
-    install_from(home, &std::env::current_exe()?)
+    install_from(home, &install_binary()?)
 }
 
 /// Installs into `home` through the real `codex app-server`, the commands launching `bin`; says what it did, and fails when a hook is not trusted afterwards.

@@ -85,7 +85,7 @@ fn run(args: &[String]) -> anyhow::Result<u8> {
                 return Ok(2);
             }
             if action == "install" {
-                codex::install_from(&home, &bin)?;
+                codex::install_from(&home, &codex::install_binary()?)?;
             } else {
                 codex::uninstall(&home)?;
                 println!("Đã gỡ Context Hub khỏi {}.", home.display());
