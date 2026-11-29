@@ -136,6 +136,44 @@ fn context_mode_enabled_lets_it_through() {
     );
 }
 
+// rust-debt-cleanup review #1: the real hook reads context-mode from $CLAUDE_CONFIG_DIR and CLAUDE_SETTINGS_PATH too, not only ~/.claude.
+#[test]
+fn context_mode_enabled_in_claude_config_dir_or_settings_path_lets_it_through() {
+    let f = fix();
+    let other = tempfile::Builder::new()
+        .prefix("ctxhub-ccd-")
+        .tempdir()
+        .unwrap();
+    let file = other.path().join("settings.json");
+    std::fs::write(
+        &file,
+        json!({"enabledPlugins": {"context-mode@context-mode": true}}).to_string(),
+    )
+    .unwrap();
+    let home = f.home();
+    let dir = other.path().to_string_lossy().into_owned();
+    let path = file.to_string_lossy().into_owned();
+    assert_ne!(
+        f.run(&f.pre("bun test"), &[("HOME", &home)]),
+        "",
+        "baseline: the sandbox denies"
+    );
+    assert_eq!(
+        f.run(
+            &f.pre("bun test"),
+            &[("HOME", &home), ("CLAUDE_CONFIG_DIR", &dir)]
+        ),
+        ""
+    );
+    assert_eq!(
+        f.run(
+            &f.pre("bun test"),
+            &[("HOME", &home), ("CLAUDE_SETTINGS_PATH", &path)]
+        ),
+        ""
+    );
+}
+
 #[test]
 fn a_crashing_policy_lets_the_call_through_with_exit_0() {
     let f = fix();

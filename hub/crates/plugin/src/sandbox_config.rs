@@ -71,10 +71,14 @@ pub fn home_dir() -> PathBuf {
 
 /// `sandbox_mode` for the running process: its environment and its home.
 pub fn current_mode(cwd: &Path) -> Mode {
-    let env: HashMap<String, String> = std::env::var("CTXHUB_SANDBOX")
-        .ok()
-        .map(|v| ("CTXHUB_SANDBOX".to_string(), v))
-        .into_iter()
-        .collect();
+    // every variable sandbox_mode reads: the switch itself and where the user settings live
+    let env: HashMap<String, String> = [
+        "CTXHUB_SANDBOX",
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_SETTINGS_PATH",
+    ]
+    .iter()
+    .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
+    .collect();
     sandbox_mode(cwd, &env, &home_dir())
 }
