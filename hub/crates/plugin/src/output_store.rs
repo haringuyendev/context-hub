@@ -204,7 +204,8 @@ fn rule_of(masked: &str) -> String {
         .map_or_else(|| "secret".to_string(), |c| c[1].to_string())
 }
 
-fn mask(text: &str) -> String {
+/// The store's secret masking, for text that goes back to the model without passing through the store.
+pub fn mask(text: &str) -> String {
     redact_lines(text, marker_for).text
 }
 

@@ -395,3 +395,79 @@ fn a_denied_command_stops_a_parallel_batch_before_anything_runs() {
     assert!(r.text.contains("\"y\""), "{}", r.text);
     assert!(!f.work.join("made").exists());
 }
+
+fn build_failure(i: usize) -> String {
+    format!("for n in $(seq 1 40); do echo \"   Compiling crate$n v0.1.0 (/work/crates/crate$n)\"; done; echo 'error[E0425]: cannot find value x{i}'; echo 'error: could not compile c{i}'; exit 101")
+}
+
+#[test]
+fn each_failing_build_shows_its_own_error_lines() {
+    let f = fix();
+    let commands: Vec<Value> = (0..4)
+        .map(|i| cmd(&format!("b{i}"), &build_failure(i)))
+        .collect();
+    let (_, r) = f.batch_json(json!({"commands": commands}));
+    for (i, row) in r["commands"].as_array().unwrap().iter().enumerate() {
+        let e = row["excerpt"].as_str().unwrap_or("");
+        assert!(e.contains(&format!("could not compile c{i}")), "{i}: {e}");
+    }
+}
+
+#[test]
+fn twenty_failing_commands_each_show_their_own_last_line() {
+    let f = fix();
+    let commands: Vec<Value> = (0..20)
+        .map(|i| {
+            cmd(
+                &format!("c{i}"),
+                &format!("seq 1 20000; echo 'lỗi: hỏng {i}'; exit 1"),
+            )
+        })
+        .collect();
+    let (t, r) = f.batch_json(json!({"commands": commands}));
+    assert!(t.len() <= 4096, "{}", t.len());
+    for (i, row) in r["commands"].as_array().unwrap().iter().enumerate() {
+        let e = row["excerpt"].as_str().unwrap_or("");
+        assert!(e.contains(&format!("hỏng {i}")), "{i}: {e}");
+    }
+}
+
+#[test]
+fn failing_excerpts_use_the_room_they_are_given() {
+    let f = fix();
+    let commands: Vec<Value> = (0..4)
+        .map(|i| cmd(&format!("b{i}"), &build_failure(i)))
+        .collect();
+    let (t, _) = f.batch_json(json!({"commands": commands}));
+    assert!(t.len() >= 3700 && t.len() <= 4096, "{}", t.len());
+}
+
+#[test]
+fn a_secret_in_a_failing_command_is_masked_in_its_excerpt() {
+    let f = fix();
+    let token = format!(
+        "ghp_{}",
+        "a1B2c3D4e5".repeat(4).chars().take(36).collect::<String>()
+    );
+    let (t, r) = f.batch_json(
+        json!({"commands": [cmd("leak", &format!("echo 'GITHUB_TOKEN={token}'; exit 1"))]}),
+    );
+    assert!(!t.contains(&token), "{t}");
+    assert!(r["commands"][0]["excerpt"].as_str().is_some());
+}
+
+#[test]
+fn a_command_the_runner_cannot_start_gets_a_row_not_a_failed_call() {
+    let f = fix();
+    std::fs::create_dir_all(f.cfg.join("sandbox")).unwrap();
+    std::fs::write(f.cfg.join("sandbox").join("tmp"), "not a directory").unwrap();
+    let (_, r) = f.batch_json(
+        json!({"parallel": true, "commands": [cmd("a", "echo a"), cmd("b", "echo b")]}),
+    );
+    let rows = r["commands"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|c| c["exit_code"] == -1));
+    assert!(rows
+        .iter()
+        .all(|c| !c["excerpt"].as_str().unwrap_or("").is_empty()));
+}

@@ -2,8 +2,8 @@
 //! always within the reply limit once the commands have run.
 use super::exec::{check_shell, resolve_cwd, timeout_of};
 use super::{fail, ok, ToolCtx, ToolResult, REPLY_LIMIT};
-use crate::output_store::{FindOpts, OutputKind, Put};
-use crate::sandbox_run::build_excerpt;
+use crate::output_store::{mask, FindOpts, OutputKind, Put};
+use crate::sandbox_run::failure_excerpt;
 use crate::script_run::{run, Language, ScriptOpts, ScriptResult};
 use crate::tool_text::{len16, utf16_prefix};
 use crate::usage::report_usage;
@@ -95,7 +95,7 @@ fn share(lens: &[usize], room: usize) -> Vec<usize> {
 
 /// Runs the commands with `workers` threads, each taking the next command in turn; one worker is the old one-after-another run. With a
 /// budget, each command gets at most what is left of it, and a command not started before it runs out is not run (None). The results keep
-/// the order of `cmds`; the first runner error, if any, is returned once every thread has stopped.
+/// the order of `cmds`; a command the runner could not start carries its error text.
 fn run_all(
     cmds: &[(&str, &str)],
     dir: &Path,
@@ -103,7 +103,7 @@ fn run_all(
     project: &Path,
     workers: usize,
     budget: Option<Duration>,
-) -> Result<Vec<Option<ScriptResult>>, String> {
+) -> Vec<Option<Result<ScriptResult, String>>> {
     let start = Instant::now();
     let next = AtomicUsize::new(0);
     let slots: Vec<Mutex<Option<Result<ScriptResult, String>>>> =
@@ -142,7 +142,7 @@ fn run_all(
     });
     slots
         .into_iter()
-        .map(|m| m.into_inner().ok().flatten().transpose())
+        .map(|m| m.into_inner().ok().flatten())
         .collect()
 }
 
@@ -300,10 +300,7 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     } else {
         (1, None)
     };
-    let results = match run_all(&parsed, &dir, timeout, &ctx.project_dir, workers, budget) {
-        Ok(r) => r,
-        Err(e) => return fail(e),
-    };
+    let results = run_all(&parsed, &dir, timeout, &ctx.project_dir, workers, budget);
     let mut reply = Reply {
         commands: vec![],
         results: vec![],
@@ -323,6 +320,21 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
             });
             continue;
         };
+        let r = match r {
+            Ok(r) => r,
+            Err(e) => {
+                // the runner could not start it: the other commands' rows stay, this one says why
+                reply.commands.push(Row {
+                    label: clip(label, LABEL_CHARS),
+                    exit_code: -1,
+                    bytes: 0,
+                    id: None,
+                    excerpt: Some(cut(&mask(&e), 200)),
+                    not_run: false,
+                });
+                continue;
+            }
+        };
         let bytes = r.stdout.len();
         source += bytes;
         let put = s
@@ -341,7 +353,7 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
             row.id = Some(p.id);
         }
         if row.exit_code != 0 {
-            failed.push((reply.commands.len(), r.stdout));
+            failed.push((reply.commands.len(), mask(&r.stdout)));
         }
         reply.commands.push(row);
     }
@@ -355,22 +367,27 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
             commands: reply.commands.clone(),
             results: queries.iter().map(empty).collect(),
         });
-        let room = limit.saturating_sub(frame);
-        let lens: Vec<usize> = failed
+        // each command can use at most its whole excerpt; share the room by that, build, measure the JSON (escaping makes it longer than
+        // the text) and give back the overflow, as hub_exec's fit_excerpt does
+        let caps: Vec<usize> = failed
             .iter()
-            .map(|(_, out)| out.len() + EXCERPT_KEY)
+            .map(|(_, out)| failure_excerpt(out, usize::MAX).len() + EXCERPT_KEY)
             .collect();
-        for ((i, out), part) in failed.iter().zip(share(&lens, room)) {
-            // escaping (newlines, quotes) makes the JSON longer than the text; fit trims what still overflows
-            let budget = if part >= out.len() + EXCERPT_KEY {
-                out.len()
-            } else {
-                part.saturating_sub(EXCERPT_KEY) * 3 / 4
-            };
-            let e = build_excerpt(out, "", budget, None);
-            if !e.is_empty() {
-                reply.commands[*i].excerpt = Some(e);
+        let mut room = limit.saturating_sub(frame);
+        for _ in 0..12 {
+            for ((i, out), part) in failed.iter().zip(share(&caps, room)) {
+                let e = failure_excerpt(out, part.saturating_sub(EXCERPT_KEY));
+                reply.commands[*i].excerpt = (!e.is_empty()).then_some(e);
             }
+            let over = size(&Reply {
+                commands: reply.commands.clone(),
+                results: queries.iter().map(empty).collect(),
+            })
+            .saturating_sub(limit);
+            if over == 0 || room == 0 {
+                break;
+            }
+            room = room.saturating_sub(over + 1);
         }
     }
     if !queries.is_empty() && !ids.is_empty() {

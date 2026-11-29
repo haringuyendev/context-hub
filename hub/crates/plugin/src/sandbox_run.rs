@@ -81,6 +81,31 @@ fn fill_excerpt(fits: &dyn Fn(&str) -> bool, sections: &[Vec<String>]) -> String
     excerpt
 }
 
+/// Lines at the end of a failing output that its excerpt always tries to keep: tools print the error and the summary last.
+const LAST_LINES: usize = 5;
+
+/// Excerpt of a failing command's output within `budget` bytes, the error first: error lines (before the last lines), the last lines,
+/// then the head. Under a tight budget the error and the end survive and the head goes.
+pub fn failure_excerpt(text: &str, budget: usize) -> String {
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    let n = lines.len();
+    let tail_at = n.saturating_sub(LAST_LINES);
+    let error_at: Vec<usize> = (0..tail_at)
+        .filter(|&i| ERROR_RE.is_match(lines[i]))
+        .take(ERROR_LINES)
+        .collect();
+    let errors = error_at.iter().map(|&i| lines[i].to_string()).collect();
+    let last = lines[tail_at..].iter().map(|l| l.to_string()).collect();
+    let head = (0..tail_at.min(EDGE_LINES))
+        .filter(|i| !error_at.contains(i))
+        .map(|i| lines[i].to_string())
+        .collect();
+    fill_excerpt(&|e| e.len() <= budget, &[errors, last, head])
+}
+
 /// Excerpt of `text` within `budget` bytes: intent matches (from `pool` when given), head, error lines, tail.
 pub fn build_excerpt(text: &str, intent: &str, budget: usize, pool: Option<&[String]>) -> String {
     let mut lines: Vec<&str> = text.split('\n').collect();
