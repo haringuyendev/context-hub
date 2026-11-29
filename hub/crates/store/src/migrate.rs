@@ -198,6 +198,27 @@ pub fn migrate_from_bun(data_dir: &Path, reingest: &dyn Reingest) -> Result<Migr
     })
 }
 
+/// The `user_version` of "<path>" when it is a hub that `ctxhub admin migrate` has not moved to the current schema yet (a Bun hub: tables
+/// and a version below SCHEMA_VERSION, unset counts as 0); None for no file, an empty file or a migrated one. Opens the file read-only.
+pub fn unmigrated_version(path: &Path) -> Result<Option<i64>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .with_context(|| format!("open {}", path.display()))?;
+    let tables: i64 = c.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
+    let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    Ok((tables > 0 && version < SCHEMA_VERSION).then_some(version))
+}
+
+/// The refusal of a server asked to open an unmigrated hub: what it is and the command that fixes it.
+pub fn unmigrated_message(path: &Path, version: i64) -> String {
+    format!(
+        "{} là hub Bun chưa chuyển sang schema mới (user_version {version}, cần {SCHEMA_VERSION}): dừng server Bun rồi chạy `ctxhub admin migrate` (cùng CTXHUB_DATA) trước khi chạy `ctxhub serve`",
+        path.display()
+    )
+}
+
 /// Best effort: the operator stops the Bun server first (runbook). A server that is mid-write holds the write lock, and
 /// taking (then at once releasing) it with no wait shows that; an idle server is not detected.
 fn ensure_not_in_use(c: &Connection) -> Result<()> {
@@ -351,6 +372,9 @@ fn convert_chunks(tx: &Transaction) -> Result<usize> {
         [],
         |r| r.get(0),
     )?;
+    // A Rust server that opened the file before the migration may have written chunks (and their FTS rows) already: only the rows
+    // inserted here get FTS rows.
+    let before: i64 = tx.query_row("SELECT coalesce(max(id), 0) FROM chunk", [], |r| r.get(0))?;
     tx.execute(
         "INSERT INTO chunk(rsk, file, heading, text, features, line, origin, submission_id)
          SELECT c.project_id || '|' || s.repo || '|' || s.branch, c.file, c.heading, c.text, c.features_json, c.line, c.origin, c.submission_id
@@ -368,8 +392,8 @@ fn convert_chunks(tx: &Transaction) -> Result<usize> {
         [],
     )?;
     tx.execute(
-        "INSERT INTO chunk_fts(rowid, text, heading) SELECT id, text, heading FROM chunk",
-        [],
+        "INSERT INTO chunk_fts(rowid, text, heading) SELECT id, text, heading FROM chunk WHERE id > ?1",
+        [before],
     )?;
     Ok(orphans)
 }

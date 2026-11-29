@@ -643,3 +643,54 @@ fn migrate_without_a_database_does_nothing() {
     assert!(r.out.contains("không có gì để chuyển"), "{}", r.out);
     assert!(!dir.join("hub.sqlite").exists());
 }
+
+/// Answers every request on 127.0.0.1 with 200 {"ok":true}, as a hub's /health does; returns its address.
+fn fake_health() -> String {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(mut s) = s else { continue };
+            use std::io::{Read, Write};
+            let mut buf = [0u8; 2048];
+            let _ = s.read(&mut buf);
+            let body = r#"{"ok":true}"#;
+            let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    addr
+}
+
+#[test]
+fn migrate_refuses_while_a_server_answers_health_and_writes_nothing() {
+    let cli = Cli::new();
+    let dir = bun_hub(&cli);
+    std::fs::create_dir_all(cli.config_dir()).unwrap();
+    std::fs::write(
+        cli.config_dir().join("config.json"),
+        serde_json::json!({"server_url": fake_health(), "mode": "local"}).to_string(),
+    )
+    .unwrap();
+    let r = cli.admin(&dir, &["migrate"]);
+    assert_eq!(r.code, 1, "{}", r.both());
+    assert!(r.err.contains("đang chạy"), "{}", r.err);
+    assert_eq!(backups(&dir), 0);
+}
+
+#[test]
+fn migrate_refuses_while_another_process_holds_server_lock() {
+    let cli = Cli::new();
+    let dir = bun_hub(&cli);
+    std::fs::create_dir_all(cli.config_dir()).unwrap();
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(cli.config_dir().join("server.lock"))
+        .unwrap();
+    held.lock().unwrap();
+    let r = cli.admin(&dir, &["migrate"]);
+    assert_eq!(r.code, 1, "{}", r.both());
+    assert!(r.err.contains("server.lock"), "{}", r.err);
+    assert_eq!(backups(&dir), 0);
+}

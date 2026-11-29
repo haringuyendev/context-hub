@@ -274,6 +274,25 @@ pub fn config_dir() -> PathBuf {
     }
 }
 
+/// Opens `<dir>/server.lock` (the directory made 0700 when missing, the file 0600), the lock held by whoever starts the local server
+/// (plugin `ensure_server`) and by `ctxhub admin migrate` for its whole run, so neither runs while the other does. Not locked yet.
+pub fn open_server_lock(dir: &Path) -> Result<std::fs::File> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .with_context(|| format!("create {}", dir.display()))?;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(dir.join("server.lock"))
+        .context("open server.lock")
+}
+
 fn read_json(file: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
 }

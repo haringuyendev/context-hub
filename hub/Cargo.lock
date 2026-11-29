@@ -419,6 +419,7 @@ dependencies = [
  "ctxhub-plugin",
  "ctxhub-server",
  "ctxhub-store",
+ "rusqlite",
  "tempfile",
  "tokio",
 ]
@@ -520,6 +521,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tower",
+ "ureq",
 ]
 
 [[package]]

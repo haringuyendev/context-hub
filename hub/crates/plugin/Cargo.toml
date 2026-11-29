@@ -9,6 +9,7 @@ rust-version.workspace = true
 anyhow.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 ctxhub-core.workspace = true
+ctxhub-store.workspace = true
 fancy-regex.workspace = true
 getrandom = "0.3"
 libc = "0.2"
@@ -29,7 +30,6 @@ test-seams = []
 ctxhub-plugin = { path = ".", features = ["test-seams"] }
 ctxhub-index.workspace = true
 ctxhub-server.workspace = true
-ctxhub-store.workspace = true
 flate2 = "1"
 tempfile.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "macros"] }

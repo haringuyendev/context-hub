@@ -434,3 +434,22 @@ fn session_start_with_the_server_down_starts_it_and_the_next_prompt_gets_context
         std::thread::sleep(Duration::from_millis(100));
     }
 }
+
+#[test]
+fn ensure_server_reports_an_unmigrated_bun_hub_and_starts_nothing() {
+    let h = LocalHub::new();
+    let db = h.data_dir.join("hub.sqlite");
+    for ext in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(h.data_dir.join(format!("hub.sqlite{ext}")));
+    }
+    let c = rusqlite::Connection::open(&db).unwrap();
+    c.execute_batch(include_str!("../../store/tests/fixtures/bun-schema.sql"))
+        .unwrap();
+    drop(c);
+    let outcome = ensure_server(&h.cfg, binary()).unwrap();
+    assert!(!healthy(h.port), "no server answers on an unmigrated hub");
+    match outcome {
+        EnsureOutcome::Failed(why) => assert!(why.contains("ctxhub admin migrate"), "{why}"),
+        other => panic!("expected Failed naming admin migrate, got {other:?}"),
+    }
+}

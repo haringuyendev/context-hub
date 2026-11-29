@@ -20,4 +20,5 @@ ctxhub-store.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
 
 [dev-dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
 tempfile.workspace = true

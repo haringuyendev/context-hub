@@ -193,6 +193,13 @@ fn run_migrate(data_dir: &Path) -> Done {
     println!(
         "dừng server Bun trước khi chạy; hub.sqlite chưa có hoặc đã ở schema mới thì không làm gì"
     );
+    // Held to the end: a session hook cannot start a server on the file while it is being moved.
+    let _lock = hold_server_lock()?;
+    if let Some(url) = answering_server() {
+        return Err(format!(
+            "server hub đang chạy ở {url}: dừng server (Bun hoặc `ctxhub serve`) rồi chạy lại `ctxhub admin migrate`"
+        ));
+    }
     let report = migrate_from_bun(&data, &IngestReingest).map_err(failure)?;
     if report.backup.as_os_str().is_empty() {
         println!("không có gì để chuyển: không có hub.sqlite hoặc file đã ở schema mới");
@@ -213,6 +220,50 @@ fn run_migrate(data_dir: &Path) -> Done {
         }
     }
     Ok(())
+}
+
+/// The exclusive lock on `<CTXHUB_CONFIG_DIR>/server.lock`, waited for up to 3 s (a hook starting the server holds it about that long).
+fn hold_server_lock() -> Result<std::fs::File, String> {
+    let file = ctxhub_core::config::open_server_lock(&config_dir()).map_err(failure)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50))
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(format!(
+                    "một tiến trình khác đang giữ {}/server.lock (đang khởi động server hub): dừng server rồi chạy lại",
+                    config_dir().display()
+                ))
+            }
+            Err(std::fs::TryLockError::Error(e)) => return Err(format!("lock server.lock: {e}")),
+        }
+    }
+}
+
+/// The `server_url` of `<CTXHUB_CONFIG_DIR>/config.json` when a hub answers its `/health` there; None without a config or an answer.
+fn answering_server() -> Option<String> {
+    let text = std::fs::read_to_string(config_dir().join("config.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let url = v
+        .get("server_url")?
+        .as_str()?
+        .trim_end_matches('/')
+        .to_string();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_millis(800)))
+        .http_status_as_error(false)
+        .max_idle_connections(0)
+        .proxy(None)
+        .build()
+        .into();
+    let mut res = agent.get(format!("{url}/health")).call().ok()?;
+    let body = res.body_mut().read_to_string().ok()?;
+    let ok = res.status().is_success()
+        && serde_json::from_str::<serde_json::Value>(&body).is_ok_and(|b| b["ok"] == true);
+    ok.then_some(url)
 }
 
 /// `init`, `backup` and `restore`.

@@ -3,10 +3,9 @@
 //! and waits for `/health`. A caller that gets the lock after another has started the server finds it up and starts nothing.
 use crate::config::{HubConfig, Mode};
 use anyhow::{Context, Result};
-use ctxhub_core::config::config_dir;
+use ctxhub_core::config::{config_dir, open_server_lock};
 use serde_json::Value;
-use std::fs::{File, OpenOptions, TryLockError};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::fs::{File, TryLockError};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -80,20 +79,7 @@ fn local_port(server_url: &str) -> Option<u16> {
 
 /// Takes the exclusive lock on `server.lock`, trying until `deadline`; None when another process kept it that long.
 fn take_lock(deadline: Instant) -> Result<Option<File>> {
-    let dir = config_dir();
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&dir)
-        .with_context(|| format!("create {}", dir.display()))?;
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(dir.join("server.lock"))
-        .context("open server.lock")?;
+    let file = open_server_lock(&config_dir())?;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(Some(file)),
@@ -168,6 +154,13 @@ pub fn ensure_server(cfg: &HubConfig, bin: &Path) -> Result<EnsureOutcome> {
     };
     if is_up(&cfg.server_url) {
         return Ok(EnsureOutcome::Running); // started by whoever held the lock before
+    }
+    // `serve` refuses a Bun hub not migrated yet; say why here rather than spawn a server that exits at once.
+    let db = Path::new(data_dir).join("hub.sqlite");
+    if let Ok(Some(version)) = ctxhub_store::migrate::unmigrated_version(&db) {
+        return Ok(EnsureOutcome::Failed(
+            ctxhub_store::migrate::unmigrated_message(&db, version),
+        ));
     }
     Ok(start(cfg, data_dir, port, bin))
 }

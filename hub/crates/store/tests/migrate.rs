@@ -582,3 +582,37 @@ fn second_run_is_noop() {
         .count();
     assert_eq!(backups, 1);
 }
+
+#[test]
+fn migrates_a_bun_hub_that_already_has_rust_written_chunks() {
+    // A Rust server that opened the Bun file before the migration (review finding 1) created chunk/chunk_fts and wrote a note into them.
+    let (dir, c) = bun_hub();
+    add_submission(&c, 3, "work-note", "api", None);
+    c.execute(
+        "INSERT INTO chunks(submission_id, project_id, file, heading, text, features_json, line, origin) VALUES (3, 1, 'note.md', '', 'ghi chu cua bun', '[]', 1, 'note')",
+        [],
+    )
+    .unwrap();
+    drop(c);
+    drop(Store::open(&dir.path().join("hub.sqlite")).unwrap());
+    let c = reopen(dir.path());
+    c.execute_batch(
+        "INSERT INTO chunk(rsk, file, heading, text, features, line, origin, submission_id) VALUES ('1|api|main', 'rust.md', '', 'ghi chu cua rust', '[]', 1, 'note', 3);
+         INSERT INTO chunk_fts(rowid, text, heading) SELECT id, text, heading FROM chunk;",
+    )
+    .unwrap();
+    drop(c);
+
+    migrate_from_bun(dir.path(), &FakeReingest::default()).unwrap();
+
+    let c = reopen(dir.path());
+    assert_eq!(count(&c, "SELECT count(*) FROM chunk"), 2);
+    assert_eq!(count(&c, "SELECT count(*) FROM chunk_fts"), 2);
+    for word in ["bun", "rust"] {
+        assert_eq!(
+            count(&c, &format!("SELECT count(*) FROM chunk_fts f JOIN chunk k ON k.id = f.rowid WHERE chunk_fts MATCH '{word}'")),
+            1,
+            "{word}"
+        );
+    }
+}
