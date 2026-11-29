@@ -114,7 +114,7 @@ Dùng cá nhân trên Mac nên không cần kênh phát hành: `cargo build --re
 ### Mốc
 Thứ tự làm. Chỉ chuyển ở M5 (R1).
 - **M0** Workspace, `core`, `store` (schema, migrate trên bản sao hub thật), khung binary.
-- **M1** Indexer: tầng chung cho mọi ngôn ngữ của R18, tầng framework C#/TS ngang bản Bun, git, tài liệu, secret, cache, format v2.
+- **M1** Indexer: tầng chung cho mọi ngôn ngữ của R18, tầng framework C#/TS ngang bản Bun, git, tài liệu, secret, cache, format `"1"` với trường mới tùy chọn (R9).
 - **M2** Server: REST, auth, admin, `/mcp` với 15 tool trên đồ thị chung, phân cụm và tổng hợp.
 - **M3** Plugin: hook, `ensureServer`, bridge, sandbox, 9 tool cục bộ, SDK `hub_exec`, cài Codex/Antigravity.
 - **M4** Tầng framework Python, Java, Rust; fixture cho từng ngôn ngữ.
@@ -136,7 +136,7 @@ Repo chưa có policy skill (`.agents/skills/policy-*` và `.claude/skills/polic
 1. **Viết lại test hộp trắng** (người quyết: Hai). `AGENTS.md` ghi "Test đỏ thì sửa code, không sửa hay xóa test". Nhưng nhiều file trong 113 file test import trực tiếp hàm TS. Khi gỡ code Bun (R2), các test này không chạy được nữa. Spec đề xuất viết lại thành `cargo test` với cùng ca, rồi xóa bản TS ở M5 (R33). Anh Hai đồng ý ngoại lệ này ngày 2026-11-27. Điều kiện: bản Rust giữ đủ ca và dữ liệu vào/ra của test TS, và plan có bảng ánh xạ để review đối chiếu.
 2. **Phạm vi lớn.** Khoảng 18.500 dòng TS cộng thêm phần mới (R17–R28). Đổi một lần nghĩa là gần cuối mới được dùng thật. Rủi ro này đã được chấp nhận theo lựa chọn của Hai (R1).
 3. **Giả định chưa kiểm chứng:** `rmcp` hỗ trợ Streamable HTTP với bearer theo user; crate trích PDF thuần Rust cho kết quả đạt test tài liệu hiện có; grammar tree-sitter chính thức có đủ cho mọi ngôn ngữ của R18 và tương thích một phiên bản `tree-sitter`. Mỗi giả định được kiểm ở task đầu của mốc liên quan.
-4. **Format v2 (R9)** là thay đổi contract duy nhất: `GET /api/format` báo `"2"`. Hiện chỉ indexer của chính hub đọc giá trị này.
+4. **Format (R9)** giữ `"1"`: phần indexer Rust thêm là trường tùy chọn, `GET /api/format` báo `"1"` (ruling ở plan, Hai chấp nhận 2026-11-27; bản trước của mục này ghi "2").
 
 ## Answers to open questions
 - **`hub_exec` chạy JS/TS bằng gì?** Vẫn bằng bun hoặc node có trên máy. SDK `hub.*` gọi về bridge qua loopback (R15, Design).
