@@ -92,7 +92,7 @@ Cỡ: change nhỏ (bounded): thiết kế ở đây, kế hoạch ở `## Plan`
 - Consumes: `build_excerpt(text: &str, intent: &str, budget: usize, pool: Option<&[String]>) -> String` từ `crate::sandbox_run` (gọi với `intent = ""`, `pool = None`).
 - Produces: `Row { label, exit_code, bytes, id: Option<String>, excerpt: Option<String>, not_run: bool }` (`excerpt` skip khi None, `not_run` skip khi false); `fn share(lens: &[usize], room: usize) -> Vec<usize>` (chia "rót nước": phần của mỗi lệnh ≤ độ dài output của nó, tổng ≤ room, phần thừa của lệnh ngắn chuyển cho lệnh dài).
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 ```rust
 #[test]
@@ -127,21 +127,21 @@ fn a_timed_out_command_gets_an_excerpt() {
 
 Thêm test đơn vị cho `share` trong `batch.rs` (`#[cfg(test)]`): `share(&[10, 1000, 1000], 900) == [10, 445, 445]`; `share(&[], 900) == []`; `share(&[50], 0) == [0]`.
 
-- [ ] **Step 2: Chạy và thấy thất bại**
+- [x] **Step 2: Chạy và thấy thất bại**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test tool_batch`
 Expected: FAIL ở 3 test mới (`excerpt` không có)
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 Giữ `ScriptResult.stdout` của lệnh lỗi tới khi dựng trả lời. Sau khi có khung (mọi `Row` không excerpt, `results` rỗng), `room = limit - size(khung) - phần đệm JSON`; chia `room` cho lệnh lỗi bằng `share`, dựng `excerpt` bằng `build_excerpt(stdout, "", phần, None)`; `queries` dùng phần còn lại như cách tính `room` hiện nay. Trong `fit`: cắt `excerpt` dài nhất (theo `cut`, giữ UTF-16 an toàn) trước bước cắt hit; bỏ hẳn `excerpt` trước khi bỏ `id`.
 
-- [ ] **Step 4: Chạy và thấy xanh**
+- [x] **Step 4: Chạy và thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test tool_batch && cargo test -p ctxhub-plugin --lib batch`
 Expected: PASS, gồm mọi test cũ
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub/crates/plugin/src/tools/batch.rs hub/crates/plugin/tests/tool_batch.rs && git commit -m "feat(plugin): hub_batch returns an excerpt for failing commands"`
 Expected: một commit với 2 file
@@ -156,7 +156,7 @@ Expected: một commit với 2 file
 - Consumes: `Row` (với `not_run`) từ Task 1; `run(ScriptOpts) -> Result<ScriptResult>` từ `crate::script_run`.
 - Produces: tham số `parallel: bool` (mặc định false), `concurrency` (mặc định 4, kẹp 1..8, giá trị không phải số → 4), `budget_ms` (mặc định 600000, kẹp 1..600000, chỉ áp khi parallel); `fn run_all(cmds: &[(&str, &str)], dir: &Path, timeout: u64, project: &Path, workers: usize, budget: Option<Duration>) -> Vec<Option<ScriptResult>>` (None = không chạy vì hết quỹ; thứ tự theo `cmds`; `workers == 1 && budget.is_none()` là chạy lần lượt như nay).
 
-- [ ] **Step 1: Viết test thất bại**
+- [x] **Step 1: Viết test thất bại**
 
 ```rust
 #[test]
@@ -200,21 +200,21 @@ fn concurrency_out_of_range_is_clamped_not_an_error() {
 
 Thêm test: `a_denied_command_stops_a_parallel_batch_before_anything_runs`, chép cách dựng của `a_denied_command_stops_the_batch_before_anything_runs` nhưng thêm `"parallel": true`, cùng assertion (lỗi, không lệnh nào chạy).
 
-- [ ] **Step 2: Chạy và thấy thất bại**
+- [x] **Step 2: Chạy và thấy thất bại**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test tool_batch`
 Expected: FAIL ở `parallel_commands_finish_together...` và `an_exhausted_budget...`
 
-- [ ] **Step 3: Cài đặt `run_all` trong `batch.rs`**
+- [x] **Step 3: Cài đặt `run_all` trong `batch.rs`**
 
 `std::thread::scope` với `workers` luồng lấy chỉ số từ một `AtomicUsize`; mỗi lệnh: nếu quỹ còn ≤ 0 thì để None, không thì timeout = min(`timeout`, phần quỹ còn lại tính bằng ms, tối thiểu 1). `Err` của `run` giữ như nay (trả `fail`) sau khi mọi luồng xong. Luồng chính cất từng output vào `Store` theo thứ tự `cmds` sau khi `run_all` trả về.
 
-- [ ] **Step 4: Chạy và thấy xanh**
+- [x] **Step 4: Chạy và thấy xanh**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test tool_batch`
 Expected: PASS, gồm mọi test cũ
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub/crates/plugin/src/tools/batch.rs hub/crates/plugin/tests/tool_batch.rs && git commit -m "feat(plugin): hub_batch runs independent commands in parallel on request"`
 Expected: một commit với 2 file
@@ -230,19 +230,19 @@ Expected: một commit với 2 file
 - Consumes: tham số `parallel`, `concurrency`, `budget_ms` từ Task 2; trường `excerpt`, `not_run` từ Task 1.
 - Produces: mô tả mới (văn bản chốt): "Chạy nhiều lệnh shell trong một lượt gọi (mặc định lần lượt; `parallel: true` chạy cùng lúc, chỉ cho lệnh không phụ thuộc nhau), cất output từng lệnh trên máy, trả các đoạn khớp `queries`; lệnh lỗi tự kèm `excerpt`. Tối đa 20 lệnh; một lệnh bị từ chối thì không lệnh nào chạy." Schema thêm `parallel` (boolean), `concurrency` (number, "Số lệnh chạy cùng lúc khi parallel; mặc định 4, tối đa 8"), `budget_ms` (number, "Quỹ thời gian cả lần gọi khi parallel (ms); mặc định và tối đa 600000; lệnh chưa kịp chạy có not_run"); mô tả `commands` đổi thành "Các lệnh, chạy theo thứ tự trừ khi parallel".
 
-- [ ] **Step 1: Sửa `local_tools.rs` rồi chạy golden test để thấy đỏ**
+- [x] **Step 1: Sửa `local_tools.rs` rồi chạy golden test để thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-plugin --test sandbox_tools`
 Expected: FAIL ở test so catalogue với `local_tools.json`
 
-- [ ] **Step 2: Cập nhật mục `hub_batch` của `local_tools.json` cho khớp đúng văn bản trên, và câu trong AGENTS.md**
+- [x] **Step 2: Cập nhật mục `hub_batch` của `local_tools.json` cho khớp đúng văn bản trên, và câu trong AGENTS.md**
 
-- [ ] **Step 3: Chạy toàn bộ kiểm tra**
+- [x] **Step 3: Chạy toàn bộ kiểm tra**
 
 Run: `cd hub && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo build --release && cd .. && CTXHUB_BIN=hub/target/release/ctxhub bun test`
 Expected: tất cả xanh, clippy không cảnh báo
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 Run: `git add hub/crates/plugin/src/local_tools.rs hub/crates/plugin/tests/fixtures/local_tools.json AGENTS.md && git commit -m "docs(plugin): describe hub_batch excerpt and parallel options"`
 Expected: một commit với 3 file
@@ -272,3 +272,5 @@ Expected: một commit với 3 file
 - Design R1–R7 (đoạn trích lỗi, chia chỗ, parallel/concurrency, budget_ms, giữ contract, mô tả tool, test); builder check sạch. Hai duyệt kèm 4 quyết định của Claude (quỹ 600 s, đoạn trích ưu tiên hơn queries, not_run + exit_code -1, chạy lần lượt không có quỹ chung).
 ### 2026-11-29 — Hai + Claude (plan accepted)
 - Plan 3 task (excerpt + chia chỗ; parallel/concurrency/budget; mô tả tool + golden + AGENTS.md). Hai chọn Native (ai-native-sdlc:run): Claude làm trong phiên, một review cả nhánh ở cuối.
+### 2026-11-29 — Hai + Claude (worktree)
+- Worktree `.claude/worktrees/hub-batch-fast`, nhánh `change/2026-11-29-hub-batch-fast` từ 68b8c51. Baseline xanh: cargo test --workspace 1665 pass, bun test nhóm A 124 pass.
