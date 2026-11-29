@@ -175,6 +175,15 @@ pub fn migrate_from_bun(data_dir: &Path, reingest: &dyn Reingest) -> Result<Migr
         Ok((nodes, rsks, orphans))
     })?;
 
+    // From the file, not only this run: a run again after a failed re-ingest finds fs_* gone, yet the graphs the first run converted
+    // are in node and must not be replaced by the payload's older copy.
+    let mut discovery_rsks = discovery_rsks;
+    discovery_rsks.extend(store.read(|c| {
+        let mut q =
+            c.prepare("SELECT DISTINCT rsk FROM node WHERE substr(key, 1, 10) = 'discovery:'")?;
+        let rows = q.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    })?);
     let mut reingested = 0;
     for (id, payload, rsk) in current_payloads(&store)? {
         reingest

@@ -527,6 +527,83 @@ fn migrate_brings_back_repo_doc_and_summary_chunks_and_keeps_the_converted_disco
     assert_eq!(count(&s, "SELECT count(*) FROM chunk"), 3);
 }
 
+/// Fails the re-ingest of one submission the first time it is asked, then re-ingests for real.
+struct FailOnce {
+    id: i64,
+    failed: std::sync::atomic::AtomicBool,
+}
+
+impl Reingest for FailOnce {
+    fn reingest(
+        &self,
+        store: &Store,
+        submission_id: i64,
+        payload: &std::path::Path,
+        skip_discovery: bool,
+    ) -> anyhow::Result<()> {
+        if submission_id == self.id && !self.failed.swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            anyhow::bail!("re-ingest of {submission_id} failed (test)");
+        }
+        IngestReingest.reingest(store, submission_id, payload, skip_discovery)
+    }
+}
+
+#[test]
+fn migrate_run_again_after_a_failed_reingest_keeps_the_converted_discovery_graph() {
+    let dir = bun_hub_with_payload();
+    // A second repo whose re-ingest fails on the first run; it sorts after api, so api's converted graph is already in place.
+    let mut web = make_index("b1");
+    web.repo = "web".into();
+    let payload = dir.path().join("submissions/3");
+    std::fs::create_dir_all(&payload).unwrap();
+    std::fs::write(payload.join("index.json.gz"), common::gz(&web)).unwrap();
+    let c = Connection::open(dir.path().join("hub.sqlite")).unwrap();
+    c.execute_batch(
+        "INSERT INTO submissions(id, project_id, kind, repo, branch, \"commit\", payload_path) VALUES (3, 1, 'code-index', 'web', 'main', 'b1', 'submissions/3');
+         INSERT INTO repo_state(project_id, repo, branch, submission_id, \"commit\") VALUES (1, 'web', 'main', 3, 'b1');
+         INSERT INTO fs_edge(submission_id, project_id, src, dst, relation, confidence, weight) VALUES (1, 1, 'n1', 'n2', 'calls', 'EXTRACTED', 1.0);",
+    )
+    .unwrap();
+    drop(c);
+    let graph = |s: &Store| {
+        strings(
+            s,
+            "SELECT 'node ' || key || ' ' || name FROM node WHERE substr(key, 1, 10) = 'discovery:'
+             UNION ALL SELECT 'community ' || label || ' ' || size FROM community
+             UNION ALL SELECT 'edge ' || a.key || '>' || b.key FROM edge e JOIN node a ON a.id = e.src JOIN node b ON b.id = e.dst
+               WHERE substr(a.key, 1, 10) = 'discovery:' ORDER BY 1",
+        )
+    };
+
+    let reingest = FailOnce {
+        id: 3,
+        failed: Default::default(),
+    };
+    let err = migrate_from_bun(dir.path(), &reingest).unwrap_err();
+    assert!(
+        format!("{err:#}").contains("re-ingest submission 3"),
+        "{err:#}"
+    );
+    let s = Store::open(&dir.path().join("hub.sqlite")).unwrap();
+    let converted = graph(&s);
+    assert!(
+        converted.contains(&"node discovery:n1 InvoiceService".to_string()),
+        "{converted:?}"
+    );
+    drop(s);
+
+    let report = migrate_from_bun(dir.path(), &reingest).unwrap();
+    assert_eq!(report.reingested, 2);
+    let s = Store::open(&dir.path().join("hub.sqlite")).unwrap();
+    assert_eq!(
+        graph(&s),
+        converted,
+        "the run again keeps the converted graph, not the payload's p1, p2"
+    );
+    assert_eq!(count(&s, "SELECT user_version FROM pragma_user_version"), 2);
+}
+
 // ---- the submit wrapper: ancestry, payload files, rejections, pruning (ingestCodeIndex of tests/server-ingest.test.ts) ----
 
 fn hub() -> (Store, tempfile::TempDir, ctxhub_store::auth::User) {
