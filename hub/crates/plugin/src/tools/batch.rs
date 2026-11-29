@@ -3,6 +3,7 @@
 use super::exec::{check_shell, resolve_cwd, timeout_of};
 use super::{fail, ok, ToolCtx, ToolResult, REPLY_LIMIT};
 use crate::output_store::{FindOpts, OutputKind, Put};
+use crate::sandbox_run::build_excerpt;
 use crate::script_run::{run, Language, ScriptOpts};
 use crate::tool_text::{len16, utf16_prefix};
 use crate::usage::report_usage;
@@ -28,6 +29,11 @@ struct Row {
     bytes: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     id: Option<String>,
+    /// Head, error lines and tail of a failing command's output (exit code not 0), so no extra call is needed to see the error.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    excerpt: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    not_run: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -65,10 +71,46 @@ fn longest(lens: impl Iterator<Item = usize>) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
+/// Splits `room` bytes among outputs of the given lengths: an even share each, where an output shorter than its share takes only its
+/// length and leaves the rest to the longer ones. The result keeps the order of `lens`.
+fn share(lens: &[usize], room: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..lens.len()).collect();
+    order.sort_by_key(|&i| lens[i]);
+    let mut out = vec![0; lens.len()];
+    let mut left = room;
+    for (k, &i) in order.iter().enumerate() {
+        let part = lens[i].min(left / (lens.len() - k));
+        out[i] = part;
+        left -= part;
+    }
+    out
+}
+
+/// Bytes a JSON excerpt field adds beyond its text: the key, quotes and comma.
+const EXCERPT_KEY: usize = 14;
+/// Below this many UTF-16 units an excerpt says nothing useful and is dropped.
+const EXCERPT_MIN: usize = 16;
+
 /// Makes the reply fit without ever failing after commands ran: trim the longest hit text, drop hits, then shrink labels and queries
 /// (longest first), then drop ids, and as a last resort drop the query results.
 fn fit(reply: &mut Reply, limit: usize) {
     while size(reply) > limit {
+        if let Some(r) = longest(
+            reply
+                .commands
+                .iter()
+                .map(|c| c.excerpt.as_deref().map_or(0, len16)),
+        )
+        .filter(|r| reply.commands[*r].excerpt.is_some())
+        {
+            let c = &mut reply.commands[r];
+            let e = c.excerpt.take().unwrap_or_default();
+            let keep = (len16(&e) as f64 * 0.8).floor() as usize;
+            if keep >= EXCERPT_MIN {
+                c.excerpt = Some(cut(&e, keep));
+            }
+            continue;
+        }
         let hits: Vec<(usize, usize)> = reply
             .results
             .iter()
@@ -181,6 +223,7 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     };
     let mut ids: Vec<String> = vec![];
     let mut source = 0usize;
+    let mut failed: Vec<(usize, String)> = vec![];
     for (label, command) in &parsed {
         let r = match run(ScriptOpts::new(
             Language::Shell,
@@ -202,10 +245,15 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
             exit_code: r.exit.unwrap_or(-1),
             bytes,
             id: None,
+            excerpt: None,
+            not_run: false,
         };
         if let Some(p) = put {
             ids.push(p.id.clone());
             row.id = Some(p.id);
+        }
+        if row.exit_code != 0 {
+            failed.push((reply.commands.len(), r.stdout));
         }
         reply.commands.push(row);
     }
@@ -213,6 +261,27 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
         query: clip(q, QUERY_CHARS),
         hits: vec![],
     };
+    // failing commands get their excerpt first; the queries share what is left
+    if !failed.is_empty() {
+        let frame = size(&Reply {
+            commands: reply.commands.clone(),
+            results: queries.iter().map(empty).collect(),
+        });
+        let room = limit.saturating_sub(frame);
+        let lens: Vec<usize> = failed.iter().map(|(_, out)| out.len() + EXCERPT_KEY).collect();
+        for ((i, out), part) in failed.iter().zip(share(&lens, room)) {
+            // escaping (newlines, quotes) makes the JSON longer than the text; fit trims what still overflows
+            let budget = if part >= out.len() + EXCERPT_KEY {
+                out.len()
+            } else {
+                part.saturating_sub(EXCERPT_KEY) * 3 / 4
+            };
+            let e = build_excerpt(out, "", budget, None);
+            if !e.is_empty() {
+                reply.commands[*i].excerpt = Some(e);
+            }
+        }
+    }
     if !queries.is_empty() && !ids.is_empty() {
         let base = size(&Reply {
             commands: reply.commands.clone(),
@@ -251,4 +320,20 @@ pub fn batch_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
     report_usage("hub_batch", text.len() as u64, source as u64);
     let _ = s.record_usage(&ctx.session, "hub_batch", text.len() as i64, source as i64); // best effort
     ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::share;
+
+    #[test]
+    fn share_gives_short_outputs_what_they_need_and_the_rest_to_long_ones() {
+        assert_eq!(share(&[10, 1000, 1000], 900), vec![10, 445, 445]);
+    }
+
+    #[test]
+    fn share_of_nothing_is_empty_and_no_room_gives_zero() {
+        assert_eq!(share(&[], 900), Vec::<usize>::new());
+        assert_eq!(share(&[50], 0), vec![0]);
+    }
 }

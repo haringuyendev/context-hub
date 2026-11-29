@@ -286,3 +286,34 @@ fn usage_is_reported_as_hub_batch_with_sizes_only() {
     assert_eq!(first["tool"], json!("hub_batch"));
     assert!(first["served"].is_number() && first["source"].is_number());
 }
+
+#[test]
+fn a_failing_command_shows_its_error_lines_without_queries() {
+    let f = fix();
+    let (_, r) = f.batch_json(json!({"commands": [cmd("ok", "echo fine"), cmd("bad", "echo step; echo 'error: boom' >&2; exit 3")]}));
+    assert!(r["commands"][0].get("excerpt").is_none());
+    assert_eq!(r["commands"][1]["exit_code"], 3);
+    assert!(r["commands"][1]["excerpt"].as_str().unwrap().contains("error: boom"));
+}
+
+#[test]
+fn twenty_failing_commands_with_big_output_fit_4096_bytes() {
+    let f = fix();
+    let commands: Vec<Value> = (0..20)
+        .map(|i| cmd(&format!("c{i}"), &format!("seq 1 20000; echo 'lỗi: hỏng {i}'; exit 1")))
+        .collect();
+    let (t, r) = f.batch_json(json!({"commands": commands, "queries": ["hỏng"]}));
+    assert!(t.len() <= 4096, "{}", t.len());
+    let rows = r["commands"].as_array().unwrap();
+    assert_eq!(rows.len(), 20);
+    assert!(rows.iter().all(|c| c["exit_code"] == 1));
+    assert!(rows.iter().any(|c| c.get("excerpt").is_some()));
+}
+
+#[test]
+fn a_timed_out_command_gets_an_excerpt() {
+    let f = fix();
+    let (_, r) = f.batch_json(json!({"commands": [cmd("slow", "echo started; sleep 5")], "timeout_ms": 300}));
+    assert_eq!(r["commands"][0]["exit_code"], 124);
+    assert!(r["commands"][0]["excerpt"].as_str().unwrap().contains("started"));
+}
