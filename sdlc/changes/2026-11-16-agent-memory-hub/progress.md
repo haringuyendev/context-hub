@@ -2,8 +2,8 @@
 change: 2026-11-16-agent-memory-hub
 title: Agent tự nhớ repo qua context hub
 owner: Hai
-stage: build
-next: chờ Hai — Task 15 Step 2–5 (4 kịch bản thử thật ở ~/MedViet, số đo index/hook trên his-server, 5 câu hỏi đo token) là phần duy nhất của plan chưa tick; Task 16–28 đã xong, đã review và sửa (review.md, phụ lục Task 20–28). Hai quyết: #24 (che secret ở cầu nối hay sửa R37), #8 (cho đổi khẳng định ở tests/plugin-server.test.ts:192), các Nit needs decision, có chạy `bun run admin log scrub` trên hub thật không, có cài gói Codex (`bun codex/install.ts install --codex-home ~/.codex`) và gói Antigravity (`antigravity/install.ts`) vào cấu hình thật không, và một phiên có đăng nhập cho mỗi agent → sau đó ai-native-sdlc:finish
+stage: dropped
+next: — (dropped 2026-11-29: các bước còn lại viết cho bản Bun, đã thay bằng bản Rust)
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-16 }
@@ -596,3 +596,7 @@ Mục "dropped" ngày 2026-11-16 trên master (thay bằng change context-hub-ru
 - Ảnh hưởng tới change này: các bước còn chờ Hai (chạy `bun run admin log scrub`, cài gói Codex/Antigravity bằng `bun codex/install.ts`/`antigravity/install.ts`) giờ thành `ctxhub admin log scrub`, `ctxhub install codex|antigravity`. Hook git của 20 repo medviet (trước trỏ worktree agent-memory-hub đã xóa) đã đổi sang `~/.local/bin/ctxhub`.
 - `next` giữ nguyên; không có checkbox nào đổi.
 
+
+### 2026-11-29 — Hai + Claude (dropped)
+- Hai quyết đóng change ở trạng thái dropped. Task 1–14 và 16–28 đã làm và merge trên bản Bun; phần còn mở (Task 15 Step 2–5, các mục needs decision #24, #8, Nit, `bun run admin log scrub`, cài gói Codex/Antigravity bằng trình cài TS) viết cho bản Bun, nay đã gỡ khi chuyển sang Rust (change 2026-11-26-context-hub-rust-port).
+- Việc nào còn cần cho bản Rust sẽ mở change mới.
