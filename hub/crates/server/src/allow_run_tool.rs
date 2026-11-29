@@ -32,18 +32,8 @@ pub fn legacy_preallowed_tools() -> Vec<String> {
         .collect()
 }
 
-/// The Claude Code user settings file init edits: CLAUDE_SETTINGS_PATH, else settings.json in CLAUDE_CONFIG_DIR (the folder Claude Code
-/// itself uses when set), else ~/.claude/settings.json. An empty variable counts as unset.
-pub fn claude_settings_path(env: &dyn Fn(&str) -> Option<String>, home: &Path) -> PathBuf {
-    let set = |k: &str| env(k).filter(|v| !v.is_empty());
-    if let Some(p) = set("CLAUDE_SETTINGS_PATH") {
-        return PathBuf::from(p);
-    }
-    if let Some(d) = set("CLAUDE_CONFIG_DIR") {
-        return Path::new(&d).join("settings.json");
-    }
-    home.join(".claude").join("settings.json")
-}
+/// The settings file init edits; the lookup is shared with the plugin's Bash rules (ctxhub_core::config).
+pub use ctxhub_core::config::claude_settings_path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Allowed {

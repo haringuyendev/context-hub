@@ -25,12 +25,17 @@ impl EnvGuard {
             "HOME",
             "CTXHUB_TOKEN",
             "CTXHUB_SANDBOX",
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_SETTINGS_PATH",
         ];
         let saved = keys.iter().map(|k| (*k, std::env::var_os(k))).collect();
         std::env::set_var("CTXHUB_CONFIG_DIR", cfg);
         std::env::set_var("HOME", home);
         std::env::remove_var("CTXHUB_TOKEN");
         std::env::remove_var("CTXHUB_SANDBOX");
+        // the user settings the Bash rules read are the test home's only, not the profile of whoever runs the tests
+        std::env::remove_var("CLAUDE_CONFIG_DIR");
+        std::env::remove_var("CLAUDE_SETTINGS_PATH");
         EnvGuard { _lock: lock, saved }
     }
 

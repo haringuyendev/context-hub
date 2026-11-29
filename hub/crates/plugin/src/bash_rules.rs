@@ -78,14 +78,17 @@ fn segments(command: &str) -> Vec<&str> {
 }
 
 /// "deny" or "ask" when a Bash rule in the user's or the repo's settings covers the command or one of its `&& || ; | &` segments (deny
-/// wins); else None. Project rules come from `project_dir` (the bridge's start directory) when given, otherwise from the repo around `cwd`.
+/// wins); else None. User rules come from every user settings file of this process's environment and `home`
+/// ([ctxhub_core::config::claude_user_settings_files]: CLAUDE_SETTINGS_PATH, $CLAUDE_CONFIG_DIR/settings.json, ~/.claude/settings.json).
+/// Project rules come from `project_dir` (the bridge's start directory) when given, otherwise from the repo around `cwd`.
 pub fn bash_rule_for(
     command: &str,
     cwd: &Path,
     home: &Path,
     project_dir: Option<&Path>,
 ) -> Option<BashRule> {
-    let mut files: Vec<PathBuf> = vec![home.join(".claude").join("settings.json")];
+    let mut files: Vec<PathBuf> =
+        ctxhub_core::config::claude_user_settings_files(&|k| std::env::var(k).ok(), home);
     let mut roots: Vec<PathBuf> = vec![];
     match project_dir {
         Some(pd) => {

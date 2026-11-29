@@ -293,6 +293,40 @@ pub fn open_server_lock(dir: &Path) -> Result<std::fs::File> {
         .context("open server.lock")
 }
 
+/// The Claude Code user settings file `admin init` edits: CLAUDE_SETTINGS_PATH, else settings.json in CLAUDE_CONFIG_DIR (the folder Claude
+/// Code itself uses when set), else ~/.claude/settings.json. An empty variable counts as unset.
+pub fn claude_settings_path(env: &dyn Fn(&str) -> Option<String>, home: &Path) -> PathBuf {
+    let set = |k: &str| env(k).filter(|v| !v.is_empty());
+    if let Some(p) = set("CLAUDE_SETTINGS_PATH") {
+        return PathBuf::from(p);
+    }
+    if let Some(d) = set("CLAUDE_CONFIG_DIR") {
+        return Path::new(&d).join("settings.json");
+    }
+    home.join(".claude").join("settings.json")
+}
+
+/// Every user-level settings file whose permission rules count: CLAUDE_SETTINGS_PATH, $CLAUDE_CONFIG_DIR/settings.json and
+/// ~/.claude/settings.json, the ones whose variable is set, in that order, without repeats. Missing files are the caller's to skip.
+pub fn claude_user_settings_files(
+    env: &dyn Fn(&str) -> Option<String>,
+    home: &Path,
+) -> Vec<PathBuf> {
+    let set = |k: &str| env(k).filter(|v| !v.is_empty());
+    let mut files: Vec<PathBuf> = Vec::new();
+    let candidates = [
+        set("CLAUDE_SETTINGS_PATH").map(PathBuf::from),
+        set("CLAUDE_CONFIG_DIR").map(|d| Path::new(&d).join("settings.json")),
+        Some(home.join(".claude").join("settings.json")),
+    ];
+    for f in candidates.into_iter().flatten() {
+        if !files.contains(&f) {
+            files.push(f);
+        }
+    }
+    files
+}
+
 fn read_json(file: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
 }
