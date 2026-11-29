@@ -1,0 +1,73 @@
+{
+  "command": "cd /Users/nguyenhoanghai1502/Workspace/context_hub/.claude/worktrees/context-hub-rust-port && CTXHUB_RAW=1 bun bench/compare.ts perf --side rust --repo . --repo /Users/nguyenhoanghai1502/MedViet/Backend/his-server --hub /private/tmp/claude-503/-Users-nguyenhoanghai1502-Workspace-context-hub/d42236a5-27fe-48e5-aa9d-6e03af682e51/scratchpad/t33/hub-copy --symbol CancelPresHIS --out /private/tmp/claude-503/-Users-nguyenhoanghai1502-Workspace-context-hub/d42236a5-27fe-48e5-aa9d-6e03af682e51/scratchpad/t33/perf-rust3.json",
+  "measured_at": "2026-11-29, after commit 1f832fa (load average 11.9 before, 4.9 after)",
+  "side": "rust",
+  "migrate_ms": 75054,
+  "server_idle_rss_mb": 47.3,
+  "bridge_idle_rss_mb": 4.1,
+  "hooks": {
+    "session start": {
+      "p95_ms": 300,
+      "median_ms": 255,
+      "runs": 30,
+      "context": true
+    },
+    "prompt": {
+      "p95_ms": 78,
+      "median_ms": 66,
+      "runs": 30,
+      "context": false
+    },
+    "Read": {
+      "p95_ms": 176,
+      "median_ms": 147,
+      "runs": 30,
+      "context": true
+    },
+    "Edit": {
+      "p95_ms": 171,
+      "median_ms": 134,
+      "runs": 30,
+      "context": true
+    },
+    "Bash": {
+      "p95_ms": 21,
+      "median_ms": 14,
+      "runs": 30,
+      "context": false
+    },
+    "stop": {
+      "p95_ms": 44,
+      "median_ms": 40,
+      "runs": 30,
+      "context": false
+    }
+  },
+  "index_full": [
+    {
+      "repo": "/Users/nguyenhoanghai1502/Workspace/context_hub/.claude/worktrees/context-hub-rust-port",
+      "wall_ms": 2325,
+      "peak_rss_mb": 163
+    },
+    {
+      "repo": "/Users/nguyenhoanghai1502/MedViet/Backend/his-server",
+      "wall_ms": 5564,
+      "peak_rss_mb": 307
+    }
+  ],
+  "hub_tool_p95_ms": {
+    "find": 568,
+    "symbol": 1.6,
+    "impact": 84.1
+  },
+  "hub_tool_target": {
+    "project": "medviet",
+    "repo": "his-server",
+    "symbol": "CancelPresHIS",
+    "reply_bytes": {
+      "find": 3632,
+      "symbol": 1463,
+      "impact": 586
+    }
+  }
+}
