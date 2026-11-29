@@ -77,6 +77,15 @@ pub fn purge_store_if_due(store: &Store, now: i64) -> Result<()> {
     store.write(|c| purge_if_due(c, &store.last_purge, now))
 }
 
+/// `f` on a read connection, after the hourly purge when that is due. A read of the session log must not queue behind a long write
+/// (an ingest holds the writer for seconds): only the purge, once an hour, takes the writer.
+pub fn read_purging<T>(store: &Store, now: i64, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+    if now - store.last_purge.load(Ordering::Relaxed) >= PURGE_EVERY_MS {
+        purge_store_if_due(store, now)?;
+    }
+    store.read(f)
+}
+
 /// What `Store::open` does for the session log: records past the retention window go.
 pub(crate) fn on_open(c: &mut Connection) -> Result<()> {
     purge_expired(c, now_ms(), session_days())?;
@@ -273,8 +282,7 @@ pub fn get_session(store: &Store, user: &User, id: i64, from: i64, limit: i64, n
     if !can_read_sessions(user) {
         return Err(denied(user));
     }
-    store.write(|c| {
-        purge_if_due(c, &store.last_purge, now)?;
+    read_purging(store, now, |c| {
         let head: Option<(String, String, String, String, String, String, String)> = {
             let mut q = c.prepare("SELECT agent, agent_session, repo, branch, head, started_at, last_at FROM session WHERE id = ?1")?;
             let mut rows = q.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?;

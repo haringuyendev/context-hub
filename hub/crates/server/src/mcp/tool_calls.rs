@@ -152,10 +152,10 @@ fn source_for(served: usize, noted: Option<usize>) -> usize {
 /// Runs the tool `name` with `args` (a JSON object) as `user`.
 pub fn call_tool(store: &Store, data_dir: &Path, user: &User, name: &str, args: &Value) -> ToolOutput {
     let logged = Value::Object(logged_args(args.as_object().unwrap_or(&Map::new())));
+    // the log line never makes a reply wait: during an ingest the writer is held for seconds, and it is written when the writer is free
     let log = |count: usize| {
-        if let Err(e) = store.write(|c| log_tool(c, user.id, name, &logged, count as i64)) {
-            eprintln!("tool_log: {e:#}");
-        }
+        let (user_id, tool, logged) = (user.id, name.to_string(), logged.clone());
+        store.write_or_defer(move |c| log_tool(c, user_id, &tool, &logged, count as i64));
     };
     match run_tool(store, data_dir, user, name, args) {
         Ok(reply) => {

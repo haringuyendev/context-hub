@@ -50,12 +50,15 @@ pub struct UsageRecord<'a> {
     pub source: i64,
 }
 
-/// Records one call. Never fails the caller: a failed write is dropped (measuring is best effort).
+/// Records one call. Never fails the caller and never makes it wait: a failed write is dropped (measuring is best effort), and while a
+/// long write (an ingest) holds the writer the row waits and goes in when the writer is free.
 pub fn record_usage(store: &Store, u: &UsageRecord) {
-    let _ = store.write(|c| {
+    let (user, session, tool, mode) = (u.user, u.session.map(String::from), u.tool.to_string(), u.mode.map(String::from));
+    let (served, source) = (u.served, u.source);
+    store.write_or_defer(move |c| {
         c.execute(
             "INSERT INTO usage(user_id, agent_session, tool, mode, served_bytes, source_bytes) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            rusqlite::params![u.user, u.session, u.tool, u.mode, u.served, u.source],
+            rusqlite::params![user, session, tool, mode, served, source],
         )?;
         Ok(())
     });

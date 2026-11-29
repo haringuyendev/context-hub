@@ -151,6 +151,10 @@ CREATE TABLE IF NOT EXISTS edge (
   PRIMARY KEY (src, dst, kind)
 );
 CREATE INDEX IF NOT EXISTS idx_edge_dst ON edge(dst, kind);
+-- a symbol is looked up by its name, its qualified name or its file inside one repo-branch: without these the lookup scans every node of the rsk (38 ms against 1 ms on a 327k-node hub)
+CREATE INDEX IF NOT EXISTS idx_node_name ON node(rsk, kind, name);
+CREATE INDEX IF NOT EXISTS idx_node_qualified ON node(rsk, kind, qualified);
+CREATE INDEX IF NOT EXISTS idx_node_file ON node(rsk, file);
 CREATE TABLE IF NOT EXISTS community (id INTEGER PRIMARY KEY, rsk TEXT, level INTEGER, label TEXT, size INTEGER, attrs TEXT);
 CREATE TABLE IF NOT EXISTS summary (
   rsk TEXT, scope_kind TEXT, scope_key TEXT, body TEXT,

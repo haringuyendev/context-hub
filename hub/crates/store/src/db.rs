@@ -4,7 +4,10 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 use std::sync::atomic::AtomicI64;
-use std::sync::Mutex;
+use std::sync::{Mutex, TryLockError};
+
+/// A write that was not worth waiting for (a log line); it runs when the writer is next free.
+type Deferred = Box<dyn FnOnce(&mut Connection) -> Result<()> + Send>;
 
 const READ_POOL: usize = 4;
 const BUSY_TIMEOUT_MS: u32 = 5000;
@@ -15,6 +18,7 @@ pub struct Store {
     readers: Vec<Mutex<Connection>>,
     /// When the session log was last purged on a read or a write (epoch ms): the purge runs at most once an hour per store.
     pub(crate) last_purge: AtomicI64,
+    deferred: Mutex<Vec<Deferred>>,
 }
 
 fn configure(c: &Connection) -> Result<()> {
@@ -36,10 +40,12 @@ impl Store {
         // Items stored before their search text was written become searchable; records past the retention window go. A Bun file not
         // migrated yet is left alone: the migration copies its chunks and the session log as they are.
         let version: i64 = writer.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let mut purged_at = 0;
         if version == SCHEMA_VERSION {
             crate::knowledge::ensure_knowledge_chunks(&mut writer, None)?;
             crate::feature_search::ensure_feature_search(&mut writer)?;
             crate::sessions::on_open(&mut writer)?;
+            purged_at = crate::sessions::now_ms(); // the open purged: the first read need not take the writer for it
         }
         let mut readers = Vec::with_capacity(READ_POOL);
         for _ in 0..READ_POOL {
@@ -47,20 +53,68 @@ impl Store {
             configure(&c)?;
             readers.push(Mutex::new(c));
         }
-        Ok(Store { writer: Mutex::new(writer), readers, last_purge: AtomicI64::new(0) })
+        Ok(Store { writer: Mutex::new(writer), readers, last_purge: AtomicI64::new(purged_at), deferred: Mutex::new(Vec::new()) })
     }
 
     pub fn open_memory() -> Result<Store> {
         let writer = Connection::open_in_memory()?;
         configure(&writer)?;
         init_schema(&writer)?;
-        Ok(Store { writer: Mutex::new(writer), readers: Vec::new(), last_purge: AtomicI64::new(0) })
+        Ok(Store { writer: Mutex::new(writer), readers: Vec::new(), last_purge: AtomicI64::new(0), deferred: Mutex::new(Vec::new()) })
     }
 
     /// Runs `f` on the single writer connection.
     pub fn write<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
         let mut c = self.writer.lock().unwrap_or_else(|e| e.into_inner());
-        f(&mut c)
+        self.run_deferred(&mut c);
+        let out = f(&mut c);
+        self.run_deferred(&mut c); // what was left to wait while `f` held the writer (an ingest) goes in at once
+        out
+    }
+
+    /// Like `write`, but never waits for the writer: when another write holds it (a long ingest), `f` is left to run as soon as it is free.
+    /// For lines of a log, which no reply may wait for. An error of `f` is printed (its kind only), not returned.
+    pub fn write_or_defer(&self, f: impl FnOnce(&mut Connection) -> Result<()> + Send + 'static) {
+        let mut f: Option<Deferred> = Some(Box::new(f));
+        loop {
+            match self.writer.try_lock() {
+                Ok(mut c) => {
+                    self.run_deferred(&mut c);
+                    if let Some(f) = f.take() {
+                        if let Err(e) = f(&mut c) {
+                            eprintln!("deferred write: {e:#}");
+                        }
+                    }
+                    return;
+                }
+                Err(TryLockError::Poisoned(p)) => {
+                    let mut c = p.into_inner();
+                    if let Some(f) = f.take() {
+                        let _ = f(&mut c);
+                    }
+                    return;
+                }
+                Err(TryLockError::WouldBlock) => {
+                    // park it, then look once more: the writer may have been freed between the failed try and the push
+                    if let Some(f) = f.take() {
+                        self.deferred.lock().unwrap_or_else(|e| e.into_inner()).push(f);
+                    }
+                    if self.writer.try_lock().is_err() {
+                        return;
+                    }
+                    // free now: the loop takes it and runs what was parked (`f` is None, so only the parked ones run)
+                }
+            }
+        }
+    }
+
+    fn run_deferred(&self, c: &mut Connection) {
+        let batch: Vec<Deferred> = std::mem::take(&mut *self.deferred.lock().unwrap_or_else(|e| e.into_inner()));
+        for f in batch {
+            if let Err(e) = f(c) {
+                eprintln!("deferred write: {e:#}");
+            }
+        }
     }
 
     /// Runs `f` on a pooled read connection (the first one free, else waits on the first).

@@ -3,9 +3,10 @@ use crate::api;
 use crate::auth_mw::authenticate;
 use crate::format_route;
 use crate::mcp;
-use axum::extract::DefaultBodyLimit;
+use axum::extract::{DefaultBodyLimit, Request};
 use axum::http::StatusCode;
-use axum::middleware::from_fn_with_state;
+use axum::middleware::{from_fn, from_fn_with_state, Next};
+use axum::response::Response;
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use ctxhub_store::sessions::{now_ms, purge_store_if_due};
@@ -54,7 +55,20 @@ pub fn router(state: AppState) -> Router {
         // The routes size their own bodies (rate.rs); axum's 2 MB default would answer its own 413.
         .layer(DefaultBodyLimit::disable())
         .layer(from_fn_with_state(state.clone(), authenticate));
-    Router::new().route("/health", get(health)).merge(api).fallback(not_found).with_state(state.clone()).merge(mcp::service(state))
+    Router::new().route("/health", get(health)).merge(api).fallback(not_found).with_state(state.clone()).merge(mcp::service(state)).layer(from_fn(request_timing))
+}
+
+/// `CTXHUB_REQ_LOG=1`: one line per request on stderr, `req <method> <path> <status> <ms>ms`. Sizes and times only: no query, no header, no body.
+async fn request_timing(req: Request, next: Next) -> Response {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("CTXHUB_REQ_LOG").is_ok_and(|v| !v.is_empty() && v != "0")) {
+        return next.run(req).await;
+    }
+    let (method, path) = (req.method().clone(), req.uri().path().to_string());
+    let started = std::time::Instant::now();
+    let res = next.run(req).await;
+    eprintln!("req {method} {path} {} {}ms", res.status().as_u16(), started.elapsed().as_millis());
+    res
 }
 
 /// Retention also runs while nobody sends or reads anything.

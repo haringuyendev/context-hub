@@ -61,7 +61,8 @@ pub(crate) fn recompute_in(c: &Connection, rsk: &str) -> Result<()> {
             }
         }
     }
-    let ctx = Ctx { c, rsk, nodes: &nodes, degree: &degree, reach: &reach };
+    let files = chunk_files_by_feature(c, rsk)?;
+    let ctx = Ctx { nodes: &nodes, degree: &degree, reach: &reach, files: &files };
 
     let mut by_feature: BTreeMap<&str, Vec<i64>> = BTreeMap::new();
     for (&id, n) in &nodes {
@@ -87,12 +88,33 @@ pub(crate) fn recompute_in(c: &Connection, rsk: &str) -> Result<()> {
     Ok(())
 }
 
+/// origin -> feature -> the files of the chunks of that origin that name the feature, read once for the whole recompute (one query per
+/// feature and per community used to scan every chunk of the repo-branch each time, which took most of an ingest).
+type ChunkFiles = HashMap<&'static str, HashMap<String, BTreeSet<String>>>;
+
+const CHUNK_ORIGINS: [&str; 2] = ["repo-doc", "note"];
+
+fn chunk_files_by_feature(c: &Connection, rsk: &str) -> Result<ChunkFiles> {
+    let mut out: ChunkFiles = CHUNK_ORIGINS.iter().map(|o| (*o, HashMap::new())).collect();
+    let mut q = c.prepare("SELECT origin, file, features FROM chunk WHERE rsk = ?1 AND origin IN ('repo-doc', 'note')")?;
+    let mut r = q.query([rsk])?;
+    while let Some(row) = r.next()? {
+        let (origin, file, features): (String, String, Option<String>) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        let Some(features) = features else { continue };
+        let Some(by_feature) = CHUNK_ORIGINS.iter().find(|o| **o == origin).and_then(|o| out.get_mut(o)) else { continue };
+        let Ok(Value::Array(list)) = serde_json::from_str::<Value>(&features) else { continue };
+        for f in list.iter().filter_map(Value::as_str) {
+            by_feature.entry(f.to_string()).or_default().insert(file.clone());
+        }
+    }
+    Ok(out)
+}
+
 struct Ctx<'a> {
-    c: &'a Connection,
-    rsk: &'a str,
     nodes: &'a HashMap<i64, Node>,
     degree: &'a HashMap<i64, usize>,
     reach: &'a HashMap<i64, Vec<i64>>,
+    files: &'a ChunkFiles,
 }
 
 impl Ctx<'_> {
@@ -135,18 +157,13 @@ impl Ctx<'_> {
 
     /// Files of the chunks of one origin that name one of the features.
     fn chunk_files(&self, origin: &str, features: &BTreeSet<&str>) -> Result<Vec<String>> {
-        let mut out: BTreeSet<String> = BTreeSet::new();
-        let mut q = self.c.prepare(
-            "SELECT DISTINCT file FROM chunk WHERE rsk = ?1 AND origin = ?2
-               AND EXISTS (SELECT 1 FROM json_each(chunk.features) WHERE value = ?3) ORDER BY file",
-        )?;
-        for f in features {
-            let rows = q.query_map(params![self.rsk, origin, f], |r| r.get::<_, String>(0))?;
-            for file in rows {
-                out.insert(file?);
+        let mut out: BTreeSet<&String> = BTreeSet::new();
+        if let Some(by_feature) = self.files.get(origin) {
+            for f in features {
+                out.extend(by_feature.get(*f).into_iter().flatten());
             }
         }
-        Ok(out.into_iter().take(LIST_LIMIT).collect())
+        Ok(out.into_iter().take(LIST_LIMIT).cloned().collect())
     }
 }
 

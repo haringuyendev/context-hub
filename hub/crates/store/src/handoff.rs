@@ -4,7 +4,7 @@
 use crate::auth::User;
 use crate::queries::common::find_project;
 use crate::reply::MAX_REPLY_BYTES;
-use crate::sessions::{can_read_sessions, purge_if_due};
+use crate::sessions::{can_read_sessions, read_purging};
 use crate::Store;
 use anyhow::Result;
 use fancy_regex::Regex as Fancy;
@@ -265,8 +265,7 @@ pub fn latest_handoff(store: &Store, user: &User, q: &LatestQuery, now: i64) -> 
     if !can_read_sessions(user) {
         return Ok(None);
     }
-    store.write(|c| {
-        purge_if_due(c, &store.last_purge, now)?;
+    read_purging(store, now, |c| {
         let Some(project) = find_project(c, q.project)? else { return Ok(None) };
         // with the agent known, only that agent's session of that id is excluded: another agent may reuse the id
         let agent = q.exclude_agent.unwrap_or("");
@@ -302,8 +301,7 @@ pub fn own_handoff(store: &Store, user: &User, q: &OwnQuery, now: i64) -> Result
     if !can_read_sessions(user) {
         return Ok(None);
     }
-    store.write(|c| {
-        purge_if_due(c, &store.last_purge, now)?;
+    read_purging(store, now, |c| {
         let Some(project) = find_project(c, q.project)? else { return Ok(None) };
         let agent = q.agent.unwrap_or("");
         let id: Option<i64> = c

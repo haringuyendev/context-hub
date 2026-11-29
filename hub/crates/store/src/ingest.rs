@@ -537,11 +537,22 @@ struct Existing {
     file: Option<String>,
 }
 
+/// `CTXHUB_REQ_LOG=1`: the milliseconds one phase of an ingest took, on stderr (phase name and time only).
+fn phase_log(name: &str, since: &mut std::time::Instant) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var("CTXHUB_REQ_LOG").is_ok_and(|v| !v.is_empty() && v != "0")) {
+        eprintln!("ingest {name} {}ms", since.elapsed().as_millis());
+    }
+    *since = std::time::Instant::now();
+}
+
 pub(crate) fn ingest_tx(tx: &Transaction, project_id: i64, submission_id: i64, idx: &IndexJson, opts: IngestOptions) -> Result<IngestReport> {
+    let mut clock = std::time::Instant::now();
     let rsk = rsk_of(project_id, &idx.repo, &idx.branch);
     let (nodes, edges, skipped_edges) = build_nodes(idx);
     let attrs_json: Vec<String> = nodes.list.iter().map(|s| serde_json::to_string(&s.attrs)).collect::<Result<_, _>>()?;
     let hashes = file_hashes(&nodes, &attrs_json);
+    phase_log("build_nodes", &mut clock);
 
     let mut existing: HashMap<(String, String), Existing> = HashMap::new();
     {
@@ -586,6 +597,7 @@ pub(crate) fn ingest_tx(tx: &Transaction, project_id: i64, submission_id: i64, i
             }
         }
     }
+    phase_log("nodes", &mut clock);
     let old_features: Vec<String> = existing.keys().filter(|(kind, _)| kind == "feature").map(|(_, key)| key.clone()).collect();
     for e in existing.into_values() {
         delete_fts(tx, e.id)?;
@@ -601,15 +613,21 @@ pub(crate) fn ingest_tx(tx: &Transaction, project_id: i64, submission_id: i64, i
         }
     }
 
+    phase_log("edges", &mut clock);
     replace_chunks(tx, &rsk, submission_id, idx, opts.summary)?;
+    phase_log("chunks", &mut clock);
     relink_contracts(tx, project_id)?;
+    phase_log("relink_contracts", &mut clock);
     // Before the discovery graph: its nodes are cleared and written again on every ingest and keep their row ids only while
     // they are the last rows of the table.
     crate::community::recompute_in(tx, &rsk)?;
+    phase_log("community", &mut clock);
     crate::summary::recompute_in(tx, &rsk)?;
+    phase_log("summary", &mut clock);
     if let (false, Some(dg)) = (opts.skip_discovery, &idx.discovery_graph) {
         crate::ingest_discovery::ingest_discovery_tx(tx, &rsk, dg)?;
     }
+    phase_log("discovery", &mut clock);
     // The features this index brings, the ones it replaces and the ones its documents name: their search text is written again.
     let mut codes: Vec<String> = old_features;
     codes.extend(idx.features.iter().map(|f| f.code.clone()));
