@@ -82,7 +82,7 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
   const configDir = tmp("cfg");
   const workdir = tmp("work");
   const dataDir = tmp("data");
-  admin(dataDir, "project", "add", "medviet", "M", "--default-branch", "main");
+  admin(dataDir, "project", "add", "example", "M", "--default-branch", "main");
   const token = tokenOf(admin(dataDir, "user", "add", "hai", "--role", "dev"));
   const port = freePort();
   const server = spawnHub(dataDir, port);
@@ -118,7 +118,7 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
   };
   writeConfig();
   await call("POST", "/api/repos", {
-    project: "medviet", repo: "his", origin: ORIGIN, conventions: opts.conventions ?? "his-server",
+    project: "example", repo: "his", origin: ORIGIN, conventions: opts.conventions ?? "his-server",
     default_branch: "main", exclude: [], feature_regex: "",
   });
 
@@ -139,7 +139,7 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
   const makeRepo = (origin: string | null = ORIGIN) => initRepo(tmp("repo"), origin);
 
   const noteInput = (n: number, over: Partial<WorkNoteInput> = {}): WorkNoteInput => ({
-    project: "medviet", repo: "his", branch: "main", commit: "c1", session_id: `sess-${n}`, auto: false, dirty: false,
+    project: "example", repo: "his", branch: "main", commit: "c1", session_id: `sess-${n}`, auto: false, dirty: false,
     refs: { files: [`F${n}.cs`], symbols: [], features: [], tickets: [] },
     sections: {
       doing: `Đang làm dở số ${n}`, done: "xong", decisions: `Quyết định số ${n}`, abandoned: "", pointers: "", next: `Bước tiếp theo số ${n}`,
@@ -147,7 +147,7 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
     ...over,
   });
   const postNote = (note: WorkNoteInput) => call("POST", "/api/note", note);
-  const state = () => call<{ index: { commit: string } | null; notes: unknown[] }>("GET", "/api/state?project=medviet&repo=his&branch=main");
+  const state = () => call<{ index: { commit: string } | null; notes: unknown[] }>("GET", "/api/state?project=example&repo=his&branch=main");
 
   /** Runs `ctxhub hook --agent claude-code` with `input` on stdin. Asynchronous, so the hub in this process keeps answering. */
   const runHook = async (input: unknown, extraEnv: Record<string, string> = {}, raw?: string, agent = "claude-code"): Promise<HookRun> => {

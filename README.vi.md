@@ -149,8 +149,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 CTXHUB_BIN=hub/target/release/ctxhub bun test     # ở thư mục gốc repo
 ```
 
-Workspace có sáu crate: `core` (kiểu chung, cấu hình, che secret, định dạng index), `index` (parse, dựng index), `store` (SQLite, truy vấn), `server` (axum, REST và MCP), `plugin` (hook, cầu nối MCP, hộp output, bộ cài) và `ctxhub` (binary). Mỗi thay đổi được theo dõi bằng thư mục `intent → spec → plan → review` dưới `sdlc/changes/`.
-
+Workspace có sáu crate: `core` (kiểu chung, cấu hình, che secret, định dạng index), `index` (parse, dựng index), `store` (SQLite, truy vấn), `server` (axum, REST và MCP), `plugin` (hook, cầu nối MCP, hộp output, bộ cài) và `ctxhub` (binary).
 Rất hoan nghênh issue và pull request, kể cả bản dịch thông báo và tài liệu sang ngôn ngữ khác.
 
 ## Giấy phép

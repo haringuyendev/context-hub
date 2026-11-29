@@ -18,7 +18,7 @@ fn holding(hold: Duration) -> (Arc<Store>, std::thread::JoinHandle<()>, tempfile
     store
         .write(|c| {
             Ok(c.execute(
-                "INSERT INTO projects(slug, name, default_branch) VALUES ('medviet', 'M', 'main')",
+                "INSERT INTO projects(slug, name, default_branch) VALUES ('example', 'M', 'main')",
                 [],
             )
             .map(|_| ())?)
@@ -59,7 +59,7 @@ fn dev() -> User {
 fn a_handoff_read_does_not_wait_for_a_long_write() {
     let (store, writer, _dir) = holding(Duration::from_millis(3000));
     let q = LatestQuery {
-        project: "medviet",
+        project: "example",
         repo: "his",
         branch: "main",
         ..LatestQuery::default()

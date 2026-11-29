@@ -35,7 +35,7 @@ fn submit_index(h: &mut TestHub) {
     copy_dir(&common::fixtures().join("mini-his"), &dir);
     std::fs::write(
         dir.join("ctxhub.json"),
-        json!({"project": "medviet", "repo": "his"}).to_string(),
+        json!({"project": "example", "repo": "his"}).to_string(),
     )
     .unwrap();
     git(&dir, &["init", "-q", "-b", "main"]);

@@ -23,7 +23,7 @@ describe("session start hook", () => {
       expect(text).toContain(`Đang làm dở số ${n}`);
       expect(text).toContain(`Bước tiếp theo số ${n}`);
     }
-    expect(text).toContain("medviet/his");
+    expect(text).toContain("example/his");
   });
 
   test("state block names this session's pending note file, even with long notes, on every source", async () => {
@@ -144,13 +144,13 @@ describe("background reindex", () => {
     git(work, "config", "user.name", "T");
     // Enrol under the clone's real origin, as the hub matches repos by origin.
     await h.call("POST", "/api/repos", {
-      project: "medviet", repo: "app", origin: remote, conventions: "generic", default_branch: "main", exclude: [], feature_regex: "",
+      project: "example", repo: "app", origin: remote, conventions: "generic", default_branch: "main", exclude: [], feature_regex: "",
     });
 
     const waitFor = async (commit: string) => {
       const deadline = Date.now() + 60_000;
       while (Date.now() < deadline) {
-        const s = await h.call<{ index: { commit: string } | null }>("GET", "/api/state?project=medviet&repo=app&branch=main");
+        const s = await h.call<{ index: { commit: string } | null }>("GET", "/api/state?project=example&repo=app&branch=main");
         if (s.index?.commit === commit) return;
         await sleep(300);
       }

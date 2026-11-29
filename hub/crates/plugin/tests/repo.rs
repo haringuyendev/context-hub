@@ -26,7 +26,7 @@ fn read_json(p: &Path) -> Value {
 
 fn ctx_of(root: &Path, workdir: PathBuf) -> RepoContext {
     let cfg = RepoConfig {
-        project: "medviet".into(),
+        project: "example".into(),
         repo: "his".into(),
         conventions: "his-server".into(),
         default_branch: "main".into(),
@@ -44,7 +44,7 @@ fn ctx_of(root: &Path, workdir: PathBuf) -> RepoContext {
 
 fn note() -> WorkNoteInput {
     WorkNoteInput {
-        project: "medviet".into(),
+        project: "example".into(),
         repo: "his".into(),
         branch: "main".into(),
         commit: "c1".into(),
@@ -250,10 +250,10 @@ fn recognises_a_repo_by_origin_without_ctxhub_json() {
     let ctx = resolve_repo(&root).unwrap();
     assert_eq!(
         (ctx.cfg.project.as_str(), ctx.cfg.repo.as_str()),
-        ("medviet", "his")
+        ("example", "his")
     );
     let cached = read_json(&root.join(".ctxhub").join("repo.json"));
-    assert_eq!(cached["project"], "medviet");
+    assert_eq!(cached["project"], "example");
     assert_eq!(cached["server_url"], h.url());
     let at = chrono::DateTime::parse_from_rfc3339(cached["fetched_at"].as_str().unwrap()).unwrap();
     assert!((chrono::Utc::now() - at.with_timezone(&chrono::Utc)).num_milliseconds() < 10_000);
@@ -311,11 +311,11 @@ fn a_repo_with_no_origin_resolves_to_null() {
 fn uses_the_cached_repo_json_when_the_hub_is_down() {
     let mut h = TestHub::new();
     let root = h.make_repo(Some(ORIGIN_HIS));
-    assert_eq!(resolve_repo(&root).unwrap().cfg.project, "medviet");
+    assert_eq!(resolve_repo(&root).unwrap().cfg.project, "example");
     // Stale cache + hub down: still served from the cache.
     age_cache(&root.join(".ctxhub").join("repo.json"), 48);
     h.server.stop();
-    assert_eq!(resolve_repo(&root).unwrap().cfg.project, "medviet");
+    assert_eq!(resolve_repo(&root).unwrap().cfg.project, "example");
 }
 
 #[test]
@@ -331,7 +331,7 @@ fn a_fresh_repo_json_is_used_without_asking_the_hub() {
 fn a_fresh_repo_json_written_by_enrol_is_git_excluded_on_the_next_resolve() {
     let mut h = TestHub::new();
     let root = h.make_repo(Some(ORIGIN_HIS));
-    put(&root, ".ctxhub/repo.json", &json!({"project": "medviet", "repo": "his", "fetched_at": chrono::Utc::now().to_rfc3339()}).to_string());
+    put(&root, ".ctxhub/repo.json", &json!({"project": "example", "repo": "his", "fetched_at": chrono::Utc::now().to_rfc3339()}).to_string());
     h.server.stop();
     assert_eq!(resolve_repo(&root).unwrap().cfg.repo, "his");
     assert_eq!(git(&root, &["status", "--porcelain", "-uall"]), "");
@@ -346,7 +346,7 @@ fn a_fresh_repo_json_in_a_worktree_is_git_excluded_too() {
         &root,
         &["worktree", "add", "-q", "-b", "side", &wt.to_string_lossy()],
     );
-    put(&wt, ".ctxhub/repo.json", &json!({"project": "medviet", "repo": "his", "fetched_at": chrono::Utc::now().to_rfc3339()}).to_string());
+    put(&wt, ".ctxhub/repo.json", &json!({"project": "example", "repo": "his", "fetched_at": chrono::Utc::now().to_rfc3339()}).to_string());
     assert_eq!(resolve_repo(&wt).unwrap().cfg.repo, "his");
     assert_eq!(git(&wt, &["status", "--porcelain", "-uall"]), "");
 }
@@ -430,7 +430,7 @@ fn works_from_a_git_worktree() {
         &["worktree", "add", "-q", "-b", "side", &wt.to_string_lossy()],
     );
     let ctx = resolve_repo(&wt).unwrap();
-    assert_eq!(ctx.cfg.project, "medviet");
+    assert_eq!(ctx.cfg.project, "example");
     assert_eq!(ctx.branch, "side");
     let common = git(&wt, &["rev-parse", "--git-common-dir"]);
     let common = if common.starts_with('/') {
@@ -492,7 +492,7 @@ fn ctxhub_token_overrides_the_token_file() {
         2000,
     )
     .unwrap();
-    assert_eq!(got["project"], "medviet");
+    assert_eq!(got["project"], "example");
 }
 
 // ---- journal ----
@@ -649,7 +649,7 @@ fn keeps_a_note_when_the_hub_is_down_and_sends_it_later() {
         Method::Post,
         "/api/repos",
         Some(
-            &json!({"project": "medviet", "repo": "his", "origin": "git@example.com:org/his.git", "conventions": "his-server", "default_branch": "main", "exclude": [], "feature_regex": ""}),
+            &json!({"project": "example", "repo": "his", "origin": "git@example.com:org/his.git", "conventions": "his-server", "default_branch": "main", "exclude": [], "feature_regex": ""}),
         ),
         2000,
     );
@@ -673,7 +673,7 @@ fn a_repo_without_an_origin_is_recognised_by_its_real_path_and_the_cache_keeps_t
             ctx.cfg.repo.as_str(),
             ctx.cfg.origin.as_str()
         ),
-        ("medviet", "nogit", "")
+        ("example", "nogit", "")
     );
     assert_eq!(
         ctx.cfg.local_path.as_deref(),
@@ -857,7 +857,7 @@ fn session_start_in_a_path_enrolled_repo_injects_the_state_block() {
     let run = h.run_hook(&session_start(&root, "sess-a", "startup"));
     assert_eq!(run.code, 0);
     let text = context_of(&run.stdout).unwrap();
-    assert!(text.contains("medviet/nogit"), "{text}");
+    assert!(text.contains("example/nogit"), "{text}");
     assert!(text.contains("Đang làm dở số 1"), "{text}");
 }
 
@@ -881,7 +881,7 @@ fn a_session_in_a_linked_worktree_of_a_remoteless_repo_gets_the_main_repos_notes
     ); // the worktree keeps its own .ctxhub/
     assert_eq!(run.code, 0);
     let text = context_of(&run.stdout).unwrap();
-    assert!(text.contains("medviet/nogit"), "{text}");
+    assert!(text.contains("example/nogit"), "{text}");
     // "- <date> <branch> @<commit>": the worktree's own branch first, then the main repo's
     let re = regex::Regex::new(r"(?m)^(?:\[[^\]]+\] )?- \S+ (\S+) @").unwrap();
     let branches: Vec<String> = re.captures_iter(&text).map(|c| c[1].to_string()).collect();
@@ -912,7 +912,7 @@ fn the_absolute_path_is_not_in_the_state_block_the_recall_block_or_a_submitted_n
     assert!(context_of(&recall.stdout).is_some());
     h.run_stop(&json!({"session_id": "sess-a", "cwd": root.to_string_lossy(), "hook_event_name": "Stop", "stop_hook_active": false}));
     let state = h
-        .call_get("/api/state?project=medviet&repo=nogit&branch=main")
+        .call_get("/api/state?project=example&repo=nogit&branch=main")
         .to_string();
     // The pending-note file line names a file under the repo's .ctxhub/; that line is the one allowed path.
     let notes = h.workdir.join("notes").to_string_lossy().into_owned();

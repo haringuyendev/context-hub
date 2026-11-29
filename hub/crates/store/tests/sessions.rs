@@ -33,7 +33,7 @@ fn hub_at(path: Option<&std::path::Path>) -> Hub {
         Some(p) => Store::open(p).unwrap(),
         None => Store::open_memory().unwrap(),
     };
-    store.write(|c| Ok(c.execute("INSERT OR IGNORE INTO projects(slug, name, default_branch) VALUES ('medviet', 'M', 'main')", []).map(|_| ())?)).unwrap();
+    store.write(|c| Ok(c.execute("INSERT OR IGNORE INTO projects(slug, name, default_branch) VALUES ('example', 'M', 'main')", []).map(|_| ())?)).unwrap();
     let dev = new_user(&store, "dev1", Role::Dev);
     let ba = new_user(&store, "ba1", Role::Ba);
     Hub {
@@ -67,7 +67,7 @@ fn rec(seq: i64, over: Value) -> Value {
 
 fn batch(records: Vec<Value>, over: Value) -> Value {
     common::merge(
-        json!({ "agent": "claude-code", "session": "sess-1", "project": "medviet", "repo": "his", "branch": "main", "head": "abc123", "records": records }),
+        json!({ "agent": "claude-code", "session": "sess-1", "project": "example", "repo": "his", "branch": "main", "head": "abc123", "records": records }),
         over,
     )
 }
@@ -708,7 +708,7 @@ mod retention_on_reads_and_for_candidates {
             t0 + 400 * DAY,
         );
         let q = |extra: &'static str| LatestQuery {
-            project: "medviet",
+            project: "example",
             repo: "his",
             branch: "main",
             exclude_agent_session: Some(extra),
@@ -727,7 +727,7 @@ mod retention_on_reads_and_for_candidates {
             t0 + 800 * DAY,
         );
         let own = OwnQuery {
-            project: "medviet",
+            project: "example",
             repo: "his",
             branch: "main",
             agent_session: "sess-3",

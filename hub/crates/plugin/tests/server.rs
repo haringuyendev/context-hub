@@ -350,7 +350,7 @@ fn session_start_with_the_server_down_starts_it_and_the_next_prompt_gets_context
     {
         let store =
             std::sync::Arc::new(ctxhub_store::Store::open(&h.data_dir.join("hub.sqlite")).unwrap());
-        store.write(|c| { c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('medviet', 'M', 'main')", [])?; Ok(()) }).unwrap();
+        store.write(|c| { c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('example', 'M', 'main')", [])?; Ok(()) }).unwrap();
         let mut srv = common::Server::start(store, h.data_dir.clone());
         let url = format!("http://127.0.0.1:{}", srv.port);
         let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -371,7 +371,7 @@ fn session_start_with_the_server_down_starts_it_and_the_next_prompt_gets_context
         assert_eq!(
             post(
                 "/api/repos",
-                json!({"project": "medviet", "repo": "his", "origin": ORIGIN, "conventions": "his-server", "default_branch": "main", "exclude": [], "feature_regex": ""})
+                json!({"project": "example", "repo": "his", "origin": ORIGIN, "conventions": "his-server", "default_branch": "main", "exclude": [], "feature_regex": ""})
             ),
             200
         );
@@ -379,7 +379,7 @@ fn session_start_with_the_server_down_starts_it_and_the_next_prompt_gets_context
             post(
                 "/api/note",
                 json!({
-                    "project": "medviet", "repo": "his", "branch": "main", "commit": "c1", "session_id": "old-1", "auto": false, "dirty": false,
+                    "project": "example", "repo": "his", "branch": "main", "commit": "c1", "session_id": "old-1", "auto": false, "dirty": false,
                     "refs": {"files": ["F1.cs"], "symbols": [], "features": [FEATURE], "tickets": []},
                     "sections": {"doing": format!("Làm xong {FEATURE} từ trước"), "done": "", "decisions": "", "abandoned": "", "pointers": "", "next": ""},
                 })

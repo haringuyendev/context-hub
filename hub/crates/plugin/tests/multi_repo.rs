@@ -60,7 +60,7 @@ fn lock_index(root: &Path) {
 
 fn fx() -> Fx {
     let mut h = TestHub::new();
-    h.call_post("/api/repos", &json!({"project": "medviet", "repo": "kho", "origin": KHO_ORIGIN, "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": ""}));
+    h.call_post("/api/repos", &json!({"project": "example", "repo": "kho", "origin": KHO_ORIGIN, "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": ""}));
     let parent = h.tmp();
     let his = child(&parent, "his", Some(ORIGIN));
     let kho = child(&parent, "kho", Some(KHO_ORIGIN));
@@ -167,7 +167,7 @@ fn the_first_touch_of_another_repo_injects_its_state_block_once() {
     assert_eq!(first.code, 0);
     let text = ctx(&first);
     assert!(
-        text.contains("# Context Hub: medviet/his nhánh main"),
+        text.contains("# Context Hub: example/his nhánh main"),
         "{text}"
     );
     assert!(text.contains("ghi chú làm việc của phiên này"), "{text}");
@@ -175,7 +175,7 @@ fn the_first_touch_of_another_repo_injects_its_state_block_once() {
     assert_eq!(read(&f.h, &f.parent, &f.his.join("b.txt")).stdout, "");
     // another repo has its own first touch
     assert!(
-        ctx(&read(&f.h, &f.parent, &f.kho.join("a.txt"))).contains("# Context Hub: medviet/kho")
+        ctx(&read(&f.h, &f.parent, &f.kho.join("a.txt"))).contains("# Context Hub: example/kho")
     );
 }
 
@@ -187,7 +187,7 @@ fn the_state_block_and_the_file_hint_come_together_on_a_first_touch_each_within_
     }
     let text = ctx(&read(&f.h, &f.parent, &f.his.join("src").join("x.cs")));
     let hint_at = text.find("# Context Hub: src/x.cs").expect(&text);
-    assert!(plain_lines(&text)[0].starts_with("# Context Hub: medviet/his"));
+    assert!(plain_lines(&text)[0].starts_with("# Context Hub: example/his"));
     assert!(hint_at > 0);
     assert!(text[..hint_at].trim_end().len() <= STATE_BYTES);
     assert!(text[hint_at..].len() <= FILE_HINT_BYTES);
@@ -309,7 +309,7 @@ fn a_state_block_whose_fetch_failed_comes_on_a_later_touch_at_most_one_try_a_min
     std::fs::write(&later, ix.to_string()).unwrap();
     assert!(
         ctx(&read_s(&f.h, &f.parent, &f.his.join("d.txt"), "sess-b"))
-            .contains("# Context Hub: medviet/his")
+            .contains("# Context Hub: example/his")
     );
     assert_eq!(
         read_s(&f.h, &f.parent, &f.his.join("e.txt"), "sess-b").stdout,
@@ -349,13 +349,13 @@ fn a_session_opened_inside_a_repo_behaves_as_before() {
     let start = ctx(&f
         .h
         .run_hook_env(&session_start(&f.his, "sess-a", "startup"), &ENV));
-    assert!(start.contains("# Context Hub: medviet/his"), "{start}");
+    assert!(start.contains("# Context Hub: example/his"), "{start}");
     let hint = ctx(&read(&f.h, &f.his, &f.his.join("src").join("x.cs")));
     assert!(
         plain_lines(&hint)[0].starts_with("# Context Hub: src/x.cs"),
         "{hint}"
     );
-    assert!(!hint.contains("medviet/his"));
+    assert!(!hint.contains("example/his"));
     assert_eq!(edit(&f.h, &f.his, &f.his.join("b.cs")).stdout, "");
     assert_eq!(journal_of(&f.his)["edited"], json!(["b.cs"]));
     // the session index has the session repo, owner-only
@@ -387,10 +387,10 @@ fn stop_in(h: &TestHub, cwd: &Path, active: bool) -> HookRun {
     h.run_stop_env(&json!({"session_id": "sess-a", "cwd": s(cwd), "hook_event_name": "Stop", "stop_hook_active": active}), &ENV)
 }
 
-/// A git repo `parent/name` that the hub knows as medviet/<name>.
+/// A git repo `parent/name` that the hub knows as example/<name>.
 fn enrolled_child(f: &Fx, name: &str) -> PathBuf {
     let origin = format!("git@example.com:org/{name}.git");
-    f.h.call_post("/api/repos", &json!({"project": "medviet", "repo": name, "origin": origin, "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": ""}));
+    f.h.call_post("/api/repos", &json!({"project": "example", "repo": name, "origin": origin, "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": ""}));
     child(&f.parent, name, Some(&origin))
 }
 
@@ -410,7 +410,7 @@ fn write_note(root: &Path, done: &str) {
 
 fn state_of(h: &TestHub, repo: &str) -> Value {
     h.call_get(&format!(
-        "/api/state?project=medviet&repo={repo}&branch=main"
+        "/api/state?project=example&repo={repo}&branch=main"
     ))
 }
 
@@ -465,14 +465,14 @@ fn one_stop_asks_once_for_two_repos_and_names_both_note_files() {
     let reason = out["reason"].as_str().unwrap();
     assert!(
         reason.contains(&format!(
-            "medviet/his: 1 file → {}",
+            "example/his: 1 file → {}",
             note_path(&f.his).display()
         )),
         "{reason}"
     );
     assert!(
         reason.contains(&format!(
-            "medviet/kho: 2 file → {}",
+            "example/kho: 2 file → {}",
             note_path(&f.kho).display()
         )),
         "{reason}"
@@ -574,7 +574,7 @@ fn a_parent_folder_session_that_edits_the_main_repo_and_its_worktree_files_two_n
     for root in [&solo, &solo_wt] {
         lock_index(root);
     }
-    f.h.call_post("/api/repos", &json!({"project": "medviet", "repo": "solo", "origin": "", "local_path": s(&solo), "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": ""}));
+    f.h.call_post("/api/repos", &json!({"project": "example", "repo": "solo", "origin": "", "local_path": s(&solo), "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": ""}));
     edit(&f.h, &f.parent, &solo.join("lib").join("b.ts"));
     edit(&f.h, &f.parent, &solo_wt.join("lib").join("c.ts"));
     assert_eq!(journal_of(&solo)["edited"], json!(["lib/b.ts"])); // journals stay per worktree
@@ -623,13 +623,13 @@ fn a_seventh_touched_repo_waits_one_stop_handles_five_repos_newest_first() {
     let reason = reason_of(&stop_in(&f.h, &f.parent, false));
     for n in [3, 4, 5, 6, 7] {
         assert!(
-            reason.contains(&format!("medviet/r{n}: 1 file")),
+            reason.contains(&format!("example/r{n}: 1 file")),
             "{reason}"
         );
     }
-    assert!(!reason.contains("medviet/r1:"));
-    assert!(!reason.contains("medviet/r2:"));
-    assert!(reason.find("medviet/r7:").unwrap() < reason.find("medviet/r3:").unwrap());
+    assert!(!reason.contains("example/r1:"));
+    assert!(!reason.contains("example/r2:"));
+    assert!(reason.find("example/r7:").unwrap() < reason.find("example/r3:").unwrap());
     assert!(journal_of(&roots[0])
         .get("last_note_at")
         .is_none_or(|v| v.is_null()));
@@ -667,7 +667,7 @@ fn a_note_file_written_for_a_repo_outside_the_five_named_ones_is_still_collected
     }
     write_note(&roots[0], "xong r1");
     let reason = reason_of(&stop_in(&f.h, &f.parent, false));
-    assert!(!reason.contains("medviet/r1:"));
+    assert!(!reason.contains("example/r1:"));
     assert!(!note_path(&roots[0]).exists());
     // TS: "no secret scan in this harness: the note goes without prose" (listed under `unwritten`). The Rust hook scans in-process, so the same
     // note is collected WITH its prose and listed under `notes`; what the case asserts (collected once, with its own files) is checked there.
@@ -689,8 +689,8 @@ fn a_sixth_repo_with_un_noted_work_is_asked_about_on_a_later_stop() {
         edit(&f.h, &f.parent, &root.join("x.cs"));
     }
     let first = reason_of(&stop_in(&f.h, &f.parent, false));
-    assert!(!first.contains("medviet/r1:"));
-    assert!(!first.contains("medviet/r2:"));
+    assert!(!first.contains("example/r1:"));
+    assert!(!first.contains("example/r2:"));
     for root in &roots[2..] {
         // the interval has passed for the five named
         set_last_note(root, 31);
@@ -698,7 +698,7 @@ fn a_sixth_repo_with_un_noted_work_is_asked_about_on_a_later_stop() {
     let second = reason_of(&stop_in(&f.h, &f.parent, false));
     let lines: Vec<&str> = second
         .split('\n')
-        .filter(|l| l.starts_with("- medviet/"))
+        .filter(|l| l.starts_with("- example/"))
         .collect();
     assert_eq!(lines.len(), 5, "{second}");
     let mut firsts: Vec<&str> = lines[..2]
@@ -706,7 +706,7 @@ fn a_sixth_repo_with_un_noted_work_is_asked_about_on_a_later_stop() {
         .map(|l| l.split(':').next().unwrap())
         .collect();
     firsts.sort();
-    assert_eq!(firsts, vec!["- medviet/r1", "- medviet/r2"]);
+    assert_eq!(firsts, vec!["- example/r1", "- example/r2"]);
 }
 
 #[test]
@@ -722,11 +722,11 @@ fn a_repo_asked_less_than_30_minutes_ago_takes_no_slot() {
     let reason = reason_of(&stop_in(&f.h, &f.parent, false));
     for n in [1, 2, 3, 4, 5] {
         assert!(
-            reason.contains(&format!("medviet/r{n}: 1 file")),
+            reason.contains(&format!("example/r{n}: 1 file")),
             "{reason}"
         );
     }
-    assert!(!reason.contains("medviet/r6:"));
+    assert!(!reason.contains("example/r6:"));
 }
 
 #[test]
@@ -758,7 +758,7 @@ fn the_work_note_ask_for_two_repos_and_the_ba_ask_give_one_block() {
     put(
         &f.his,
         "ctxhub.json",
-        &json!({"project": "medviet", "repo": "his"}).to_string(),
+        &json!({"project": "example", "repo": "his"}).to_string(),
     );
     git(&f.his, &["add", "ctxhub.json"]);
     git(&f.his, &["commit", "-q", "-m", "config"]);

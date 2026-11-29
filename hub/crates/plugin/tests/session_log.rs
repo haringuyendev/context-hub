@@ -35,7 +35,7 @@ fn sending_ctx(h: &TestHub) -> RepoContext {
         branch: "main".into(),
         head: "h".into(),
         cfg: RepoConfig {
-            project: "medviet".into(),
+            project: "example".into(),
             repo: "his".into(),
             ..Default::default()
         },
@@ -854,7 +854,7 @@ fn a_flush_sends_at_most_200_records_per_request() {
     std::fs::create_dir_all(&h.workdir).unwrap();
     let rec =
         json!({"kind": "user", "label": "human", "text": "x", "at": "2026-01-01T00:00:00.000Z"});
-    let lines: Vec<String> = (0..450).map(|i| json!({"session": "s", "seq": i + 1, "agent": "claude-code", "project": "medviet", "repo": "his", "branch": "main", "head": "h", "rec": rec}).to_string()).collect();
+    let lines: Vec<String> = (0..450).map(|i| json!({"session": "s", "seq": i + 1, "agent": "claude-code", "project": "example", "repo": "his", "branch": "main", "head": "h", "rec": rec}).to_string()).collect();
     std::fs::write(queue_path(&h), lines.join("\n") + "\n").unwrap();
     assert_eq!(flush(&h), 450);
     let sizes: Vec<usize> = fake

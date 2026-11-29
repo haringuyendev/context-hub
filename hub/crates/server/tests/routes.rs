@@ -344,7 +344,7 @@ thread_local! {
 
 fn sess_hub() -> Http {
     SEQ.with(|s| s.set(0));
-    Http::with_projects(&[("medviet", "M")])
+    Http::with_projects(&[("example", "M")])
 }
 
 fn rec(seq: i64, over: Value) -> Value {
@@ -360,7 +360,7 @@ fn rec(seq: i64, over: Value) -> Value {
 }
 
 fn batch(records: Vec<Value>, over: Value) -> Value {
-    let mut b = json!({ "agent": "claude-code", "session": "sess-1", "project": "medviet", "repo": "his", "branch": "main", "head": "abc123", "records": records });
+    let mut b = json!({ "agent": "claude-code", "session": "sess-1", "project": "example", "repo": "his", "branch": "main", "head": "abc123", "records": records });
     for (k, v) in over.as_object().unwrap() {
         b[k] = v.clone();
     }
@@ -597,7 +597,7 @@ fn full_session(h: &Http) {
     put(h, records, json!({}));
 }
 
-const HANDOFF: &str = "/api/handoff?project=medviet&repo=his&branch=main";
+const HANDOFF: &str = "/api/handoff?project=example&repo=his&branch=main";
 
 #[tokio::test]
 async fn a_ba_user_gets_no_handoff() {
@@ -609,7 +609,7 @@ async fn a_ba_user_gets_no_handoff() {
             &h.store,
             &ba,
             &ctxhub_store::handoff::LatestQuery {
-                project: "medviet",
+                project: "example",
                 repo: "his",
                 branch: "main",
                 ..Default::default()
@@ -625,7 +625,7 @@ async fn a_ba_user_gets_no_handoff() {
     assert_eq!(dev.json()["fresh"], "changed");
     assert_eq!(
         h.get(
-            "/api/handoff?project=medviet&repo=his&branch=nope",
+            "/api/handoff?project=example&repo=his&branch=nope",
             Some(&h.dev)
         )
         .await
@@ -633,7 +633,7 @@ async fn a_ba_user_gets_no_handoff() {
         pair(404, json!({ "error": 404, "reason": "no_handoff" }))
     );
     assert_eq!(
-        h.get("/api/handoff?project=medviet&repo=his", Some(&h.dev))
+        h.get("/api/handoff?project=example&repo=his", Some(&h.dev))
             .await
             .json()["reason"],
         "missing_field:branch"

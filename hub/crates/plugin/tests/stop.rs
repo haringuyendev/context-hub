@@ -191,7 +191,7 @@ fn work_note_and_ba_note_due_together_give_one_block() {
     let root = h.make_repo(Some(common::ORIGIN));
     std::fs::write(
         root.join("ctxhub.json"),
-        json!({"project": "medviet", "repo": "his"}).to_string(),
+        json!({"project": "example", "repo": "his"}).to_string(),
     )
     .unwrap();
     common::git(&root, &["add", "ctxhub.json"]);

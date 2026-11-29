@@ -157,11 +157,11 @@ fn repo_json_supplies_the_config_when_ctxhub_json_is_absent() {
     let root = tempfile::tempdir().unwrap();
     write_repo_json(
         root.path(),
-        r#"{"project":"medviet","repo":"mini-web","conventions":"generic","default_branch":"main"}"#,
+        r#"{"project":"example","repo":"mini-web","conventions":"generic","default_branch":"main"}"#,
     );
     let cfg = load_repo_config(root.path()).unwrap();
     assert_eq!(cfg.conventions, Conventions::Generic);
-    assert_eq!(cfg.project, "medviet");
+    assert_eq!(cfg.project, "example");
     assert!(cfg.exclude.contains(&"dist/**".to_string()));
 }
 

@@ -25,7 +25,7 @@ fn hub() -> Hub {
     let store = Store::open_memory().unwrap();
     store
         .write(|c| {
-            c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('medviet', 'MedViet', 'main')", [])?;
+            c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('example', 'Example', 'main')", [])?;
             c.execute("INSERT INTO projects(slug, name, default_branch) VALUES ('other', 'Other', 'main')", [])?;
             Ok(())
         })
@@ -49,9 +49,9 @@ fn hub() -> Hub {
 
 fn cfg() -> RepoConfig {
     RepoConfig {
-        project: "medviet".into(),
+        project: "example".into(),
         repo: "his-server".into(),
-        origin: "git@gitlab.example.com:medviet/his-server.git".into(),
+        origin: "git@gitlab.example.com:example/his-server.git".into(),
         local_path: None,
         conventions: Conventions::HisServer,
         default_branch: "develop".into(),
@@ -104,14 +104,14 @@ fn listing(h: &Hub) -> Vec<(String, String, Option<String>)> {
 #[test]
 fn normalize_origin_ssh_https_and_ssh_forms_agree() {
     for u in [
-        "git@gitlab.example.com:medviet/his-server.git",
-        "https://user@GitLab.example.com/medviet/his-server.git/",
-        "ssh://git@gitlab.example.com/medviet/his-server",
-        "http://gitlab.example.com/medviet/his-server/",
+        "git@gitlab.example.com:example/his-server.git",
+        "https://user@GitLab.example.com/example/his-server.git/",
+        "ssh://git@gitlab.example.com/example/his-server",
+        "http://gitlab.example.com/example/his-server/",
     ] {
         assert_eq!(
             normalize_origin(u),
-            "gitlab.example.com/medviet/his-server",
+            "gitlab.example.com/example/his-server",
             "{u}"
         );
     }
@@ -167,11 +167,11 @@ fn re_enrolling_updates_the_stored_config() {
     });
     assert!(!enroll(&h, &h.dev, &update).unwrap().1);
     let expected = RepoConfig {
-        origin: "gitlab.example.com/medviet/his-server".into(),
+        origin: "gitlab.example.com/example/his-server".into(),
         ..update
     };
     assert_eq!(
-        find_repo_by_origin(&h.store, "gitlab.example.com/medviet/his-server").unwrap(),
+        find_repo_by_origin(&h.store, "gitlab.example.com/example/his-server").unwrap(),
         Some(expected)
     );
 }
@@ -220,13 +220,13 @@ fn find_repo_by_origin_returns_the_stored_config_and_none_for_unknown() {
     let h = hub();
     enroll(&h, &h.dev, &cfg()).unwrap();
     let expected = RepoConfig {
-        origin: "gitlab.example.com/medviet/his-server".into(),
+        origin: "gitlab.example.com/example/his-server".into(),
         ..cfg()
     };
     assert_eq!(
         find_repo_by_origin(
             &h.store,
-            "https://GitLab.example.com/medviet/his-server.git"
+            "https://GitLab.example.com/example/his-server.git"
         )
         .unwrap(),
         Some(expected)
@@ -268,7 +268,7 @@ fn new_origin_with_a_name_already_used_in_the_project_is_refused() {
         err(enroll(
             &h,
             &h.dev,
-            &with(|c| c.origin = "git@gitlab.example.com:medviet/other.git".into())
+            &with(|c| c.origin = "git@gitlab.example.com:example/other.git".into())
         )),
         (409, "repo_name_taken".into())
     );
@@ -333,7 +333,7 @@ fn a_refused_enrolment_by_admin_leaves_no_new_project_behind() {
 // ---- enrollRepo input validation (the values RepoConfig cannot hold are checked by the route) ----
 
 async fn enrol_http(h: &Http, over: Value) -> (u16, Value) {
-    let mut body = json!({ "project": "medviet", "repo": "his-server", "origin": "git@gitlab.example.com:medviet/his-server.git", "conventions": "his-server", "default_branch": "develop", "exclude": ["bin", "obj"], "feature_regex": "X(\\d+)" });
+    let mut body = json!({ "project": "example", "repo": "his-server", "origin": "git@gitlab.example.com:example/his-server.git", "conventions": "his-server", "default_branch": "develop", "exclude": ["bin", "obj"], "feature_regex": "X(\\d+)" });
     for (k, v) in over.as_object().unwrap() {
         body[k] = v.clone();
     }
@@ -341,7 +341,7 @@ async fn enrol_http(h: &Http, over: Value) -> (u16, Value) {
 }
 
 fn http_hub() -> Http {
-    Http::with_projects(&[("medviet", "MedViet"), ("other", "Other")])
+    Http::with_projects(&[("example", "Example"), ("other", "Other")])
 }
 
 #[tokio::test]
@@ -440,7 +440,7 @@ fn urlencode(s: &str) -> String {
 }
 
 fn path_body(over: Value) -> Value {
-    let mut b = json!({ "project": "medviet", "repo": "billing", "origin": "", "local_path": A, "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": "" });
+    let mut b = json!({ "project": "example", "repo": "billing", "origin": "", "local_path": A, "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": "" });
     for (k, v) in over.as_object().unwrap() {
         if v.is_null() {
             b.as_object_mut().unwrap().remove(k);
@@ -451,11 +451,11 @@ fn path_body(over: Value) -> Value {
     b
 }
 
-/// The "doing" lines of the notes in the state of medviet/billing on main.
+/// The "doing" lines of the notes in the state of example/billing on main.
 async fn doings(h: &Http) -> Vec<String> {
     let body = h
         .get(
-            "/api/state?project=medviet&repo=billing&branch=main",
+            "/api/state?project=example&repo=billing&branch=main",
             Some(&h.dev),
         )
         .await
@@ -470,7 +470,7 @@ async fn doings(h: &Http) -> Vec<String> {
 
 fn note(session: &str, doing: &str, next: &str) -> Value {
     json!({
-        "project": "medviet", "repo": "billing", "branch": "main", "commit": "c1", "session_id": session, "auto": false, "dirty": false,
+        "project": "example", "repo": "billing", "branch": "main", "commit": "c1", "session_id": session, "auto": false, "dirty": false,
         "refs": { "files": ["a.cs"], "symbols": [], "features": [], "tickets": [] },
         "sections": { "doing": doing, "done": "", "decisions": "", "abandoned": "", "pointers": "", "next": next },
     })
@@ -532,7 +532,7 @@ async fn a_second_folder_with_a_taken_name_is_refused_move_rebinds_a_path_repo_a
     assert_eq!(h.get(&q(B), t).await.json()["repo"], "billing");
     assert_eq!(h.get(&q(A), t).await.status, 404);
     let state = h
-        .get("/api/state?project=medviet&repo=billing&branch=main", t)
+        .get("/api/state?project=example&repo=billing&branch=main", t)
         .await
         .json();
     let doings: Vec<&str> = state["notes"]
@@ -589,7 +589,7 @@ fn move_rebinds_path_to_origin_origin_to_path_and_origin_to_another_origin_one_r
     ); // without --move nothing changes
     assert_eq!(mv(&h, &h.dev, &billing).unwrap(), (first, false));
     assert_eq!(
-        find_repo_by_origin(&h.store, "gitlab.example.com/medviet/his-server")
+        find_repo_by_origin(&h.store, "gitlab.example.com/example/his-server")
             .unwrap()
             .unwrap()
             .repo,
@@ -604,7 +604,7 @@ fn move_rebinds_path_to_origin_origin_to_path_and_origin_to_another_origin_one_r
     });
     assert_eq!(mv(&h, &h.dev, &new_origin).unwrap().0, first);
     assert_eq!(
-        find_repo_by_origin(&h.store, "gitlab.example.com/medviet/his-server").unwrap(),
+        find_repo_by_origin(&h.store, "gitlab.example.com/example/his-server").unwrap(),
         None
     );
     assert_eq!(
@@ -684,13 +684,13 @@ async fn a_note_submitted_before_a_move_is_in_the_state_after_it_path_to_origin_
         200
     );
 
-    let to_origin = h.post("/api/repos", t, &path_body(json!({ "origin": "git@gitlab.example.com:medviet/billing.git", "local_path": null, "move": true }))).await;
+    let to_origin = h.post("/api/repos", t, &path_body(json!({ "origin": "git@gitlab.example.com:example/billing.git", "local_path": null, "move": true }))).await;
     assert_eq!(to_origin.status, 200);
     assert_eq!(
         h.get(
             &format!(
                 "/api/repo?origin={}",
-                urlencode("gitlab.example.com/medviet/billing")
+                urlencode("gitlab.example.com/example/billing")
             ),
             t
         )
@@ -799,7 +799,7 @@ async fn an_origin_repo_answers_with_no_local_path_and_a_path_repo_with_an_empty
     let h = http_hub();
     let t = Some(h.dev.as_str());
     let base = |over: Value| {
-        let mut b = json!({ "project": "medviet", "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": "" });
+        let mut b = json!({ "project": "example", "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": "" });
         for (k, v) in over.as_object().unwrap() {
             b[k] = v.clone();
         }

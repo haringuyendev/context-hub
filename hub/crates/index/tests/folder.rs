@@ -110,7 +110,7 @@ fn a_folder_index_has_files_and_markdown_docs_and_no_commits() {
     put(
         &root,
         "ctxhub.json",
-        &json!({ "conventions": "folder", "project": "medviet", "exclude": folder_exclude() })
+        &json!({ "conventions": "folder", "project": "example", "exclude": folder_exclude() })
             .to_string(),
     );
 
@@ -188,7 +188,7 @@ fn enroll_registers_a_non_git_folder_with_the_folder_convention() {
     let root = tmp.dir().join("Thư mục tài liệu");
     put(&root, "a.md", "# a");
     let real = real(&root);
-    let r = hub.enroll(&["--project", "medviet", "--repo", &format!("{}/", s(&root))]);
+    let r = hub.enroll(&["--project", "example", "--repo", &format!("{}/", s(&root))]);
     assert_eq!(r.stderr, "");
     assert_eq!(r.code, 0);
     assert!(r.stdout.contains("folder"));
@@ -201,7 +201,7 @@ fn enroll_registers_a_non_git_folder_with_the_folder_convention() {
             found.repo.as_str(),
             found.origin.as_str()
         ),
-        ("medviet", "Thư mục tài liệu", "")
+        ("example", "Thư mục tài liệu", "")
     );
     assert_eq!(found.local_path, Some(s(&real)));
     assert_eq!(found.conventions, Conventions::Folder);
@@ -221,13 +221,13 @@ fn enroll_registers_a_non_git_folder_with_the_folder_convention() {
     );
     assert!(!root.join(".git").exists()); // no git repo was made or touched
     assert!(hub
-        .enroll(&["--project", "medviet", "--repo", &s(&root)])
+        .enroll(&["--project", "example", "--repo", &s(&root)])
         .stdout
         .contains("cập nhật"));
     assert_eq!(
         hub.enroll(&[
             "--project",
-            "medviet",
+            "example",
             "--repo",
             &s(&root),
             "--conventions",
@@ -244,7 +244,7 @@ fn a_folder_inside_a_git_repo_is_refused_and_nothing_is_written() {
     let top = tmp.dir();
     git(&top, &["init", "-q", "-b", "main"]);
     put(&top, "sub/a.md", "# a");
-    let r = hub.enroll(&["--project", "medviet", "--repo", &s(&top.join("sub"))]);
+    let r = hub.enroll(&["--project", "example", "--repo", &s(&top.join("sub"))]);
     assert_eq!(r.code, 1);
     assert!(r.stderr.contains("thư mục nằm trong repo git"));
     assert!(r.stderr.contains(&s(&real(&top))));
@@ -258,7 +258,7 @@ fn a_path_to_a_missing_folder_is_an_error() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let r = hub.enroll(&[
         "--project",
-        "medviet",
+        "example",
         "--repo",
         &s(&tmp.dir().join("nope")),
     ]);
@@ -271,7 +271,7 @@ fn all_does_not_enrol_a_folder_without_git() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let parent = tmp.dir();
     put(&parent, "plain/a.md", "x");
-    let r = hub.enroll(&["--project", "medviet", "--all", &s(&parent)]);
+    let r = hub.enroll(&["--project", "example", "--all", &s(&parent)]);
     assert_eq!(r.code, 1);
     assert_eq!(hub.repos().len(), 0);
 }
@@ -286,11 +286,11 @@ fn a_differently_cased_path_to_the_same_folder_is_the_same_repo() {
         return; // a case-sensitive filesystem: two names are two folders
     }
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&root)])
+        hub.enroll(&["--project", "example", "--repo", &s(&root)])
             .code,
         0
     );
-    let again = hub.enroll(&["--project", "medviet", "--repo", &s(&swapped)]);
+    let again = hub.enroll(&["--project", "example", "--repo", &s(&swapped)]);
     assert_eq!(again.code, 0);
     assert!(again.stdout.contains("cập nhật"));
     assert_eq!(hub.repos().len(), 1);

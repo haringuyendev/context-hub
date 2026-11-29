@@ -4,7 +4,7 @@
   "display_name": "Context Hub",
   "version": "0.1.0",
   "description": "Hỏi Context Hub (dự án, đặc tả, luồng nghiệp vụ của mọi repo) ngay trong Claude Desktop, qua tool hub; nộp tài liệu bằng hub_submit_document.",
-  "author": { "name": "MedViet" },
+  "author": { "name": "haringuyendev" },
   "server": {
     "type": "node",
     "entry_point": "node_modules/mcp-remote/dist/proxy.js",

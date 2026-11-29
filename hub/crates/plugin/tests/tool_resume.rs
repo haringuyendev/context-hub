@@ -26,7 +26,7 @@ fn fix() -> Fix {
     std::fs::create_dir_all(work.join(".ctxhub")).unwrap();
     std::fs::write(
         work.join(".ctxhub").join("repo.json"),
-        json!({"project": "medviet", "repo": "his", "conventions": "generic"}).to_string(),
+        json!({"project": "example", "repo": "his", "conventions": "generic"}).to_string(),
     )
     .unwrap();
     Fix { h, work }

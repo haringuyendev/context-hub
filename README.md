@@ -149,8 +149,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 CTXHUB_BIN=hub/target/release/ctxhub bun test     # from the repo root
 ```
 
-The workspace has six crates: `core` (shared types, config, redaction, index format), `index` (parsing and index building), `store` (SQLite and queries), `server` (axum, REST and MCP), `plugin` (hooks, MCP bridge, sandbox, installers) and `ctxhub` (the binary). Changes are tracked as `intent → spec → plan → review` folders under `sdlc/changes/`.
-
+The workspace has six crates: `core` (shared types, config, redaction, index format), `index` (parsing and index building), `store` (SQLite and queries), `server` (axum, REST and MCP), `plugin` (hooks, MCP bridge, sandbox, installers) and `ctxhub` (the binary).
 Issues and pull requests are welcome, including translations of the Vietnamese messages and docs.
 
 ## License

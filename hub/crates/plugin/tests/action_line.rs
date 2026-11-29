@@ -29,7 +29,7 @@ fn earlier(h: &TestHub, records: Vec<Value>) {
             rec
         })
         .collect();
-    h.call_post("/api/session/records", &json!({"agent": "claude-code", "session": format!("old-{n}"), "project": "medviet", "repo": "his", "branch": "main", "head": "abc", "records": records}));
+    h.call_post("/api/session/records", &json!({"agent": "claude-code", "session": format!("old-{n}"), "project": "example", "repo": "his", "branch": "main", "head": "abc", "records": records}));
 }
 
 fn edit_rec(file: &str) -> Value {

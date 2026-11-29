@@ -97,7 +97,7 @@ fn submit_builds_the_index_and_posts_it_to_the_hub() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&repo)])
+        hub.enroll(&["--project", "example", "--repo", &s(&repo)])
             .code,
         0
     );
@@ -157,7 +157,7 @@ fn setup_writes_config_hook_exclude_and_token_and_is_safe_to_run_again() {
             "--repo",
             &s(&repo),
             "--project",
-            "medviet",
+            "example",
             "--server",
             "http://hub.example",
             "--token",
@@ -168,7 +168,7 @@ fn setup_writes_config_hook_exclude_and_token_and_is_safe_to_run_again() {
     assert_eq!((r.code, r.stderr.as_str()), (0, ""));
     let config = read_json(&repo.join("ctxhub.json"));
     for (k, v) in [
-        ("project", "medviet"),
+        ("project", "example"),
         ("repo", "his-server"),
         ("conventions", "his-server"),
         ("default_branch", "main"),
@@ -230,12 +230,12 @@ fn the_post_commit_hook_indexes_and_submits_and_logs_to_git_ctxhub_log() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&repo)])
+        hub.enroll(&["--project", "example", "--repo", &s(&repo)])
             .code,
         0
     );
     assert_eq!(
-        hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[])
+        hub.index(&["setup", "--repo", &s(&repo), "--project", "example"], &[])
             .code,
         0
     );
@@ -281,12 +281,12 @@ fn setup_rewrites_the_three_hooks_of_the_bun_version_and_they_index_and_log() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&repo)])
+        hub.enroll(&["--project", "example", "--repo", &s(&repo)])
             .code,
         0
     );
     put_hooks(&repo, BUN_HOOK);
-    let r = hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[]);
+    let r = hub.index(&["setup", "--repo", &s(&repo), "--project", "example"], &[]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     for name in HOOK_NAMES {
         let text = hook_of(&repo, name);
@@ -330,7 +330,7 @@ fn enroll_leaves_a_bun_hook_alone_without_git_hooks_and_rewrites_it_with_git_hoo
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
     put_hooks(&repo, BUN_HOOK);
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&repo)])
+        hub.enroll(&["--project", "example", "--repo", &s(&repo)])
             .code,
         0
     );
@@ -341,7 +341,7 @@ fn enroll_leaves_a_bun_hook_alone_without_git_hooks_and_rewrites_it_with_git_hoo
             "{name} changed without --git-hooks"
         );
     }
-    let r = hub.enroll(&["--project", "medviet", "--repo", &s(&repo), "--git-hooks"]);
+    let r = hub.enroll(&["--project", "example", "--repo", &s(&repo), "--git-hooks"]);
     assert_eq!(r.code, 0);
     for name in HOOK_NAMES {
         assert!(hook_of(&repo, name).contains("index run"), "{name}");
@@ -353,14 +353,14 @@ fn a_bun_hook_with_one_line_of_the_users_added_is_not_touched_by_setup() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&repo)])
+        hub.enroll(&["--project", "example", "--repo", &s(&repo)])
             .code,
         0
     );
     let one_more = format!("{BUN_HOOK}echo mine\n");
     put_hooks(&repo, &one_more);
     assert_eq!(
-        hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[])
+        hub.index(&["setup", "--repo", &s(&repo), "--project", "example"], &[])
             .code,
         0
     );
@@ -375,7 +375,7 @@ fn the_hook_runs_the_binary_pinned_in_home_local_bin_when_it_is_there_else_the_r
     let first = make_repo(&tmp.dir(), Some(HIS), true);
     assert_eq!(
         hub.index(
-            &["setup", "--repo", &s(&first), "--project", "medviet"],
+            &["setup", "--repo", &s(&first), "--project", "example"],
             &[]
         )
         .code,
@@ -394,7 +394,7 @@ fn the_hook_runs_the_binary_pinned_in_home_local_bin_when_it_is_there_else_the_r
     let second = make_repo(&tmp.dir(), Some("git@example.com:org/other.git"), true);
     assert_eq!(
         hub.index(
-            &["setup", "--repo", &s(&second), "--project", "medviet"],
+            &["setup", "--repo", &s(&second), "--project", "example"],
             &[]
         )
         .code,
@@ -419,12 +419,12 @@ fn a_hook_of_the_user_is_not_touched_by_setup_or_enroll_even_one_that_carries_ou
     std::fs::write(hooks.join("post-commit"), mine).unwrap();
     std::fs::write(hooks.join("post-merge"), &extended).unwrap();
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&repo)])
+        hub.enroll(&["--project", "example", "--repo", &s(&repo)])
             .code,
         0
     );
     assert_eq!(
-        hub.index(&["setup", "--repo", &s(&repo), "--project", "medviet"], &[])
+        hub.index(&["setup", "--repo", &s(&repo), "--project", "example"], &[])
             .code,
         0
     );

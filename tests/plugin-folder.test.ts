@@ -26,7 +26,7 @@ async function enrolFolder(root: string): Promise<void> {
   const e: Record<string, string | undefined> = { ...process.env, CTXHUB_CONFIG_DIR: h.configDir, CTXHUB_WORKDIR: "" };
   delete e.CTXHUB_TOKEN;
   delete e.CTXHUB_URL;
-  const proc = Bun.spawn(hubCommand("index", "enroll", "--project", "medviet", "--repo", root), { env: e as Record<string, string>, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+  const proc = Bun.spawn(hubCommand("index", "enroll", "--project", "example", "--repo", root), { env: e as Record<string, string>, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
   const [err, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(`enroll: ${err}`);
 }
@@ -74,7 +74,7 @@ const writePending = (root: string, text: string, sessionId = "sess-a") => {
   writeFileSync(join(root, ".ctxhub", "notes", `${sessionId}.md`), text);
 };
 type State = { index: { commit: string } | null; notes: any[]; unwritten: { session_id: string; files: string[] }[] };
-const state = () => h.call<State>("GET", `/api/state?project=medviet&repo=${encodeURIComponent(NAME)}`);
+const state = () => h.call<State>("GET", `/api/state?project=example&repo=${encodeURIComponent(NAME)}`);
 async function until<T>(read: () => Promise<T>, done: (v: T) => boolean, ms = 8000): Promise<T> {
   const end = Date.now() + ms;
   let v = await read();
@@ -100,7 +100,7 @@ describe("a folder that is not a git repo", () => {
     const run = await start(root);
     expect(run.code).toBe(0);
     const text = contextOf(run.stdout)!;
-    expect(text).toContain(`medviet/${NAME}`);
+    expect(text).toContain(`example/${NAME}`);
     expect(text).toContain("index: đang cập nhật");
     // R31: the real path stays out of what the agent reads, except the pending note file's line
     expect(text.split("\n").filter((l) => !l.includes("ghi chú làm việc của phiên này")).join("\n")).not.toContain(root);
@@ -110,7 +110,7 @@ describe("a folder that is not a git repo", () => {
     expect(JSON.parse(readFileSync(last, "utf8"))).toMatchObject({ ok: true });
     const after = await state();
     expect(after.index).toMatchObject({ commit: "" });
-    const files = await h.call<{ items: { title: string }[] }>("POST", "/api/recall", { project: "medviet", repo: NAME, prompt: "chương", exclude: [] });
+    const files = await h.call<{ items: { title: string }[] }>("POST", "/api/recall", { project: "example", repo: NAME, prompt: "chương", exclude: [] });
     expect(JSON.stringify(files)).not.toContain(root);
     noGitCalls();
     // the next session start within 24 hours does not index again
@@ -236,7 +236,7 @@ describe("a folder that is not a git repo", () => {
     const swapped = root.replace(NAME, NAME.toUpperCase());
     if (!existsSync(swapped)) return; // a case-sensitive filesystem: two names are two folders
     const text = contextOf((await start(swapped)).stdout);
-    expect(text).toContain(`medviet/${NAME}`);
+    expect(text).toContain(`example/${NAME}`);
     await edit(swapped, "a.txt");
     expect(JSON.parse(readFileSync(join(root, ".ctxhub", "sessions", "sess-a.json"), "utf8")).edited).toEqual(["a.txt"]);
   });

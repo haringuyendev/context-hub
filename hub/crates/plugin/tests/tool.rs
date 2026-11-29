@@ -82,7 +82,7 @@ fn an_indexed_committed_file_with_no_work_note_prints_nothing() {
     // the TS test builds the index and posts it; here the real indexer builds and submits it (ctxhub.json names the repo, left untracked)
     std::fs::write(
         root.join("ctxhub.json"),
-        json!({"project": "medviet", "repo": "his"}).to_string(),
+        json!({"project": "example", "repo": "his"}).to_string(),
     )
     .unwrap();
     let work = h.tmp();
@@ -97,7 +97,7 @@ fn an_indexed_committed_file_with_no_work_note_prints_nothing() {
         ],
     );
     assert_eq!(sub.code, 0, "{} {}", sub.stdout, sub.stderr);
-    let file = h.call_get("/api/file?project=medviet&repo=his&path=a.txt");
+    let file = h.call_get("/api/file?project=example&repo=his&path=a.txt");
     assert!(!file["commits"].as_array().unwrap().is_empty(), "{file}"); // the hub knows the file through its commits only
     assert_eq!(file["notes"], json!([]));
     let run = h.run_hook(&t(&root, "Read", &s(&root.join("a.txt"))));

@@ -29,7 +29,7 @@ describe("bench perf mode", () => {
       hooks: { prompt: { p95_ms: 120, median_ms: 90, runs: 30, context: true } },
       index_full: [{ repo: "/x/his-server", wall_ms: 16700, peak_rss_mb: 992 }],
       hub_tool_p95_ms: { find: 12.3, symbol: 4, impact: 8 },
-      hub_tool_target: { project: "medviet", repo: "his-server", symbol: "X.Y", reply_bytes: { find: 100, symbol: 50, impact: 70 } },
+      hub_tool_target: { project: "example", repo: "his-server", symbol: "X.Y", reply_bytes: { find: 100, symbol: 50, impact: 70 } },
     };
     const table = formatPerf(r).replace(/ +/g, " ");
     for (const needle of ["server idle RSS (MB) 52.5", "bridge idle RSS (MB) 17.1", "hook p95 prompt (ms) 120 (median 90, with context)", "index --full his-server 16.7 s, peak 992 MB", "hub find p95 (ms) 12.3"]) {

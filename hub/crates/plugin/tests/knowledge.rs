@@ -47,7 +47,7 @@ fn set_mtime(p: &Path, at: SystemTime) {
 
 /// A parent folder with two checkouts that keep their own `.ctxhub/`, as on a machine with many repos under one folder.
 fn parent_with_two_repos(h: &mut TestHub) -> (PathBuf, PathBuf, PathBuf) {
-    h.call_post("/api/repos", &json!({"project": "medviet", "repo": "kho", "origin": KHO_ORIGIN, "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": ""}));
+    h.call_post("/api/repos", &json!({"project": "example", "repo": "kho", "origin": KHO_ORIGIN, "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": ""}));
     let parent = h.tmp();
     let child = |name: &str, origin: &str| {
         let root = parent.join(name);
@@ -98,7 +98,7 @@ fn folder_with_item(h: &mut TestHub) -> PathBuf {
             "index",
             "enroll",
             "--project",
-            "medviet",
+            "example",
             "--repo",
             &repo,
             "--name",
@@ -150,7 +150,7 @@ fn knowledge_lines_are_dropped_before_work_notes_when_the_block_is_full() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_path_buf();
     let cfg = RepoConfig {
-        project: "medviet".into(),
+        project: "example".into(),
         repo: "his".into(),
         ..Default::default()
     };
@@ -193,7 +193,7 @@ fn knowledge_lines_are_dropped_before_work_notes_when_the_block_is_full() {
         source: json!({"submission_id": 100 + n, "repo": "his", "file": format!("muc-{n}"), "kind": "knowledge"}),
     };
     let state = RepoStateView {
-        project: "medviet".into(),
+        project: "example".into(),
         repo: "his".into(),
         branch: "main".into(),
         index: None,
@@ -428,7 +428,7 @@ fn the_stop_ask_carries_the_knowledge_line_once_also_when_it_names_two_repos() {
         &OWN_WORKDIR,
     );
     let two = reason_of(&stop_in(&h, &parent, &OWN_WORKDIR, false));
-    assert!(two.contains("medviet/kho"), "{two}");
+    assert!(two.contains("example/kho"), "{two}");
     assert_eq!(two.matches("mục tri thức").count(), 1, "{two}");
 }
 
@@ -446,7 +446,7 @@ fn a_note_submitted_by_the_plugin_carries_agent_claude_code() {
     .unwrap();
     assert_eq!(stop_in(&h, &root, &[], true).code, 0);
     // no secret scan in this harness, so the note goes without prose; the file view lists it all the same
-    let prose = h.call_get("/api/file?project=medviet&repo=his&path=a.cs");
+    let prose = h.call_get("/api/file?project=example&repo=his&path=a.cs");
     assert_eq!(prose["notes"].as_array().unwrap().len(), 1, "{prose}");
     assert_eq!(prose["notes"][0]["agent"], "claude-code");
 
@@ -457,7 +457,7 @@ fn a_note_submitted_by_the_plugin_carries_agent_claude_code() {
         h.client()
             .get(
                 "/api/file",
-                &[("project", "medviet"), ("repo", "his"), ("path", "b.cs")],
+                &[("project", "example"), ("repo", "his"), ("path", "b.cs")],
             )
             .ok()
             .and_then(|f| f["notes"].as_array().cloned())

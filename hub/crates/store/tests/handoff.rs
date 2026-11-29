@@ -27,7 +27,7 @@ fn hub() -> Hub {
     store
         .write(|c| {
             Ok(c.execute(
-                "INSERT INTO projects(slug, name, default_branch) VALUES ('medviet', 'M', 'main')",
+                "INSERT INTO projects(slug, name, default_branch) VALUES ('example', 'M', 'main')",
                 [],
             )
             .map(|_| ())?)
@@ -47,7 +47,7 @@ fn rec(over: Value) -> Value {
 
 fn put(h: &Hub, records: Vec<Value>, over: Value) {
     let body = merge(
-        json!({ "agent": "claude-code", "session": "s-1", "project": "medviet", "repo": "his", "branch": "main", "head": "aaa111", "records": records }),
+        json!({ "agent": "claude-code", "session": "s-1", "project": "example", "repo": "his", "branch": "main", "head": "aaa111", "records": records }),
         over,
     );
     ingest_records(&h.store, &h.dev, &body, now_ms()).unwrap();
@@ -55,7 +55,7 @@ fn put(h: &Hub, records: Vec<Value>, over: Value) {
 
 fn query() -> LatestQuery<'static> {
     LatestQuery {
-        project: "medviet",
+        project: "example",
         repo: "his",
         branch: "main",
         ..LatestQuery::default()
@@ -294,7 +294,7 @@ fn a_ba_user_gets_no_handoff() {
         &h.store,
         &h.ba,
         &OwnQuery {
-            project: "medviet",
+            project: "example",
             repo: "his",
             branch: "main",
             agent_session: "s-1",
@@ -472,7 +472,7 @@ fn self_1_returns_the_packet_of_the_session_named_by_agent_session_not_the_lates
     .unwrap();
     assert_eq!(other.first_request.as_deref(), Some("phiên cũ"));
     let own_q = OwnQuery {
-        project: "medviet",
+        project: "example",
         repo: "his",
         branch: "main",
         agent_session: "running",

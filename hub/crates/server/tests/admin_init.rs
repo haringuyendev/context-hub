@@ -319,11 +319,11 @@ fn init_local_config_json_keeps_an_existing_fetch_allow_array_and_drops_other_st
     std::fs::create_dir_all(&cfg).unwrap();
     write_json(
         &cfg.join("config.json"),
-        &json!({ "server_url": "http://old", "fetch_allow": ["gitlab.medviet.local"], "junk": 1 }),
+        &json!({ "server_url": "http://old", "fetch_allow": ["gitlab.example.local"], "junk": 1 }),
     );
     init(&opts(&dir.path().join("data1"), &cfg, Some(7911))).unwrap();
     let c = read_json(&cfg.join("config.json"));
-    assert_eq!(c["fetch_allow"], json!(["gitlab.medviet.local"]));
+    assert_eq!(c["fetch_allow"], json!(["gitlab.example.local"]));
     assert_eq!(c["server_url"], "http://127.0.0.1:7911");
     assert!(c.get("junk").is_none());
 }

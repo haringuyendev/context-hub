@@ -138,7 +138,7 @@ impl Silent {
 static ENV: Mutex<()> = Mutex::new(());
 const ENV_KEYS: [&str; 3] = ["CTXHUB_CONFIG_DIR", "CTXHUB_WORKDIR", "CTXHUB_TOKEN"];
 
-/// A hub with project "medviet", a dev user "hai", a config dir pointing at it, and the repo `his` enrolled by origin through the real
+/// A hub with project "example", a dev user "hai", a config dir pointing at it, and the repo `his` enrolled by origin through the real
 /// route. Holds the env lock for its whole life and restores the three variables when dropped.
 pub struct TestHub {
     _lock: MutexGuard<'static, ()>,
@@ -179,7 +179,7 @@ impl TestHub {
             Method::Post,
             "/api/repos",
             Some(
-                &json!({"project": "medviet", "repo": "his", "origin": "git@example.com:org/his.git", "conventions": "his-server", "default_branch": "main", "exclude": [], "feature_regex": ""}),
+                &json!({"project": "example", "repo": "his", "origin": "git@example.com:org/his.git", "conventions": "his-server", "default_branch": "main", "exclude": [], "feature_regex": ""}),
             ),
             2000,
         );
@@ -246,7 +246,7 @@ fn new_hub() -> (Server, String, tempfile::TempDir, Arc<Store>) {
     store
         .write(|c| {
             c.execute(
-                "INSERT INTO projects(slug, name, default_branch) VALUES ('medviet', 'M', 'main')",
+                "INSERT INTO projects(slug, name, default_branch) VALUES ('example', 'M', 'main')",
                 [],
             )?;
             Ok(())
@@ -278,7 +278,7 @@ pub fn enrol_by_path(repo: &str, path: &Path) -> Option<Value> {
         Method::Post,
         "/api/repos",
         Some(
-            &json!({"project": "medviet", "repo": repo, "origin": "", "local_path": path.to_string_lossy(), "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": ""}),
+            &json!({"project": "example", "repo": repo, "origin": "", "local_path": path.to_string_lossy(), "conventions": "generic", "default_branch": "main", "exclude": [], "feature_regex": ""}),
         ),
         2000,
     )
@@ -438,7 +438,7 @@ impl TestHub {
     }
 
     pub fn state(&self) -> Value {
-        self.call_get("/api/state?project=medviet&repo=his&branch=main")
+        self.call_get("/api/state?project=example&repo=his&branch=main")
     }
 
     /// `putItem` of the TS knowledge tests: one knowledge item written the way an agent does, `hub_submit` with `kind: "knowledge"` over MCP; the key.
@@ -447,7 +447,7 @@ impl TestHub {
             .http_status_as_error(false)
             .build()
             .into();
-        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "hub_submit", "arguments": {"kind": "knowledge", "project": "medviet", "knowledge": knowledge}}});
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "hub_submit", "arguments": {"kind": "knowledge", "project": "example", "knowledge": knowledge}}});
         let mut res = agent
             .post(&format!("{}/mcp", self.url()))
             .header("content-type", "application/json")
@@ -504,7 +504,7 @@ impl TestHub {
 /// `noteInput` of the TS harness: a work note for repo his, branch main, with the keys of `over` replacing the defaults.
 pub fn note_input(n: i64, over: Value) -> Value {
     let mut note = json!({
-        "project": "medviet", "repo": "his", "branch": "main", "commit": "c1", "session_id": format!("sess-{n}"), "auto": false, "dirty": false,
+        "project": "example", "repo": "his", "branch": "main", "commit": "c1", "session_id": format!("sess-{n}"), "auto": false, "dirty": false,
         "refs": {"files": [format!("F{n}.cs")], "symbols": [], "features": [], "tickets": []},
         "sections": {"doing": format!("Đang làm dở số {n}"), "done": "xong", "decisions": format!("Quyết định số {n}"), "abandoned": "", "pointers": "", "next": format!("Bước tiếp theo số {n}")},
     });

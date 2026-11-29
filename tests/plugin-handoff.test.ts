@@ -9,7 +9,7 @@ let seq = 0;
 const rec = (over: Record<string, unknown>) => ({ seq: ++seq, kind: "user", label: "human", at: new Date().toISOString(), ...over });
 /** Stores a finished session of the repo on the hub, the way the journal's flush does. */
 const store = (session: string, records: unknown[], agent = "claude-code") =>
-  h.call("POST", "/api/session/records", { agent, session, project: "medviet", repo: "his", branch: "main", head: "abc123", records });
+  h.call("POST", "/api/session/records", { agent, session, project: "example", repo: "his", branch: "main", head: "abc123", records });
 const PACKET = "Gói chuyển giao";
 const oldSession = () => store("old-1", [
   rec({ text: "Hãy sửa lỗi kê đơn thuốc ở màn hình M02." }),
@@ -99,7 +99,7 @@ describe("handoff at session start", () => {
     const run = await h.runHook(h.sessionStart(root, "sess-first"));
     expect(run.code).toBe(0);
     const text = contextOf(run.stdout)!;
-    expect(text).toContain("medviet/his");
+    expect(text).toContain("example/his");
     expect(text).not.toContain(PACKET);
   });
 });

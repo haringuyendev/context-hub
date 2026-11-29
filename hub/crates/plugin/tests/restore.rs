@@ -51,13 +51,13 @@ fn restore_then_session_start_works_with_an_empty_config_dir() {
         post(
             &format!("{url}/api/repos"),
             &report.token,
-            &json!({"project": "medviet", "repo": "his", "origin": ORIGIN, "conventions": "his-server", "default_branch": "main", "exclude": []}),
+            &json!({"project": "example", "repo": "his", "origin": ORIGIN, "conventions": "his-server", "default_branch": "main", "exclude": []}),
         );
         post(
             &format!("{url}/api/note"),
             &report.token,
             &json!({
-                "project": "medviet", "repo": "his", "branch": "main", "commit": "c1", "session_id": "sess-7", "auto": false, "dirty": false,
+                "project": "example", "repo": "his", "branch": "main", "commit": "c1", "session_id": "sess-7", "auto": false, "dirty": false,
                 "refs": {"files": [], "symbols": [], "features": [], "tickets": []},
                 "sections": {"doing": "Đang làm dở số 7", "done": "xong", "decisions": "", "abandoned": "", "pointers": "", "next": "Bước tiếp theo số 7"},
             }),

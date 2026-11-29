@@ -118,7 +118,7 @@ Chạy lại lệnh cài không đổi gì; mục cấu hình, hook và skill kh
 | ghi chú tự động cuối phiên | có | có | không có (`agy` không có hook cuối phiên); bù bằng rules và skill dặn viết ghi chú trước khi kết thúc |
 | tool MCP | có | có | có, gọi qua `call_mcp_tool` |
 
-Hành vi của Codex (Codex CLI 0.169.0) được đo bằng `codex exec` với một model giả chạy cục bộ (`scripts/hook-probe/codex/`), không phải với model thật và không qua giao diện TUI tương tác; xem `docs/hook-contract.md` (mục "Codex CLI") và `docs/local-run.md` (mục "Codex"). Bề mặt tool phụ thuộc model: model không có `apply_patch` sửa file bằng shell, khi đó nhật ký sửa file trống và hub chỉ thấy các file đó qua git (file thay đổi, commit của phiên).
+Hành vi của Codex (Codex CLI 0.169.0) được đo bằng `codex exec` với một model giả chạy cục bộ (`scripts/hook-probe/codex/`), không phải với model thật và không qua giao diện TUI tương tác; xem `docs/hook-contract.md` (mục "Codex CLI"). Bề mặt tool phụ thuộc model: model không có `apply_patch` sửa file bằng shell, khi đó nhật ký sửa file trống và hub chỉ thấy các file đó qua git (file thay đổi, commit của phiên).
 
 ## Cài cho dev dùng Antigravity CLI (`agy`)
 
@@ -130,7 +130,7 @@ ctxhub install antigravity uninstall    # agy plugin uninstall ctxhub
 ctxhub install antigravity build <thư mục tuyệt đối>   # chỉ dựng thư mục plugin, không chạy agy
 ```
 
-Không sửa tay cấu hình và không đặt biến môi trường: hook và cầu nối đọc địa chỉ hub và token từ `~/.config/ctxhub`. Hook không có ở `agy` được bù bằng hướng dẫn (rules, skill) và tool MCP; giới hạn và kết quả đo ở `docs/local-run.md` (mục "Antigravity") và `docs/hook-contract.md`. Đo trên `agy` 1.5.10 với model giả cục bộ; `agy` tự cập nhật và gói chỉ được kiểm trên bản đó.
+Không sửa tay cấu hình và không đặt biến môi trường: hook và cầu nối đọc địa chỉ hub và token từ `~/.config/ctxhub`. Hook không có ở `agy` được bù bằng hướng dẫn (rules, skill) và tool MCP; giới hạn và kết quả đo ở `docs/hook-contract.md`. Đo trên `agy` 1.5.10 với model giả cục bộ; `agy` tự cập nhật và gói chỉ được kiểm trên bản đó.
 
 ## Cài cho BA (Claude Desktop)
 

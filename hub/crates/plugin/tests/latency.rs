@@ -75,7 +75,7 @@ fn fixture() -> Fixture {
             &format!("{}/api/submit", h.url()),
             &[
                 ("kind", "code-index"),
-                ("project", "medviet"),
+                ("project", "example"),
                 ("summary", summary.as_str()),
             ],
             ("index", "index.json.gz", &gz),

@@ -108,14 +108,14 @@ impl Hub {
     }
 
     async fn enrol(&self) {
-        self.call("/api/repos", &json!({ "project": "medviet", "repo": "his", "origin": ORIGIN, "conventions": "his-server", "default_branch": "main", "exclude": [] })).await;
+        self.call("/api/repos", &json!({ "project": "example", "repo": "his", "origin": ORIGIN, "conventions": "his-server", "default_branch": "main", "exclude": [] })).await;
     }
 
     async fn note(&self, n: u32) {
         self.call(
             "/api/note",
             &json!({
-                "project": "medviet", "repo": "his", "branch": "main", "commit": "c1", "session_id": format!("sess-{n}"), "auto": false, "dirty": false,
+                "project": "example", "repo": "his", "branch": "main", "commit": "c1", "session_id": format!("sess-{n}"), "auto": false, "dirty": false,
                 "refs": { "files": [], "symbols": [], "features": [], "tickets": [] },
                 "sections": { "doing": format!("Đang làm dở số {n}"), "done": "xong", "decisions": "", "abandoned": "", "pointers": "", "next": format!("Bước tiếp theo số {n}") },
             }),
@@ -228,7 +228,7 @@ async fn backup_while_the_server_is_running_restores_every_submission() {
     restore(&file, &restore_opts(&target, &root.path().join("cfg2"))).unwrap();
     let store = open(&target);
     let Answer::Found(result) = store
-        .read(|c| timeline(c, "medviet", &TimelineFilter::default()))
+        .read(|c| timeline(c, "example", &TimelineFilter::default()))
         .unwrap()
     else {
         panic!("no timeline")
@@ -500,7 +500,7 @@ async fn restore_then_session_start_works_with_an_empty_config_dir() {
     let (status, state) = http(
         &app,
         "GET",
-        "/api/state?project=medviet&repo=his&branch=main",
+        "/api/state?project=example&repo=his&branch=main",
         token.trim(),
         None,
     )

@@ -65,14 +65,14 @@ fn enroll_all_registers_three_repos() {
     );
     assert!(parent.join("deep/er/wt/.git").is_file());
 
-    let r = hub.enroll(&["--project", "medviet", "--all", &s(&parent)]);
+    let r = hub.enroll(&["--project", "example", "--all", &s(&parent)]);
     assert_eq!(r.code, 0); // R29: a repo without a remote is enrolled by its path
     assert_eq!(
         names(&hub),
         vec![
-            triple("billing", "generic", "medviet"),
-            triple("his-server", "his-server", "medviet"),
-            triple("no-origin", "generic", "medviet")
+            triple("billing", "generic", "example"),
+            triple("his-server", "his-server", "example"),
+            triple("no-origin", "generic", "example")
         ]
     );
     let all = r.both();
@@ -95,7 +95,7 @@ fn enroll_writes_repo_json_and_no_ctxhub_json() {
     let r = hub.enroll_with(
         &[
             "--project",
-            "medviet",
+            "example",
             "--repo",
             &s(&root),
             "--conventions",
@@ -107,7 +107,7 @@ fn enroll_writes_repo_json_and_no_ctxhub_json() {
     assert!(!root.join("ctxhub.json").exists());
     let cached = read_json(&workdir.join("repo.json"));
     for (k, v) in [
-        ("project", "medviet"),
+        ("project", "example"),
         ("repo", "his-server"),
         ("conventions", "generic"),
         ("default_branch", "main"),
@@ -119,7 +119,7 @@ fn enroll_writes_repo_json_and_no_ctxhub_json() {
     let first = &hub.repos()[0];
     assert_eq!(
         (first.project.as_str(), first.repo.as_str()),
-        ("medviet", "his-server")
+        ("example", "his-server")
     );
     assert_eq!(serde_json::to_value(first.conventions).unwrap(), "generic");
 }
@@ -141,7 +141,7 @@ fn chrono_like(t: &str) -> bool {
 fn after_enroll_git_status_does_not_show_ctxhub() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let root = make_repo(&tmp.dir(), Some(HIS), true);
-    let r = hub.enroll(&["--project", "medviet", "--repo", &s(&root)]);
+    let r = hub.enroll(&["--project", "example", "--repo", &s(&root)]);
     assert_eq!(r.code, 0);
     assert!(root.join(".ctxhub").join("repo.json").exists());
     assert_eq!(git(&root, &["status", "--porcelain", "-uall"]), "");
@@ -211,7 +211,7 @@ fn credentials_in_the_origin_url_are_not_sent_to_the_hub_written_or_printed() {
         Some("https://user:made-up-secret@example.test/group/repo.git"),
         true,
     );
-    let r = hub.enroll(&["--project", "medviet", "--repo", &s(&root)]);
+    let r = hub.enroll(&["--project", "example", "--repo", &s(&root)]);
     assert_eq!(r.code, 0);
     let seen = seen.lock().unwrap();
     let everything: String = seen
@@ -236,10 +236,10 @@ fn two_checkouts_of_one_origin_enrol_as_one_repo() {
     let a = make_repo(&tmp.dir(), Some(HIS), true);
     let b = make_repo(&tmp.dir(), Some("https://Example.com/org/his-server"), true);
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&a)]).code,
+        hub.enroll(&["--project", "example", "--repo", &s(&a)]).code,
         0
     );
-    let second = hub.enroll(&["--project", "medviet", "--repo", &s(&b)]);
+    let second = hub.enroll(&["--project", "example", "--repo", &s(&b)]);
     assert_eq!(second.code, 0);
     assert_eq!(hub.repos().len(), 1);
     assert!(second.stdout.contains("cập nhật"));
@@ -263,11 +263,11 @@ fn enroll_skips_a_path_that_is_not_a_git_repo_and_a_repo_with_no_commits_and_con
     make_repo(&parent.join("good"), Some(BILLING), true);
     let plain = parent.join("plain");
     std::fs::create_dir(&plain).unwrap();
-    let not_repo = hub.enroll(&["--project", "medviet", "--repo", &s(&plain)]);
+    let not_repo = hub.enroll(&["--project", "example", "--repo", &s(&plain)]);
     assert_eq!(not_repo.code, 0); // R30: a folder that is not a git repo is enrolled as a folder
     assert!(not_repo.stdout.contains("folder"));
 
-    let r = hub.enroll(&["--project", "medviet", "--all", &s(&parent)]);
+    let r = hub.enroll(&["--project", "example", "--all", &s(&parent)]);
     assert_eq!(r.code, 1);
     assert_eq!(repo_names(&hub), vec!["billing", "plain"]); // --all adds only the repos
     assert!(r.both().contains("chưa có commit"));
@@ -276,7 +276,7 @@ fn enroll_skips_a_path_that_is_not_a_git_repo_and_a_repo_with_no_commits_and_con
 #[test]
 fn all_on_a_folder_with_no_repos_exits_1() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
-    let r = hub.enroll(&["--project", "medviet", "--all", &s(&tmp.dir())]);
+    let r = hub.enroll(&["--project", "example", "--all", &s(&tmp.dir())]);
     assert_eq!(r.code, 1);
     assert!(r.stderr.contains("không có repo git"));
 }
@@ -286,7 +286,7 @@ fn git_hooks_installs_three_hooks_and_keeps_an_existing_one() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let fresh = make_repo(&tmp.dir(), Some(HIS), true);
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&fresh), "--git-hooks"])
+        hub.enroll(&["--project", "example", "--repo", &s(&fresh), "--git-hooks"])
             .code,
         0
     );
@@ -310,7 +310,7 @@ fn git_hooks_installs_three_hooks_and_keeps_an_existing_one() {
         std::fs::Permissions::from_mode(0o755),
     )
     .unwrap();
-    let r = hub.enroll(&["--project", "medviet", "--repo", &s(&kept), "--git-hooks"]);
+    let r = hub.enroll(&["--project", "example", "--repo", &s(&kept), "--git-hooks"]);
     assert_eq!(r.code, 0);
     assert_eq!(
         std::fs::read_to_string(hooks.join("post-commit")).unwrap(),
@@ -325,7 +325,7 @@ fn without_git_hooks_no_hook_is_installed() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let root = make_repo(&tmp.dir(), Some(HIS), true);
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&root)])
+        hub.enroll(&["--project", "example", "--repo", &s(&root)])
             .code,
         0
     );
@@ -339,7 +339,7 @@ fn enroll_registers_a_git_repo_that_has_no_remote_under_its_folder_name() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let root = make_repo(&tmp.dir().join("my folder").join("Tên thư mục"), None, true); // spaces and non-ASCII
     let real = real(&root);
-    let r = hub.enroll(&["--project", "medviet", "--repo", &format!("{}/", s(&root))]); // trailing slash
+    let r = hub.enroll(&["--project", "example", "--repo", &format!("{}/", s(&root))]); // trailing slash
     assert_eq!(r.code, 0);
     let found = ctxhub_store::repos::find_repo_by_path(&hub.store, &s(&real))
         .unwrap()
@@ -350,7 +350,7 @@ fn enroll_registers_a_git_repo_that_has_no_remote_under_its_folder_name() {
             found.repo.as_str(),
             found.origin.as_str()
         ),
-        ("medviet", "Tên thư mục", "")
+        ("example", "Tên thư mục", "")
     );
     assert_eq!(found.local_path, Some(s(&real)));
     let cached = read_json(&root.join(".ctxhub").join("repo.json"));
@@ -358,7 +358,7 @@ fn enroll_registers_a_git_repo_that_has_no_remote_under_its_folder_name() {
     assert_eq!(cached["local_path"], s(&real));
     assert_eq!(git(&root, &["status", "--porcelain", "-uall"]), "");
     assert!(hub
-        .enroll(&["--project", "medviet", "--repo", &s(&root)])
+        .enroll(&["--project", "example", "--repo", &s(&root)])
         .stdout
         .contains("cập nhật"));
 }
@@ -370,7 +370,7 @@ fn a_symlinked_path_enrols_the_real_path() {
     let link = tmp.dir().join("link");
     std::os::unix::fs::symlink(&root, &link).unwrap();
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&link)])
+        hub.enroll(&["--project", "example", "--repo", &s(&link)])
             .code,
         0
     );
@@ -390,7 +390,7 @@ fn name_overrides_the_folder_name() {
     assert_eq!(
         hub.enroll(&[
             "--project",
-            "medviet",
+            "example",
             "--repo",
             &s(&root),
             "--name",
@@ -409,7 +409,7 @@ fn move_rebinds_a_path_repo_that_gained_a_remote_to_its_origin_and_back_rewritin
     let root = make_repo(&tmp.dir().join("folder"), None, true);
     let rs = s(&root);
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &rs, "--name", "billing"])
+        hub.enroll(&["--project", "example", "--repo", &rs, "--name", "billing"])
             .code,
         0
     );
@@ -422,13 +422,13 @@ fn move_rebinds_a_path_repo_that_gained_a_remote_to_its_origin_and_back_rewritin
             &BILLING.replace("billing", "billing-renamed"),
         ],
     );
-    let refused = hub.enroll(&["--project", "medviet", "--repo", &rs, "--name", "billing"]);
+    let refused = hub.enroll(&["--project", "example", "--repo", &rs, "--name", "billing"]);
     assert_eq!(refused.code, 1);
     assert!(refused.stderr.contains("repo_name_taken"));
     assert_eq!(
         hub.enroll(&[
             "--project",
-            "medviet",
+            "example",
             "--repo",
             &rs,
             "--name",
@@ -459,7 +459,7 @@ fn move_rebinds_a_path_repo_that_gained_a_remote_to_its_origin_and_back_rewritin
     assert_eq!(
         hub.enroll(&[
             "--project",
-            "medviet",
+            "example",
             "--repo",
             &rs,
             "--name",
@@ -488,28 +488,28 @@ fn name_and_move_need_repo_move_rebinds_after_the_folder_moved() {
     let old = make_repo(&parent.join("billing"), None, true);
     make_repo(&parent.join("x"), None, true);
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--all", &s(&parent), "--name", "n"])
+        hub.enroll(&["--project", "example", "--all", &s(&parent), "--name", "n"])
             .code,
         1
     );
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--all", &s(&parent), "--move"])
+        hub.enroll(&["--project", "example", "--all", &s(&parent), "--move"])
             .code,
         1
     );
     assert_eq!(hub.repos().len(), 0);
 
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&old)])
+        hub.enroll(&["--project", "example", "--repo", &s(&old)])
             .code,
         0
     );
     let other = make_repo(&tmp.dir().join("billing"), None, true);
-    let refused = hub.enroll(&["--project", "medviet", "--repo", &s(&other)]);
+    let refused = hub.enroll(&["--project", "example", "--repo", &s(&other)]);
     assert_eq!(refused.code, 1);
     assert!(refused.both().contains("repo_name_taken"));
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&other), "--move"])
+        hub.enroll(&["--project", "example", "--repo", &s(&other), "--move"])
             .code,
         0
     );
@@ -527,7 +527,7 @@ fn enroll_all_also_enrols_the_directory_itself_when_it_is_a_repo() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let top = make_repo(&tmp.dir().join("top"), None, true);
     make_repo(&top.join("inner"), Some(HIS), true);
-    let r = hub.enroll(&["--project", "medviet", "--all", &s(&top)]);
+    let r = hub.enroll(&["--project", "example", "--all", &s(&top)]);
     assert_eq!(r.code, 0);
     assert_eq!(repo_names(&hub), vec!["his-server", "top"]);
 }
@@ -539,7 +539,7 @@ fn enroll_all_on_the_three_repo_folder_now_enrols_all_three() {
     make_repo(&parent.join("a"), Some(HIS), true);
     make_repo(&parent.join("b"), None, true);
     make_repo(&parent.join("c"), Some(BILLING), true);
-    let r = hub.enroll(&["--project", "medviet", "--all", &s(&parent)]);
+    let r = hub.enroll(&["--project", "example", "--all", &s(&parent)]);
     assert_eq!(r.code, 0);
     assert_eq!(hub.repos().len(), 3);
 }
@@ -553,7 +553,7 @@ fn a_linked_worktree_of_a_remoteless_repo_enrols_as_the_same_repo() {
     assert_eq!(
         hub.enroll(&[
             "--project",
-            "medviet",
+            "example",
             "--repo",
             &s(&root),
             "--name",
@@ -563,7 +563,7 @@ fn a_linked_worktree_of_a_remoteless_repo_enrols_as_the_same_repo() {
         0
     );
     // no --name and no --move: the worktree is the same identity, so this is a plain update of the enrolled repo
-    let r = hub.enroll(&["--project", "medviet", "--repo", &s(&wt)]);
+    let r = hub.enroll(&["--project", "example", "--repo", &s(&wt)]);
     assert_eq!(r.code, 0);
     assert!(r.stdout.contains("cập nhật"));
     let rows: Vec<_> = hub
@@ -594,7 +594,7 @@ fn enroll_all_with_a_remoteless_repo_and_its_worktree_gives_one_repo_and_exit_0(
             &s(&parent.join("side")),
         ],
     );
-    let r = hub.enroll(&["--project", "medviet", "--all", &s(&parent)]);
+    let r = hub.enroll(&["--project", "example", "--all", &s(&parent)]);
     assert_eq!((r.code, r.stderr.as_str()), (0, ""));
     let rows: Vec<_> = hub
         .repos()
@@ -615,12 +615,12 @@ fn a_copied_folder_of_a_remoteless_repo_is_enrolled_as_a_different_repo() {
         .unwrap()
         .success());
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&root)])
+        hub.enroll(&["--project", "example", "--repo", &s(&root)])
             .code,
         0
     );
     assert_eq!(
-        hub.enroll(&["--project", "medviet", "--repo", &s(&copy)])
+        hub.enroll(&["--project", "example", "--repo", &s(&copy)])
             .code,
         0
     );
@@ -639,7 +639,7 @@ fn a_copied_folder_of_a_remoteless_repo_is_enrolled_as_a_different_repo() {
 fn a_folder_that_is_not_a_git_repo_keeps_its_clear_error() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let plain = tmp.dir();
-    let r = hub.enroll(&["--project", "medviet", "--repo", &s(&plain)]);
+    let r = hub.enroll(&["--project", "example", "--repo", &s(&plain)]);
     assert_eq!(r.code, 0); // R30: enrolled with the folder convention
     assert_eq!(
         hub.repos()

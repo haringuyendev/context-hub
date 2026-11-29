@@ -400,28 +400,28 @@ fn more_than_5_redirects_is_refused_exactly_5_is_fine() {
 #[test]
 fn fetch_allow_lets_an_internal_host_through_case_insensitive_exact_host_only() {
     let (f, mut net) = (fix(), Net::new());
-    write_config(&f.cfg, json!({"fetch_allow": ["GitLab.Medviet.Local"]}));
+    write_config(&f.cfg, json!({"fetch_allow": ["GitLab.Example.Local"]}));
     net.hosts
-        .insert("gitlab.medviet.local".into(), vec!["10.0.0.5".into()]);
+        .insert("gitlab.example.local".into(), vec!["10.0.0.5".into()]);
     net.hosts
-        .insert("evil.gitlab.medviet.local".into(), vec!["10.0.0.6".into()]);
-    net.route("https://gitlab.medviet.local/x", plain("internal page"));
-    assert!(!f.url(&net, "https://gitlab.medviet.local/x").is_error);
-    assert!(!f.url(&net, "https://GITLAB.medviet.local/x").is_error);
-    assert!(f.url(&net, "https://evil.gitlab.medviet.local/x").is_error);
+        .insert("evil.gitlab.example.local".into(), vec!["10.0.0.6".into()]);
+    net.route("https://gitlab.example.local/x", plain("internal page"));
+    assert!(!f.url(&net, "https://gitlab.example.local/x").is_error);
+    assert!(!f.url(&net, "https://GITLAB.example.local/x").is_error);
+    assert!(f.url(&net, "https://evil.gitlab.example.local/x").is_error);
 }
 
 #[test]
 fn an_allowed_host_does_not_whitelist_the_redirect_target() {
     let (f, mut net) = (fix(), Net::new());
-    write_config(&f.cfg, json!({"fetch_allow": ["gitlab.medviet.local"]}));
+    write_config(&f.cfg, json!({"fetch_allow": ["gitlab.example.local"]}));
     net.hosts
-        .insert("gitlab.medviet.local".into(), vec!["10.0.0.5".into()]);
+        .insert("gitlab.example.local".into(), vec!["10.0.0.5".into()]);
     net.route(
-        "https://gitlab.medviet.local/",
+        "https://gitlab.example.local/",
         redirect("http://169.254.169.254/"),
     );
-    assert!(f.url(&net, "https://gitlab.medviet.local/").is_error);
+    assert!(f.url(&net, "https://gitlab.example.local/").is_error);
 }
 
 #[test]

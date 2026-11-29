@@ -60,7 +60,7 @@ describe("CTXHUB_SESSION_LOG=0", () => {
 
   test("SessionStart asks for no handoff and injects no packet, on startup and on compact", async () => {
     await h.call("POST", "/api/session/records", {
-      agent: "claude-code", session: "old-1", project: "medviet", repo: "his", branch: "main", head: "abc123",
+      agent: "claude-code", session: "old-1", project: "example", repo: "his", branch: "main", head: "abc123",
       records: [{ seq: 1, kind: "user", label: "human", at: new Date().toISOString(), text: "Hãy sửa lỗi kê đơn thuốc ở màn hình M02." }],
     });
     const root = h.makeRepo();
@@ -72,6 +72,6 @@ describe("CTXHUB_SESSION_LOG=0", () => {
       expect(out).not.toContain("Gói chuyển giao");
       expect(out).not.toContain("kê đơn thuốc");
     }
-    expect(first).toContain("# Context Hub: medviet/his"); // the state block itself is unchanged
+    expect(first).toContain("# Context Hub: example/his"); // the state block itself is unchanged
   });
 });

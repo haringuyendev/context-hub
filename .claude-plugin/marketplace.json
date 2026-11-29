@@ -1,7 +1,7 @@
 {
   "name": "context-hub",
   "description": "Marketplace cục bộ của Context Hub: plugin Claude Code cho dev",
-  "owner": { "name": "MedViet" },
+  "owner": { "name": "haringuyendev" },
   "plugins": [
     {
       "name": "context-hub",

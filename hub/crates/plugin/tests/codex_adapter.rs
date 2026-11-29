@@ -528,7 +528,7 @@ fn a_path_outside_every_known_repo_a_plain_shell_command_and_an_mcp_tool_leave_n
             &post_tool(
                 &root,
                 "mcp__ctxhub__hub_state",
-                json!({"project": "medviet"})
+                json!({"project": "example"})
             )
         )
         .stdout,

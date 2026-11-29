@@ -354,7 +354,7 @@ fn the_index_is_named_after_the_enrolled_repo_not_the_folder_or_the_origin() {
     std::fs::create_dir_all(cached.path().join(".ctxhub")).unwrap();
     std::fs::write(
         cached.path().join(".ctxhub/repo.json"),
-        r#"{"project":"medviet","repo":"billing","conventions":"his-server"}"#,
+        r#"{"project":"example","repo":"billing","conventions":"his-server"}"#,
     )
     .unwrap();
     assert_eq!(build_index(&opts(cached.path())).unwrap().repo, "billing");
@@ -366,12 +366,12 @@ fn the_index_is_named_after_the_enrolled_repo_not_the_folder_or_the_origin() {
             "remote",
             "add",
             "origin",
-            "git@gitlab.example.com:medviet/his-server.git",
+            "git@gitlab.example.com:example/his-server.git",
         ],
     );
     std::fs::write(
         own.path().join("ctxhub.json"),
-        r#"{"project":"medviet","repo":"his-main"}"#,
+        r#"{"project":"example","repo":"his-main"}"#,
     )
     .unwrap();
     assert_eq!(build_index(&opts(own.path())).unwrap().repo, "his-main");
@@ -383,7 +383,7 @@ fn the_index_is_named_after_the_enrolled_repo_not_the_folder_or_the_origin() {
             "remote",
             "add",
             "origin",
-            "git@gitlab.example.com:medviet/his-server.git",
+            "git@gitlab.example.com:example/his-server.git",
         ],
     );
     assert_eq!(build_index(&opts(bare.path())).unwrap().repo, "his-server");

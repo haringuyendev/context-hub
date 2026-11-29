@@ -27,11 +27,11 @@ fn lower_cases_trims_and_strips_a_trailing_dot() {
     let d = tempfile::tempdir().unwrap();
     write(
         d.path(),
-        json!(["GitLab.Medviet.Local", " wiki.local. ", "host.example.."]),
+        json!(["GitLab.Example.Local", " wiki.local. ", "host.example.."]),
     );
     assert_eq!(
         allow(d.path()),
-        strs(&["gitlab.medviet.local", "wiki.local", "host.example"])
+        strs(&["gitlab.example.local", "wiki.local", "host.example"])
     );
 }
 
