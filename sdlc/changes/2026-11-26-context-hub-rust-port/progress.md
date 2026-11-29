@@ -3,7 +3,7 @@ change: 2026-11-26-context-hub-rust-port
 title: Context Hub hiện tại viết lại bằng Rust
 owner: Hai
 stage: build
-next: Task 33 cần Hai có mặt (đo Bun trên bản sao ~/.ctxhub/data, tag v0.6.0-bun, cài plugin 1.0.0, migrate hub thật, gỡ code Bun, đo Rust) → rồi cargo fmt, test --release, review cuối — ai-native-sdlc:build
+next: review cuối toàn nhánh (ai-native-sdlc:review) → fix-review → finish cùng Hai (migrate hub thật ~/.ctxhub, cài lại plugin 1.0.0, chạy `ctxhub index enroll --git-hooks` / `setup` cho repo đã ghi danh)
 blocked_by:
 test_lock: false
 approvals:
@@ -54,6 +54,10 @@ links: {}
 - Còn lại: Task 19 (tiếp từ WIP), 20–33. Ledger: .ai-sdlc/sdd/2026-11-26-context-hub-rust-port/ledger.md.
 - Rủi ro: máy tải rất cao; test giới hạn thời gian cần chạy lại --release lúc máy rảnh.
 
+### 2026-11-29 — Hai + Claude (dọn ổ đĩa, không đổi code)
+- Hai cho dọn ổ: đã chạy `cargo clean` trong `hub/` (xóa 49 GB `target/`). Không sửa code, không commit, không đổi tiến độ task.
+- Rủi ro: lần `cargo build`/`test --release` kế tiếp ở Task 33 sẽ build lại từ đầu. `next` giữ nguyên.
+
 ### 2026-11-29 — Hai + Claude (build, Task 19–32; dừng trước Task 33)
 - Task 19–32 complete, review clean sau fix round (commit baabb26..7880123): CLI indexer + post-commit (19), plugin lõi (20), hook 8 sự kiện + Stop (21, chia 2 lượt), ensure_server (22), sandbox + kho output (23), hub_exec/hub_batch + SDK (24), 7 tool cục bộ còn lại (25), cầu nối MCP stdio (26), nhóm A chạy với binary + test độ trễ (27), gói cài Codex/Antigravity/plugin (28), framework Python/Java/Rust (29–31), so his-server (32).
 - **R22 đạt** trên his-server @3fff67109: `parity: ok`, endpoint 517/517, handler 132/132, entity 197/197, flow 3468/3468. Thông tin thêm: Rust 12,7 s, đỉnh 296 MB; Bun 16,7 s, đỉnh 992 MB. his-server không bị ghi gì (cache và output để ở scratchpad).
@@ -62,3 +66,14 @@ links: {}
 - Còn lại: Task 33 (đổi bản, cần Hai có mặt), cargo fmt, chạy test thời gian bằng --release lúc máy rảnh, review cuối toàn nhánh, finish.
 - Rủi ro: lần chạy thật đầu tiên của `codex app-server` và `agy` (lệnh MCP tương đối `./ctxhub`) chưa thử; `tests/bench-seed.test.ts` còn import `src/`, phải xử lý trước khi gỡ Bun.
 - Kiểm toàn nhánh @8f0a8f5: build release + clippy sạch; `cargo test --workspace` 1625 pass, 9 đỏ khi load avg ~77 (bridge, codex_adapter, frame, server), chạy lại riêng đều xanh; nhóm A + data-format với `CTXHUB_BIN` 67 pass, 0 fail. Code Bun không bị đổi (`git diff 53dfe84..HEAD -- src engine plugin codex antigravity` rỗng). Ổ đĩa từng đầy, đã xóa `hub/target/debug/incremental`.
+
+### 2026-11-29 — Hai + Claude (build, Task 33)
+- Hai duyệt làm Task 33 ("oke, triển khai đi em"). Chia 2 phần, mỗi phần review clean sau fix round (3deed14..21eeb97), rồi `cargo fmt` (5e93d41).
+- Phần A: sửa test để lại tiến trình `ctxhub serve` (đã tắt ~140 tiến trình thừa); bench-seed chạy với binary; data-format giữ 1 ca (các ca khác có bản Rust); fixture tools/list và tool cục bộ lấy lại từ Bun khớp từng byte; `bench/perf.ts`; số đo Bun (`perf-bun.json`). Migrate thử trên bản sao bắt được lỗi: ghi chú/tài liệu/tri thức sau migrate không tìm được (chunk thiếu `submission_id`) — đã sửa, diễn tập lại khớp Bun.
+- Phần B: tag `v0.6.0-bun` (chỉ ở máy, trên e3bcad6); plugin 1.0.0 gọi `bin/ctxhub`; gỡ `src/`, `engine/`, TS của plugin, 2 trình cài TS, 94 test nhóm B; tài liệu và `sdlc/config.json` theo binary; `perf-report.md`. Sửa thêm: setup/enroll nhận đúng hook do Bun cài và đổi sang hook Rust (enroll chỉ khi có `--git-hooks`, hook trỏ `~/.local/bin/ctxhub`); session start treo 1,7 s do ingest giữ writer — handoff đọc qua read pool, log/usage ghi hoãn, summary nhanh hơn, thêm index `node` (p95 session start 1718 → ~400 ms; `hub` symbol 64 → 1,6 ms).
+- Kiểm cuối @5e93d41: `cargo test --workspace` 1647 pass / 0 fail / 6 ignored, clippy sạch, build arm64 + x64, `bun test` nhóm A 124 pass.
+- **Sự cố:** implementer chạy `ctxhub index enroll` mới lên repo his-server thật, ghi đè 3 hook (post-commit, post-merge, post-rewrite) sang bản Rust. Claude đã trả cả 3 về hook Bun (bun + `engine/cli.ts` của checkout chính). Hai nên xem lại 3 file trong `~/MedViet/Backend/his-server/.git/hooks/`.
+- Ruling: migrate hub thật dời sang finish (plugin 0.6.0 đang cài sẽ bật lại server Bun trên DB đã đổi schema); `plugin/bin/ctxhub` không commit.
+- Còn lại: R29 chưa đạt ở `hub` find 568 ms / impact 84 ms (mục tiêu 50), RSS server rảnh 47 MB (mục tiêu 40); ingest vẫn một transaction dài (ghi session record chờ 4–6 s trên his-server). Review cuối, finish.
+- Đã ghi thêm: `~/.local/bin/ctxhub` (bản build này, Hai cho phép trong Task 33).
+
