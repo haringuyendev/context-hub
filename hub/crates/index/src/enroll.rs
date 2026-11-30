@@ -9,8 +9,7 @@ use crate::setup::{
 use crate::submit::{hub_url, read_token};
 use anyhow::{anyhow, bail, Result};
 use ctxhub_core::config::{
-    config_dir, declared_feature_regex, default_exclude, default_feature_regex, load_repo_config,
-    workdir_of, Conventions,
+    config_dir, declared_feature_regex, default_exclude, load_repo_config, workdir_of, Conventions,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -45,7 +44,9 @@ struct EnrolBody {
     conventions: Conventions,
     default_branch: String,
     exclude: Vec<String>,
-    feature_regex: String,
+    /// Only what ctxhub.json or repo.json declares (`""` is "off"); none leaves the hub's stored regex alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    feature_regex: Option<String>,
 }
 
 /// What the plugin reads from `<workdir>/repo.json`: the body without the origin, plus where the hub is and when it was asked.
@@ -58,7 +59,8 @@ struct Cached<'a> {
     conventions: Conventions,
     default_branch: &'a str,
     exclude: &'a [String],
-    feature_regex: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    feature_regex: &'a Option<String>,
     server_url: &'a str,
     fetched_at: String,
 }
@@ -226,7 +228,7 @@ fn enroll_folder(
         conventions: Conventions::Folder,
         default_branch: "main".into(),
         exclude: default_exclude(Conventions::Folder),
-        feature_regex: default_feature_regex(Conventions::Folder).into(),
+        feature_regex: declared_feature_regex(&real)?,
     };
     let created = post_repo(&body, opts, hub)?;
     write_cache(&real, &body, hub)?;
@@ -280,8 +282,7 @@ fn enroll_one(path: &Path, opts: &EnrollOptions, hub: &Hub) -> Result<String> {
         Some(c) => c,
         None => load_repo_config(&root)?.conventions,
     };
-    let feature_regex =
-        declared_feature_regex(&root)?.unwrap_or_else(|| default_feature_regex(conventions).into());
+    let feature_regex = declared_feature_regex(&root)?;
     let body = EnrolBody {
         project: opts.project.clone(),
         repo: name.clone(),

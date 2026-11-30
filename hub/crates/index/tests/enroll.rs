@@ -672,10 +672,8 @@ fn a_repo_whose_ctxhub_json_declares_his_server_enrols_as_his_server_without_the
     );
     let cached = read_json(&workdir.join("repo.json"));
     assert_eq!(cached["conventions"], "his-server");
-    assert_eq!(
-        cached["feature_regex"],
-        ctxhub_core::config::HIS_SERVER_FEATURE_REGEX
-    );
+    // nothing declared: the cache leaves it out, and load_repo_config gives the his-server preset
+    assert!(cached.get("feature_regex").is_none(), "{cached}");
 }
 
 #[test]
@@ -697,4 +695,23 @@ fn a_feature_regex_declared_in_ctxhub_json_is_what_enrol_caches() {
     let cached = read_json(&workdir.join("repo.json"));
     assert_eq!(cached["conventions"], "generic");
     assert_eq!(cached["feature_regex"], "TCK-[0-9]+");
+}
+
+#[test]
+fn a_repo_that_declares_no_feature_regex_sends_none_and_caches_none() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let (url, seen) = fake_hub();
+    std::fs::write(
+        hub.config_dir.join("config.json"),
+        format!("{{\"server_url\":\"{url}\",\"mode\":\"remote\"}}"),
+    )
+    .unwrap();
+    let root = make_repo(&tmp.dir().join("shop"), Some(BILLING), true);
+    let r = hub.enroll(&["--project", "example", "--repo", &s(&root)]);
+    assert_eq!(r.code, 0, "{}", r.both());
+    let sent: serde_json::Value = serde_json::from_str(&seen.lock().unwrap()[0].1).unwrap();
+    assert_eq!(sent["conventions"], "generic");
+    assert!(sent.get("feature_regex").is_none(), "{sent}");
+    let cached = read_json(&root.join(".ctxhub").join("repo.json"));
+    assert!(cached.get("feature_regex").is_none(), "{cached}");
 }
