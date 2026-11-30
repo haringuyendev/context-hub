@@ -197,9 +197,11 @@ pub fn setup(opts: SetupOptions) -> Result<i32> {
             opts.project.clone().unwrap_or_default().into(),
         );
         cfg.insert("repo".into(), repo_name(&root).into());
+        // the convention the repo already resolves to (its enrolment cache, else the default), so this file never
+        // replaces a stored his-server with generic
         cfg.insert(
             "conventions".into(),
-            serde_json::to_value(ctxhub_core::config::Conventions::default())?,
+            serde_json::to_value(ctxhub_core::config::load_repo_config(&root)?.conventions)?,
         );
         cfg.insert("default_branch".into(), default_branch(&root).into());
         if let Some(server) = &opts.server {

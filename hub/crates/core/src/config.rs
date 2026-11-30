@@ -184,6 +184,24 @@ pub fn declared_feature_regex(root: &Path) -> Result<Option<String>> {
     Ok(read_fields(&workdir_of(root).join("repo.json"), "repo.json", false)?.feature_regex)
 }
 
+/// The conventions a repo declares, `ctxhub.json` first, then `<workdir>/repo.json`; None when neither says.
+pub fn declared_conventions(root: &Path) -> Result<Option<Conventions>> {
+    let user = read_fields(&root.join("ctxhub.json"), "ctxhub.json", true)?;
+    if user.conventions.is_some() {
+        return Ok(user.conventions);
+    }
+    Ok(read_fields(&workdir_of(root).join("repo.json"), "repo.json", false)?.conventions)
+}
+
+/// The `exclude` a repo declares, `ctxhub.json` first, then `<workdir>/repo.json`; None when neither says.
+pub fn declared_exclude(root: &Path) -> Result<Option<Vec<String>>> {
+    let user = read_fields(&root.join("ctxhub.json"), "ctxhub.json", true)?;
+    if user.exclude.is_some() {
+        return Ok(user.exclude);
+    }
+    Ok(read_fields(&workdir_of(root).join("repo.json"), "repo.json", false)?.exclude)
+}
+
 /// Layers `ctxhub.json` in `root` over `<workdir>/repo.json` over the defaults.
 /// Without either file the conventions are `Conventions::default()` (`generic`).
 pub fn load_repo_config(root: &Path) -> Result<CtxhubConfig> {

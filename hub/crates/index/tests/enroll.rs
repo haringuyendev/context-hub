@@ -147,10 +147,22 @@ fn after_enroll_git_status_does_not_show_ctxhub() {
     assert_eq!(git(&root, &["status", "--porcelain", "-uall"]), "");
 }
 
-/// Answers every request with `{"created":true}` and keeps (request line, body) of each.
+/// Answers a POST with `{"created":true}` and a GET (the lookup of the stored repo) with 404, and keeps (request line, body) of each.
 type Seen = std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>;
 
 fn fake_hub() -> (String, Seen) {
+    fake_hub_answering(404, r#"{"error":404,"reason":"repo_not_found"}"#.into())
+}
+
+/// The body of the one POST /api/repos the hub was sent.
+fn posted(seen: &[(String, String)]) -> serde_json::Value {
+    let posts: Vec<_> = seen.iter().filter(|(l, _)| l.starts_with("POST /api/repos")).collect();
+    assert_eq!(posts.len(), 1, "{seen:?}");
+    serde_json::from_str(&posts[0].1).unwrap()
+}
+
+/// `fake_hub` answering a GET with `status` and `get_body`.
+fn fake_hub_answering(status: u16, get_body: String) -> (String, Seen) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -187,11 +199,16 @@ fn fake_hub() -> (String, Seen) {
                 .next()
                 .unwrap_or("")
                 .to_string();
+            let get = line.starts_with("GET ");
             log.lock()
                 .unwrap()
                 .push((line, String::from_utf8_lossy(&buf[head_end..]).into_owned()));
-            let body = "{\"created\":true}";
-            let _ = write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            let (code, body) = if get {
+                (status, get_body.as_str())
+            } else {
+                (200, "{\"created\":true}")
+            };
+            let _ = write!(stream, "HTTP/1.1 {code} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
         }
     });
     (url, seen)
@@ -220,7 +237,7 @@ fn credentials_in_the_origin_url_are_not_sent_to_the_hub_written_or_printed() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(!everything.contains("made-up-secret"));
-    let sent: serde_json::Value = serde_json::from_str(&seen[0].1).unwrap();
+    let sent = posted(&seen);
     assert_eq!(sent["origin"], "https://example.test/group/repo.git");
     assert!(
         !std::fs::read_to_string(root.join(".ctxhub").join("repo.json"))
@@ -709,9 +726,86 @@ fn a_repo_that_declares_no_feature_regex_sends_none_and_caches_none() {
     let root = make_repo(&tmp.dir().join("shop"), Some(BILLING), true);
     let r = hub.enroll(&["--project", "example", "--repo", &s(&root)]);
     assert_eq!(r.code, 0, "{}", r.both());
-    let sent: serde_json::Value = serde_json::from_str(&seen.lock().unwrap()[0].1).unwrap();
+    let sent = posted(&seen.lock().unwrap());
     assert_eq!(sent["conventions"], "generic");
     assert!(sent.get("feature_regex").is_none(), "{sent}");
     let cached = read_json(&root.join(".ctxhub").join("repo.json"));
     assert!(cached.get("feature_regex").is_none(), "{cached}");
+}
+
+/// Points the CLI of `hub` at a fake hub that answers the lookup with `status` and `body`.
+fn use_fake_hub(hub: &Hub, status: u16, body: String) -> Seen {
+    let (url, seen) = fake_hub_answering(status, body);
+    std::fs::write(
+        hub.config_dir.join("config.json"),
+        format!("{{\"server_url\":\"{url}\",\"mode\":\"remote\"}}"),
+    )
+    .unwrap();
+    seen
+}
+
+#[test]
+fn a_fresh_clone_sends_the_convention_the_hub_stores_and_caches_it() {
+    use ctxhub_core::config::{Conventions, HIS_SERVER_FEATURE_REGEX};
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    // the stored exclude, not the preset's, is what is sent back
+    let stored = serde_json::json!({
+        "project": "example", "repo": "his-server", "origin": "example.com/org/his-server",
+        "conventions": "his-server", "default_branch": "main",
+        "exclude": ["bin/**", "Deploy/Data/**"], "feature_regex": HIS_SERVER_FEATURE_REGEX,
+    });
+    let seen = use_fake_hub(&hub, 200, stored.to_string());
+    // no flag, no ctxhub.json, no repo.json
+    let root = make_repo(&tmp.dir().join("his-server"), Some(HIS), true);
+    let r = hub.enroll(&["--project", "example", "--repo", &s(&root)]);
+    assert_eq!(r.code, 0, "{}", r.both());
+    let seen = seen.lock().unwrap();
+    assert!(seen[0].0.starts_with("GET /api/repo?"), "{seen:?}");
+    let sent = posted(&seen);
+    assert_eq!(sent["conventions"], "his-server", "{sent}");
+    assert_eq!(sent["exclude"], serde_json::json!(["bin/**", "Deploy/Data/**"]));
+    assert!(sent.get("feature_regex").is_none(), "{sent}");
+    let cached = read_json(&root.join(".ctxhub").join("repo.json"));
+    assert_eq!(cached["conventions"], "his-server", "{cached}");
+    // the his-server preset's own regex: left out, so it never reads as declared
+    assert!(cached.get("feature_regex").is_none(), "{cached}");
+    assert_eq!(
+        ctxhub_core::config::load_repo_config(&root).unwrap().conventions,
+        Conventions::HisServer
+    );
+}
+
+#[test]
+fn a_failing_lookup_aborts_the_enrolment_and_sends_no_default() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let seen = use_fake_hub(&hub, 500, r#"{"error":500,"reason":"boom"}"#.into());
+    let root = make_repo(&tmp.dir().join("his-server"), Some(HIS), true);
+    let r = hub.enroll(&["--project", "example", "--repo", &s(&root)]);
+    assert_eq!(r.code, 1, "{}", r.both());
+    assert!(r.stderr.contains("500"), "{}", r.stderr);
+    let seen = seen.lock().unwrap();
+    assert!(!seen.iter().any(|(l, _)| l.starts_with("POST")), "{seen:?}");
+    assert!(!root.join(".ctxhub").join("repo.json").exists());
+}
+
+#[test]
+fn re_enrolling_a_fresh_clone_of_a_his_server_repo_keeps_his_server_on_the_hub_and_in_its_cache() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let a = make_repo(&tmp.dir(), Some(HIS), true);
+    let first = hub.enroll(&["--project", "example", "--repo", &s(&a), "--conventions", "his-server"]);
+    assert_eq!(first.code, 0, "{}", first.both());
+    let fresh = make_repo(&tmp.dir(), Some(HIS), true);
+    let again = hub.enroll(&["--project", "example", "--repo", &s(&fresh)]);
+    assert_eq!(again.code, 0, "{}", again.both());
+    let repos = hub.repos();
+    assert_eq!(repos.len(), 1);
+    assert_eq!(serde_json::to_value(repos[0].conventions).unwrap(), "his-server");
+    assert_eq!(
+        repos[0].exclude,
+        ctxhub_core::config::default_exclude(ctxhub_core::config::Conventions::HisServer)
+    );
+    assert_eq!(repos[0].feature_regex, ctxhub_core::config::HIS_SERVER_FEATURE_REGEX);
+    let cached = read_json(&fresh.join(".ctxhub").join("repo.json"));
+    assert_eq!(cached["conventions"], "his-server", "{cached}");
+    assert!(again.stdout.contains("his-server"), "{}", again.stdout);
 }

@@ -211,6 +211,26 @@ fn setup_writes_config_hook_exclude_and_token_and_is_safe_to_run_again() {
 }
 
 #[test]
+fn setup_writes_the_convention_the_enrolment_cache_holds() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let repo = make_repo(&tmp.dir(), Some(HIS), true);
+    std::fs::create_dir_all(repo.join(".ctxhub")).unwrap();
+    std::fs::write(
+        repo.join(".ctxhub").join("repo.json"),
+        r#"{"conventions":"his-server"}"#,
+    )
+    .unwrap();
+    let cfg = tmp.dir().join("cfg");
+    let r = hub.index(
+        &["setup", "--repo", &s(&repo), "--project", "example"],
+        &[("CTXHUB_CONFIG_DIR", &s(&cfg))],
+    );
+    assert_eq!((r.code, r.stderr.as_str()), (0, ""));
+    // a generic ctxhub.json would win over the cache for good
+    assert_eq!(read_json(&repo.join("ctxhub.json"))["conventions"], "his-server");
+}
+
+#[test]
 fn setup_without_a_config_needs_a_project_and_outside_git_it_refuses() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);

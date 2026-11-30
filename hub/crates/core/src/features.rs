@@ -30,11 +30,11 @@ fn compiled(pattern: &str) -> Option<Rc<FancyRegex>> {
 }
 
 /// Unique feature codes of all `patterns`, in order of first appearance in `text`. Case-sensitive by design.
-/// An empty or invalid pattern finds nothing.
+/// An empty or invalid pattern finds nothing, and a match of no text (a stored `[A-Z]*`) is no code.
 pub fn codes_in(text: &str, patterns: &[&str]) -> Vec<String> {
     let mut hits: Vec<(usize, String)> = Vec::new();
     for re in patterns.iter().filter_map(|p| compiled(p)) {
-        for m in re.find_iter(text).flatten() {
+        for m in re.find_iter(text).flatten().filter(|m| !m.as_str().is_empty()) {
             hits.push((m.start(), m.as_str().to_uppercase()));
         }
     }

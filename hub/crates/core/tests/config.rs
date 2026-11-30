@@ -315,6 +315,14 @@ fn codes_in_skips_bad_patterns_and_keeps_first_appearance_order() {
 }
 
 #[test]
+fn codes_in_skips_empty_matches() {
+    use ctxhub_core::features::codes_in;
+    let codes = codes_in("ab M02F00720", &["[A-Z]*"]);
+    assert!(!codes.iter().any(String::is_empty), "{codes:?}");
+    assert_eq!(codes, vec!["M", "F"]);
+}
+
+#[test]
 fn default_feature_regex_is_only_for_his_server() {
     use ctxhub_core::config::{default_feature_regex, HIS_SERVER_FEATURE_REGEX};
     assert_eq!(
