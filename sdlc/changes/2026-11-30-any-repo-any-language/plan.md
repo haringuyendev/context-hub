@@ -66,7 +66,7 @@ C (Task 1–2) → A (Task 3–4) → B (Task 5–7) → nghiệm thu trên hub 
 - Consumes: `ctxhub_store::queries::fast_search::{fast_search, FastSearchArgs}`, helper `common::{store_with_projects, ingest, mini_his, mini_ts}`
 - Produces: test `match_statements_do_not_grow_with_repo_count`; script `bun bench/fast-search-real.ts --save <file>` / `--compare <file>`
 
-- [ ] **Step 1: Viết test đếm câu lệnh**
+- [x] **Step 1: Viết test đếm câu lệnh**
 
 ```rust
 // Dựng project "p" gồm N repo: mini_ts() ingest dưới tên r0..rN-1. Một nửa số repo có discovery meta, nửa kia không có, để chạy cả hai nhánh.
@@ -80,12 +80,12 @@ fn match_statements_do_not_grow_with_repo_count() {
 }
 ```
 
-- [ ] **Step 2: Chạy và thấy test đỏ**
+- [x] **Step 2: Chạy và thấy test đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-store --test fast_search_scale`
 Expected: FAIL, `MATCH statements for 30 repos: <số ≥ 30>`
 
-- [ ] **Step 3: Viết `bench/fast-search-real.ts`**
+- [x] **Step 3: Viết `bench/fast-search-real.ts`**
 
 Script mở rộng từ `probe.ts`/`fs.ts` của phiên khảo sát. Đọc token ở `~/.config/ctxhub/token`, gọi `/mcp` trên `127.0.0.1:7777`, chỉ đọc. Bộ truy vấn:
 - `đơn thuốc` depth 0 và depth 1,
@@ -96,12 +96,12 @@ tất cả trên project `medviet`, không truyền `repo`. Thêm `đơn thuốc
 - `--save <file>`: ghi JSON top-12 seed (`repo` + `id`) của từng truy vấn.
 - `--compare <file>`: in số seed trùng trên 12.
 
-- [ ] **Step 4: Ghi mốc trước khi sửa**
+- [x] **Step 4: Ghi mốc trước khi sửa**
 
 Run: `bun bench/fast-search-real.ts --save /private/tmp/claude-503/fast-search-before.json`
 Expected: in p95 mỗi truy vấn (mốc khoảng 8–73 s). Chép bảng số đo và thời gian từng phần (FTS, trigram, LIKE, symbol MATCH) vào Log của progress.md. Thời gian từng phần đo bằng `eprintln!` tạm, không commit.
 
-- [ ] **Step 5: Commit test đỏ đánh dấu `#[ignore]` và script**
+- [x] **Step 5: Commit test đỏ đánh dấu `#[ignore]` và script**
 
 Run: `git add hub/crates/store/tests/fast_search_scale.rs bench/fast-search-real.ts && git commit -m "test(store): fast_search MATCH count per project; real-hub probe"`
 Expected: một commit. Test mang `#[ignore = "red until Task 2"]`; Task 2 gỡ dòng này.
@@ -118,12 +118,12 @@ Expected: một commit. Test mang `#[ignore = "red until Task 2"]`; Task 2 gỡ 
   - `fn discovery_candidates(c: &Connection, rsks: &[String], fts: Option<&str>, trigram: Option<&str>, terms: &[String], limit_n: usize) -> Result<HashMap<String, Vec<DNode>>>`
   - `fn symbol_candidates(c: &Connection, rsks: &[String], fts: &str, limit: i64) -> Result<HashMap<String, Vec<DNode>>>`
 
-- [ ] **Step 1: Gỡ `#[ignore]` ở test Task 1, chạy và thấy đỏ**
+- [x] **Step 1: Gỡ `#[ignore]` ở test Task 1, chạy và thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-store --test fast_search_scale`
 Expected: FAIL như Task 1 Step 2
 
-- [ ] **Step 2: Cài `discovery_candidates` và `symbol_candidates`**
+- [x] **Step 2: Cài `discovery_candidates` và `symbol_candidates`**
 
 - Mỗi nguồn chạy một câu lệnh cho mọi `rsk`: `n.rsk IN (SELECT value FROM json_each(?))`.
 - Giới hạn mỗi repo bằng `ROW_NUMBER() OVER (PARTITION BY n.rsk ORDER BY rank, n.id)`, giữ đúng LIMIT 80 (FTS), 60 (trigram), `limit` (symbol).
@@ -131,12 +131,12 @@ Expected: FAIL như Task 1 Step 2
 - LIKE chỉ chạy khi FTS và trigram rỗng trên **cả project**, với `LIMIT 60` cho cả câu lệnh.
 - Vòng `for state in &states` đọc kết quả từ map thay vì tự truy vấn. Phần mở rộng đồ thị, chấm điểm và định dạng giữ nguyên.
 
-- [ ] **Step 3: Chạy test scale và toàn bộ test fast_search**
+- [x] **Step 3: Chạy test scale và toàn bộ test fast_search**
 
 Run: `cd hub && cargo test -p ctxhub-store --test fast_search_scale && cargo test -p ctxhub-server --test fast_search && cargo test -p ctxhub-store --test fast_search_ingest`
 Expected: PASS cả ba
 
-- [ ] **Step 4: Đo trên hub thật**
+- [x] **Step 4: Đo trên hub thật**
 
 Run: `cd hub && cargo build --release && cp target/release/ctxhub ~/.local/bin/ctxhub`, khởi động lại server local (`ctxhub stop` rồi để plugin tự bật, hoặc `ctxhub serve`), rồi `bun bench/fast-search-real.ts --compare /private/tmp/claude-503/fast-search-before.json`
 Expected:
@@ -146,7 +146,7 @@ Expected:
 
 Ghi bảng số đo vào Log của progress.md. Không đạt thì dừng và báo lại, không nới ngưỡng.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add hub/crates/store/src/queries/fast_search.rs hub/crates/store/tests/fast_search_scale.rs && git commit -m "perf(store): fast_search queries all repos of a project at once"`
 Expected: một commit
@@ -161,13 +161,13 @@ Expected: một commit
 - Consumes: `build_with_cache`, `BuildOptions`, `ParseCache` (như `index/tests/build_rust.rs:10-23`), `common::fixture_repo`
 - Produces: `IndexJson.symbols` khác rỗng, mọi phần tử có `signature` khác rỗng, với mọi convention
 
-- [ ] **Step 1: Ghi mốc mini-his trước khi sửa**
+- [x] **Step 1: Ghi mốc mini-his trước khi sửa**
 
 Chạy build trên `mini-his` ở code hiện tại và ghi các con số dưới đây làm hằng trong test:
 - `symbols.len()`, `calls.len()`, `endpoints.len()`, `handlers.len()`, `entities.len()`, `features.len()`,
 - `graph.edges` có kind `calls`.
 
-- [ ] **Step 2: Viết test**
+- [x] **Step 2: Viết test**
 
 ```rust
 #[test]
@@ -188,19 +188,19 @@ fn mini_his_counts_are_unchanged() {
 }
 ```
 
-- [ ] **Step 3: Chạy và thấy 2 test đầu đỏ**
+- [x] **Step 3: Chạy và thấy 2 test đầu đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-index --test symbols_any_lang`
 Expected:
 - FAIL `every_language_fixture_lists_symbols_with_signatures` và `a_generic_repo_symbol_matches_its_graph_symbol`. Fixture không có `ctxhub.json` hiện mặc định là his-server, nên nếu test đầu xanh sẵn thì phải viết fixture tạm có `ctxhub.json` `{"conventions":"generic"}` trong thư mục tạm của test.
 - PASS `mini_his_counts_are_unchanged`.
 
-- [ ] **Step 4: Sửa `build.rs`**
+- [x] **Step 4: Sửa `build.rs`**
 
 - Gom `c.symbols` (dòng 341–353) ra ngoài `if cfg.conventions == Conventions::HisServer`.
 - Phần gán feature/module theo đường dẫn (dòng 330–338), `collect_his_server` và `c.calls = resolve_calls(&files.cs)` ở lại trong nhánh his-server.
 
-- [ ] **Step 5: Chạy test, đo kích thước, commit**
+- [x] **Step 5: Chạy test, đo kích thước, commit**
 
 Run: `cd hub && cargo test -p ctxhub-index && cargo run --release -p ctxhub -- index run --repo .. --dry-run` (hoặc lệnh build index ra file của `cli.rs` nếu không có `--dry-run`). So kích thước `index.json.gz` của context-hub với submission 682 (1.222.607 byte).
 Expected: test PASS. Ghi kích thước trước/sau vào Log. Tăng quá 50% thì dừng và báo lại.
@@ -216,7 +216,7 @@ Commit: `git commit -m "feat(index): symbols with signatures for every conventio
 - Consumes: `IndexJson` do `ctxhub_index` dựng từ `tests/fixtures/langs/rust` (store đã có dev-dep `ctxhub-index`), hoặc helper `make_index`
 - Produces: `fn unsigned_symbol_named(c: &Connection, scope: &Scope, name: &str) -> Result<bool>`; lý do mới `"index_without_signatures"`
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```rust
 #[test]
@@ -238,24 +238,24 @@ fn mixed_old_and_new_repos_find_the_new_one() {
 }
 ```
 
-- [ ] **Step 2: Chạy và thấy đỏ**
+- [x] **Step 2: Chạy và thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-store --test symbols_any_lang`
 Expected:
 - FAIL `an_old_index_without_signatures_says_so` (đang trả `symbol_not_found`);
 - PASS các test còn lại sau Task 3.
 
-- [ ] **Step 3: Cài `unsigned_symbol_named`**
+- [x] **Step 3: Cài `unsigned_symbol_named`**
 
 - Chỉ chạy khi `find_symbols` rỗng.
 - Truy vấn `node` có `kind = 'symbol'`, cùng tên, `rsk` trong scope, `json_extract(attrs,'$.signature') IS NULL`, `LIMIT 1`.
 
-- [ ] **Step 4: Chạy test store và server**
+- [x] **Step 4: Chạy test store và server**
 
 Run: `cd hub && cargo test -p ctxhub-store && cargo test -p ctxhub-server --test hub_tool --test hub_overview`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git commit -am "feat(store): symbol and impact explain an index without signatures"` (kèm file test mới)
 Expected: một commit
@@ -271,7 +271,7 @@ Expected: một commit
 - Produces: `impl Default for Conventions` trả `Conventions::Generic` trong `ctxhub_core::config`. Không có ngoại lệ theo tên repo hay thư mục (anh Hai chốt).
 - Create: `tests/fixtures/mini-his/ctxhub.json` = `{"conventions":"his-server"}`
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```rust
 #[test]
@@ -284,12 +284,12 @@ fn a_his_layout_without_config_is_generic() { /* có HIS.API/ và HIS.Server/, k
 fn a_declared_convention_wins() { /* ctxhub.json {"conventions":"generic"} trong thư mục his-server → Generic */ }
 ```
 
-- [ ] **Step 2: Chạy và thấy đỏ**
+- [x] **Step 2: Chạy và thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-core --test config`
 Expected: FAIL `a_repo_without_config_is_generic` (đang trả HisServer)
 
-- [ ] **Step 3: Đặt mặc định `Generic` ở 4 chỗ, thêm fixture config**
+- [x] **Step 3: Đặt mặc định `Generic` ở 4 chỗ, thêm fixture config**
 
 - `load_repo_config`, `plugin/src/repo.rs::to_config` dùng `Conventions::default()`.
 - `enroll.rs:277` bỏ nhánh so tên `his-server`, dùng `Conventions::default()`.
@@ -297,12 +297,12 @@ Expected: FAIL `a_repo_without_config_is_generic` (đang trả HisServer)
 - Tạo `tests/fixtures/mini-his/ctxhub.json`.
 - `store/src/queries/common.rs:92` được xử lý ở Task 7.
 
-- [ ] **Step 4: Chạy toàn bộ test**
+- [x] **Step 4: Chạy toàn bộ test**
 
 Run: `cd hub && cargo test --workspace`
 Expected: PASS. Test đỏ vì fixture mini-his giờ có `ctxhub.json` (ví dụ test kiểm "chưa có ctxhub.json", `index/tests/cli_tool.rs:206,221`) thì sửa code nếu đó là lỗi thật. Nếu test cần đúng một fixture không có `ctxhub.json` thì dừng, ghi tên test vào progress.md và báo anh Hai; không sửa assert.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git add tests/fixtures/mini-his/ctxhub.json && git commit -am "feat(core): generic is the default convention"`
 Expected: một commit
@@ -322,7 +322,7 @@ Expected: một commit
   - `pub fn codes_in(text: &str, patterns: &[&str]) -> Vec<String>` trong `ctxhub_core::features`: bỏ qua pattern rỗng hoặc không hợp lệ, giữ thứ tự xuất hiện, không trùng;
   - `extract_feature_codes(text, cfg)` gọi `codes_in(text, &[&cfg.feature_regex])`.
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```rust
 #[test]
@@ -343,23 +343,23 @@ fn enrolling_a_generic_repo_with_empty_regex_stores_empty() { /* đọc lại c�
 fn enrolling_his_server_with_empty_regex_stores_the_his_server_regex() { /* giữ hành vi cũ cho his-server */ }
 ```
 
-- [ ] **Step 2: Chạy và thấy đỏ**
+- [x] **Step 2: Chạy và thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-core --test config && cargo test -p ctxhub-store --test repos`
 Expected: FAIL các test mới
 
-- [ ] **Step 3: Cài đặt**
+- [x] **Step 3: Cài đặt**
 
 - `string_field` vẫn strict cho các khóa khác.
 - `feature_regex` dùng hàm đọc riêng: `""` → `Some("")`.
 - Trong `load_repo_config`: `user.feature_regex.or(cached.feature_regex).unwrap_or_else(|| default_feature_regex(conventions).into())`.
 
-- [ ] **Step 4: Chạy toàn bộ test**
+- [x] **Step 4: Chạy toàn bộ test**
 
 Run: `cd hub && cargo test --workspace`
 Expected: PASS. Quy tắc với test đỏ như Task 5 Step 4.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git commit -am "feat(core): feature codes only where a repo asks for them"`
 Expected: một commit
@@ -382,7 +382,7 @@ Expected: một commit
 
   Kết quả lấy từ bảng `repos`. Cache theo `prepare_cached`.
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
 
 ```rust
 #[test]
@@ -400,23 +400,23 @@ fn search_codes_use_the_project_patterns() {
 }
 ```
 
-- [ ] **Step 2: Chạy và thấy đỏ**
+- [x] **Step 2: Chạy và thấy đỏ**
 
 Run: `cd hub && cargo test -p ctxhub-store --test feature_scope`
 Expected: FAIL (chưa có `feature_scope`)
 
-- [ ] **Step 3: Cài `feature_patterns`, thay 5 chỗ dùng `config()`**
+- [x] **Step 3: Cài `feature_patterns`, thay 5 chỗ dùng `config()`**
 
 - `symbols.rs:97` dùng regex của repo chứa symbol (từ `state.repo` của `rsk`).
 - `notes.rs` dùng repo của ghi chú; ghi chú không có repo thì dùng regex của cả project.
 - Ghi chú cũ không tính lại.
 
-- [ ] **Step 4: Chạy toàn bộ test và đo độ trễ hook**
+- [x] **Step 4: Chạy toàn bộ test và đo độ trễ hook**
 
 Run: `cd hub && cargo test --workspace && cargo test --release -p ctxhub-plugin --test latency`
 Expected: PASS, p95 < 300 ms
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 Run: `git commit -am "feat(store): feature codes follow the repo or project in scope"` (kèm file mới)
 Expected: một commit
@@ -432,12 +432,12 @@ Expected: một commit
 **Interfaces:**
 - Consumes: binary release từ Task 2–7
 
-- [ ] **Step 1: Build, cài binary, index lại context-hub**
+- [x] **Step 1: Build, cài binary, index lại context-hub**
 
 Run: `cd hub && cargo build --release && cp target/release/ctxhub ~/.local/bin/ctxhub && cd .. && ctxhub index run --repo .`
 Expected: submission mới cho `context-hub@master`
 
-- [ ] **Step 2: Kiểm R2 và R6 qua MCP**
+- [x] **Step 2: Kiểm R2 và R6 qua MCP**
 
 Gọi tool `hub` với `{mode:"symbol", q:"ensure_server", project:"context-hub"}`.
 Expected: `server.rs:131`, có caller hoặc callee.
@@ -445,17 +445,17 @@ Expected: `server.rs:131`, có caller hoặc callee.
 Gọi `hub` với `{mode:"feature", q:"M02F00720", project:"context-hub", repo:"context-hub"}`.
 Expected: không trả tính năng nhiễu. Spec R6 đặt tên lý do `no_feature_regex`; nếu đường `feature` hiện tại không trả được lý do này thì thêm vào `hub_tool.rs` kèm test trong `server/tests/hub_tool.rs`.
 
-- [ ] **Step 3: Kiểm R3 trên dữ liệu MedViet**
+- [x] **Step 3: Kiểm R3 trên dữ liệu MedViet**
 
 Nếu máy có checkout his-server: index lại ở cùng commit với submission 719 và so số symbol, `calls`, endpoint, handler, entity, feature với 719. Nếu không có checkout: ghi rõ "chỉ kiểm trên fixture mini-his (Task 3)".
 Chạy `bun bench/fast-search-real.ts --compare /private/tmp/claude-503/fast-search-before.json` lần cuối.
 
-- [ ] **Step 4: Sửa tài liệu**
+- [x] **Step 4: Sửa tài liệu**
 
 Run: `grep -n "16 ngôn ngữ" AGENTS.md README*.md`
 Expected: không còn dòng nào sai số.
 
-- [ ] **Step 5: Kiểm toàn bộ, commit**
+- [x] **Step 5: Kiểm toàn bộ, commit**
 
 Run: `cd hub && cargo build --release && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings`
 Expected: build xong, test PASS, clippy sạch. Dán output vào Log.

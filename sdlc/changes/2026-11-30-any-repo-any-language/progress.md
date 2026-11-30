@@ -3,7 +3,7 @@ change: 2026-11-30-any-repo-any-language
 title: Hub dùng được cho mọi repo, mọi ngôn ngữ
 owner: Hai
 stage: build
-next: ai-native-sdlc:worktree → build (subagent-driven)
+next: build Task 2 → 8 (ledger .ai-sdlc/sdd/2026-11-30-any-repo-any-language/ledger.md)
 blocked_by:
 test_lock: false
 approvals:
@@ -22,3 +22,4 @@ links: {}
 - Viết plan.md (8 task, thứ tự C → A → B → nghiệm thu). Phát hiện: fixture mini-his và langs/* không có ctxhub.json, đang dựa vào mặc định his-server; đề xuất nhận his-server theo bố cục HIS.API/ + HIS.Server/ (lệch R5, chờ Hai duyệt). Chưa commit.
 - Hai duyệt plan, chọn subagent-driven; bỏ mọi ngoại lệ his-server (theo tên/thư mục): mặc định luôn generic, fixture mini-his tự khai báo ctxhub.json. Đã sửa spec R5 và plan Task 5 theo đó.
 - Worktree: .claude/worktrees/any-repo-any-language, nhánh change/2026-11-30-any-repo-any-language (từ ca79512). Baseline cargo test: 142 binary, 1680 pass, 0 fail.
+- Build (subagent-driven): Task 1 complete (8f8a01e, review clean): test đếm MATCH (đỏ: 48 lệnh cho 30 repo, #[ignore]) + bench/fast-search-real.ts. Mốc trước khi sửa trên bản copy DB (cổng 7790): p95 toàn project 5,8–36,5 s, có repo 37 ms. Task 2 (gộp truy vấn fast_search) đang chạy. Rủi ro: số đo trên bản copy có cache lạnh khác hub thật.
