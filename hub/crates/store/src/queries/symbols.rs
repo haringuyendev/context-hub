@@ -2,8 +2,9 @@
 //! edges that `calls` hides (src/queries/symbols.ts). Reads the index symbols (nodes that carry a signature) and the
 //! `calls` edges between them; the graph-based answer is `graph_impact`.
 use super::common::{
-    at, code_scope, config, empty, qualified_of, sym_row, to_symbol, Answer, Empty, RepoState,
-    Scope, Source, SourceKind, SymRow, SymbolInfo, INDEX_NODE, INDEX_SYMBOL, SYM_COLUMNS,
+    at, code_scope, config, empty, empty_with_hint, qualified_of, sym_row, to_symbol, Answer,
+    Empty, RepoState, Scope, Source, SourceKind, SymRow, SymbolInfo, INDEX_NODE, INDEX_SYMBOL,
+    SYM_COLUMNS,
 };
 use super::memory::{notes_for_symbol, NoteView};
 use anyhow::Result;
@@ -81,12 +82,14 @@ pub fn unsigned_symbol_named(c: &Connection, scope: &Scope, name: &str) -> Resul
     Ok(q.exists(params![scope.rsks, last])?)
 }
 
-/// Why no symbol matched `name`.
-fn missing_reason(c: &Connection, scope: &Scope, name: &str) -> Result<&'static str> {
+const NO_SIGNATURES_HINT: &str = "Index của repo này chưa có chữ ký hàm (index cũ); chạy `ctxhub index run` trong repo để index lại.";
+
+/// The empty answer for a name no symbol matched: an old index says how to fix itself, a missing name just says so.
+fn missing_empty(c: &Connection, scope: &Scope, name: &str) -> Result<Empty> {
     Ok(if unsigned_symbol_named(c, scope, name)? {
-        "index_without_signatures"
+        empty_with_hint("index_without_signatures", NO_SIGNATURES_HINT)
     } else {
-        "symbol_not_found"
+        empty("symbol_not_found")
     })
 }
 
@@ -161,7 +164,7 @@ pub fn get_symbol(
     };
     let found = find_symbols(c, &scope, name)?;
     if found.is_empty() {
-        return Ok(SymbolResult::Empty(empty(missing_reason(c, &scope, name)?)));
+        return Ok(SymbolResult::Empty(missing_empty(c, &scope, name)?));
     }
     if found.len() > 1 {
         return Ok(SymbolResult::Ambiguous(Ambiguous {
@@ -360,9 +363,7 @@ pub fn impact(
     };
     let mut start = find_symbols(c, &scope, target)?;
     if start.is_empty() {
-        return Ok(ImpactResult::Empty(empty(missing_reason(
-            c, &scope, target,
-        )?)));
+        return Ok(ImpactResult::Empty(missing_empty(c, &scope, target)?));
     }
     for Item { row, state } in start.clone() {
         if row.kind != "class" && row.kind != "interface" {

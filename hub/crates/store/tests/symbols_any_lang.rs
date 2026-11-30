@@ -3,6 +3,7 @@ mod common;
 
 use common::{copy_dir, fixtures, index_dir, ingest, store_with_projects};
 use ctxhub_core::format::IndexJson;
+use ctxhub_store::queries::common::Empty;
 use ctxhub_store::queries::symbols::{get_symbol, impact, ImpactResult, SymbolResult};
 
 /// The rust fixture, indexed with the generic convention written explicitly (the default is not relied on).
@@ -26,18 +27,31 @@ fn old(mut idx: IndexJson) -> IndexJson {
     idx
 }
 
-fn reason_of_symbol(r: &SymbolResult) -> &str {
+fn empty_of_symbol(r: &SymbolResult) -> &Empty {
     match r {
-        SymbolResult::Empty(e) => &e.reason,
+        SymbolResult::Empty(e) => e,
         other => panic!("expected Empty, got {other:?}"),
     }
 }
 
-fn reason_of_impact(r: &ImpactResult) -> &str {
+fn empty_of_impact(r: &ImpactResult) -> &Empty {
     match r {
-        ImpactResult::Empty(e) => &e.reason,
+        ImpactResult::Empty(e) => e,
         other => panic!("expected Empty, got {other:?}"),
     }
+}
+
+fn reason_of_symbol(r: &SymbolResult) -> &str {
+    &empty_of_symbol(r).reason
+}
+
+fn reason_of_impact(r: &ImpactResult) -> &str {
+    &empty_of_impact(r).reason
+}
+
+fn assert_reindex_hint(e: &Empty) {
+    let hint = e.hint.as_deref().expect("a hint on an old index");
+    assert!(hint.contains("ctxhub index run"), "{hint}");
 }
 
 #[test]
@@ -79,8 +93,10 @@ fn an_old_index_without_signatures_says_so() {
     ingest(&s, 1, &idx);
     let r = s.read(|c| get_symbol(c, "p", "helper", None)).unwrap();
     assert_eq!(reason_of_symbol(&r), "index_without_signatures");
+    assert_reindex_hint(empty_of_symbol(&r));
     let r = s.read(|c| impact(c, "p", "helper", None, 2)).unwrap();
     assert_eq!(reason_of_impact(&r), "index_without_signatures");
+    assert_reindex_hint(empty_of_impact(&r));
 }
 
 #[test]
@@ -90,8 +106,10 @@ fn a_name_that_exists_nowhere_is_still_symbol_not_found() {
     ingest(&s, 1, &idx);
     let r = s.read(|c| get_symbol(c, "p", "no_such_fn", None)).unwrap();
     assert_eq!(reason_of_symbol(&r), "symbol_not_found");
+    assert!(empty_of_symbol(&r).hint.is_none());
     let r = s.read(|c| impact(c, "p", "no_such_fn", None, 2)).unwrap();
     assert_eq!(reason_of_impact(&r), "symbol_not_found");
+    assert!(empty_of_impact(&r).hint.is_none());
 }
 
 #[test]

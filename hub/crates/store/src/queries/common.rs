@@ -48,12 +48,23 @@ pub enum Stale {
 pub struct Empty {
     pub items: Vec<()>,
     pub reason: String,
+    /// What to do about it, for the few reasons that have a fix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 pub fn empty(reason: &str) -> Empty {
     Empty {
         items: Vec::new(),
         reason: reason.to_string(),
+        hint: None,
+    }
+}
+
+pub fn empty_with_hint(reason: &str, hint: &str) -> Empty {
+    Empty {
+        hint: Some(hint.to_string()),
+        ..empty(reason)
     }
 }
 
