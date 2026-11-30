@@ -197,7 +197,10 @@ pub fn setup(opts: SetupOptions) -> Result<i32> {
             opts.project.clone().unwrap_or_default().into(),
         );
         cfg.insert("repo".into(), repo_name(&root).into());
-        cfg.insert("conventions".into(), "his-server".into());
+        cfg.insert(
+            "conventions".into(),
+            serde_json::to_value(ctxhub_core::config::Conventions::default())?,
+        );
         cfg.insert("default_branch".into(), default_branch(&root).into());
         if let Some(server) = &opts.server {
             cfg.insert("server_url".into(), server.clone().into());

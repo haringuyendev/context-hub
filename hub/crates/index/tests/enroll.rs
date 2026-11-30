@@ -71,7 +71,7 @@ fn enroll_all_registers_three_repos() {
         names(&hub),
         vec![
             triple("billing", "generic", "example"),
-            triple("his-server", "his-server", "example"),
+            triple("his-server", "generic", "example"),
             triple("no-origin", "generic", "example")
         ]
     );

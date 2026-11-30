@@ -170,7 +170,7 @@ fn setup_writes_config_hook_exclude_and_token_and_is_safe_to_run_again() {
     for (k, v) in [
         ("project", "example"),
         ("repo", "his-server"),
-        ("conventions", "his-server"),
+        ("conventions", "generic"),
         ("default_branch", "main"),
         ("server_url", "http://hub.example"),
     ] {

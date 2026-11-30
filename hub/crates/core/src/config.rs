@@ -4,10 +4,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// A repo that declares nothing is `Generic`; `HisServer` is only a preset a repo declares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Conventions {
     HisServer,
+    #[default]
     Generic,
     Folder,
 }
@@ -153,7 +155,7 @@ pub fn configured_repo_name(root: &Path) -> Result<Option<String>> {
 }
 
 /// Layers `ctxhub.json` in `root` over `<workdir>/repo.json` over the defaults.
-/// Without either file the conventions are `his-server`.
+/// Without either file the conventions are `Conventions::default()` (`generic`).
 pub fn load_repo_config(root: &Path) -> Result<CtxhubConfig> {
     let abs = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
     let name = abs
@@ -165,7 +167,7 @@ pub fn load_repo_config(root: &Path) -> Result<CtxhubConfig> {
     let conventions = user
         .conventions
         .or(cached.conventions)
-        .unwrap_or(Conventions::HisServer);
+        .unwrap_or_default();
     Ok(CtxhubConfig {
         project: user
             .project

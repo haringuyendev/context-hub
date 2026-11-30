@@ -274,11 +274,7 @@ fn enroll_one(path: &Path, opts: &EnrollOptions, hub: &Hub) -> Result<String> {
         }
         _ => repo_name(&root),
     };
-    let conventions = opts.conventions.unwrap_or(if name == "his-server" {
-        Conventions::HisServer
-    } else {
-        Conventions::Generic
-    });
+    let conventions = opts.conventions.unwrap_or_default();
     let body = EnrolBody {
         project: opts.project.clone(),
         repo: name.clone(),

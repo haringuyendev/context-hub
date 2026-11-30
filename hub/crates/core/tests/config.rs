@@ -19,7 +19,7 @@ fn write_repo_json(root: &Path, body: &str) {
 fn load_config_without_a_file_returns_defaults() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = load_repo_config(dir.path()).unwrap();
-    assert_eq!(cfg.conventions, Conventions::HisServer);
+    assert_eq!(cfg.conventions, Conventions::Generic);
     assert_eq!(cfg.default_branch, "main");
     assert_eq!(
         cfg.feature_regex,
@@ -37,7 +37,11 @@ fn load_config_without_a_file_returns_defaults() {
             "obj/**",
             ".gitnexus/**",
             ".git/**",
-            "node_modules/**"
+            "node_modules/**",
+            "dist/**",
+            "build/**",
+            ".next/**",
+            "coverage/**"
         ]
     );
     assert_eq!(cfg.server_url, None);
@@ -212,12 +216,12 @@ fn malformed_repo_json_is_ignored() {
     fs::write(root.path().join(".ctxhub/repo.json"), "{ not json").unwrap();
     assert_eq!(
         load_repo_config(root.path()).unwrap().conventions,
-        Conventions::HisServer
+        Conventions::Generic
     );
     write_repo_json(root.path(), r#"{"conventions":"rails","project":3}"#);
     assert_eq!(
         load_repo_config(root.path()).unwrap().conventions,
-        Conventions::HisServer
+        Conventions::Generic
     );
 }
 
@@ -232,4 +236,54 @@ fn unsupported_conventions_still_throws() {
     .unwrap();
     let err = load_repo_config(root.path()).unwrap_err().to_string();
     assert!(err.contains(r#"unsupported conventions "rails""#), "{err}");
+}
+
+#[test]
+fn a_repo_without_config_is_generic() {
+    pin_workdir();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("shop-api");
+    fs::create_dir_all(&root).unwrap();
+    assert_eq!(
+        load_repo_config(&root).unwrap().conventions,
+        Conventions::Generic
+    );
+}
+
+#[test]
+fn a_repo_named_his_server_without_config_is_generic() {
+    pin_workdir();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("his-server");
+    fs::create_dir_all(&root).unwrap();
+    assert_eq!(
+        load_repo_config(&root).unwrap().conventions,
+        Conventions::Generic
+    );
+}
+
+#[test]
+fn a_his_layout_without_config_is_generic() {
+    pin_workdir();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("hospital");
+    fs::create_dir_all(root.join("HIS.API")).unwrap();
+    fs::create_dir_all(root.join("HIS.Server")).unwrap();
+    assert_eq!(
+        load_repo_config(&root).unwrap().conventions,
+        Conventions::Generic
+    );
+}
+
+#[test]
+fn a_declared_convention_wins() {
+    pin_workdir();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("his-server");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("ctxhub.json"), r#"{"conventions":"generic"}"#).unwrap();
+    assert_eq!(
+        load_repo_config(&root).unwrap().conventions,
+        Conventions::Generic
+    );
 }

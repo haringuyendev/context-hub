@@ -299,7 +299,7 @@ fn writes_ctxhub_json_the_post_commit_hook_info_exclude_and_the_token_idempotent
         serde_json::from_str(&std::fs::read_to_string(dir.join("ctxhub.json")).unwrap()).unwrap();
     assert_eq!(
         cfg,
-        json!({"project": "his", "repo": "my repo", "conventions": "his-server", "default_branch": "main", "server_url": "http://hub.local:7777"})
+        json!({"project": "his", "repo": "my repo", "conventions": "generic", "default_branch": "main", "server_url": "http://hub.local:7777"})
     );
     assert_eq!(git(&dir, &["status", "--porcelain"]), "?? ctxhub.json");
 

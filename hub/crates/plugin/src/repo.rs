@@ -96,9 +96,10 @@ fn basename(p: &Path) -> String {
 fn to_config(o: &Map<String, Value>, root: &Path, origin: &str) -> RepoConfig {
     let name = basename(root);
     let conventions = match o.get("conventions").and_then(Value::as_str) {
+        Some("his-server") => Conventions::HisServer,
         Some("generic") => Conventions::Generic,
         Some("folder") => Conventions::Folder,
-        _ => Conventions::HisServer,
+        _ => Conventions::default(),
     };
     let exclude = match o.get("exclude").and_then(Value::as_array) {
         Some(a) if a.iter().all(Value::is_string) => a
