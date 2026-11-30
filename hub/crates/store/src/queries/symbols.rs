@@ -69,6 +69,27 @@ pub fn find_symbols(c: &Connection, scope: &Scope, name: &str) -> Result<Vec<Ite
     Ok(found)
 }
 
+/// True when the scope holds a symbol node of this name without a signature: an index built before `symbols` carried
+/// signatures. Only asked when `find_symbols` found nothing, to tell that case from a name that does not exist.
+pub fn unsigned_symbol_named(c: &Connection, scope: &Scope, name: &str) -> Result<bool> {
+    let last = name.rsplit('.').next().unwrap_or(name);
+    let mut q = c.prepare_cached(
+        "SELECT 1 FROM node n WHERE n.kind = 'symbol' AND substr(n.key, 1, 10) <> 'discovery:'
+           AND n.rsk IN (SELECT value FROM json_each(?1)) AND n.name = ?2
+           AND json_extract(n.attrs, '$.signature') IS NULL LIMIT 1",
+    )?;
+    Ok(q.exists(params![scope.rsks, last])?)
+}
+
+/// Why no symbol matched `name`.
+fn missing_reason(c: &Connection, scope: &Scope, name: &str) -> Result<&'static str> {
+    Ok(if unsigned_symbol_named(c, scope, name)? {
+        "index_without_signatures"
+    } else {
+        "symbol_not_found"
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Dir {
     Callers,
@@ -140,7 +161,7 @@ pub fn get_symbol(
     };
     let found = find_symbols(c, &scope, name)?;
     if found.is_empty() {
-        return Ok(SymbolResult::Empty(empty("symbol_not_found")));
+        return Ok(SymbolResult::Empty(empty(missing_reason(c, &scope, name)?)));
     }
     if found.len() > 1 {
         return Ok(SymbolResult::Ambiguous(Ambiguous {
@@ -339,7 +360,9 @@ pub fn impact(
     };
     let mut start = find_symbols(c, &scope, target)?;
     if start.is_empty() {
-        return Ok(ImpactResult::Empty(empty("symbol_not_found")));
+        return Ok(ImpactResult::Empty(empty(missing_reason(
+            c, &scope, target,
+        )?)));
     }
     for Item { row, state } in start.clone() {
         if row.kind != "class" && row.kind != "interface" {
