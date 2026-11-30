@@ -936,7 +936,7 @@ fn ranked_matches(
 }
 
 /// Seed candidates of the discovery graphs of `rsks`, by rsk: FTS (80 per rsk), then trigram (60 per rsk) for the rsks with
-/// fewer than `limit_n * 3` FTS hits, then a LIKE scan (60 in all) only when neither found anything in the whole project.
+/// fewer than `limit_n * 3` FTS hits, then a LIKE scan (60 per rsk, by node id) for the rsks neither of them found anything in.
 #[doc(hidden)]
 pub fn discovery_candidates(
     c: &Connection,
@@ -974,17 +974,24 @@ pub fn discovery_candidates(
             }
         }
     }
-    if out.values().all(Vec::is_empty) && !terms.is_empty() {
+    let empty: Vec<&String> = rsks
+        .iter()
+        .filter(|r| out.get(*r).is_none_or(Vec::is_empty))
+        .collect();
+    if !empty.is_empty() && !terms.is_empty() {
         let like = terms
             .iter()
             .map(|_| "f.text LIKE ?")
             .collect::<Vec<_>>()
             .join(" OR ");
         let mut q = c.prepare(&format!(
-            "SELECT {NODE_COLS}, f.text, n.rsk FROM node n JOIN node_fts f ON f.rowid = n.id
-             WHERE n.rsk IN (SELECT value FROM json_each(?)) AND {discovery} AND ({like}) ORDER BY n.id LIMIT 60"
+            "SELECT * FROM (
+               SELECT {NODE_COLS}, f.text, n.rsk AS rsk, ROW_NUMBER() OVER (PARTITION BY n.rsk ORDER BY n.id) AS rn
+               FROM node n JOIN node_fts f ON f.rowid = n.id
+               WHERE n.rsk IN (SELECT value FROM json_each(?)) AND {discovery} AND ({like})
+             ) WHERE rn <= 60 ORDER BY rsk, rn"
         ))?;
-        let mut bind: Vec<String> = vec![serde_json::to_string(rsks)?];
+        let mut bind: Vec<String> = vec![serde_json::to_string(&empty)?];
         bind.extend(terms.iter().map(|t| format!("%{t}%")));
         for r in q.query_map(rusqlite::params_from_iter(bind.iter()), |r| {
             Ok((r.get::<_, String>(9)?, dnode(r, 8)?))
