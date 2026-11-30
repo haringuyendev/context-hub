@@ -27,6 +27,12 @@ From: intent.md (2026-11-30). Status: accepted (Hai, 2026-11-30).
   Repo không có regex thì không sinh node `feature` từ mã. Mode `feature` trả lý do `no_feature_regex` thay vì kết quả nhiễu. Hiện context-hub đang có 15 "tính năng" kiểu `M02F00720` bắt được trong fixture/tài liệu.
 - **R7.** Repo đã ghi danh không đổi hành vi. Bảng `repos` và `.ctxhub/repo.json` đã lưu `conventions` và `feature_regex` (hiện 23 repo đều lưu regex MedViet), và giá trị đã lưu luôn thắng mặc định mới. Không migrate xóa regex: repo MedViet thường như turbo-web, dhsc thật sự dùng mã `M02F…`. Ghi danh mới thì không tự ghi regex MedViet nữa:
   - `store/src/repos.rs:205` hiện thay `""` bằng `DEFAULT_FEATURE_REGEX`. Sửa để `""` được lưu là `""` (tắt), trừ convention `his-server`.
+  - **Sửa đổi khi build (2026-12-01, theo tiêu đề R7):**
+    - Giao thức ghi danh phân biệt "không khai báo" (bỏ khoá) với "khai báo".
+      - Không khai báo: lần đầu ghi danh nhận mặc định theo convention; ghi danh lại thì giữ giá trị đã lưu.
+      - Khai báo `""`: tắt mã tính năng với mọi convention, kể cả his-server. Điều này thay cho câu "trừ convention his-server" ở trên.
+    - `conventions` dùng cùng quy tắc (review F1).
+    - `ctxhub index setup` ghi convention đã resolve (review F2).
   - `index/src/enroll.rs:228,290` hiện ghi `DEFAULT_FEATURE_REGEX`. Sửa để ghi mặc định theo R6.
   - Repo đã ghi danh muốn tắt mã tính năng (như context-hub) thì khai báo `"feature_regex": ""` trong `ctxhub.json`. File này thắng `repo.json`, nên `""` phải được đọc là "tắt", không phải "không khai báo". Change này làm việc đó cho chính repo context-hub, để kiểm R6 trên DB thật.
 - **R7b.** Phía server bỏ mặc định toàn cục `common::config()` (`store/src/queries/common.rs:86`). Cả 5 chỗ đang dùng nó đều lấy `feature_regex` theo phạm vi của lời gọi:
@@ -46,7 +52,7 @@ From: intent.md (2026-11-30). Status: accepted (Hai, 2026-11-30).
 ### D. Chung
 - **R12.** Độ trễ hook p95 < 300 ms (`plugin/tests/latency.rs`) giữ nguyên.
 - **R13.** Nếu đổi schema SQLite thì phải có migrate tự chạy khi mở DB. DB thật 1,3 GB không phải xóa hay nạp lại từ đầu.
-- **R14.** Cập nhật `AGENTS.md`/README: convention mặc định, cách bật preset his-server và `feature_regex`, số ngôn ngữ thực tế (13 tên trong `lang.rs`; AGENTS.md đang ghi 16, sửa cho đúng con số đếm được).
+- **R14.** Cập nhật `AGENTS.md`/README: convention mặc định, cách bật preset his-server và `feature_regex`, số ngôn ngữ thực tế (13 tên trong `lang.rs`; AGENTS.md đang ghi 16, sửa cho đúng con số đếm được). Sửa đổi khi build: con số 13 là đếm sai; `LANGS: [LangSpec; 16]` nên 16 là đúng (TS và TSX tính riêng) và tài liệu giữ 16.
 
 ## Design
 
