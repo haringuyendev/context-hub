@@ -19,7 +19,7 @@ From: intent.md (2026-11-30). Status: accepted (Hai, 2026-11-30).
   - `index/src/setup.rs:200` → luôn ghi his-server
   - `index/src/enroll.rs:277` → his-server nếu tên repo là `his-server`, còn lại generic
 
-  Ngoại lệ giữ tương thích: repo tên `his-server` mà chưa khai báo thì vẫn nhận `his-server`, giống `enroll` hiện nay.
+  Không có ngoại lệ nào theo tên repo hay bố cục thư mục (anh Hai chốt 2026-11-30: không bó buộc vào his-server). `his-server` chỉ bật khi repo khai báo (`ctxhub.json`, `--conventions his-server`, hoặc giá trị đã lưu trong `repos`/`repo.json`). Fixture `tests/fixtures/mini-his` được thêm `ctxhub.json` khai báo `{"conventions":"his-server"}`. Đây là dữ liệu fixture theo yêu cầu mới, không sửa assert nào (anh Hai duyệt).
 - **R6.** `feature_regex` mặc định là rỗng: không tìm mã tính năng. Mã MedViet (`DEFAULT_FEATURE_REGEX` hiện tại) chỉ áp dụng khi:
   - repo khai báo nó, hoặc
   - convention là `his-server` (preset his-server mang sẵn regex này).
@@ -61,7 +61,7 @@ From: intent.md (2026-11-30). Status: accepted (Hai, 2026-11-30).
 - R4: trong `get_symbol`/`impact`, khi `find_symbols` rỗng, kiểm thêm xem trong scope có node `symbol` cùng tên mà không có `signature` không. Có thì trả `index_without_signatures`. Một truy vấn phụ chỉ chạy khi kết quả rỗng nên không ảnh hưởng đường nhanh.
 
 ### 2. Mặc định trung lập (R5–R8)
-- Thêm một hàm duy nhất trong `core/src/config.rs`: `default_conventions(repo_name) -> Conventions`, trả `his-server` cho tên `his-server`, còn lại trả `generic`. Mọi chỗ nêu ở R5 dùng hàm này. `setup.rs` không ghi cứng `"his-server"` nữa mà ghi kết quả của hàm.
+- `Conventions` có `impl Default` trả `Generic` (`core/src/config.rs`). Mọi chỗ nêu ở R5 dùng `Conventions::default()`. `setup.rs` không ghi cứng `"his-server"`; `enroll.rs` bỏ nhánh so tên `his-server`.
 - `feature_regex`:
   - Đổi kiểu trong `CtxhubConfig` sang nghĩa "rỗng = tắt", vẫn là `String`.
   - `DEFAULT_FEATURE_REGEX` đổi tên thành `HIS_SERVER_FEATURE_REGEX`.
@@ -88,7 +88,7 @@ Làm C trước, vì độc lập và người dùng thấy ngay. Sau đó A, r�
 ### Quyết định em tự chọn (anh xem kỹ)
 1. Ngưỡng `fast_search` p95 ≤ 1,5 s (R9) và tiêu chí 10/12 seed trùng (R10).
 2. `feature_regex` mặc định rỗng, tức repo thường không có "tính năng" theo mã cho tới khi khai báo (R6).
-3. Ngoại lệ tên repo `his-server` vẫn tự nhận convention his-server (R5), để repo đó không đổi hành vi nếu mất file cấu hình.
+3. (Đã bỏ theo anh Hai) Không còn ngoại lệ his-server theo tên hay thư mục. Repo his-server đã ghi danh giữ convention nhờ giá trị đã lưu.
 4. Không tự index lại trên hub; index cũ trả lý do `index_without_signatures` (R4).
 5. Ngưỡng báo lại khi index tăng > 50%.
 6. Không migrate xóa regex MedViet trên 23 repo đã ghi danh. Repo nào muốn tắt thì khai báo `"feature_regex": ""` trong `ctxhub.json` (R7).
@@ -109,7 +109,7 @@ Repo chưa có policy skill nào (`.agents/skills/policy-*` và `.claude/skills/
 
 ## Answers to open questions
 - **"Mọi ngôn ngữ"**: là các ngôn ngữ indexer đã parse (13 tên trong `lang.rs`). Không thêm ngôn ngữ mới (anh đã duyệt giả định).
-- **his-server**: giữ làm preset; repo tự khai báo hoặc theo ngoại lệ tên (R5). Mã MedViet chuyển vào preset (R6).
+- **his-server**: giữ làm preset, chỉ bật khi repo tự khai báo (R5). Mã MedViet chuyển vào preset (R6).
 - **Index lại**: người dùng tự chạy `ctxhub index run` hoặc qua hook `post-commit`; hub báo lý do khi index cũ (R4).
 - **Ngưỡng `fast_search`**: p95 ≤ 1,5 s toàn project trên DB thật (R9, em chọn).
 - **Dọn index của nhánh cũ**: để change riêng (anh đã duyệt giả định).

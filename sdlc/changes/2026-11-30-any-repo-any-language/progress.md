@@ -2,13 +2,14 @@
 change: 2026-11-30-any-repo-any-language
 title: Hub dùng được cho mọi repo, mọi ngôn ngữ
 owner: Hai
-stage: plan
-next: ai-native-sdlc:plan → plan.md
+stage: build
+next: ai-native-sdlc:worktree → build (subagent-driven)
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-30 }
   spec: { by: Hai, at: 2026-11-30 }
+  plan: { by: Hai, at: 2026-11-30 }
 links: {}
 ---
 ## Log
@@ -18,3 +19,5 @@ links: {}
 - Hai duyệt intent (giữ các giả định trong Open questions làm mặc định cho spec).
 - Viết spec.md (R1–R14, R7b); builder check nêu 2 điểm (regex MedViet đã lưu tự động khi ghi danh; 5 chỗ dùng config() toàn cục), em tự quyết cả 2 (quyết định 6–7). Chưa commit, chờ Hai duyệt.
 - Hai duyệt spec.
+- Viết plan.md (8 task, thứ tự C → A → B → nghiệm thu). Phát hiện: fixture mini-his và langs/* không có ctxhub.json, đang dựa vào mặc định his-server; đề xuất nhận his-server theo bố cục HIS.API/ + HIS.Server/ (lệch R5, chờ Hai duyệt). Chưa commit.
+- Hai duyệt plan, chọn subagent-driven; bỏ mọi ngoại lệ his-server (theo tên/thư mục): mặc định luôn generic, fixture mini-his tự khai báo ctxhub.json. Đã sửa spec R5 và plan Task 5 theo đó.
