@@ -179,7 +179,7 @@ impl TestHub {
             Method::Post,
             "/api/repos",
             Some(
-                &json!({"project": "example", "repo": "his", "origin": "git@example.com:org/his.git", "conventions": "his-server", "default_branch": "main", "exclude": [], "feature_regex": ""}),
+                &json!({"project": "example", "repo": "his", "origin": "git@example.com:org/his.git", "conventions": "his-server", "default_branch": "main", "exclude": [], "feature_regex": ctxhub_core::config::HIS_SERVER_FEATURE_REGEX}),
             ),
             2000,
         );

@@ -67,12 +67,17 @@ pub struct PathFeature {
 /// Feature from the file name first, then module from a module-named directory.
 /// A repo without a `feature_regex` has neither.
 pub fn feature_of_path(path: &str, cfg: &CtxhubConfig) -> PathFeature {
-    if cfg.feature_regex.is_empty() {
+    feature_of_path_in(path, &[&cfg.feature_regex])
+}
+
+/// `feature_of_path` for the given patterns; no non-empty pattern gives neither feature nor module.
+pub fn feature_of_path_in(path: &str, patterns: &[&str]) -> PathFeature {
+    if patterns.iter().all(|p| p.is_empty()) {
         return PathFeature::default();
     }
     let parts: Vec<&str> = path.split('/').collect();
     let (file_name, dirs) = parts.split_last().map_or(("", &[][..]), |(f, d)| (*f, d));
-    if let Some(code) = extract_feature_codes(file_name, cfg).into_iter().next() {
+    if let Some(code) = codes_in(file_name, patterns).into_iter().next() {
         return PathFeature {
             module: Some(module_of(&code)),
             feature: Some(code),

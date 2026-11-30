@@ -6,11 +6,11 @@
 use crate::auth::HttpError;
 use crate::documents::{extract, Reason};
 use crate::ingest::{add_chunk, ingest_tx, rsk_of, run, IngestOptions, NewChunk};
-use crate::queries::common::config;
+use crate::feature_scope::{as_strs, feature_patterns};
 use crate::Store;
 use anyhow::{Context, Result};
-use ctxhub_core::docs::chunk_markdown;
-use ctxhub_core::features::extract_feature_codes;
+use ctxhub_core::docs::chunk_markdown_in;
+use ctxhub_core::features::codes_in;
 use ctxhub_core::format::{is_valid_index, IndexJson};
 use ctxhub_core::secrets::contains_secret;
 use rusqlite::{params, OptionalExtension, Transaction};
@@ -426,7 +426,9 @@ pub fn ingest_document(
     let chunks: Vec<PendingChunk> = if extracted.reason.is_some() {
         vec![]
     } else {
-        chunk_markdown(filename, &extracted.text, config())
+        // a document belongs to the project, not to one repo: every repo regex of the project applies
+        let patterns = store.read(|c| feature_patterns(c, Some(project_id), None))?;
+        chunk_markdown_in(filename, &extracted.text, &as_strs(&patterns))
             .into_iter()
             .map(|c| PendingChunk {
                 file: filename.to_string(),
@@ -489,11 +491,13 @@ pub fn ingest_session_note(
     if contains_secret(sub.text) {
         return Err(http(422, "secret_found"));
     }
+    let repo = (!sub.repo.is_empty()).then_some(sub.repo);
+    let patterns = store.read(|c| feature_patterns(c, Some(project_id), repo))?;
     let chunk = PendingChunk {
         file: "note.md".into(),
         heading: String::new(),
         text: sub.text.to_string(),
-        features: extract_feature_codes(sub.text, config()),
+        features: codes_in(sub.text, &as_strs(&patterns)),
         line: 1,
     };
     store_submission(

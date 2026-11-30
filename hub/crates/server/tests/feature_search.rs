@@ -16,6 +16,26 @@ fn hub(projects: &[&str]) -> Hub {
     Hub::new(projects)
 }
 
+/// Enrols a his-server repo of "his" that declares the MedViet feature regex, so the documents name feature codes.
+fn declare_his(h: &Hub) {
+    ctxhub_store::repos::enroll_repo(
+        &h.store,
+        &h.dev,
+        &ctxhub_store::repos::RepoConfig {
+            project: "his".into(),
+            repo: "his-server".into(),
+            origin: "git@example.com:org/his-server.git".into(),
+            local_path: None,
+            conventions: ctxhub_core::config::Conventions::HisServer,
+            default_branch: "main".into(),
+            exclude: vec![],
+            feature_regex: ctxhub_core::config::HIS_SERVER_FEATURE_REGEX.into(),
+        },
+        false,
+    )
+    .unwrap();
+}
+
 fn pid(h: &Hub, slug: &str) -> i64 {
     h.store
         .read(|c| {
@@ -102,6 +122,7 @@ fn prescription_finds_m02f00720_on_mini_his_through_its_endpoint_and_handler_nam
 fn chi_dinh_finds_m02f00720_through_its_document_title() {
     // No fixture document titles M02F00720 "Chỉ định" (spec.md's title is "Đặc tả kê đơn"), so the document is written here.
     let h = hub(&["his"]);
+    declare_his(&h);
     submit(&h, "his");
     assert!(!codes(&h, "his", "chi dinh").contains(&CODE.to_string()));
     document(
@@ -346,6 +367,7 @@ fn a_lower_case_code_in_refs_still_attaches() {
 #[test]
 fn a_newly_submitted_document_that_carries_the_code_adds_its_heading() {
     let h = seeded();
+    declare_his(&h);
     document(
         &h,
         "quy-trinh.md",
@@ -357,6 +379,7 @@ fn a_newly_submitted_document_that_carries_the_code_adds_its_heading() {
 #[test]
 fn deleting_the_submission_removes_its_name() {
     let h = seeded();
+    declare_his(&h);
     put(&h, "his", json!({ "title": NAME, "key": "ten-a" }));
     let submission_id: i64 = h.count("SELECT submission_id FROM knowledge WHERE key = 'ten-a'");
     assert!(codes(&h, "his", "ke don thuoc").contains(&CODE.to_string()));

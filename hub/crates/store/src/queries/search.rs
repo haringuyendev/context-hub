@@ -2,11 +2,12 @@
 //! Bun hub). Ranking: `-bm25` (+10 for a feature code of the query), then the number of incoming edges of the node as a
 //! tie-breaker only (a more central node never outranks a better text match).
 use super::common::{
-    all_projects, code_source, config, find_project, json_list, select_states, Answer, Project,
+    all_projects, code_source, find_project, json_list, select_states, Answer, Project,
     RepoState, Source, SourceKind, INDEX_NODE, INDEX_SYMBOL,
 };
 use anyhow::Result;
-use ctxhub_core::features::extract_feature_codes;
+use crate::feature_scope::{as_strs, feature_patterns};
+use ctxhub_core::features::codes_in;
 use ctxhub_core::text::fold_text;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -88,8 +89,9 @@ fn quote(t: &str) -> String {
     format!("\"{}\"", t.replace('"', "\"\""))
 }
 
-fn fts_query(query: &str) -> Query {
-    let codes = extract_feature_codes(&query.to_uppercase(), config());
+/// `patterns`: the feature regexes of the projects searched.
+fn fts_query(query: &str, patterns: &[String]) -> Query {
+    let codes = codes_in(&query.to_uppercase(), &as_strs(patterns));
     let tokens: Vec<&str> = query
         .split_whitespace()
         .filter(|t| t.chars().any(char::is_alphanumeric))
@@ -143,7 +145,10 @@ pub fn search(c: &Connection, query: &str, opts: &SearchOptions) -> Result<Answe
             None => return Ok(Answer::empty("project_not_found")),
         },
     };
-    let q = fts_query(query);
+    // one named project: its repos regexes; all projects: every repo regex
+    let in_scope = opts.project.and(projects.first()).map(|p| p.id);
+    let patterns = feature_patterns(c, in_scope, None)?;
+    let q = fts_query(query, &patterns);
     if q.raw.is_empty() {
         return Ok(Answer::empty("no_match"));
     }

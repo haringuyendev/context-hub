@@ -1,12 +1,13 @@
 //! Projects with their current submissions, the timeline of a project, and the tool-call log (src/queries/history.ts).
-use super::common::{config, empty, find_project, Answer, Source, SourceKind, INDEX_NODE};
+use super::common::{empty, find_project, Answer, Source, SourceKind, INDEX_NODE};
 use crate::auth::HttpError;
 use anyhow::Result;
-use ctxhub_core::features::extract_feature_codes;
+use crate::feature_scope::{as_strs, feature_patterns};
+use ctxhub_core::features::codes_in;
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Serialize)]
 pub struct RepoSummary {
@@ -259,6 +260,8 @@ pub fn timeline(
     )?;
     let mut chunk_q = c.prepare("SELECT file, line, text FROM chunk WHERE id = ?1")?;
     let mut submissions = Vec::new();
+    // feature regexes by submission repo ("" = the project: a document has no repo)
+    let mut patterns: HashMap<String, Vec<String>> = HashMap::new();
     let mut rows = q.query(params![p.id, filter.author, since.map(iso_of), code])?;
     while let Some(r) = rows.next()? {
         let (id, kind, repo, branch, commit, created): (
@@ -351,7 +354,13 @@ pub fn timeline(
         );
         submissions.push(TimelineSubmission {
             id,
-            features: extract_feature_codes(&summary, config()),
+            features: {
+                if !patterns.contains_key(&repo) {
+                    let scoped = (!repo.is_empty()).then_some(repo.as_str());
+                    patterns.insert(repo.clone(), feature_patterns(c, Some(p.id), scoped)?);
+                }
+                codes_in(&summary, &as_strs(&patterns[&repo]))
+            },
             summary,
             kind,
             repo,

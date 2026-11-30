@@ -2,13 +2,14 @@
 //! edges that `calls` hides (src/queries/symbols.ts). Reads the index symbols (nodes that carry a signature) and the
 //! `calls` edges between them; the graph-based answer is `graph_impact`.
 use super::common::{
-    at, code_scope, config, empty, empty_with_hint, qualified_of, sym_row, to_symbol, Answer,
+    at, code_scope, empty, empty_with_hint, qualified_of, sym_row, to_symbol, Answer,
     Empty, RepoState, Scope, Source, SourceKind, SymRow, SymbolInfo, INDEX_NODE, INDEX_SYMBOL,
     SYM_COLUMNS,
 };
 use super::memory::{notes_for_symbol, NoteView};
 use anyhow::Result;
-use ctxhub_core::features::feature_of_path;
+use crate::feature_scope::{as_strs, feature_patterns};
+use ctxhub_core::features::feature_of_path_in;
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -115,10 +116,13 @@ pub fn linked(c: &Connection, rsk: &str, sym_id: &str, dir: Dir) -> Result<Vec<S
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-pub fn feature_of(row: &SymRow) -> Option<String> {
-    row.feature
-        .clone()
-        .or_else(|| feature_of_path(&row.file, config()).feature)
+/// The symbol's feature: the indexed one, else from its path by the regex of the repo that holds it.
+pub fn feature_of(c: &Connection, project_id: i64, repo: &str, row: &SymRow) -> Result<Option<String>> {
+    if row.feature.is_some() {
+        return Ok(row.feature.clone());
+    }
+    let patterns = feature_patterns(c, Some(project_id), Some(repo))?;
+    Ok(feature_of_path_in(&row.file, &as_strs(&patterns)).feature)
 }
 
 fn sym_key(row: &SymRow) -> (String, String) {
@@ -191,7 +195,7 @@ pub fn get_symbol(
             &row.name,
             &qualified_of(&row.name, row.container.as_deref()),
         )?,
-        feature: feature_of(row),
+        feature: feature_of(c, scope.project.id, &state.repo, row)?,
         source: symbol.source.clone(),
         symbol,
     })))
@@ -393,7 +397,7 @@ pub fn impact(
     let mut levels: Vec<ImpactLevel> = Vec::new();
     let mut d = 0;
     while d <= depth && !frontier.is_empty() {
-        levels.push(level(c, d, &frontier)?);
+        levels.push(level(c, scope.project.id, d, &frontier)?);
         let mut next: Vec<Item> = Vec::new();
         for Item { row, state } in &frontier {
             for r in linked(c, &state.rsk, &row.sym_id, Dir::Callers)? {
@@ -416,7 +420,7 @@ pub fn impact(
     }))
 }
 
-fn level(c: &Connection, depth: usize, items: &[Item]) -> Result<ImpactLevel> {
+fn level(c: &Connection, project_id: i64, depth: usize, items: &[Item]) -> Result<ImpactLevel> {
     let mut q = c.prepare(&format!(
         "SELECT json_extract(n.attrs, '$.verb'), json_extract(n.attrs, '$.route'), json_extract(n.attrs, '$.controller'), json_extract(n.attrs, '$.method'),
                 n.feature, n.file, n.line, n.end_line
@@ -464,8 +468,8 @@ fn level(c: &Connection, depth: usize, items: &[Item]) -> Result<ImpactLevel> {
             }
         }
     };
-    for Item { row, .. } in items {
-        add(feature_of(row));
+    for Item { row, state } in items {
+        add(feature_of(c, project_id, &state.repo, row)?);
     }
     for e in &endpoints {
         add(e.feature.clone());

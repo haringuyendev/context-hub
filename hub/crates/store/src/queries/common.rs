@@ -1,11 +1,9 @@
 //! Shared types and scope selection of the read queries (src/queries/common.ts).
 use anyhow::Result;
-use ctxhub_core::config::{Conventions, CtxhubConfig, HIS_SERVER_FEATURE_REGEX};
 use ctxhub_core::text::fold_text;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -92,20 +90,6 @@ impl<T> Answer<T> {
             Answer::Found(_) => None,
         }
     }
-}
-
-/// The default config (no ctxhub.json): only its feature regex is needed server-side.
-pub fn config() -> &'static CtxhubConfig {
-    static CONFIG: OnceLock<CtxhubConfig> = OnceLock::new();
-    CONFIG.get_or_init(|| CtxhubConfig {
-        project: String::new(),
-        repo: String::new(),
-        conventions: Conventions::HisServer,
-        default_branch: "main".into(),
-        feature_regex: HIS_SERVER_FEATURE_REGEX.into(),
-        exclude: Vec::new(),
-        server_url: None,
-    })
 }
 
 /// Lower-case, no Vietnamese diacritics: for plain substring filters outside FTS.
