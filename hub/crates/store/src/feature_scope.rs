@@ -25,6 +25,16 @@ pub fn feature_patterns(
     Ok(out)
 }
 
+/// True when at least one enrolled repo is in scope (same scope rules as `feature_patterns`).
+pub fn has_repos(c: &Connection, project: Option<i64>, repo: Option<&str>) -> Result<bool> {
+    Ok(c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM repos
+         WHERE (?1 IS NULL OR project_id = ?1) AND (?1 IS NULL OR ?2 IS NULL OR name = ?2))",
+        params![project, repo],
+        |r| r.get(0),
+    )?)
+}
+
 /// `patterns` as the `&str` slice `codes_in` takes.
 pub fn as_strs(patterns: &[String]) -> Vec<&str> {
     patterns.iter().map(String::as_str).collect()

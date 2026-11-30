@@ -22,7 +22,7 @@ It ships as one Rust binary, `ctxhub`: server, indexer, editor hooks, MCP bridge
 
 ## What it does
 
-- **Code index.** `ctxhub index` parses 16 languages with tree-sitter (C#, TypeScript/TSX, JavaScript, Python, Java, Rust, Go, Kotlin, PHP, Ruby, C, C++, Swift, Scala, Bash) and collects symbols, calls, HTTP endpoints and handlers, entities, features, commit history and docs into `index.json.gz`. C# server projects get the deepest treatment (feature codes, endpoint → handler → entity flows). A community graph (Louvain) is built for broad exploration; a Graphify `graph.json` (v1) can be loaded instead with `--graph-json`.
+- **Code index.** `ctxhub index` parses 16 languages with tree-sitter (C#, TypeScript/TSX, JavaScript, Python, Java, Rust, Go, Kotlin, PHP, Ruby, C, C++, Swift, Scala, Bash) and collects symbols, calls, HTTP endpoints and handlers, entities, features, commit history and docs into `index.json.gz`. Repos that declare the `his-server` preset (C# server projects) get the deepest treatment (feature codes, endpoint → handler → entity flows); every other repo is indexed the `generic` way. A community graph (Louvain) is built for broad exploration; a Graphify `graph.json` (v1) can be loaded instead with `--graph-json`.
 - **Session memory.** Editor hooks record which files an agent read and edited. When a turn ends with unrecorded work, the agent is asked to write a short work note (doing, done, decisions, tried and dropped, next step); the next session, on any agent, starts with that note.
 - **Knowledge items.** Decisions, conventions, facts and guides that stay true across sessions, with versions, supersession and retirement. They surface automatically when an agent opens a file they reference.
 - **Answers with sources.** One read tool, `hub`, answers find / symbol / impact / changes / recall / get / feature / overview questions with repo, file, line and commit, plus a staleness marker against your local `HEAD`. `fast_search` does wide, graph-expanded lookups.
@@ -79,6 +79,8 @@ ctxhub index setup --repo <path> --project shop --server https://hub.example.com
 ```
 
 `setup` writes `ctxhub.json` in the repo (no secrets), installs the `post-commit` hook and stores the token in `~/.config/ctxhub/token` with mode 0600. The plugin's MCP bridge reads the server address and token from that folder, so nothing needs to be exported. The `echo` line replaces an existing `config.json`, such as one written by `ctxhub admin init`; edit `server_url` by hand if you also run a local hub. To submit by hand: `ctxhub index submit`.
+
+`ctxhub.json` keys that shape the index: `conventions` is `generic` by default (no naming or layout rule from any one product); `"conventions": "his-server"` selects the preset for the MedViet C# layout. `feature_regex` is the pattern of feature codes in your tickets and code; `""` (the default) turns feature codes off, and only the `his-server` preset sets the MedViet code pattern.
 
 ### Other agents
 
