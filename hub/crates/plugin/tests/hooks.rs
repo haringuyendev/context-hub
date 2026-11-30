@@ -466,7 +466,11 @@ fn submit_env(d: &mut Dirs, url: &str, extra: &[(&str, String)]) -> Vec<(String,
 fn the_200_builds_the_index_first_posts_multipart_prints_submitted() {
     let hub = fake_hub(200, json!({"id": 1, "status": "replaced"}));
     let mut d = Dirs::default();
-    let dir = repo(&mut d, Some(json!({"project": "his"})), None);
+    let dir = repo(
+        &mut d,
+        Some(json!({"project": "his", "conventions": "his-server"})),
+        None,
+    );
     git(&dir, &["checkout", "-q", "-b", "feature/M01F00010"]);
     let head = commit(&dir, "B.cs", "M02F00720 kê đơn");
     let work = d.dir();

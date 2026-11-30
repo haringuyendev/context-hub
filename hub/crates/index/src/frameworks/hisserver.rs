@@ -5,7 +5,7 @@ use super::{is_cs_path, Framework, Repo};
 use crate::conventions::extract_endpoints;
 use crate::resolve::ParsedFiles;
 use crate::route_path::normalize;
-use ctxhub_core::config::{Conventions, CtxhubConfig, DEFAULT_FEATURE_REGEX};
+use ctxhub_core::config::{Conventions, CtxhubConfig, HIS_SERVER_FEATURE_REGEX};
 use ctxhub_core::format::GRoute;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -20,7 +20,7 @@ pub fn default_config() -> CtxhubConfig {
         repo: String::new(),
         conventions: Conventions::HisServer,
         default_branch: "main".into(),
-        feature_regex: DEFAULT_FEATURE_REGEX.into(),
+        feature_regex: HIS_SERVER_FEATURE_REGEX.into(),
         exclude: Vec::new(),
         server_url: None,
     }

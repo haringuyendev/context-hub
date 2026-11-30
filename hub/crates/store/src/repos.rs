@@ -2,7 +2,7 @@
 use crate::auth::{require_role, HttpError, Role, User};
 use crate::Store;
 use anyhow::Result;
-use ctxhub_core::config::{Conventions, DEFAULT_FEATURE_REGEX};
+use ctxhub_core::config::{default_feature_regex, Conventions};
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -202,8 +202,9 @@ pub fn enroll_repo(
     } else {
         client_origin(&cfg.origin)?
     };
+    // only the his-server preset carries a regex; any other repo without one has feature codes off
     let regex = if cfg.feature_regex.is_empty() {
-        DEFAULT_FEATURE_REGEX
+        default_feature_regex(cfg.conventions)
     } else {
         cfg.feature_regex.as_str()
     };

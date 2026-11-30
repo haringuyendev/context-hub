@@ -649,3 +649,52 @@ fn a_folder_that_is_not_a_git_repo_keeps_its_clear_error() {
         vec![serde_json::json!("folder")]
     );
 }
+
+#[test]
+fn a_repo_whose_ctxhub_json_declares_his_server_enrols_as_his_server_without_the_flag() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let root = make_repo(&tmp.dir().join("app"), Some(HIS), true);
+    std::fs::write(root.join("ctxhub.json"), r#"{"conventions":"his-server"}"#).unwrap();
+    let workdir = tmp.dir();
+    let r = hub.enroll_with(
+        &["--project", "example", "--repo", &s(&root)],
+        &[("CTXHUB_WORKDIR", &s(&workdir))],
+    );
+    assert_eq!(r.code, 0, "{}", r.both());
+    let first = &hub.repos()[0];
+    assert_eq!(
+        serde_json::to_value(first.conventions).unwrap(),
+        "his-server"
+    );
+    assert_eq!(
+        first.feature_regex,
+        ctxhub_core::config::HIS_SERVER_FEATURE_REGEX
+    );
+    let cached = read_json(&workdir.join("repo.json"));
+    assert_eq!(cached["conventions"], "his-server");
+    assert_eq!(
+        cached["feature_regex"],
+        ctxhub_core::config::HIS_SERVER_FEATURE_REGEX
+    );
+}
+
+#[test]
+fn a_feature_regex_declared_in_ctxhub_json_is_what_enrol_caches() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let root = make_repo(&tmp.dir().join("shop"), Some(BILLING), true);
+    std::fs::write(
+        root.join("ctxhub.json"),
+        r#"{"feature_regex":"TCK-[0-9]+"}"#,
+    )
+    .unwrap();
+    let workdir = tmp.dir();
+    let r = hub.enroll_with(
+        &["--project", "example", "--repo", &s(&root)],
+        &[("CTXHUB_WORKDIR", &s(&workdir))],
+    );
+    assert_eq!(r.code, 0, "{}", r.both());
+    assert_eq!(hub.repos()[0].feature_regex, "TCK-[0-9]+");
+    let cached = read_json(&workdir.join("repo.json"));
+    assert_eq!(cached["conventions"], "generic");
+    assert_eq!(cached["feature_regex"], "TCK-[0-9]+");
+}

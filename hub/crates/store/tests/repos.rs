@@ -136,3 +136,31 @@ fn a_repo_without_remote_is_found_by_path_and_the_path_key_cannot_be_claimed() {
         "missing_field:origin"
     );
 }
+
+#[test]
+fn enrolling_a_generic_repo_with_empty_regex_stores_empty() {
+    let s = Store::open_memory().unwrap();
+    let admin = user(&s, "root", Role::Admin);
+    let mut c = cfg("shop", "shop-api", "git@h.io:g/shop-api.git");
+    c.conventions = Conventions::Generic;
+    enroll_repo(&s, &admin, &c, false).unwrap();
+    let found = find_repo_by_origin(&s, "git@h.io:g/shop-api.git")
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.feature_regex, "");
+}
+
+#[test]
+fn enrolling_his_server_with_empty_regex_stores_the_his_server_regex() {
+    let s = Store::open_memory().unwrap();
+    let admin = user(&s, "root", Role::Admin);
+    let c = cfg("his", "his-server", "git@h.io:g/his-server.git");
+    enroll_repo(&s, &admin, &c, false).unwrap();
+    let found = find_repo_by_origin(&s, "git@h.io:g/his-server.git")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        found.feature_regex,
+        ctxhub_core::config::HIS_SERVER_FEATURE_REGEX
+    );
+}

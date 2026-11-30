@@ -9,7 +9,8 @@ use crate::setup::{
 use crate::submit::{hub_url, read_token};
 use anyhow::{anyhow, bail, Result};
 use ctxhub_core::config::{
-    config_dir, default_exclude, workdir_of, Conventions, DEFAULT_FEATURE_REGEX,
+    config_dir, declared_feature_regex, default_exclude, default_feature_regex, load_repo_config,
+    workdir_of, Conventions,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -225,7 +226,7 @@ fn enroll_folder(
         conventions: Conventions::Folder,
         default_branch: "main".into(),
         exclude: default_exclude(Conventions::Folder),
-        feature_regex: DEFAULT_FEATURE_REGEX.into(),
+        feature_regex: default_feature_regex(Conventions::Folder).into(),
     };
     let created = post_repo(&body, opts, hub)?;
     write_cache(&real, &body, hub)?;
@@ -274,7 +275,13 @@ fn enroll_one(path: &Path, opts: &EnrollOptions, hub: &Hub) -> Result<String> {
         }
         _ => repo_name(&root),
     };
-    let conventions = opts.conventions.unwrap_or_default();
+    // the flag, else what ctxhub.json or the cache declares, else the default: the order of load_repo_config
+    let conventions = match opts.conventions {
+        Some(c) => c,
+        None => load_repo_config(&root)?.conventions,
+    };
+    let feature_regex =
+        declared_feature_regex(&root)?.unwrap_or_else(|| default_feature_regex(conventions).into());
     let body = EnrolBody {
         project: opts.project.clone(),
         repo: name.clone(),
@@ -283,7 +290,7 @@ fn enroll_one(path: &Path, opts: &EnrollOptions, hub: &Hub) -> Result<String> {
         conventions,
         default_branch: default_branch(&root),
         exclude: default_exclude(conventions),
-        feature_regex: DEFAULT_FEATURE_REGEX.into(),
+        feature_regex,
     };
     let created = post_repo(&body, opts, hub)?;
     let workdir = write_cache(&root, &body, hub)?;

@@ -1,6 +1,6 @@
 //! Shared types and scope selection of the read queries (src/queries/common.ts).
 use anyhow::Result;
-use ctxhub_core::config::{Conventions, CtxhubConfig, DEFAULT_FEATURE_REGEX};
+use ctxhub_core::config::{Conventions, CtxhubConfig, HIS_SERVER_FEATURE_REGEX};
 use ctxhub_core::text::fold_text;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -102,7 +102,7 @@ pub fn config() -> &'static CtxhubConfig {
         repo: String::new(),
         conventions: Conventions::HisServer,
         default_branch: "main".into(),
-        feature_regex: DEFAULT_FEATURE_REGEX.into(),
+        feature_regex: HIS_SERVER_FEATURE_REGEX.into(),
         exclude: Vec::new(),
         server_url: None,
     })
