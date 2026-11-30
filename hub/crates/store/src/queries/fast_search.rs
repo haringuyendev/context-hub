@@ -107,8 +107,8 @@ pub struct FastSearchArgs {
 
 /// A discovery node read back from the unified graph; `key` is the node id of the payload (without the `discovery:` prefix).
 #[derive(Debug, Clone)]
-struct DNode {
-    id: i64,
+pub struct DNode {
+    pub id: i64,
     key: String,
     label: String,
     file: String,
@@ -907,7 +907,8 @@ const TRIGRAM_SOURCE: MatchSource = MatchSource {
     text: "f.text",
 };
 
-/// One MATCH statement over every rsk in `rsks`, keeping the best `per_rsk` rows of each rsk (FTS rank, then node id).
+/// One MATCH statement over every rsk in `rsks`, keeping the first `per_rsk` rows of each rsk by node id: the rows the
+/// old per-rsk `... MATCH ?2 LIMIT N` returned (FTS5 without ORDER BY yields rowid order, and rowid is the node id).
 fn ranked_matches(
     c: &Connection,
     source: &MatchSource,
@@ -918,7 +919,7 @@ fn ranked_matches(
 ) -> Result<Vec<(String, DNode)>> {
     let mut q = c.prepare(&format!(
         "SELECT * FROM (
-           SELECT {NODE_COLS}, {text}, n.rsk AS rsk, ROW_NUMBER() OVER (PARTITION BY n.rsk ORDER BY {fts}.rank, n.id) AS rn
+           SELECT {NODE_COLS}, {text}, n.rsk AS rsk, ROW_NUMBER() OVER (PARTITION BY n.rsk ORDER BY n.id) AS rn
            FROM {from}
            WHERE n.rsk IN (SELECT value FROM json_each(?1)) AND {filter} AND {fts} MATCH ?2
          ) WHERE rn <= ?3 ORDER BY rsk, rn",
@@ -936,7 +937,8 @@ fn ranked_matches(
 
 /// Seed candidates of the discovery graphs of `rsks`, by rsk: FTS (80 per rsk), then trigram (60 per rsk) for the rsks with
 /// fewer than `limit_n * 3` FTS hits, then a LIKE scan (60 in all) only when neither found anything in the whole project.
-fn discovery_candidates(
+#[doc(hidden)]
+pub fn discovery_candidates(
     c: &Connection,
     rsks: &[String],
     fts: Option<&str>,
@@ -994,7 +996,8 @@ fn discovery_candidates(
 }
 
 /// Code-graph symbols matching `fts` for the repos indexed without a discovery graph, at most `limit` per rsk.
-fn symbol_candidates(
+#[doc(hidden)]
+pub fn symbol_candidates(
     c: &Connection,
     rsks: &[String],
     fts: &str,
