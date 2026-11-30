@@ -21,3 +21,4 @@ links: {}
 - Hai duyệt spec.
 - Viết plan.md (8 task, thứ tự C → A → B → nghiệm thu). Phát hiện: fixture mini-his và langs/* không có ctxhub.json, đang dựa vào mặc định his-server; đề xuất nhận his-server theo bố cục HIS.API/ + HIS.Server/ (lệch R5, chờ Hai duyệt). Chưa commit.
 - Hai duyệt plan, chọn subagent-driven; bỏ mọi ngoại lệ his-server (theo tên/thư mục): mặc định luôn generic, fixture mini-his tự khai báo ctxhub.json. Đã sửa spec R5 và plan Task 5 theo đó.
+- Worktree: .claude/worktrees/any-repo-any-language, nhánh change/2026-11-30-any-repo-any-language (từ ca79512). Baseline cargo test: 142 binary, 1680 pass, 0 fail.
