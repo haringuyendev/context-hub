@@ -47,7 +47,9 @@ fn generic_index_lists_files_commits_and_md_chunks() {
     .collect();
     expected.sort();
     assert_eq!(index.files, expected);
-    assert_eq!(index.symbols.len(), 0);
+    // symbols are listed for every convention; mini-web has 3, each with a signature
+    assert_eq!(index.symbols.len(), 3);
+    assert!(index.symbols.iter().all(|s| !s.signature.is_empty()));
     assert!(index.docs.len() >= 2);
     assert!(index.docs.iter().any(|d| d.file == "docs/guide.md"));
     assert!(!index.commits.is_empty());

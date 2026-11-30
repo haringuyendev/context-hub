@@ -338,21 +338,23 @@ pub fn build_with_cache(
             }
         }
         collect_his_server(&root, &cfg, &walked, &files, &cs_at, &mut c);
-        c.symbols = files
-            .cs
-            .iter()
-            .flat_map(|f| f.symbols.iter().cloned())
-            .collect();
-        c.symbols
-            .extend(files.ts.iter().flat_map(|f| f.symbols.iter().cloned()));
-        c.symbols.extend(
-            files
-                .generic
-                .iter()
-                .flat_map(|(_, f)| f.symbols.iter().cloned()),
-        );
         c.calls = resolve_calls(&files.cs);
     }
+
+    // every convention lists its symbols with signatures; the store's symbol queries need them
+    c.symbols = files
+        .cs
+        .iter()
+        .flat_map(|f| f.symbols.iter().cloned())
+        .collect();
+    c.symbols
+        .extend(files.ts.iter().flat_map(|f| f.symbols.iter().cloned()));
+    c.symbols.extend(
+        files
+            .generic
+            .iter()
+            .flat_map(|(_, f)| f.symbols.iter().cloned()),
+    );
 
     let graph = (cfg.conventions != Conventions::Folder).then(|| build_graph(&files, graph_files));
     let discovery_graph = match &opts.graph_json {
