@@ -52,10 +52,9 @@ fn match_count(repos: usize) -> usize {
 }
 
 #[test]
-#[ignore = "red until Task 2"]
 fn match_statements_do_not_grow_with_repo_count() {
     let m10 = match_count(10);
     let m30 = match_count(30);
-    assert!(m30 <= 6, "MATCH statements for 30 repos: {m30}");
+    assert!(m30 <= 6, "MATCH statements: 10 repos {m10}, 30 repos {m30}");
     assert_eq!(m10, m30);
 }

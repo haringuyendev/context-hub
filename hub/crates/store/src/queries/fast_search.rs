@@ -376,53 +376,32 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
         };
     let mut seen_seed_keys: HashSet<String> = HashSet::new();
 
-    for state in &states {
-        let meta: Option<f64> = c
-            .query_row("SELECT body FROM summary WHERE rsk = ?1 AND scope_kind = 'discovery' AND scope_key = 'meta'", [&state.rsk], |r| r.get::<_, String>(0))
-            .ok()
-            .and_then(|b| serde_json::from_str::<Value>(&b).ok())
-            .map(|v| v.get("hub_threshold").and_then(Value::as_f64).unwrap_or(f64::MAX));
+    // One statement per text source for the whole project, not one per repo state.
+    let metas: Vec<Option<f64>> = states.iter().map(|s| discovery_meta(c, &s.rsk)).collect();
+    let rsks_where = |with_meta: bool| -> Vec<String> {
+        states
+            .iter()
+            .zip(&metas)
+            .filter(|(_, m)| m.is_some() == with_meta)
+            .map(|(s, _)| s.rsk.clone())
+            .collect()
+    };
+    let mut discovery = discovery_candidates(
+        c,
+        &rsks_where(true),
+        fts_expr.as_deref(),
+        trigram_expr.as_deref(),
+        &terms,
+        limit_n,
+    )?;
+    let mut symbols = match &fts_expr {
+        Some(expr) => symbol_candidates(c, &rsks_where(false), expr, limit)?,
+        None => HashMap::new(),
+    };
+
+    for (state, meta) in states.iter().zip(metas) {
         if let Some(hub_threshold) = meta {
-            let mut candidates: Vec<DNode> = Vec::new();
-            let add = |list: &mut Vec<DNode>, n: DNode| {
-                if !list.iter().any(|x| x.id == n.id) {
-                    list.push(n);
-                }
-            };
-            if let Some(expr) = &fts_expr {
-                let mut q = c.prepare(&format!(
-                    "SELECT {NODE_COLS}, node_fts.text FROM node_fts JOIN node n ON n.id = node_fts.rowid
-                     WHERE n.rsk = ?1 AND substr(n.key, 1, 10) = '{DISCOVERY}' AND node_fts MATCH ?2 LIMIT 80"
-                ))?;
-                for r in q.query_map(params![state.rsk, expr], |r| dnode(r, 8))? {
-                    add(&mut candidates, r?);
-                }
-            }
-            if let (Some(expr), true) = (&trigram_expr, candidates.len() < limit_n * 3) {
-                let mut q = c.prepare(&format!(
-                    "SELECT {NODE_COLS}, f.text FROM node_trigram JOIN node n ON n.id = node_trigram.rowid LEFT JOIN node_fts f ON f.rowid = n.id
-                     WHERE n.rsk = ?1 AND substr(n.key, 1, 10) = '{DISCOVERY}' AND node_trigram MATCH ?2 LIMIT 60"
-                ))?;
-                for r in q.query_map(params![state.rsk, expr], |r| dnode(r, 8))? {
-                    add(&mut candidates, r?);
-                }
-            }
-            if candidates.is_empty() && !terms.is_empty() {
-                let like = terms
-                    .iter()
-                    .map(|_| "f.text LIKE ?")
-                    .collect::<Vec<_>>()
-                    .join(" OR ");
-                let mut q = c.prepare(&format!(
-                    "SELECT {NODE_COLS}, f.text FROM node n JOIN node_fts f ON f.rowid = n.id
-                     WHERE n.rsk = ? AND substr(n.key, 1, 10) = '{DISCOVERY}' AND ({like}) LIMIT 60"
-                ))?;
-                let mut bind: Vec<String> = vec![state.rsk.clone()];
-                bind.extend(terms.iter().map(|t| format!("%{t}%")));
-                for r in q.query_map(rusqlite::params_from_iter(bind.iter()), |r| dnode(r, 8))? {
-                    add(&mut candidates, r?);
-                }
-            }
+            let candidates = discovery.remove(&state.rsk).unwrap_or_default();
             struct Scored {
                 node: DNode,
                 score: f64,
@@ -652,15 +631,9 @@ pub fn fast_search(c: &Connection, args: &FastSearchArgs) -> Result<Sourced> {
                     edge_items.push(json!({ "repo": state.repo, "src": key(e.src), "dst": key(e.dst), "relation": e.relation, "confidence": e.confidence }));
                 }
             }
-        } else if let Some(expr) = &fts_expr {
+        } else if fts_expr.is_some() {
             // Fallback for repos indexed without `discovery_graph`: the symbols of the code graph.
-            let mut q = c.prepare(&format!(
-                "SELECT {NODE_COLS}, node_fts.text FROM node_fts JOIN node n ON n.id = node_fts.rowid
-                 WHERE n.rsk = ?1 AND n.kind = 'symbol' AND substr(n.key, 1, 10) <> '{DISCOVERY}' AND node_fts MATCH ?2 LIMIT ?3"
-            ))?;
-            let rows: Vec<DNode> = q
-                .query_map(params![state.rsk, expr, limit], |r| dnode(r, 8))?
-                .collect::<rusqlite::Result<_>>()?;
+            let rows = symbols.remove(&state.rsk).unwrap_or_default();
             for r in &rows {
                 let mut item = Map::new();
                 item.insert("repo".into(), json!(state.repo));
@@ -901,6 +874,147 @@ fn edges_touching(c: &Connection, ids: &str) -> Result<Vec<EdgeRow>> {
         .query_map([ids], edge_row)?
         .collect::<rusqlite::Result<_>>()?;
     Ok(rows)
+}
+
+/// The `hub_threshold` of a repo state's discovery graph; `None` when the state was indexed without one.
+fn discovery_meta(c: &Connection, rsk: &str) -> Option<f64> {
+    c.query_row(
+        "SELECT body FROM summary WHERE rsk = ?1 AND scope_kind = 'discovery' AND scope_key = 'meta'",
+        [rsk],
+        |r| r.get::<_, String>(0),
+    )
+    .ok()
+    .and_then(|b| serde_json::from_str::<Value>(&b).ok())
+    .map(|v| v.get("hub_threshold").and_then(Value::as_f64).unwrap_or(f64::MAX))
+}
+
+/// A full-text table joined to `node n` (`from`), with the column read as the node's search text.
+struct MatchSource {
+    fts: &'static str,
+    from: &'static str,
+    text: &'static str,
+}
+
+const FTS_SOURCE: MatchSource = MatchSource {
+    fts: "node_fts",
+    from: "node_fts JOIN node n ON n.id = node_fts.rowid",
+    text: "node_fts.text",
+};
+
+const TRIGRAM_SOURCE: MatchSource = MatchSource {
+    fts: "node_trigram",
+    from: "node_trigram JOIN node n ON n.id = node_trigram.rowid LEFT JOIN node_fts f ON f.rowid = n.id",
+    text: "f.text",
+};
+
+/// One MATCH statement over every rsk in `rsks`, keeping the best `per_rsk` rows of each rsk (FTS rank, then node id).
+fn ranked_matches(
+    c: &Connection,
+    source: &MatchSource,
+    filter: &str,
+    rsks: &[String],
+    expr: &str,
+    per_rsk: i64,
+) -> Result<Vec<(String, DNode)>> {
+    let mut q = c.prepare(&format!(
+        "SELECT * FROM (
+           SELECT {NODE_COLS}, {text}, n.rsk AS rsk, ROW_NUMBER() OVER (PARTITION BY n.rsk ORDER BY {fts}.rank, n.id) AS rn
+           FROM {from}
+           WHERE n.rsk IN (SELECT value FROM json_each(?1)) AND {filter} AND {fts} MATCH ?2
+         ) WHERE rn <= ?3 ORDER BY rsk, rn",
+        text = source.text,
+        fts = source.fts,
+        from = source.from,
+    ))?;
+    let rows = q
+        .query_map(params![serde_json::to_string(rsks)?, expr, per_rsk], |r| {
+            Ok((r.get::<_, String>(9)?, dnode(r, 8)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+/// Seed candidates of the discovery graphs of `rsks`, by rsk: FTS (80 per rsk), then trigram (60 per rsk) for the rsks with
+/// fewer than `limit_n * 3` FTS hits, then a LIKE scan (60 in all) only when neither found anything in the whole project.
+fn discovery_candidates(
+    c: &Connection,
+    rsks: &[String],
+    fts: Option<&str>,
+    trigram: Option<&str>,
+    terms: &[String],
+    limit_n: usize,
+) -> Result<HashMap<String, Vec<DNode>>> {
+    let mut out: HashMap<String, Vec<DNode>> = HashMap::new();
+    if rsks.is_empty() {
+        return Ok(out);
+    }
+    let add = |out: &mut HashMap<String, Vec<DNode>>, (rsk, n): (String, DNode)| {
+        let list = out.entry(rsk).or_default();
+        if !list.iter().any(|x| x.id == n.id) {
+            list.push(n);
+        }
+    };
+    let discovery = format!("substr(n.key, 1, 10) = '{DISCOVERY}'");
+    if let Some(expr) = fts {
+        for row in ranked_matches(c, &FTS_SOURCE, &discovery, rsks, expr, 80)? {
+            add(&mut out, row);
+        }
+    }
+    if let Some(expr) = trigram {
+        let short: Vec<String> = rsks
+            .iter()
+            .filter(|r| out.get(*r).map_or(0, Vec::len) < limit_n * 3)
+            .cloned()
+            .collect();
+        if !short.is_empty() {
+            for row in ranked_matches(c, &TRIGRAM_SOURCE, &discovery, &short, expr, 60)? {
+                add(&mut out, row);
+            }
+        }
+    }
+    if out.values().all(Vec::is_empty) && !terms.is_empty() {
+        let like = terms
+            .iter()
+            .map(|_| "f.text LIKE ?")
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let mut q = c.prepare(&format!(
+            "SELECT {NODE_COLS}, f.text, n.rsk FROM node n JOIN node_fts f ON f.rowid = n.id
+             WHERE n.rsk IN (SELECT value FROM json_each(?)) AND {discovery} AND ({like}) ORDER BY n.id LIMIT 60"
+        ))?;
+        let mut bind: Vec<String> = vec![serde_json::to_string(rsks)?];
+        bind.extend(terms.iter().map(|t| format!("%{t}%")));
+        for r in q.query_map(rusqlite::params_from_iter(bind.iter()), |r| {
+            Ok((r.get::<_, String>(9)?, dnode(r, 8)?))
+        })? {
+            add(&mut out, r?);
+        }
+    }
+    Ok(out)
+}
+
+/// Code-graph symbols matching `fts` for the repos indexed without a discovery graph, at most `limit` per rsk.
+fn symbol_candidates(
+    c: &Connection,
+    rsks: &[String],
+    fts: &str,
+    limit: i64,
+) -> Result<HashMap<String, Vec<DNode>>> {
+    let mut out: HashMap<String, Vec<DNode>> = HashMap::new();
+    if rsks.is_empty() {
+        return Ok(out);
+    }
+    for (rsk, n) in ranked_matches(
+        c,
+        &FTS_SOURCE,
+        &format!("n.kind = 'symbol' AND substr(n.key, 1, 10) <> '{DISCOVERY}'"),
+        rsks,
+        fts,
+        limit,
+    )? {
+        out.entry(rsk).or_default().push(n);
+    }
+    Ok(out)
 }
 
 /// Loads the discovery nodes of `rsk` named by `ids` that are not in the cache yet.
