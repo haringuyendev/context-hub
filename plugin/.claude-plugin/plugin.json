@@ -1,6 +1,6 @@
 {
   "name": "context-hub",
-  "description": "Context Hub: tiết kiệm token (câu trả lời có trần byte, hộp output giữ log/test lớn ngoài ngữ cảnh), index repo và nộp lên hub sau mỗi commit, nhắc viết ghi chú cuối phiên, MCP server context-hub (cầu nối stdio, tự bật hub local khi hub tắt), đưa và nhắc ghi mục tri thức (quyết định, quy ước, sự thật, hướng dẫn) và các skill index, ask, note, remember.",
+  "description": "Context Hub: trí nhớ dài hạn cho agent lập trình và giảm token. Ghi chú phiên và mục tri thức nối tiếp giữa các phiên, câu trả lời có nguồn với trần byte, hộp output giữ log/test lớn ngoài ngữ cảnh, tự index repo sau mỗi commit; MCP server context-hub và các skill index, ask, note, remember.",
   "version": "1.0.0",
   "author": { "name": "haringuyendev" }
 }

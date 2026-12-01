@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="470" viewBox="0 0 880 470" role="img" aria-labelledby="t d">
+<title id="t">Context Hub: bytes kept out of the agent's context</title>
+<desc id="d">12 days, 3401 tool calls: 186.2 MB of source data, 5.8 MB sent to agents (96.9% less).</desc>
+<rect width="880" height="470" rx="12" fill="#ffffff"/>
+<g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="32" y="64" font-size="40" font-weight="700" fill="#191919">96.9%</text>
+<text x="32" y="90" font-size="14" fill="#666666">less data sent to the agent</text>
+<text x="312" y="64" font-size="40" font-weight="700" fill="#191919">~47M</text>
+<text x="312" y="90" font-size="14" fill="#666666">tokens kept out of context*</text>
+<text x="592" y="64" font-size="40" font-weight="700" fill="#191919">3,401</text>
+<text x="592" y="90" font-size="14" fill="#666666">tool calls · Nov 20 – Dec 1</text>
+<text x="32" y="138" font-size="16" font-weight="600" fill="#191919">Per day, in MB: data the answers were drawn from vs. what the agent received</text>
+<rect x="32" y="154" width="12" height="12" rx="3" fill="#f47230"/>
+<text x="50" y="165" font-size="13" fill="#666666">Source data (what an agent would otherwise read)</text>
+<rect x="390.79999999999995" y="154" width="12" height="12" rx="3" fill="#257de0"/>
+<text x="408.79999999999995" y="165" font-size="13" fill="#666666">Sent to the agent</text>
+<line x1="64" x2="856" y1="396" y2="396" stroke="#e6e6e6" stroke-width="1"/>
+<text x="54" y="400" font-size="12" text-anchor="end" fill="#666666">0</text>
+<line x1="64" x2="856" y1="346" y2="346" stroke="#e6e6e6" stroke-width="1"/>
+<text x="54" y="350" font-size="12" text-anchor="end" fill="#666666">20</text>
+<line x1="64" x2="856" y1="296" y2="296" stroke="#e6e6e6" stroke-width="1"/>
+<text x="54" y="300" font-size="12" text-anchor="end" fill="#666666">40</text>
+<line x1="64" x2="856" y1="246" y2="246" stroke="#e6e6e6" stroke-width="1"/>
+<text x="54" y="250" font-size="12" text-anchor="end" fill="#666666">60</text>
+<line x1="64" x2="856" y1="196" y2="196" stroke="#e6e6e6" stroke-width="1"/>
+<text x="54" y="200" font-size="12" text-anchor="end" fill="#666666">80</text>
+<path d="M74,396 V300.7379746437073 Q74,296.7379746437073 78,296.7379746437073 H92 Q96,296.7379746437073 96,300.7379746437073 V396 Z" fill="#f47230"/>
+<path d="M98,396 V394.877934217453 Q98,393.755868434906 99.122065782547,393.755868434906 H118.877934217453 Q120,393.755868434906 120,394.877934217453 V396 Z" fill="#257de0"/>
+<text x="97" y="414" font-size="12" text-anchor="middle" fill="#666666">Nov 20</text>
+<path d="M140,396 V237.224018573761 Q140,233.224018573761 144,233.224018573761 H158 Q162,233.224018573761 162,237.224018573761 V396 Z" fill="#f47230"/>
+<path d="M164,396 V393.5394666194916 Q164,391.07893323898315 166.46053338050842,391.07893323898315 H183.53946661949158 Q186,391.07893323898315 186,393.5394666194916 V396 Z" fill="#257de0"/>
+<text x="163" y="414" font-size="12" text-anchor="middle" fill="#666666">Nov 21</text>
+<text x="151" y="225.224018573761" font-size="12" text-anchor="middle" fill="#191919">65.1 MB</text>
+<text x="179" y="383.07893323898315" font-size="12" text-anchor="start" fill="#191919">2.0 MB</text>
+<path d="M206,396 V395.25 Q206,394.5 206.75,394.5 H227.25 Q228,394.5 228,395.25 V396 Z" fill="#f47230"/>
+<path d="M230,396 V395.25 Q230,394.5 230.75,394.5 H251.25 Q252,394.5 252,395.25 V396 Z" fill="#257de0"/>
+<text x="229" y="414" font-size="12" text-anchor="middle" fill="#666666">Nov 22</text>
+<path d="M272,396 V395.25 Q272,394.5 272.75,394.5 H293.25 Q294,394.5 294,395.25 V396 Z" fill="#f47230"/>
+<path d="M296,396 V395.25 Q296,394.5 296.75,394.5 H317.25 Q318,394.5 318,395.25 V396 Z" fill="#257de0"/>
+<text x="295" y="414" font-size="12" text-anchor="middle" fill="#666666">Nov 23</text>
+<path d="M338,396 V391.01091384887695 Q338,387.01091384887695 342,387.01091384887695 H356 Q360,387.01091384887695 360,391.01091384887695 V396 Z" fill="#f47230"/>
+<path d="M362,396 V395.25 Q362,394.5 362.75,394.5 H383.25 Q384,394.5 384,395.25 V396 Z" fill="#257de0"/>
+<text x="361" y="414" font-size="12" text-anchor="middle" fill="#666666">Nov 24</text>
+<path d="M404,396 V383.75895261764526 Q404,379.75895261764526 408,379.75895261764526 H422 Q426,379.75895261764526 426,383.75895261764526 V396 Z" fill="#f47230"/>
+<path d="M428,396 V395.25 Q428,394.5 428.75,394.5 H449.25 Q450,394.5 450,395.25 V396 Z" fill="#257de0"/>
+<text x="427" y="414" font-size="12" text-anchor="middle" fill="#666666">Nov 25</text>
+<path d="M470,396 V373.2583475112915 Q470,369.2583475112915 474,369.2583475112915 H488 Q492,369.2583475112915 492,373.2583475112915 V396 Z" fill="#f47230"/>
+<path d="M494,396 V395.25 Q494,394.5 494.75,394.5 H515.25 Q516,394.5 516,395.25 V396 Z" fill="#257de0"/>
+<text x="493" y="414" font-size="12" text-anchor="middle" fill="#666666">Nov 26</text>
+<path d="M536,396 V394.76522421836853 Q536,393.53044843673706 537.2347757816315,393.53044843673706 H556.7652242183685 Q558,393.53044843673706 558,394.76522421836853 V396 Z" fill="#f47230"/>
+<path d="M560,396 V395.25 Q560,394.5 560.75,394.5 H581.25 Q582,394.5 582,395.25 V396 Z" fill="#257de0"/>
+<text x="559" y="414" font-size="12" text-anchor="middle" fill="#666666">Nov 27</text>
+<path d="M602,396 V395.25 Q602,394.5 602.75,394.5 H623.25 Q624,394.5 624,395.25 V396 Z" fill="#f47230"/>
+<path d="M626,396 V395.25 Q626,394.5 626.75,394.5 H647.25 Q648,394.5 648,395.25 V396 Z" fill="#257de0"/>
+<text x="625" y="414" font-size="12" text-anchor="middle" fill="#666666">Nov 28</text>
+<path d="M668,396 V334.3018054962158 Q668,330.3018054962158 672,330.3018054962158 H686 Q690,330.3018054962158 690,334.3018054962158 V396 Z" fill="#f47230"/>
+<path d="M692,396 V395.25 Q692,394.5 692.75,394.5 H713.25 Q714,394.5 714,395.25 V396 Z" fill="#257de0"/>
+<text x="691" y="414" font-size="12" text-anchor="middle" fill="#666666">Nov 29</text>
+<path d="M734,396 V320.0381827354431 Q734,316.0381827354431 738,316.0381827354431 H752 Q756,316.0381827354431 756,320.0381827354431 V396 Z" fill="#f47230"/>
+<path d="M758,396 V394.10201048851013 Q758,392.20402097702026 759.8979895114899,392.20402097702026 H778.1020104885101 Q780,392.20402097702026 780,394.10201048851013 V396 Z" fill="#257de0"/>
+<text x="757" y="414" font-size="12" text-anchor="middle" fill="#666666">Nov 30</text>
+<path d="M800,396 V394.61323714256287 Q800,393.22647428512573 801.3867628574371,393.22647428512573 H820.6132371425629 Q822,393.22647428512573 822,394.61323714256287 V396 Z" fill="#f47230"/>
+<path d="M824,396 V395.25 Q824,394.5 824.75,394.5 H845.25 Q846,394.5 846,395.25 V396 Z" fill="#257de0"/>
+<text x="823" y="414" font-size="12" text-anchor="middle" fill="#666666">Dec 1</text>
+<line x1="64" x2="856" y1="396" y2="396" stroke="#666666" stroke-width="1"/>
+<text x="32" y="452" font-size="12" fill="#666666">Measured by the hub's own usage log on one personal hub (hub_stats), real work, not a benchmark. *≈4 bytes per token.</text>
+</g></svg>

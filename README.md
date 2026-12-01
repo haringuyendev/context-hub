@@ -1,17 +1,92 @@
 <p align="right"><b>English</b> · <a href="README.vi.md">Tiếng Việt</a></p>
 
-# Context Hub
+<h1 align="center">Context Hub</h1>
 
-**A shared, self-hosted memory for your codebases and the coding agents working on them.**
+<p align="center">
+  <b>Long-term memory for your coding agents, and ~97% fewer bytes in their context.</b><br>
+  Self-hosted. Any repo, any language. Claude Code, Codex, Antigravity and Claude Desktop over MCP.
+</p>
 
-Context Hub indexes your repositories (any language), keeps the index, the work notes and the decisions in a single SQLite-backed server, and serves all of it over [MCP](https://modelcontextprotocol.io) to Claude Code, Codex CLI, Antigravity CLI and Claude Desktop. An agent starts each session already knowing what the last session was doing, and can answer questions such as "does checkout apply the discount code before or after tax?" with sources.
+<p align="center">
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
+  <img alt="Rust" src="https://img.shields.io/badge/built%20with-Rust-orange">
+  <img alt="MCP" src="https://img.shields.io/badge/protocol-MCP-6a4ce2">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.0-informational">
+</p>
 
-It ships as one Rust binary, `ctxhub`: server, indexer, editor hooks, MCP bridge and installers.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-savings-dark.svg">
+    <img alt="Measured on a real hub, Nov 20 to Dec 1: 3,401 tool calls drew on 186.2 MB of source data but sent only 5.8 MB to the agent, 96.9% less, about 47M tokens kept out of context." src="docs/assets/token-savings-light.svg" width="880">
+  </picture>
+</p>
+
+Every new agent session starts from zero. It greps the repo again, reads the same long files again, pastes whole test logs into its context, and forgets what yesterday's session decided. You pay for all of it in tokens, time and repeated mistakes.
+
+**Context Hub is the memory layer underneath your agents.** It indexes your repositories, remembers what each session did and decided, and hands every agent only the part it needs, with sources.
+
+## Why Context Hub
+
+**Long-term memory across sessions and agents**
+- At the end of a turn the agent writes a short work note: doing, done, decisions, tried and dropped, next step. The next session starts with it, on any agent and any machine.
+- Decisions, conventions, facts and guides live as versioned **knowledge items**. They show up by themselves when an agent opens a file they reference.
+- After a context compaction, `hub_resume` restores the session in 2 KB.
+
+**Far fewer tokens**
+- Every answer is capped (4 KB per reply, 8 KB for `get` and `recall`) and pages with a cursor instead of dumping everything.
+- Builds, test runs, raw fetches and big files run in a local **output sandbox**: the full output stays on your machine, and the agent sees only the lines that matter.
+- Context arrives through hooks (repo state, notes, related symbols), so the agent doesn't burn turns searching for it.
+
+**Answers with sources, over any codebase**
+- 16 languages via tree-sitter: C#, TypeScript/TSX, JavaScript, Python, Java, Rust, Go, Kotlin, PHP, Ruby, C, C++, Swift, Scala, Bash.
+- One `hub` tool answers find, symbol, impact, changes, recall, feature and overview questions with repo, file, line and commit, and says when the index is behind your `HEAD`.
+- `fast_search` does wide lookups over a code graph. A project-wide search across 23 repos typically answers in 0.1–0.3 s.
+
+**Yours to run**
+- One Rust binary, `ctxhub`: server, indexer, editor hooks, MCP bridge and installers.
+- SQLite storage, no external services. Secrets are redacted before anything leaves your machine.
+
+## Measured, not estimated
+
+The chart above comes straight from the hub's own usage log (`hub_stats`) on one personal hub during real work, not a benchmark. For each tool call the hub records how many bytes the answer was drawn from and how many it sent to the agent; payloads are never logged.
+
+| Nov 20 – Dec 1 | |
+|---|---|
+| Tool calls | 3,401 |
+| Source data behind the answers | 186.2 MB |
+| Sent to the agent | 5.8 MB |
+| Reduction | **96.9%** (~47M tokens at ≈4 bytes/token) |
+
+<details>
+<summary>Per-day numbers</summary>
+
+| Day | Tool calls | Source data (MB) | Sent to agent (MB) | Saved |
+|---|---|---|---|---|
+| 2026-11-20 | 561 | 39.70 | 0.90 | 97.7% |
+| 2026-11-21 | 1128 | 65.11 | 1.97 | 97.0% |
+| 2026-11-22 | 122 | 0.03 | 0.06 | -133.8% |
+| 2026-11-23 | 282 | 0.21 | 0.19 | 9.0% |
+| 2026-11-24 | 164 | 3.60 | 0.24 | 93.5% |
+| 2026-11-25 | 115 | 6.50 | 0.10 | 98.5% |
+| 2026-11-26 | 142 | 10.70 | 0.20 | 98.1% |
+| 2026-11-27 | 121 | 0.99 | 0.17 | 82.9% |
+| 2026-11-28 | 48 | 0.01 | 0.03 | -331.2% |
+| 2026-11-29 | 185 | 26.28 | 0.27 | 99.0% |
+| 2026-11-30 | 497 | 31.98 | 1.52 | 95.3% |
+| 2026-12-01 | 36 | 1.11 | 0.16 | 85.7% |
+| **Total** | **3401** | **186.21** | **5.81** | **96.9%** |
+
+Quiet days can go negative: the hub's own short notices (for example, why a command was redirected to the sandbox) count as sent bytes with no source behind them.
+</details>
+
+In an 8-question benchmark of real tasks, the hub alone cost the same as or less than the hub plus the context-mode plugin. To chart your own hub: `bun scripts/token-chart.ts [path/to/hub.sqlite]`.
 
 > **Status:** 1.0.0. CLI messages, MCP tool descriptions and the agents' answering instructions are currently in **Vietnamese**. Translating them is a welcome contribution.
 
+## How it works
+
 ```
- Your machine                     Hub server                          Agents       
+ Your machine                     Hub server                          Agents
 ┌────────────────────┐ submit  ┌──────────────────────────┐   MCP    ┌──────────────────┐
 │ your repos         │───────▶ │ ctxhub serve (Rust)      │ ◀─────── │ Claude Code      │
 │ ctxhub index       │ index   │ /api/*  (hooks, submit)  │  /mcp    │ Codex · agy      │
@@ -20,33 +95,11 @@ It ships as one Rust binary, `ctxhub`: server, indexer, editor hooks, MCP bridge
 └────────────────────┘         └──────────────────────────┘          └──────────────────┘
 ```
 
-## What it does
+1. **Index.** `ctxhub index` parses each repo into symbols, calls, HTTP endpoints and handlers, entities, commit history and docs, and submits a compressed index. A `post-commit` hook keeps it current, and a session that finds the index behind `HEAD` re-indexes in the background.
+2. **Remember.** Editor hooks record what the agent read and changed; work notes and knowledge items are stored on the hub.
+3. **Serve.** Agents ask through MCP and get capped answers with repo, file, line and commit. In Claude Code, the plugin also runs the output sandbox and the session hooks.
 
-- **Code index.** `ctxhub index` parses 16 languages with tree-sitter (C#, TypeScript/TSX, JavaScript, Python, Java, Rust, Go, Kotlin, PHP, Ruby, C, C++, Swift, Scala, Bash) and collects symbols, calls, HTTP endpoints and handlers, entities, features, commit history and docs into `index.json.gz`. Repos that declare the `his-server` preset (C# server projects) get the deepest treatment (feature codes, endpoint → handler → entity flows); every other repo is indexed the `generic` way. A community graph (Louvain) is built for broad exploration; a Graphify `graph.json` (v1) can be loaded instead with `--graph-json`.
-- **Session memory.** Editor hooks record which files an agent read and edited. When a turn ends with unrecorded work, the agent is asked to write a short work note (doing, done, decisions, tried and dropped, next step); the next session, on any agent, starts with that note.
-- **Knowledge items.** Decisions, conventions, facts and guides that stay true across sessions, with versions, supersession and retirement. They surface automatically when an agent opens a file they reference.
-- **Answers with sources.** One read tool, `hub`, answers find / symbol / impact / changes / recall / get / feature / overview questions with repo, file, line and commit, plus a staleness marker against your local `HEAD`. `fast_search` does wide, graph-expanded lookups.
-- **Output sandbox (Claude Code).** Builds, test runs, raw fetches and large data reads are routed to local tools that store the full output on your machine and return only the relevant part, keeping the agent's context small.
-- **Token savings.** Agents get the part they need, not the whole pile (details in [Saving tokens](#saving-tokens)).
-- **Roles.** `ba`, `dev`, `admin`. BAs get answers in business language with file names only in the sources section.
-
-## Saving tokens
-
-The hub hands the agent the part it needs, instead of letting it grep, read long files or pour whole logs into its context.
-
-- **Capped answers.** Every read tool replies within 4,096 bytes (`get` and `recall` 8,192; `fast_search` 6,144). The rest comes through a `more` cursor, and items are never cut in the middle.
-- **Context arrives on its own.**
-  - At session start the hooks inject the repo's state: which commit is indexed, unfinished work notes, active knowledge, and the handoff packet from the last session.
-  - Opening a file or typing a prompt brings up related symbols, notes and knowledge, so the agent doesn't have to search for them.
-- **Fewer calls.** One `hub` tool with modes. `feature` and `overview` return endpoints, handlers, tables, flows and impact in a single answer, instead of a chain of calls or greps.
-- **Output sandbox (Claude Code).**
-  - Builds and test runs, inline `curl`/`wget`, and reads of data files over 16 KB are intercepted and routed to `hub_exec` / `hub_batch`.
-  - The full output stays on your machine (`~/.config/ctxhub/sandbox/`). The agent gets only the relevant part, and a failing command comes with an excerpt of its error lines.
-  - Third-party MCP tool output over 4 KB is replaced with a pointer.
-  - Look things up again with `hub_find_output`. After context compaction, `hub_resume` restores the session within 2,048 bytes.
-- **Measured.** `hub_stats` (the `stats` skill) shows bytes served against source bytes.
-
-Measured on a personal hub, 2,505 calls from 2026-11-20 to 2026-12-01: agents received 5.1 MB instead of the 186 MB of source data the answers were drawn from, a 97.3% reduction. In an 8-question benchmark, the hub alone cost the same as or less than the hub plus the context-mode plugin.
+Repos that declare the `his-server` preset (C# server projects) get the deepest treatment (feature codes, endpoint → handler → entity flows); every other repo is indexed the `generic` way. A community graph (Louvain) is built for broad exploration; a Graphify `graph.json` (v1) can be loaded instead with `--graph-json`.
 
 ## Quick start: a hub on your own machine
 

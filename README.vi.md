@@ -1,17 +1,92 @@
 <p align="right"><a href="README.md">English</a> · <b>Tiếng Việt</b></p>
 
-# Context Hub
+<h1 align="center">Context Hub</h1>
 
-**Bộ nhớ dùng chung, tự host, cho các codebase và những agent đang làm trên chúng.**
+<p align="center">
+  <b>Trí nhớ dài hạn cho agent lập trình, và ngữ cảnh của agent nhẹ hơn khoảng 97%.</b><br>
+  Tự host. Mọi repo, mọi ngôn ngữ. Claude Code, Codex, Antigravity và Claude Desktop qua MCP.
+</p>
 
-Context Hub index các repo (mọi ngôn ngữ), giữ index, ghi chú làm việc và các quyết định trong một server dùng SQLite, rồi phục vụ tất cả qua [MCP](https://modelcontextprotocol.io) cho Claude Code, Codex CLI, Antigravity CLI và Claude Desktop. Agent vào phiên mới đã biết phiên trước đang làm gì, và trả lời được câu như "thanh toán áp mã giảm giá trước hay sau thuế?" kèm nguồn.
+<p align="center">
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
+  <img alt="Rust" src="https://img.shields.io/badge/built%20with-Rust-orange">
+  <img alt="MCP" src="https://img.shields.io/badge/protocol-MCP-6a4ce2">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.0-informational">
+</p>
 
-Tất cả nằm trong một binary Rust, `ctxhub`: server, bộ index, hook cho editor, cầu nối MCP và bộ cài.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/token-savings-dark.svg">
+    <img alt="Đo trên hub thật, 20/11 đến 1/12: 3.401 lời gọi tool rút từ 186,2 MB dữ liệu gốc nhưng chỉ gửi 5,8 MB cho agent, ít hơn 96,9%, khoảng 47 triệu token không phải nạp vào ngữ cảnh." src="docs/assets/token-savings-light.svg" width="880">
+  </picture>
+</p>
+
+Phiên agent nào cũng bắt đầu từ con số không. Nó grep lại repo, đọc lại những file dài cũ, dán nguyên log test vào ngữ cảnh, và quên mất phiên hôm qua đã quyết định gì. Tất cả đều tốn token, tốn thời gian và lặp lại lỗi cũ.
+
+**Context Hub là lớp trí nhớ nằm dưới các agent của bạn.** Nó index các repo, nhớ từng phiên đã làm gì và quyết định gì, rồi chỉ đưa cho agent đúng phần cần, kèm nguồn.
+
+## Vì sao dùng Context Hub
+
+**Trí nhớ dài hạn qua nhiều phiên và nhiều agent**
+- Cuối lượt, agent viết một ghi chú ngắn: đang làm, đã xong, quyết định, đã thử rồi bỏ, bước tiếp theo. Phiên sau mở đầu bằng ghi chú đó, ở bất kỳ agent nào, trên bất kỳ máy nào.
+- Quyết định, quy ước, sự thật và hướng dẫn được lưu thành **mục tri thức** có phiên bản. Chúng tự hiện khi agent mở file mà mục đó tham chiếu.
+- Sau khi ngữ cảnh bị nén, `hub_resume` khôi phục phiên trong 2 KB.
+
+**Ít token hơn hẳn**
+- Mỗi câu trả lời có trần (4 KB, riêng `get` và `recall` 8 KB) và lật trang bằng con trỏ, không đổ hết ra một lần.
+- Lệnh build, chạy test, tải web thô và file lớn chạy trong **hộp output** cục bộ: output đầy đủ ở lại trên máy, agent chỉ thấy những dòng quan trọng.
+- Ngữ cảnh tự đến qua hook (tình trạng repo, ghi chú, symbol liên quan), nên agent không tốn lượt đi tìm.
+
+**Trả lời có nguồn, trên mọi codebase**
+- 16 ngôn ngữ qua tree-sitter: C#, TypeScript/TSX, JavaScript, Python, Java, Rust, Go, Kotlin, PHP, Ruby, C, C++, Swift, Scala, Bash.
+- Một tool `hub` trả lời các câu find, symbol, impact, changes, recall, feature, overview kèm repo, file, dòng, commit, và báo khi index cũ hơn `HEAD` trên máy.
+- `fast_search` tra cứu diện rộng trên đồ thị code. Tìm toàn project 23 repo thường trả lời trong 0,1–0,3 giây.
+
+**Bạn tự vận hành**
+- Một binary Rust duy nhất, `ctxhub`: server, bộ index, hook cho editor, cầu nối MCP và bộ cài.
+- Lưu bằng SQLite, không gọi dịch vụ ngoài. Secret được che trước khi rời máy bạn.
+
+## Số đo thật, không ước lượng
+
+Chart ở trên lấy thẳng từ nhật ký sử dụng của hub (`hub_stats`), trên một hub cá nhân khi làm việc thật, không phải bộ benchmark. Với mỗi lời gọi tool, hub ghi số byte của dữ liệu gốc mà câu trả lời rút ra và số byte đã gửi cho agent; nội dung không bao giờ được ghi.
+
+| 20/11 – 1/12 | |
+|---|---|
+| Lời gọi tool | 3.401 |
+| Dữ liệu gốc phía sau câu trả lời | 186,2 MB |
+| Gửi cho agent | 5,8 MB |
+| Giảm | **96,9%** (khoảng 47 triệu token, ≈4 byte/token) |
+
+<details>
+<summary>Số liệu theo ngày</summary>
+
+| Ngày | Lời gọi tool | Dữ liệu gốc (MB) | Gửi cho agent (MB) | Giảm |
+|---|---|---|---|---|
+| 2026-11-20 | 561 | 39.70 | 0.90 | 97.7% |
+| 2026-11-21 | 1128 | 65.11 | 1.97 | 97.0% |
+| 2026-11-22 | 122 | 0.03 | 0.06 | -133.8% |
+| 2026-11-23 | 282 | 0.21 | 0.19 | 9.0% |
+| 2026-11-24 | 164 | 3.60 | 0.24 | 93.5% |
+| 2026-11-25 | 115 | 6.50 | 0.10 | 98.5% |
+| 2026-11-26 | 142 | 10.70 | 0.20 | 98.1% |
+| 2026-11-27 | 121 | 0.99 | 0.17 | 82.9% |
+| 2026-11-28 | 48 | 0.01 | 0.03 | -331.2% |
+| 2026-11-29 | 185 | 26.28 | 0.27 | 99.0% |
+| 2026-11-30 | 497 | 31.98 | 1.52 | 95.3% |
+| 2026-12-01 | 36 | 1.11 | 0.16 | 85.7% |
+| **Tổng** | **3401** | **186.21** | **5.81** | **96.9%** |
+
+Ngày ít việc có thể ra số âm: các thông báo ngắn của chính hub (ví dụ vì sao một lệnh được chuyển sang hộp output) được tính là byte đã gửi mà không có dữ liệu gốc phía sau.
+</details>
+
+Trong bộ đo 8 câu hỏi trên việc thật, chỉ dùng hub có chi phí ngang hoặc thấp hơn hub kèm plugin context-mode. Vẽ chart cho hub của bạn: `bun scripts/token-chart.ts [đường/dẫn/hub.sqlite]`.
 
 > **Trạng thái:** 1.0.0. Thông báo CLI, mô tả tool MCP và chỉ dẫn trả lời cho agent hiện bằng **tiếng Việt**.
 
+## Cách hoạt động
+
 ```
- Máy của bạn                     Server hub                          Agent        
+ Máy của bạn                     Server hub                          Agent
 ┌────────────────────┐  nộp   ┌──────────────────────────┐   MCP    ┌──────────────────┐
 │ các repo của bạn   │──────▶ │ ctxhub serve (Rust)      │ ◀─────── │ Claude Code      │
 │ ctxhub index       │ index  │ /api/*  (hook, nộp)      │  /mcp    │ Codex · agy      │
@@ -20,33 +95,11 @@ Tất cả nằm trong một binary Rust, `ctxhub`: server, bộ index, hook cho
 └────────────────────┘        └──────────────────────────┘          └──────────────────┘
 ```
 
-## Làm được gì
+1. **Index.** `ctxhub index` phân tích mỗi repo thành symbol, lời gọi, endpoint HTTP và handler, entity, lịch sử commit, tài liệu, rồi nộp index đã nén. Hook `post-commit` giữ index luôn mới; phiên nào thấy index cũ hơn `HEAD` thì tự index lại ở nền.
+2. **Ghi nhớ.** Hook của editor ghi lại agent đã đọc và sửa gì; ghi chú làm việc và mục tri thức được lưu trên hub.
+3. **Phục vụ.** Agent hỏi qua MCP và nhận câu trả lời có trần, kèm repo, file, dòng, commit. Trong Claude Code, plugin còn chạy hộp output và các hook của phiên.
 
-- **Index code.** `ctxhub index` parse 16 ngôn ngữ bằng tree-sitter (C#, TypeScript/TSX, JavaScript, Python, Java, Rust, Go, Kotlin, PHP, Ruby, C, C++, Swift, Scala, Bash), gom symbol, lời gọi, endpoint HTTP và handler, entity, tính năng, lịch sử commit và tài liệu vào `index.json.gz`. Repo khai báo preset `his-server` (dự án server C#) được phân tích sâu nhất (mã tính năng, luồng endpoint → handler → entity); repo khác được index theo cách `generic`. Đồ thị cộng đồng (Louvain) dùng cho khám phá diện rộng; có thể nạp `graph.json` (v1) của Graphify thay thế bằng `--graph-json`.
-- **Trí nhớ phiên.** Hook của editor ghi lại file agent đã đọc và sửa. Khi dừng lượt mà còn việc chưa ghi, agent được nhắc viết ghi chú ngắn (đang làm, đã xong, quyết định, đã thử rồi bỏ, bước tiếp theo); phiên sau, ở bất kỳ agent nào, mở đầu bằng ghi chú đó.
-- **Mục tri thức.** Quyết định, quy ước, sự thật, hướng dẫn còn đúng qua nhiều phiên, có phiên bản, thay thế và cho nghỉ. Tự hiện khi agent mở file mà mục đó tham chiếu.
-- **Trả lời có nguồn.** Một tool đọc, `hub`, trả lời các câu find / symbol / impact / changes / recall / get / feature / overview kèm repo, file, dòng, commit và dấu cũ/mới so với `HEAD` trên máy. `fast_search` tra cứu diện rộng, mở rộng theo đồ thị code.
-- **Hộp output (Claude Code).** Lệnh build, chạy test, tải web thô và đọc file dữ liệu lớn được chuyển sang tool cục bộ: lưu output đầy đủ trên máy, chỉ trả phần liên quan, giữ ngữ cảnh của agent gọn.
-- **Tiết kiệm token.** Agent nhận phần cần, không nhận cả đống dữ liệu (chi tiết ở mục [Tiết kiệm token](#tiết-kiệm-token)).
-- **Vai trò.** `ba`, `dev`, `admin`. BA nhận câu trả lời bằng ngôn ngữ nghiệp vụ, tên file chỉ nằm ở phần nguồn.
-
-## Tiết kiệm token
-
-Hub cho agent đúng phần cần, thay vì để agent tự grep, đọc file dài hay đổ cả log vào ngữ cảnh.
-
-- **Câu trả lời có trần.** Mỗi tool đọc trả tối đa 4.096 byte (`get`, `recall` 8.192; `fast_search` 6.144). Phần còn lại đi qua con trỏ `more`, mục nào cũng nguyên vẹn, không cắt giữa chừng.
-- **Ngữ cảnh tự đến.**
-  - Đầu phiên, hook đưa sẵn tình trạng repo: index ở commit nào, ghi chú làm dở, tri thức đang hiệu lực, gói chuyển giao từ phiên trước.
-  - Khi mở file hoặc gõ câu hỏi, hook gợi ý symbol, ghi chú và tri thức liên quan. Agent không phải tự đi tìm.
-- **Ít lượt gọi.** Một tool `hub` nhiều mode. Mode `feature` và `overview` gộp sẵn endpoint, handler, bảng, luồng và tác động vào một câu trả lời, thay vì nối nhiều lời gọi hay grep.
-- **Hộp output (Claude Code).**
-  - Lệnh build/test, `curl`/`wget` viết thẳng trong lệnh và đọc file dữ liệu trên 16 KB bị chặn trước, rồi chuyển sang `hub_exec` / `hub_batch`.
-  - Output đầy đủ được lưu trên máy (`~/.config/ctxhub/sandbox/`). Agent chỉ nhận đoạn liên quan; lệnh lỗi tự kèm đoạn trích dòng lỗi.
-  - Output của tool MCP bên thứ ba trên 4 KB được thay bằng con trỏ.
-  - Tra lại bằng `hub_find_output`. Sau khi ngữ cảnh bị nén, `hub_resume` khôi phục trong tối đa 2.048 byte.
-- **Đo được.** `hub_stats` (skill `stats`) cho biết số byte đã trả so với dữ liệu gốc.
-
-Số đo thật trên một hub cá nhân, 2.505 lời gọi từ 2026-11-20 đến 2026-12-01: agent nhận 5,1 MB thay vì 186 MB dữ liệu gốc mà câu trả lời được rút ra, tức giảm 97,3%. Trong bộ đo 8 câu hỏi, chỉ dùng hub có chi phí ngang hoặc thấp hơn hub kèm plugin context-mode.
+Repo khai báo preset `his-server` (dự án server C#) được phân tích sâu nhất (mã tính năng, luồng endpoint → handler → entity); repo khác được index theo cách `generic`. Đồ thị cộng đồng (Louvain) dùng cho khám phá diện rộng; có thể nạp `graph.json` (v1) của Graphify thay thế bằng `--graph-json`.
 
 ## Bắt đầu nhanh: hub trên chính máy mình
 
