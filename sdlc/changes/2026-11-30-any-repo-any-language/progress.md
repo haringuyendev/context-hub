@@ -2,14 +2,15 @@
 change: 2026-11-30-any-repo-any-language
 title: Hub dùng được cho mọi repo, mọi ngôn ngữ
 owner: Hai
-stage: review
-next: ai-native-sdlc:finish (Hai quyết F4, xác nhận đổi assert/setup test, chọn merge hay PR)
+stage: done
+next: Hai review/merge PR; quyết F4 và xác nhận các đổi assert/setup test trong PR; follow-up có thể: tự ghi danh repo mới (auto_enroll), sửa setup trên clone chưa có cache
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-11-30 }
   spec: { by: Hai, at: 2026-11-30 }
   plan: { by: Hai, at: 2026-11-30 }
+  review: { by: Hai, at: 2026-12-01 }
 links: {}
 ---
 ## Log
@@ -121,3 +122,9 @@ links: {}
   - Task 7: minor (deferred): feature_of còn pub; recall bỏ qua q.repo (dùng regex gộp project — đã chấp nhận)
   - Task 8: minor (deferred): no_feature_regex chưa kèm hint khai báo feature_regex; gọi find_project thừa một lần; chưa test project không có repo
   - Task 8: minor (deferred): report chỉ ghi số đếm test/clippy, không dán output
+
+### 2026-12-01 — Hai + Claude (finish)
+- Hai chọn push + PR. Suite trên HEAD trước khi push: cargo test 1720 pass / 0 fail, nhóm A 124 pass / 0 fail.
+- PR opened: (điền sau khi tạo)
+- Còn chờ Hai: F4 (gate HisServer/entities theo convention), xác nhận các đổi assert/setup test (danh sách trong build log ở trên), lỗ setup trên clone chưa có cache.
+- Rulings I made và minor hoãn: xem mục build log 2026-12-01 ở trên (sao từ ledger).
