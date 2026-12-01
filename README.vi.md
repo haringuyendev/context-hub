@@ -2,16 +2,16 @@
 
 # Context Hub
 
-**Bộ nhớ dùng chung, tự host, cho codebase cùng những người và agent đang làm trên nó.**
+**Bộ nhớ dùng chung, tự host, cho các codebase và những agent đang làm trên chúng.**
 
-Context Hub index các repo ngay trên máy dev, giữ index, ghi chú làm việc và các quyết định của nhóm trong một server dùng SQLite, rồi phục vụ tất cả qua [MCP](https://modelcontextprotocol.io) cho Claude Code, Codex CLI, Antigravity CLI và Claude Desktop. Agent của dev vào phiên mới đã biết phiên trước đang làm gì. BA hỏi "thanh toán áp mã giảm giá trước hay sau thuế?" là có câu trả lời kèm nguồn, không cần đọc code hay hỏi dev.
+Context Hub index các repo (mọi ngôn ngữ), giữ index, ghi chú làm việc và các quyết định trong một server dùng SQLite, rồi phục vụ tất cả qua [MCP](https://modelcontextprotocol.io) cho Claude Code, Codex CLI, Antigravity CLI và Claude Desktop. Agent vào phiên mới đã biết phiên trước đang làm gì, và trả lời được câu như "thanh toán áp mã giảm giá trước hay sau thuế?" kèm nguồn.
 
 Tất cả nằm trong một binary Rust, `ctxhub`: server, bộ index, hook cho editor, cầu nối MCP và bộ cài.
 
 > **Trạng thái:** 1.0.0. Thông báo CLI, mô tả tool MCP và chỉ dẫn trả lời cho agent hiện bằng **tiếng Việt**.
 
 ```
- Máy dev                         Server hub                          BA / PO / dev
+ Máy của bạn                     Server hub                          Agent        
 ┌────────────────────┐  nộp   ┌──────────────────────────┐   MCP    ┌──────────────────┐
 │ các repo của bạn   │──────▶ │ ctxhub serve (Rust)      │ ◀─────── │ Claude Code      │
 │ ctxhub index       │ index  │ /api/*  (hook, nộp)      │  /mcp    │ Codex · agy      │

@@ -1,12 +1,12 @@
 {
   "name": "context-hub",
-  "description": "Marketplace cục bộ của Context Hub: plugin Claude Code cho dev",
+  "description": "Marketplace cục bộ của Context Hub: plugin Claude Code",
   "owner": { "name": "haringuyendev" },
   "plugins": [
     {
       "name": "context-hub",
       "source": "./plugin",
-      "description": "Context Hub cho dev: index repo và nộp lên hub sau mỗi commit, nhắc viết ghi chú cuối phiên cho BA, MCP server context-hub và hai skill index, ask.",
+      "description": "Context Hub: index repo và nộp lên hub sau mỗi commit, ghi chú cuối phiên, MCP server context-hub và các skill index, ask, note, remember.",
       "version": "1.0.0"
     }
   ]

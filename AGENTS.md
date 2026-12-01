@@ -1,6 +1,6 @@
 # Context Hub
 
-Kho ngữ cảnh dự án dùng chung: `ctxhub index` index repo (C# và các ngôn ngữ khác) trên máy dev, server `ctxhub serve` (Rust, SQLite) lưu index và trả lời BA/dev qua MCP. Một binary Rust duy nhất `ctxhub` (workspace `hub/`); không còn runtime Bun cho hub. Bun chỉ còn để chạy test nhóm A và bộ bench (TS).
+Kho ngữ cảnh dự án dùng chung: `ctxhub index` index repo (C# và các ngôn ngữ khác) trên máy, server `ctxhub serve` (Rust, SQLite) lưu index và trả lời agent qua MCP. Một binary Rust duy nhất `ctxhub` (workspace `hub/`); không còn runtime Bun cho hub. Bun chỉ còn để chạy test nhóm A và bộ bench (TS).
 
 ## Commands
 - Build: `cd hub && cargo build --release` (binary `hub/target/release/ctxhub`; macOS arm64 và x64: thêm `--target aarch64-apple-darwin` / `--target x86_64-apple-darwin`)
@@ -13,7 +13,7 @@ Kho ngữ cảnh dự án dùng chung: `ctxhub index` index repo (C# và các ng
 ## Conventions
 - Dữ liệu runtime (SQLite, file nộp) chỉ nằm dưới `CTXHUB_DATA`; test dùng thư mục tạm, không chạy trên `./data` thật.
 - `src` được import từ `engine` (secrets, types); chiều ngược lại thì không.
-- Không tích hợp hệ thống ngoài (GitLab, Lark, Drive, Jira) trong code; dev/BA nộp dữ liệu vào hub.
+- Không tích hợp hệ thống ngoài (GitLab, Lark, Drive, Jira) trong code; dữ liệu được nộp vào hub.
 - Token chỉ lưu dạng hash; log tool ghi kích thước payload, không ghi nội dung.
 
 ## Architecture

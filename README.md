@@ -2,16 +2,16 @@
 
 # Context Hub
 
-**A shared, self-hosted memory for a codebase and the people and coding agents working on it.**
+**A shared, self-hosted memory for your codebases and the coding agents working on them.**
 
-Context Hub indexes your repositories on developer machines, keeps the index, the work notes and the team's decisions in a single SQLite-backed server, and serves all of it over [MCP](https://modelcontextprotocol.io) to Claude Code, Codex CLI, Antigravity CLI and Claude Desktop. A developer's agent starts each session already knowing what the last session was doing. A business analyst can ask "does checkout apply the discount code before or after tax?" and get an answer with sources, without reading code or interrupting a developer.
+Context Hub indexes your repositories (any language), keeps the index, the work notes and the decisions in a single SQLite-backed server, and serves all of it over [MCP](https://modelcontextprotocol.io) to Claude Code, Codex CLI, Antigravity CLI and Claude Desktop. An agent starts each session already knowing what the last session was doing, and can answer questions such as "does checkout apply the discount code before or after tax?" with sources.
 
 It ships as one Rust binary, `ctxhub`: server, indexer, editor hooks, MCP bridge and installers.
 
 > **Status:** 1.0.0. CLI messages, MCP tool descriptions and the agents' answering instructions are currently in **Vietnamese**. Translating them is a welcome contribution.
 
 ```
- Developer machine                Hub server                          BA / PO / dev
+ Your machine                     Hub server                          Agents       
 ┌────────────────────┐ submit  ┌──────────────────────────┐   MCP    ┌──────────────────┐
 │ your repos         │───────▶ │ ctxhub serve (Rust)      │ ◀─────── │ Claude Code      │
 │ ctxhub index       │ index   │ /api/*  (hooks, submit)  │  /mcp    │ Codex · agy      │
