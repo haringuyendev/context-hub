@@ -1,6 +1,6 @@
 {
   "name": "context-hub",
-  "description": "Context Hub: index repo và nộp lên hub sau mỗi commit, nhắc viết ghi chú cuối phiên, MCP server context-hub (cầu nối stdio, tự bật hub local khi hub tắt), đưa và nhắc ghi mục tri thức (quyết định, quy ước, sự thật, hướng dẫn) và các skill index, ask, note, remember.",
+  "description": "Context Hub: tiết kiệm token (câu trả lời có trần byte, hộp output giữ log/test lớn ngoài ngữ cảnh), index repo và nộp lên hub sau mỗi commit, nhắc viết ghi chú cuối phiên, MCP server context-hub (cầu nối stdio, tự bật hub local khi hub tắt), đưa và nhắc ghi mục tri thức (quyết định, quy ước, sự thật, hướng dẫn) và các skill index, ask, note, remember.",
   "version": "1.0.0",
   "author": { "name": "haringuyendev" }
 }

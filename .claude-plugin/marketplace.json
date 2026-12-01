@@ -6,7 +6,7 @@
     {
       "name": "context-hub",
       "source": "./plugin",
-      "description": "Context Hub: index repo và nộp lên hub sau mỗi commit, ghi chú cuối phiên, MCP server context-hub và các skill index, ask, note, remember.",
+      "description": "Context Hub: tiết kiệm token (câu trả lời có trần byte, hộp output giữ log/test lớn ngoài ngữ cảnh), index repo và nộp lên hub sau mỗi commit, ghi chú cuối phiên, MCP server context-hub và các skill index, ask, note, remember.",
       "version": "1.0.0"
     }
   ]

@@ -27,7 +27,26 @@ It ships as one Rust binary, `ctxhub`: server, indexer, editor hooks, MCP bridge
 - **Knowledge items.** Decisions, conventions, facts and guides that stay true across sessions, with versions, supersession and retirement. They surface automatically when an agent opens a file they reference.
 - **Answers with sources.** One read tool, `hub`, answers find / symbol / impact / changes / recall / get / feature / overview questions with repo, file, line and commit, plus a staleness marker against your local `HEAD`. `fast_search` does wide, graph-expanded lookups.
 - **Output sandbox (Claude Code).** Builds, test runs, raw fetches and large data reads are routed to local tools that store the full output on your machine and return only the relevant part, keeping the agent's context small.
+- **Token savings.** Agents get the part they need, not the whole pile (details in [Saving tokens](#saving-tokens)).
 - **Roles.** `ba`, `dev`, `admin`. BAs get answers in business language with file names only in the sources section.
+
+## Saving tokens
+
+The hub hands the agent the part it needs, instead of letting it grep, read long files or pour whole logs into its context.
+
+- **Capped answers.** Every read tool replies within 4,096 bytes (`get` and `recall` 8,192; `fast_search` 6,144). The rest comes through a `more` cursor, and items are never cut in the middle.
+- **Context arrives on its own.**
+  - At session start the hooks inject the repo's state: which commit is indexed, unfinished work notes, active knowledge, and the handoff packet from the last session.
+  - Opening a file or typing a prompt brings up related symbols, notes and knowledge, so the agent doesn't have to search for them.
+- **Fewer calls.** One `hub` tool with modes. `feature` and `overview` return endpoints, handlers, tables, flows and impact in a single answer, instead of a chain of calls or greps.
+- **Output sandbox (Claude Code).**
+  - Builds and test runs, inline `curl`/`wget`, and reads of data files over 16 KB are intercepted and routed to `hub_exec` / `hub_batch`.
+  - The full output stays on your machine (`~/.config/ctxhub/sandbox/`). The agent gets only the relevant part, and a failing command comes with an excerpt of its error lines.
+  - Third-party MCP tool output over 4 KB is replaced with a pointer.
+  - Look things up again with `hub_find_output`. After context compaction, `hub_resume` restores the session within 2,048 bytes.
+- **Measured.** `hub_stats` (the `stats` skill) shows bytes served against source bytes.
+
+Measured on a personal hub, 2,505 calls from 2026-11-20 to 2026-12-01: agents received 5.1 MB instead of the 186 MB of source data the answers were drawn from, a 97.3% reduction. In an 8-question benchmark, the hub alone cost the same as or less than the hub plus the context-mode plugin.
 
 ## Quick start: a hub on your own machine
 

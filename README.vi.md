@@ -27,7 +27,26 @@ Tất cả nằm trong một binary Rust, `ctxhub`: server, bộ index, hook cho
 - **Mục tri thức.** Quyết định, quy ước, sự thật, hướng dẫn còn đúng qua nhiều phiên, có phiên bản, thay thế và cho nghỉ. Tự hiện khi agent mở file mà mục đó tham chiếu.
 - **Trả lời có nguồn.** Một tool đọc, `hub`, trả lời các câu find / symbol / impact / changes / recall / get / feature / overview kèm repo, file, dòng, commit và dấu cũ/mới so với `HEAD` trên máy. `fast_search` tra cứu diện rộng, mở rộng theo đồ thị code.
 - **Hộp output (Claude Code).** Lệnh build, chạy test, tải web thô và đọc file dữ liệu lớn được chuyển sang tool cục bộ: lưu output đầy đủ trên máy, chỉ trả phần liên quan, giữ ngữ cảnh của agent gọn.
+- **Tiết kiệm token.** Agent nhận phần cần, không nhận cả đống dữ liệu (chi tiết ở mục [Tiết kiệm token](#tiết-kiệm-token)).
 - **Vai trò.** `ba`, `dev`, `admin`. BA nhận câu trả lời bằng ngôn ngữ nghiệp vụ, tên file chỉ nằm ở phần nguồn.
+
+## Tiết kiệm token
+
+Hub cho agent đúng phần cần, thay vì để agent tự grep, đọc file dài hay đổ cả log vào ngữ cảnh.
+
+- **Câu trả lời có trần.** Mỗi tool đọc trả tối đa 4.096 byte (`get`, `recall` 8.192; `fast_search` 6.144). Phần còn lại đi qua con trỏ `more`, mục nào cũng nguyên vẹn, không cắt giữa chừng.
+- **Ngữ cảnh tự đến.**
+  - Đầu phiên, hook đưa sẵn tình trạng repo: index ở commit nào, ghi chú làm dở, tri thức đang hiệu lực, gói chuyển giao từ phiên trước.
+  - Khi mở file hoặc gõ câu hỏi, hook gợi ý symbol, ghi chú và tri thức liên quan. Agent không phải tự đi tìm.
+- **Ít lượt gọi.** Một tool `hub` nhiều mode. Mode `feature` và `overview` gộp sẵn endpoint, handler, bảng, luồng và tác động vào một câu trả lời, thay vì nối nhiều lời gọi hay grep.
+- **Hộp output (Claude Code).**
+  - Lệnh build/test, `curl`/`wget` viết thẳng trong lệnh và đọc file dữ liệu trên 16 KB bị chặn trước, rồi chuyển sang `hub_exec` / `hub_batch`.
+  - Output đầy đủ được lưu trên máy (`~/.config/ctxhub/sandbox/`). Agent chỉ nhận đoạn liên quan; lệnh lỗi tự kèm đoạn trích dòng lỗi.
+  - Output của tool MCP bên thứ ba trên 4 KB được thay bằng con trỏ.
+  - Tra lại bằng `hub_find_output`. Sau khi ngữ cảnh bị nén, `hub_resume` khôi phục trong tối đa 2.048 byte.
+- **Đo được.** `hub_stats` (skill `stats`) cho biết số byte đã trả so với dữ liệu gốc.
+
+Số đo thật trên một hub cá nhân, 2.505 lời gọi từ 2026-11-20 đến 2026-12-01: agent nhận 5,1 MB thay vì 186 MB dữ liệu gốc mà câu trả lời được rút ra, tức giảm 97,3%. Trong bộ đo 8 câu hỏi, chỉ dùng hub có chi phí ngang hoặc thấp hơn hub kèm plugin context-mode.
 
 ## Bắt đầu nhanh: hub trên chính máy mình
 
