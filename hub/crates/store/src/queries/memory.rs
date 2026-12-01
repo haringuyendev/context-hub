@@ -2,7 +2,7 @@
 //! known about one file, the notes that name a symbol, and the items that clearly match a user prompt (recall). Commits, features,
 //! files and symbols of the code index are read from the unified graph (`node` rows).
 use super::common::{
-    code_source, config, find_project, qualified_of, select_states, sym_row, Answer, Project,
+    code_source, find_project, qualified_of, select_states, sym_row, Answer, Project,
     RepoState, Source, SourceKind, Stale, INDEX_NODE, INDEX_SYMBOL, SYM_COLUMNS,
 };
 use super::search::SearchKind;
@@ -12,7 +12,8 @@ use crate::knowledge::{
 };
 use crate::notes::{NoteRefs, NoteSections};
 use anyhow::Result;
-use ctxhub_core::features::extract_feature_codes;
+use crate::feature_scope::{as_strs, feature_patterns};
+use ctxhub_core::features::codes_in;
 use ctxhub_core::text::fold_text;
 use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -873,7 +874,8 @@ fn by_identifier(
         Ok(ids.into_iter().filter(|id| !ignored.contains(id)).collect())
     };
 
-    let codes = extract_feature_codes(&prompt.to_uppercase(), config());
+    // recall reads the whole project, so a code of any of its repos counts
+    let codes = codes_in(&prompt.to_uppercase(), &as_strs(&feature_patterns(c, Some(p.id), None)?));
     for code in &codes {
         let ids = referencing("feature", code, None)?; // a code the hub knows nothing about is no identifier
         let before = hits.len();

@@ -390,6 +390,26 @@ pub fn enroll(s: &Store, user: &ctxhub_store::auth::User, project: &str, repo: &
     .unwrap();
 }
 
+/// Enrols `repo` of `project` as a his-server repo that declares the MedViet feature regex (feature codes on).
+pub fn enroll_his(s: &Store, user: &ctxhub_store::auth::User, project: &str, repo: &str) {
+    ctxhub_store::repos::enroll_repo(
+        s,
+        user,
+        &ctxhub_store::repos::RepoConfig {
+            project: project.into(),
+            repo: repo.into(),
+            origin: format!("git@example.com:org/{repo}.git"),
+            local_path: None,
+            conventions: ctxhub_core::config::Conventions::HisServer,
+            default_branch: "main".into(),
+            exclude: vec![],
+            feature_regex: ctxhub_core::config::HIS_SERVER_FEATURE_REGEX.into(),
+        },
+        false,
+    )
+    .unwrap();
+}
+
 /// The names under <data_dir>/submissions (the payload directories), sorted.
 pub fn payload_dirs(data_dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(data_dir.join("submissions"))

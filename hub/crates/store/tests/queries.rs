@@ -3,7 +3,7 @@
 mod common;
 
 use common::{
-    copy_dir, count, fixtures, git, index_dir, init_repo, init_repo_on, new_user,
+    copy_dir, count, enroll_his, fixtures, git, index_dir, init_repo, init_repo_on, new_user,
     store_with_projects, submit, synthetic_index,
 };
 use ctxhub_core::format::{DocChunk, Endpoint, Entity, Feature, IndexJson, Loc, Migration, Symbol};
@@ -100,6 +100,8 @@ fn build_hub() -> Hub {
     let dev1 = new_user(&store, "dev1", Role::Dev);
     let dev2 = new_user(&store, "dev2", Role::Dev);
     let ba1 = new_user(&store, "ba1", Role::Ba);
+    // the v1 repo declares the MedViet feature codes its data carries
+    enroll_his(&store, &dev1, "his", &ix.v1.repo);
     let code_sub = submit(
         &store,
         dir.path(),

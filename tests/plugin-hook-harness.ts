@@ -119,7 +119,8 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
   writeConfig();
   await call("POST", "/api/repos", {
     project: "example", repo: "his", origin: ORIGIN, conventions: opts.conventions ?? "his-server",
-    default_branch: "main", exclude: [], feature_regex: "",
+    // HIS_SERVER_FEATURE_REGEX (hub/crates/core/src/config.rs): `""` now turns feature codes off, and FEATURE is a MedViet-style code
+    default_branch: "main", exclude: [], feature_regex: "(?<![A-Za-z0-9])([A-Z][A-Z0-9]{1,2})F([0-9]{5})(?![0-9])",
   });
 
   const commit = (root: string, rel: string, message: string) => {

@@ -22,7 +22,7 @@ Tất cả nằm trong một binary Rust, `ctxhub`: server, bộ index, hook cho
 
 ## Làm được gì
 
-- **Index code.** `ctxhub index` parse 16 ngôn ngữ bằng tree-sitter (C#, TypeScript/TSX, JavaScript, Python, Java, Rust, Go, Kotlin, PHP, Ruby, C, C++, Swift, Scala, Bash), gom symbol, lời gọi, endpoint HTTP và handler, entity, tính năng, lịch sử commit và tài liệu vào `index.json.gz`. Dự án server C# được phân tích sâu nhất (mã tính năng, luồng endpoint → handler → entity). Đồ thị cộng đồng (Louvain) dùng cho khám phá diện rộng; có thể nạp `graph.json` (v1) của Graphify thay thế bằng `--graph-json`.
+- **Index code.** `ctxhub index` parse 16 ngôn ngữ bằng tree-sitter (C#, TypeScript/TSX, JavaScript, Python, Java, Rust, Go, Kotlin, PHP, Ruby, C, C++, Swift, Scala, Bash), gom symbol, lời gọi, endpoint HTTP và handler, entity, tính năng, lịch sử commit và tài liệu vào `index.json.gz`. Repo khai báo preset `his-server` (dự án server C#) được phân tích sâu nhất (mã tính năng, luồng endpoint → handler → entity); repo khác được index theo cách `generic`. Đồ thị cộng đồng (Louvain) dùng cho khám phá diện rộng; có thể nạp `graph.json` (v1) của Graphify thay thế bằng `--graph-json`.
 - **Trí nhớ phiên.** Hook của editor ghi lại file agent đã đọc và sửa. Khi dừng lượt mà còn việc chưa ghi, agent được nhắc viết ghi chú ngắn (đang làm, đã xong, quyết định, đã thử rồi bỏ, bước tiếp theo); phiên sau, ở bất kỳ agent nào, mở đầu bằng ghi chú đó.
 - **Mục tri thức.** Quyết định, quy ước, sự thật, hướng dẫn còn đúng qua nhiều phiên, có phiên bản, thay thế và cho nghỉ. Tự hiện khi agent mở file mà mục đó tham chiếu.
 - **Trả lời có nguồn.** Một tool đọc, `hub`, trả lời các câu find / symbol / impact / changes / recall / get / feature / overview kèm repo, file, dòng, commit và dấu cũ/mới so với `HEAD` trên máy. `fast_search` tra cứu diện rộng, mở rộng theo đồ thị code.
@@ -79,6 +79,8 @@ ctxhub index setup --repo <path> --project shop --server https://hub.example.com
 ```
 
 `setup` ghi `ctxhub.json` trong repo (không có secret), cài hook `post-commit` và lưu token vào `~/.config/ctxhub/token` với quyền 0600. Cầu nối MCP của plugin đọc địa chỉ server và token từ thư mục đó, không cần đặt biến môi trường. Dòng `echo` thay `config.json` đang có (ví dụ file do `ctxhub admin init` ghi); nếu cũng chạy hub local thì sửa tay `server_url`. Nộp bằng tay: `ctxhub index submit`.
+
+Các khóa `ctxhub.json` định hình index: `conventions` mặc định là `generic` (không có quy tắc đặt tên hay bố cục của riêng sản phẩm nào); `"conventions": "his-server"` chọn preset cho bố cục C# của MedViet. `feature_regex` là mẫu mã tính năng trong ticket và code; `""` (mặc định) tắt mã tính năng, chỉ preset `his-server` đặt mẫu mã của MedViet.
 
 ### Agent khác
 

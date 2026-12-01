@@ -1,6 +1,6 @@
 //! Markdown chunks, feature-catalog names and C# summary comments. Port of engine/docs.ts.
 use crate::config::CtxhubConfig;
-use crate::features::extract_feature_codes;
+use crate::features::{codes_in, extract_feature_codes};
 use crate::format::{DocChunk, Loc, Symbol};
 use regex::Regex;
 use std::collections::BTreeMap;
@@ -123,6 +123,11 @@ fn split_body(lines: &[Line]) -> Vec<Piece> {
 
 /// Splits markdown at `#`..`###` headings into searchable chunks of at most 800 words.
 pub fn chunk_markdown(file: &str, text: &str, cfg: &CtxhubConfig) -> Vec<DocChunk> {
+    chunk_markdown_in(file, text, &[&cfg.feature_regex])
+}
+
+/// `chunk_markdown` whose chunks carry the feature codes of the given patterns.
+pub fn chunk_markdown_in(file: &str, text: &str, patterns: &[&str]) -> Vec<DocChunk> {
     let mut sections: Vec<(String, Vec<Line>)> = vec![(String::new(), Vec::new())];
     let mut fence: Option<char> = None;
     for (i, s) in split_lines(text).into_iter().enumerate() {
@@ -156,7 +161,7 @@ pub fn chunk_markdown(file: &str, text: &str, cfg: &CtxhubConfig) -> Vec<DocChun
             chunks.push(DocChunk {
                 file: file.to_string(),
                 heading: heading.clone(),
-                features: extract_feature_codes(&format!("{heading}\n{}", p.text), cfg),
+                features: codes_in(&format!("{heading}\n{}", p.text), patterns),
                 text: p.text,
                 loc: Loc {
                     file: file.to_string(),

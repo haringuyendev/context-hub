@@ -1,11 +1,12 @@
 //! Work notes (src/notes.ts): `note.md` (six titled sections, or the file list of an automatic note without sections), one `note`
 //! chunk and the structured references. Secrets are redacted line by line (sections) or dropped (ref values).
 use crate::auth::{require_role, HttpError, Role, User};
-use crate::queries::common::{config, find_project};
+use crate::feature_scope::{as_strs, feature_patterns};
+use crate::queries::common::find_project;
 use crate::submit::{store_submission_with, NewSubmission, PendingChunk};
 use crate::Store;
 use anyhow::Result;
-use ctxhub_core::features::extract_feature_codes;
+use ctxhub_core::features::codes_in;
 use ctxhub_core::secrets::{redact_lines, scan_secrets};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -211,6 +212,10 @@ pub fn ingest_work_note(
     let project_id = store
         .read(|c| Ok(find_project(c, &note.project)?.map(|p| p.id)))?
         .ok_or_else(|| HttpError::new(404, "project_not_found"))?;
+    // the note's repo decides what a feature code is; a note without a repo takes its project's repos
+    let patterns = store.read(|c| {
+        feature_patterns(c, Some(project_id), (!note.repo.is_empty()).then_some(note.repo.as_str()))
+    })?;
 
     let mut redacted = 0;
     let mut sections: Option<NoteSections> = None;
@@ -291,7 +296,7 @@ pub fn ingest_work_note(
         .features
         .iter()
         .cloned()
-        .chain(extract_feature_codes(&text, config()))
+        .chain(codes_in(&text, &as_strs(&patterns)))
     {
         if !features.contains(&f) {
             features.push(f);

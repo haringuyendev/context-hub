@@ -170,7 +170,7 @@ fn setup_writes_config_hook_exclude_and_token_and_is_safe_to_run_again() {
     for (k, v) in [
         ("project", "example"),
         ("repo", "his-server"),
-        ("conventions", "his-server"),
+        ("conventions", "generic"),
         ("default_branch", "main"),
         ("server_url", "http://hub.example"),
     ] {
@@ -208,6 +208,26 @@ fn setup_writes_config_hook_exclude_and_token_and_is_safe_to_run_again() {
     assert_eq!(std::fs::read_to_string(&hook).unwrap(), text);
     let excludes = std::fs::read_to_string(repo.join(".git").join("info").join("exclude")).unwrap();
     assert_eq!(excludes.lines().filter(|l| *l == ".ctxhub/").count(), 1);
+}
+
+#[test]
+fn setup_writes_the_convention_the_enrolment_cache_holds() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let repo = make_repo(&tmp.dir(), Some(HIS), true);
+    std::fs::create_dir_all(repo.join(".ctxhub")).unwrap();
+    std::fs::write(
+        repo.join(".ctxhub").join("repo.json"),
+        r#"{"conventions":"his-server"}"#,
+    )
+    .unwrap();
+    let cfg = tmp.dir().join("cfg");
+    let r = hub.index(
+        &["setup", "--repo", &s(&repo), "--project", "example"],
+        &[("CTXHUB_CONFIG_DIR", &s(&cfg))],
+    );
+    assert_eq!((r.code, r.stderr.as_str()), (0, ""));
+    // a generic ctxhub.json would win over the cache for good
+    assert_eq!(read_json(&repo.join("ctxhub.json"))["conventions"], "his-server");
 }
 
 #[test]

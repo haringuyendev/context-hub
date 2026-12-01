@@ -601,7 +601,7 @@ impl<'s> Walker<'s> {
             kind: "function".to_string(),
             name: MODULE.to_string(),
             container: None,
-            signature: String::new(),
+            signature: format!("function {MODULE}"),
             body: None,
             attributes: Vec::new(),
             attr_args: None,

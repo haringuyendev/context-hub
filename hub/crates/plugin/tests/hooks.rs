@@ -299,7 +299,7 @@ fn writes_ctxhub_json_the_post_commit_hook_info_exclude_and_the_token_idempotent
         serde_json::from_str(&std::fs::read_to_string(dir.join("ctxhub.json")).unwrap()).unwrap();
     assert_eq!(
         cfg,
-        json!({"project": "his", "repo": "my repo", "conventions": "his-server", "default_branch": "main", "server_url": "http://hub.local:7777"})
+        json!({"project": "his", "repo": "my repo", "conventions": "generic", "default_branch": "main", "server_url": "http://hub.local:7777"})
     );
     assert_eq!(git(&dir, &["status", "--porcelain"]), "?? ctxhub.json");
 
@@ -466,7 +466,11 @@ fn submit_env(d: &mut Dirs, url: &str, extra: &[(&str, String)]) -> Vec<(String,
 fn the_200_builds_the_index_first_posts_multipart_prints_submitted() {
     let hub = fake_hub(200, json!({"id": 1, "status": "replaced"}));
     let mut d = Dirs::default();
-    let dir = repo(&mut d, Some(json!({"project": "his"})), None);
+    let dir = repo(
+        &mut d,
+        Some(json!({"project": "his", "conventions": "his-server"})),
+        None,
+    );
     git(&dir, &["checkout", "-q", "-b", "feature/M01F00010"]);
     let head = commit(&dir, "B.cs", "M02F00720 kê đơn");
     let work = d.dir();

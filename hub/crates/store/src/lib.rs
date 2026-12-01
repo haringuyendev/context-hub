@@ -5,6 +5,7 @@ pub mod candidates;
 pub mod community;
 pub mod db;
 pub mod documents;
+pub mod feature_scope;
 pub mod feature_search;
 pub mod handoff;
 pub mod hint;

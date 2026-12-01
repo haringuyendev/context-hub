@@ -2,7 +2,7 @@
 use crate::auth::{require_role, HttpError, Role, User};
 use crate::Store;
 use anyhow::Result;
-use ctxhub_core::config::{Conventions, DEFAULT_FEATURE_REGEX};
+use ctxhub_core::config::{default_feature_regex, Conventions};
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -195,6 +195,20 @@ pub fn enroll_repo(
     cfg: &RepoConfig,
     move_: bool,
 ) -> Result<(i64, bool)> {
+    let declared = (!cfg.feature_regex.is_empty()).then_some(cfg.feature_regex.as_str());
+    enroll_repo_declared(store, user, cfg, declared, move_)
+}
+
+/// `enroll_repo` with the regex as the client declared it (`cfg.feature_regex` is ignored).
+/// `None` (declared nothing): a new repo gets `default_feature_regex(conventions)`, an enrolled one keeps its stored
+/// regex. `Some("")` turns feature codes off, for every convention; `Some(v)` stores `v`.
+pub fn enroll_repo_declared(
+    store: &Store,
+    user: &User,
+    cfg: &RepoConfig,
+    declared: Option<&str>,
+    move_: bool,
+) -> Result<(i64, bool)> {
     require_role(user, &[Role::Dev, Role::Admin])?;
     validate(cfg)?;
     let origin = if cfg.origin.is_empty() {
@@ -202,11 +216,8 @@ pub fn enroll_repo(
     } else {
         client_origin(&cfg.origin)?
     };
-    let regex = if cfg.feature_regex.is_empty() {
-        DEFAULT_FEATURE_REGEX
-    } else {
-        cfg.feature_regex.as_str()
-    };
+    // only the his-server preset carries a regex; any other new repo that declares none has feature codes off
+    let new_regex = declared.unwrap_or(default_feature_regex(cfg.conventions));
     let conventions = conventions_str(cfg.conventions);
     let exclude = serde_json::to_string(&cfg.exclude)?;
     // One transaction: a refused enrolment must not leave a freshly created project behind.
@@ -250,20 +261,20 @@ pub fn enroll_repo(
         };
         let result = if let Some(id) = same_name {
             tx.execute(
-                "UPDATE repos SET origin = ?1, conventions = ?2, default_branch = ?3, exclude_json = ?4, feature_regex = ?5 WHERE id = ?6",
-                rusqlite::params![origin, conventions, cfg.default_branch, exclude, regex, id],
+                "UPDATE repos SET origin = ?1, conventions = ?2, default_branch = ?3, exclude_json = ?4, feature_regex = COALESCE(?5, feature_regex) WHERE id = ?6",
+                rusqlite::params![origin, conventions, cfg.default_branch, exclude, declared, id],
             )?;
             (id, false)
         } else if let Some((id, _, _)) = existing {
             tx.execute(
-                "UPDATE repos SET conventions = ?1, default_branch = ?2, exclude_json = ?3, feature_regex = ?4 WHERE id = ?5",
-                rusqlite::params![conventions, cfg.default_branch, exclude, regex, id],
+                "UPDATE repos SET conventions = ?1, default_branch = ?2, exclude_json = ?3, feature_regex = COALESCE(?4, feature_regex) WHERE id = ?5",
+                rusqlite::params![conventions, cfg.default_branch, exclude, declared, id],
             )?;
             (id, false)
         } else {
             tx.execute(
                 "INSERT INTO repos(project_id, name, origin, conventions, default_branch, exclude_json, feature_regex) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                rusqlite::params![project_id, cfg.repo, origin, conventions, cfg.default_branch, exclude, regex],
+                rusqlite::params![project_id, cfg.repo, origin, conventions, cfg.default_branch, exclude, new_regex],
             )?;
             (tx.last_insert_rowid(), true)
         };

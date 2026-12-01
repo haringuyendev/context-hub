@@ -9,7 +9,8 @@ use crate::setup::{
 use crate::submit::{hub_url, read_token};
 use anyhow::{anyhow, bail, Result};
 use ctxhub_core::config::{
-    config_dir, default_exclude, workdir_of, Conventions, DEFAULT_FEATURE_REGEX,
+    config_dir, declared_conventions, declared_exclude, declared_feature_regex, default_exclude,
+    default_feature_regex, workdir_of, Conventions,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -44,7 +45,9 @@ struct EnrolBody {
     conventions: Conventions,
     default_branch: String,
     exclude: Vec<String>,
-    feature_regex: String,
+    /// Only what ctxhub.json or repo.json declares (`""` is "off"); none leaves the hub's stored regex alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    feature_regex: Option<String>,
 }
 
 /// What the plugin reads from `<workdir>/repo.json`: the body without the origin, plus where the hub is and when it was asked.
@@ -57,7 +60,8 @@ struct Cached<'a> {
     conventions: Conventions,
     default_branch: &'a str,
     exclude: &'a [String],
-    feature_regex: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    feature_regex: Option<String>,
     server_url: &'a str,
     fetched_at: String,
 }
@@ -146,6 +150,41 @@ fn enrolled_name(path: &str, hub: &Hub) -> Option<String> {
         .flatten()
 }
 
+/// What the hub stores for a repo, as `GET /api/repo` answers it.
+#[derive(Default, serde::Deserialize)]
+struct Stored {
+    conventions: Option<Conventions>,
+    exclude: Option<Vec<String>>,
+    feature_regex: Option<String>,
+}
+
+/// The values the hub stores for the repo of this origin (or, without one, this path); None when the hub does not know it (404).
+/// Any other failure stops the enrolment: a default sent in its place would overwrite a stored convention.
+fn stored_repo(origin: &str, local_path: Option<&str>, hub: &Hub) -> Result<Option<Stored>> {
+    let query = match local_path {
+        Some(p) if origin.is_empty() => ("path", p),
+        _ => ("origin", origin),
+    };
+    let res = http::get(&format!("{}/api/repo", hub.url), &[query], &hub.token, TIMEOUT)
+        .map_err(|e| anyhow!("không hỏi được hub {} cấu hình đã lưu của repo: {e}", hub.url))?;
+    if res.status == 404 {
+        return Ok(None);
+    }
+    if !res.ok() {
+        bail!(
+            "không hỏi được hub cấu hình đã lưu của repo: {} {}",
+            res.status,
+            res.text("reason").unwrap_or("")
+        );
+    }
+    Ok(Some(
+        res.body
+            .map(serde_json::from_value)
+            .transpose()?
+            .unwrap_or_default(),
+    ))
+}
+
 /// Sends the config to the hub; true when the hub created the repo.
 fn post_repo(body: &EnrolBody, opts: &EnrollOptions, hub: &Hub) -> Result<bool> {
     let mut json = serde_json::to_value(body)?;
@@ -174,9 +213,16 @@ fn post_repo(body: &EnrolBody, opts: &EnrollOptions, hub: &Hub) -> Result<bool> 
 }
 
 /// The hub holds the configuration; this file is only the cache the plugin reads, so no ctxhub.json is written. Returns the workdir.
-fn write_cache(root: &Path, body: &EnrolBody, hub: &Hub) -> Result<PathBuf> {
+/// The regex is the declared one, else the hub's stored one when it is not the preset of the convention: the preset is
+/// left out, so the cache never turns it into a declared value.
+fn write_cache(root: &Path, body: &EnrolBody, stored_regex: Option<&str>, hub: &Hub) -> Result<PathBuf> {
     let workdir = workdir_of(root);
     std::fs::create_dir_all(&workdir)?;
+    let feature_regex = body.feature_regex.clone().or_else(|| {
+        stored_regex
+            .filter(|r| *r != default_feature_regex(body.conventions))
+            .map(String::from)
+    });
     let cached = Cached {
         project: &body.project,
         repo: &body.repo,
@@ -184,7 +230,7 @@ fn write_cache(root: &Path, body: &EnrolBody, hub: &Hub) -> Result<PathBuf> {
         conventions: body.conventions,
         default_branch: &body.default_branch,
         exclude: &body.exclude,
-        feature_regex: &body.feature_regex,
+        feature_regex,
         server_url: &hub.url,
         fetched_at: iso_now(),
     };
@@ -225,10 +271,10 @@ fn enroll_folder(
         conventions: Conventions::Folder,
         default_branch: "main".into(),
         exclude: default_exclude(Conventions::Folder),
-        feature_regex: DEFAULT_FEATURE_REGEX.into(),
+        feature_regex: declared_feature_regex(&real)?,
     };
     let created = post_repo(&body, opts, hub)?;
-    write_cache(&real, &body, hub)?;
+    write_cache(&real, &body, None, hub)?;
     Ok(format!(
         "đã ghi danh {} -> {}/{name} ({}, folder)",
         real.display(),
@@ -274,23 +320,39 @@ fn enroll_one(path: &Path, opts: &EnrollOptions, hub: &Hub) -> Result<String> {
         }
         _ => repo_name(&root),
     };
-    let conventions = opts.conventions.unwrap_or(if name == "his-server" {
-        Conventions::HisServer
+    let local_path = local_path.map(|p| p.to_string_lossy().into_owned());
+    // conventions: the flag, else ctxhub.json, else the cache, else what the hub stores, else the default;
+    // exclude: ctxhub.json, else the cache, else what the hub stores, else the default of that convention.
+    // The hub is asked only when something is not declared here, so a fresh clone never sends this machine's default
+    // over a stored his-server; a hub that cannot answer stops the enrolment (see stored_repo).
+    let declared = match opts.conventions {
+        Some(c) => Some(c),
+        None => declared_conventions(&root)?,
+    };
+    let declared_excl = declared_exclude(&root)?;
+    let stored = if declared.is_none() || declared_excl.is_none() {
+        stored_repo(&origin, local_path.as_deref(), hub)?.unwrap_or_default()
     } else {
-        Conventions::Generic
-    });
+        Stored::default()
+    };
+    let conventions = declared.or(stored.conventions).unwrap_or_default();
+    let exclude = declared_excl
+        .or(stored.exclude)
+        .unwrap_or_else(|| default_exclude(conventions));
+    let stored_regex = stored.feature_regex;
+    let feature_regex = declared_feature_regex(&root)?;
     let body = EnrolBody {
         project: opts.project.clone(),
         repo: name.clone(),
         origin,
-        local_path: local_path.map(|p| p.to_string_lossy().into_owned()),
+        local_path,
         conventions,
         default_branch: default_branch(&root),
-        exclude: default_exclude(conventions),
-        feature_regex: DEFAULT_FEATURE_REGEX.into(),
+        exclude,
+        feature_regex,
     };
     let created = post_repo(&body, opts, hub)?;
-    let workdir = write_cache(&root, &body, hub)?;
+    let workdir = write_cache(&root, &body, stored_regex.as_deref(), hub)?;
     if workdir.strip_prefix(&root).is_ok() {
         exclude_workdir(&root)?; // a workdir outside the repo needs no exclude
     }
