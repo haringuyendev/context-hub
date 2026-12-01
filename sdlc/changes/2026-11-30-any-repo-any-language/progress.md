@@ -11,7 +11,7 @@ approvals:
   spec: { by: Hai, at: 2026-11-30 }
   plan: { by: Hai, at: 2026-11-30 }
   review: { by: Hai, at: 2026-12-01 }
-links: {}
+links: { pr: "https://github.com/haringuyendev/context-hub/pull/2" }
 ---
 ## Log
 ### 2026-11-30 — Hai + Claude
@@ -125,6 +125,6 @@ links: {}
 
 ### 2026-12-01 — Hai + Claude (finish)
 - Hai chọn push + PR. Suite trên HEAD trước khi push: cargo test 1720 pass / 0 fail, nhóm A 124 pass / 0 fail.
-- PR opened: (điền sau khi tạo)
+- PR opened: https://github.com/haringuyendev/context-hub/pull/2
 - Còn chờ Hai: F4 (gate HisServer/entities theo convention), xác nhận các đổi assert/setup test (danh sách trong build log ở trên), lỗ setup trên clone chưa có cache.
 - Rulings I made và minor hoãn: xem mục build log 2026-12-01 ở trên (sao từ ledger).
