@@ -473,7 +473,7 @@ fn read_mode(
                     let list: Vec<Value> = candidates
                         .into_iter()
                         .map(|c| {
-                            let mut o = json!({ "code": c.code });
+                            let mut o = json!({ "code": c.code, "files": c.files });
                             if let Some(n) = c.name {
                                 o["name"] = json!(n);
                             }

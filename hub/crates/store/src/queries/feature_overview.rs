@@ -47,6 +47,8 @@ pub struct FeatureView {
 pub struct FeatureCandidate {
     pub code: String,
     pub name: Option<String>,
+    /// Files of the feature over every repo that has it, to choose by.
+    pub files: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -228,39 +230,58 @@ pub fn feature_view(
             Answer::Found(l) => l,
             Answer::Empty(e) => return Ok(FeatureViewResult::Empty(e)),
         };
-        // the features whose code or name is the word, then those that start with it (`plugin` -> `plugin-adapters`),
-        // then at most CANDIDATE_TEXT text matches: a full-text list alone reads as random
+        // where the word leads, best first: a code or name that is the word; codes that start with it (`plugin` ->
+        // `plugin-tools`); features whose file names carry it (`sandbox` -> the feature of `sandbox_policy.rs`), most
+        // files first; codes whose parts are the words (`store main` -> `store-main`); then at most CANDIDATE_TEXT text
+        // matches. Only the best tier is offered, and a tier of one is the answer.
         let t = term.to_lowercase();
-        let rank = |f: &super::code::FeatureSummaryRow| {
-            let names = std::iter::once(f.code.to_lowercase()).chain(f.name.iter().map(|n| n.to_lowercase()));
-            let names: Vec<String> = names.collect();
+        let words: Vec<String> = t.split(|ch: char| ch.is_whitespace() || ch == '-').filter(|w| !w.is_empty()).map(str::to_string).collect();
+        let by_word = super::code::features_by_file_word(c, project, &t, branch)?;
+        let text: Vec<String> = listed.iter().map(|f| f.code.clone()).collect();
+        let all = match list_features(c, project, None, None, branch)? {
+            Answer::Found(l) => l,
+            Answer::Empty(e) => return Ok(FeatureViewResult::Empty(e)),
+        };
+        let rank = |f: &super::code::FeatureSummaryRow| -> Option<(u8, usize)> {
+            let names: Vec<String> =
+                std::iter::once(f.code.to_lowercase()).chain(f.name.iter().map(|n| n.to_lowercase())).collect();
+            let parts: Vec<&str> = f.code.split('-').collect();
             if names.contains(&t) {
-                0
+                Some((0, 0))
             } else if names.iter().any(|n| n.starts_with(&t)) {
-                1
+                Some((1, 0))
+            } else if let Some(n) = by_word.get(&f.code) {
+                Some((2, usize::MAX - n))
+            } else if !words.is_empty() && words.iter().all(|w| parts.iter().any(|p| p.eq_ignore_ascii_case(w))) {
+                Some((3, 0))
             } else {
-                2
+                text.iter().position(|x| *x == f.code).map(|at| (4, at))
             }
         };
-        let mut listed: Vec<(u8, super::code::FeatureSummaryRow)> = listed.into_iter().map(|f| (rank(&f), f)).collect();
-        listed.sort_by_key(|(r, _)| *r);
-        let exact: Vec<usize> = listed.iter().enumerate().filter(|(_, (r, _))| *r == 0).map(|(i, _)| i).collect();
-        if exact.len() == 1 {
-            listed.swap(0, exact[0]);
-            listed.truncate(1);
+        let mut listed: Vec<((u8, usize), super::code::FeatureSummaryRow)> =
+            all.into_iter().filter_map(|f| rank(&f).map(|r| (r, f))).collect();
+        listed.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.code.cmp(&b.1.code)));
+        let Some(best) = listed.first().map(|(r, _)| r.0) else {
+            return Ok(FeatureViewResult::Empty(empty("no_match")));
+        };
+        listed.retain(|(r, _)| r.0 == best);
+        // among the features whose file names carry the word, one with at least twice the files of the next is it
+        if best == 2 && listed.len() > 1 {
+            let n = |i: usize| usize::MAX - listed[i].0 .1;
+            if n(0) >= 2 * n(1) {
+                listed.truncate(1);
+            }
         }
-        let mut text = 0;
-        listed.retain(|(r, _)| {
-            text += usize::from(*r == 2);
-            *r < 2 || text <= CANDIDATE_TEXT
-        });
+        listed.truncate(if best == 4 { CANDIDATE_TEXT } else { usize::MAX });
         if listed.len() > 1 {
             return Ok(FeatureViewResult::Ambiguous(
                 listed
                     .into_iter()
                     .map(|(_, f)| FeatureCandidate {
+                        files: f.counts.files,
+                        // a name that only repeats the code says nothing
+                        name: f.name.filter(|n| !f.code.to_lowercase().contains(&n.to_lowercase())),
                         code: f.code,
-                        name: f.name,
                     })
                     .collect(),
             ));
@@ -395,8 +416,22 @@ pub fn feature_view(
                 .count();
             !steps.is_empty() && inside * 2 > steps.len()
         })
-        .take(FLOW_LIMIT)
         .collect();
+    // one flow per entry, and flows that start in code (a route, a command) before those that start in a test: three
+    // variants of one test say nothing about what the feature does
+    let entry = |f: &Value| -> String {
+        f.get("steps")
+            .and_then(Value::as_array)
+            .and_then(|s| s.first())
+            .and_then(|st| st.get("at"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut flows: Vec<Value> = flows.into_iter().filter(|f| seen.insert(entry(f))).collect();
+    flows.sort_by_key(|f| file_of_at(&entry(f)).is_some_and(ctxhub_core::features::is_test_path));
+    flows.truncate(FLOW_LIMIT);
 
     let mut table_names: HashSet<String> = HashSet::new();
     let mut tables: Vec<Value> = Vec::new();
@@ -406,15 +441,39 @@ pub fn feature_view(
         }
     }
 
+    let (files_total, files) = feature_files(c, project, &full.feature, repo)?;
+    Ok(FeatureViewResult::View(Box::new(FeatureView {
+        code,
+        name: full.feature.name.clone(),
+        endpoints: eps,
+        callees,
+        flows,
+        callees_skipped: skipped,
+        graph_absent: absent,
+        tables,
+        files_total,
+        files,
+    })))
+}
+
+/// The files of `feature` by repo (a code can name features of several repos: a folder name), in `repo` when one is
+/// asked, source files first: the count and the list, each a path, or `{repo, path}` when the files come from several
+/// repos. Feature mode and `hub_feature` both answer with it.
+pub(crate) fn feature_files(
+    c: &rusqlite::Connection,
+    project: &str,
+    feature: &super::code::FeatureHead,
+    repo: Option<&str>,
+) -> Result<(usize, Vec<Value>)> {
     // the files of the feature, by repo (a code can name features of several repos: a folder name), in the repo asked
     // about when one is; source files first
     let mut files: Vec<(String, String)> = Vec::new();
     if let Some(p) = super::common::find_project(c, project)? {
-        for at in full.feature.repos.iter().filter(|x| repo.is_none_or(|r| x.repo == r)) {
+        for at in feature.repos.iter().filter(|x| repo.is_none_or(|r| x.repo == r)) {
             let attrs: Option<String> = c
                 .query_row(
                     "SELECT attrs FROM node WHERE rsk = ?1 AND kind = 'feature' AND key = ?2",
-                    rusqlite::params![format!("{}|{}|{}", p.id, at.repo, at.branch), code],
+                    rusqlite::params![format!("{}|{}|{}", p.id, at.repo, at.branch), feature.code],
                     |x| x.get(0),
                 )
                 .optional()?
@@ -439,16 +498,5 @@ pub fn feature_view(
         .into_iter()
         .map(|(r, f)| if many { json!({"repo": r, "path": f}) } else { json!(f) })
         .collect();
-    Ok(FeatureViewResult::View(Box::new(FeatureView {
-        code,
-        name: full.feature.name.clone(),
-        endpoints: eps,
-        callees,
-        flows,
-        callees_skipped: skipped,
-        graph_absent: absent,
-        tables,
-        files_total,
-        files,
-    })))
+    Ok((files_total, files))
 }

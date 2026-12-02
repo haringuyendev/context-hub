@@ -3,6 +3,7 @@
 //! Mirrors ingestCodeIndex, ingestDocument and ingestSessionNote of src/ingest.ts. Failures are `HttpError`s (the status a
 //! server answers with; mapping them is the server's job): 404 project_not_found, 422 invalid_index | engine_version_mismatch |
 //! secret_found | unsupported | invalid_document.
+use std::collections::BTreeMap;
 use crate::auth::HttpError;
 use crate::documents::{extract, Reason};
 use crate::ingest::{add_chunk, ingest_tx, rsk_of, run, IngestOptions, NewChunk};
@@ -37,6 +38,8 @@ pub struct IngestResult {
     pub status: IngestStatus,
     /// "<file>: <reason>" of the index's warnings.
     pub warnings: Vec<String>,
+    /// Feature codes of the index the hub keeps under the code it already held (index code -> held code).
+    pub kept_codes: BTreeMap<String, String>,
 }
 
 pub struct CodeIndexSubmission<'a> {
@@ -162,6 +165,7 @@ pub fn ingest_code_index(
     assert_no_secrets(&idx, sub.summary)?;
 
     let mut created: Option<PathBuf> = None;
+    let mut kept_codes: BTreeMap<String, String> = BTreeMap::new();
     let result = store.write(|c| {
         let tx = c.transaction()?;
         // Feature codes come from each index's clustering: keep the codes the hub already holds for this repo, so
@@ -171,6 +175,7 @@ pub fn ingest_code_index(
         let previous = previous_features(&tx, project_id, &idx.repo, &idx.branch)?;
         let renamed = carried_codes(&idx.features, &previous);
         rename_codes(&mut idx, &renamed);
+        kept_codes = renamed;
         if let Some(graph) = idx.graph.as_ref() {
             let (_, links) = file_links(graph);
             let back = sticky_files(&idx.features, &previous, &links);
@@ -211,6 +216,7 @@ pub fn ingest_code_index(
             .iter()
             .map(|w| format!("{}: {}", w.file, w.reason))
             .collect(),
+        kept_codes,
     })
 }
 

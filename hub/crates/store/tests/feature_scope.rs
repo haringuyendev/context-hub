@@ -239,3 +239,21 @@ fn a_code_two_repos_have_lists_both_repos_and_the_files_of_both() {
     assert_eq!(auth.repos, ["pyrepo", "tsrepo"]);
     assert_eq!(auth.counts.files, 4);
 }
+
+#[test]
+fn the_submit_result_names_the_codes_the_hub_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = store_with_projects(&[(1, "his")]);
+    let user = new_user(&s, "dev", Role::Dev);
+    let mut first = common::make_index("a1");
+    first.features[0].code = "core".into();
+    first.features[0].files = vec!["a.cs".into(), "b.cs".into()];
+    let r = common::submit(&s, dir.path(), &user, "his", &first, "").unwrap();
+    assert!(r.kept_codes.is_empty(), "{:?}", r.kept_codes);
+    let mut next = common::make_index("b1");
+    next.ancestors = vec!["a1".into()];
+    next.features[0].code = "index".into();
+    next.features[0].files = vec!["a.cs".into(), "b.cs".into(), "c.cs".into()];
+    let r = common::submit(&s, dir.path(), &user, "his", &next, "").unwrap();
+    assert_eq!(r.kept_codes.get("index").map(String::as_str), Some("core"));
+}

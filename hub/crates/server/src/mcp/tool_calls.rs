@@ -442,6 +442,37 @@ fn read_tool(c: &rusqlite::Connection, name: &str, args: &Value) -> Result<Reply
                 None => {
                     let summary = match feature_summary(c, &project, &code, branch.as_deref())? {
                         Answer::Found(s) => s,
+                        // a code the hub does not hold resolves as feature mode resolves a word (`payment` ->
+                        // `payments`, `sandbox` -> the feature of `sandbox_*.rs`), or offers the same candidates
+                        Answer::Empty(e) if e.reason == "feature_not_found" => {
+                            use ctxhub_store::queries::feature_overview::{feature_view, FeatureViewResult};
+                            match feature_view(c, &project, &code, branch.as_deref(), None)? {
+                                FeatureViewResult::View(v) => {
+                                    match feature_summary(c, &project, &v.code, branch.as_deref())? {
+                                        Answer::Found(s) => s,
+                                        Answer::Empty(e) => return Ok(plain(serde_json::to_value(e)?)),
+                                    }
+                                }
+                                FeatureViewResult::Ambiguous(list) => {
+                                    let candidates: Vec<Value> = list
+                                        .into_iter()
+                                        .map(|c| {
+                                            let mut o = json!({ "code": c.code, "files": c.files });
+                                            if let Some(n) = c.name {
+                                                o["name"] = json!(n);
+                                            }
+                                            o
+                                        })
+                                        .collect();
+                                    return Ok(plain(json!({
+                                        "items": [],
+                                        "reason": "feature_not_found",
+                                        "candidates": candidates
+                                    })));
+                                }
+                                _ => return Ok(plain(serde_json::to_value(e)?)),
+                            }
+                        }
                         Answer::Empty(e) => return Ok(plain(serde_json::to_value(e)?)),
                     };
                     let Value::Object(mut rest) = serde_json::to_value(&summary)? else {
@@ -853,9 +884,11 @@ fn hub_submit(store: &Store, data_dir: &Path, user: &User, args: &Value) -> Resu
                 IngestStatus::Stale => "stale",
                 IngestStatus::Divergent => "divergent",
             };
-            Ok(plain(
-                json!({ "id": r.id, "status": status, "warnings": r.warnings }),
-            ))
+            let mut body = json!({ "id": r.id, "status": status, "warnings": r.warnings });
+            if !r.kept_codes.is_empty() {
+                body["kept_codes"] = json!(r.kept_codes);
+            }
+            Ok(plain(body))
         }
         Some("session-note") => {
             let (repo, branch, commit, text) = (

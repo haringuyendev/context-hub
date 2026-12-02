@@ -122,6 +122,36 @@ fn name_of(n: &NodeRow) -> Option<String> {
     (n.name != n.key).then(|| n.name.clone())
 }
 
+/// For each feature of the project, how many of its files have `word` as a word of their name (`sandbox` in
+/// `sandbox_policy.rs`): where a word leads when no code or name is the word.
+pub fn features_by_file_word(
+    c: &Connection,
+    project: &str,
+    word: &str,
+    branch: Option<&str>,
+) -> Result<HashMap<String, usize>> {
+    let scope = match code_scope(c, project, branch)? {
+        Answer::Found(s) => s,
+        Answer::Empty(_) => return Ok(HashMap::new()),
+    };
+    let word = ctxhub_core::features::slug(word);
+    let mut out: HashMap<String, usize> = HashMap::new();
+    if word.is_empty() || word.contains('-') {
+        return Ok(out);
+    }
+    for n in nodes_of(c, &scope, "feature", "1", &[])? {
+        let hits = n
+            .list_attr("files")
+            .iter()
+            .filter(|f| ctxhub_core::features::name_words(f).contains(&word))
+            .count();
+        if hits > 0 {
+            *out.entry(n.key).or_default() += hits;
+        }
+    }
+    Ok(out)
+}
+
 /// Features of the project, merged across repos, optionally filtered by module and a query. A query keeps every feature whose
 /// code or name contains it and adds those the keyword search finds (best score first, ahead of the rest).
 pub fn list_features(
@@ -149,6 +179,10 @@ pub fn list_features(
                 defs.insert(n.key.clone(), (n, vec![state]));
             }
         }
+    }
+    // no index in scope has a feature yet: say so, not that a search found nothing
+    if order.is_empty() {
+        return Ok(Answer::empty("no_features"));
     }
     let q = query.filter(|q| !q.is_empty()).map(fold);
     order.sort();
@@ -626,8 +660,9 @@ pub struct FeatureSummary {
     pub endpoints: Vec<VerbRoute>,
     pub counts: SummaryCounts,
     pub sections: Vec<&'static str>,
-    /// The files of the feature, source files first (the tool pages them).
-    pub files: Vec<String>,
+    /// The files of the feature, source files first (the tool pages them): paths, or `{repo, path}` when the files
+    /// come from several repos, as feature mode gives them.
+    pub files: Vec<Value>,
 }
 
 /// Branches of `repo` other than `branch` that also hold feature `code`.
@@ -669,6 +704,7 @@ pub fn feature_summary(
         Answer::Empty(e) => return Ok(Answer::Empty(e)),
     };
     let f = &full.feature;
+    let (_, files) = super::feature_overview::feature_files(c, project, f, None)?;
     let mut repos = Vec::new();
     for r in &f.repos {
         let other = other_branches(c, &scope, &f.code, &r.repo, &r.branch)?;
@@ -720,7 +756,7 @@ pub fn feature_summary(
             })
             .collect(),
         counts: SummaryCounts {
-            files: f.files.len(),
+            files: files.len(),
             handlers: full.handlers.len(),
             services: full.services.len(),
             entities: full.entities.len(),
@@ -731,11 +767,7 @@ pub fn feature_summary(
             commits: full.commits.len(),
         },
         sections,
-        files: {
-            let mut files = f.files.clone();
-            files.sort_by_key(|x| ctxhub_core::features::is_test_path(x));
-            files
-        },
+        files,
     }))
 }
 

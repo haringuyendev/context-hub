@@ -699,5 +699,10 @@ pub async fn submit(
         IngestStatus::Stale => "stale",
         IngestStatus::Divergent => "divergent",
     };
-    Ok((status, Json(json!({ "id": r.id, "status": label }))).into_response())
+    let mut body = json!({ "id": r.id, "status": label });
+    // the codes the hub keeps for features of this index: what `index run` printed is not what the hub shows for them
+    if !r.kept_codes.is_empty() {
+        body["kept_codes"] = json!(r.kept_codes);
+    }
+    Ok((status, Json(body)).into_response())
 }

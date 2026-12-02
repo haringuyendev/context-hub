@@ -160,6 +160,9 @@ static STOP_WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     .collect()
 });
 
+/// The most features a prompt names by plain words for them to count.
+const PROMPT_FEATURES: usize = 3;
+
 fn snippet_of(text: &str) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() > SNIPPET_CHARS {
@@ -875,11 +878,11 @@ fn by_identifier(
     };
 
     // recall reads the whole project, so a code of any of its repos counts
-    // a plain word counts only when it is the one code the prompt names (`sửa phần queries`): a sentence that holds
-    // several (`restart the server and check the index`) is ordinary text, so only marked codes count there
+    // a plain word counts when the prompt names one to PROMPT_FEATURES codes (`how do orders and payments relate`):
+    // a sentence that names more is ordinary text that happens to hold folder names, so only marked codes count there
     let vocab = feature_vocab(c, Some(p.id), None)?;
     let plain = codes_named(prompt, &vocab);
-    let codes = if plain.len() == 1 { plain } else { codes_in(prompt, &vocab) };
+    let codes = if (1..=PROMPT_FEATURES).contains(&plain.len()) { plain } else { codes_in(prompt, &vocab) };
     for code in &codes {
         let ids = referencing("feature", code, None)?; // a code the hub knows nothing about is no identifier
         let before = hits.len();

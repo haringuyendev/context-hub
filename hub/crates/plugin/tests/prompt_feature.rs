@@ -13,13 +13,19 @@ fn gzip(bytes: &[u8]) -> Vec<u8> {
     gz.finish().unwrap()
 }
 
-#[test]
-fn a_feature_named_by_a_plain_word_reaches_the_prompt_block() {
+/// A hub with the repo `search-app` submitted: `src/queries` and `src/orders`, two files each that call each other.
+fn hub_with_features() -> TestHub {
     let mut h = TestHub::new();
     let repo = h.tmp();
-    std::fs::create_dir_all(repo.join("src/queries")).unwrap();
-    std::fs::write(repo.join("src/queries/search.ts"), "import { rank } from './rank';\nexport function search(q: string) { return rank(q); }\n").unwrap();
-    std::fs::write(repo.join("src/queries/rank.ts"), "export function rank(q: string) { return q.length; }\n").unwrap();
+    for (dir, a, b) in [("queries", "search", "rank"), ("orders", "place", "price")] {
+        std::fs::create_dir_all(repo.join(format!("src/{dir}"))).unwrap();
+        std::fs::write(
+            repo.join(format!("src/{dir}/{a}.ts")),
+            format!("import {{ {b} }} from './{b}';\nexport function {a}(q: string) {{ return {b}(q); }}\n"),
+        )
+        .unwrap();
+        std::fs::write(repo.join(format!("src/{dir}/{b}.ts")), format!("export function {b}(q: string) {{ return q.length; }}\n")).unwrap();
+    }
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["config", "user.email", "t@example.com"]);
     git(&repo, &["config", "user.name", "T"]);
@@ -43,9 +49,23 @@ fn a_feature_named_by_a_plain_word_reaches_the_prompt_block() {
     )
     .unwrap();
     assert_eq!(res.status, 200, "{:?}", res.body);
+    h
+}
 
+#[test]
+fn a_feature_named_by_a_plain_word_reaches_the_prompt_block() {
+    let mut h = hub_with_features();
     let root = h.make_repo(Some(common::ORIGIN));
     let out = h.run_hook(&prompt(&root, "sửa phần queries cho nhanh hơn", "sess-a")).stdout;
     let block = context_of(&out).unwrap_or_default();
     assert!(block.contains("[feature] queries"), "{block}");
+}
+
+#[test]
+fn a_prompt_that_names_two_features_by_plain_words_gets_both() {
+    let mut h = hub_with_features();
+    let root = h.make_repo(Some(common::ORIGIN));
+    let out = h.run_hook(&prompt(&root, "how do orders and queries relate", "sess-b")).stdout;
+    let block = context_of(&out).unwrap_or_default();
+    assert!(block.contains("[feature] queries") && block.contains("[feature] orders"), "{block}");
 }

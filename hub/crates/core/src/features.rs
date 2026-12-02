@@ -93,6 +93,22 @@ pub fn is_test_path(path: &str) -> bool {
         || lower.contains(".spec.")
 }
 
+/// The words of a file name without its extension, lowercase: split at `_`, `-`, `.` and where a capital follows
+/// a small letter (`sandbox_policy`, `SandboxPolicy` -> `sandbox`, `policy`).
+pub fn name_words(path: &str) -> Vec<String> {
+    let stem = stem(path);
+    let mut spaced = String::new();
+    let mut prev_lower = false;
+    for ch in stem.chars() {
+        if ch.is_uppercase() && prev_lower {
+            spaced.push('-');
+        }
+        prev_lower = ch.is_lowercase() || ch.is_ascii_digit();
+        spaced.push(ch);
+    }
+    slug(&spaced).split('-').filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
 fn dirs_of(path: &str) -> Vec<&str> {
     let mut parts: Vec<&str> = path.split('/').collect();
     parts.pop();
@@ -296,10 +312,40 @@ fn code_name(c: &Cluster) -> Option<&str> {
 /// shared name; behind a label, the name most of its files share or else its most linked file's name); then the area in
 /// front; then a number in order of each cluster's first file.
 fn assign_codes(clusters: &[Cluster]) -> Vec<String> {
-    let base = |c: &Cluster, level: usize| -> String {
+    let labels: HashSet<String> = clusters.iter().map(|c| slug(&c.label)).collect();
+    // a folder of a smaller top-level tree (`scripts/hook-probe/sandbox`) whose name is a word the file names of a
+    // cluster in a larger tree carry (`hub/.../sandbox_policy.rs`) does not take the bare word: its area goes in front
+    // (`hook-probe-sandbox`), and the word leads to the main code
+    let top = |f: &str| f.split('/').next().unwrap_or("").to_string();
+    let mut tree_size: HashMap<String, usize> = HashMap::new();
+    for f in clusters.iter().flat_map(|c| &c.files) {
+        *tree_size.entry(top(f)).or_default() += 1;
+    }
+    let tree_of = |c: &Cluster| c.files.iter().map(|f| tree_size[&top(f)]).max().unwrap_or(0);
+    let tops = |c: &Cluster| -> HashSet<String> { c.files.iter().map(|f| top(f)).collect() };
+    let words = |c: &Cluster, not_in: &HashSet<String>| -> HashSet<String> {
+        c.files
+            .iter()
+            .filter(|f| !not_in.contains(&top(f)))
+            .flat_map(|f| name_words(f))
+            .collect()
+    };
+    let qualify: Vec<bool> = clusters
+        .iter()
+        .map(|c| {
+            let label = slug(&c.label);
+            code_name(c).is_none()
+                && c.area.as_deref().map(slug).is_some_and(|a| a != label)
+                && clusters
+                    .iter()
+                    .any(|o| tree_of(o) > tree_of(c) && slug(&o.label) != label && words(o, &tops(c)).contains(&label))
+        })
+        .collect();
+    let base = |i: usize, level: usize| -> String {
+        let c = &clusters[i];
         let label = slug(&c.label);
         let mut parts: Vec<String> = Vec::new();
-        if level >= 2 {
+        if level >= 2 || qualify[i] {
             if let Some(a) = c.area.as_deref().map(slug).filter(|a| *a != label) {
                 parts.push(a);
             }
@@ -320,7 +366,7 @@ fn assign_codes(clusters: &[Cluster]) -> Vec<String> {
                     .filter(|n| *n != label)
                     // else the sub-folder a good part of its files sit in (`plugin` + `tools`), else its first file in
                     // path order: a new link does not move either, as it moves the most linked file
-                    .or_else(|| sub_folder(c))
+                    .or_else(|| sub_folder(c).filter(|s| !labels.contains(s)))
                     .unwrap_or_else(|| slug(stem(c.files.iter().min().map_or("", String::as_str))));
                 let own = own
                     .strip_prefix(&format!("{label}-"))
@@ -338,7 +384,7 @@ fn assign_codes(clusters: &[Cluster]) -> Vec<String> {
     };
     let mut level = vec![0usize; clusters.len()];
     for _ in 0..2 {
-        let codes: Vec<String> = clusters.iter().zip(&level).map(|(c, l)| base(c, *l)).collect();
+        let codes: Vec<String> = level.iter().enumerate().map(|(i, l)| base(i, *l)).collect();
         let mut count: HashMap<String, usize> = HashMap::new();
         for c in &codes {
             *count.entry(c.to_lowercase()).or_default() += 1;
@@ -350,7 +396,7 @@ fn assign_codes(clusters: &[Cluster]) -> Vec<String> {
             }
         }
     }
-    let mut codes: Vec<String> = clusters.iter().zip(&level).map(|(c, l)| base(c, *l)).collect();
+    let mut codes: Vec<String> = level.iter().enumerate().map(|(i, l)| base(i, *l)).collect();
     let mut seen: HashMap<String, usize> = HashMap::new();
     for code in codes.iter_mut() {
         let n = seen.entry(code.to_lowercase()).or_default();
@@ -465,6 +511,39 @@ fn folder_links<'a>(sources: &[&'a str]) -> Vec<(&'a str, &'a str, f64)> {
 /// join the feature they link to most, else the feature that holds most code near them. The result does not depend on the
 /// order of either input.
 pub fn cluster_features(code_files: &[String], links: &[(String, String, f64)]) -> Clustered {
+    cluster_features_in(code_files, links, &[])
+}
+
+/// The files that mark the root of a package: a feature never spans two (`core` cannot hold `store` files).
+const PACKAGE_MANIFESTS: &[&str] = &[
+    "Cargo.toml", "package.json", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "build.sbt",
+    "pyproject.toml", "setup.py", "composer.json", "Gemfile", "mix.exs", "pubspec.yaml", "Package.swift",
+];
+
+/// The folders of `all_files` (every file of the repo) that hold a package manifest or a C# project (`*.csproj`).
+pub fn package_roots(all_files: &[String]) -> Vec<String> {
+    let mut roots: BTreeSet<String> = BTreeSet::new();
+    for f in all_files {
+        let name = f.rsplit('/').next().unwrap_or(f);
+        if PACKAGE_MANIFESTS.contains(&name) || name.ends_with(".csproj") {
+            roots.insert(dir_of(f));
+        }
+    }
+    roots.into_iter().collect()
+}
+
+/// The deepest of `roots` that holds `file` (`""` is the repo root).
+fn package_of<'a>(file: &str, roots: &'a [String]) -> &'a str {
+    roots
+        .iter()
+        .filter(|r| r.is_empty() || file.starts_with(&format!("{r}/")))
+        .max_by_key(|r| r.len())
+        .map_or("", String::as_str)
+}
+
+/// `cluster_features` where no feature spans two of the package `roots` (from `package_roots`): a cluster that
+/// links files of several packages splits by package, and a file left alone joins a feature of its own package first.
+pub fn cluster_features_in(code_files: &[String], links: &[(String, String, f64)], roots: &[String]) -> Clustered {
     let files: BTreeSet<&str> = code_files.iter().map(String::as_str).collect();
     let (tests, sources): (Vec<&str>, Vec<&str>) = files.iter().partition(|f| is_test_path(f));
     let source_set: HashSet<&str> = sources.iter().copied().collect();
@@ -518,6 +597,13 @@ pub fn cluster_features(code_files: &[String], links: &[(String, String, f64)]) 
     let members = merge_loose(members, &graph);
     let mut groups: Vec<Vec<String>> = members
         .into_values()
+        .flat_map(|m| {
+            let mut by_package: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+            for f in m {
+                by_package.entry(package_of(&f, roots)).or_default().push(f);
+            }
+            by_package.into_values()
+        })
         // a file named by a code (`IAMF40030Controller`) is that feature even alone: the team named the work by it
         .filter(|m| m.len() >= MIN_FILES || m.iter().any(|f| !is_test_path(f) && name_code(stem(f)).is_some_and(work_code)))
         .collect();
@@ -548,7 +634,17 @@ pub fn cluster_features(code_files: &[String], links: &[(String, String, f64)]) 
         .filter(|f| !of_file.contains_key(*f))
         .collect();
     for f in alone {
-        let code = linked_feature(f, &pairs, &of_file).or_else(|| folder_feature(f, &of_file));
+        let package = package_of(f, roots);
+        let own: BTreeSet<String> = of_file
+            .iter()
+            .filter(|(g, _)| package_of(g, roots) == package)
+            .map(|(_, c)| c.clone())
+            .collect();
+        let code = if own.is_empty() {
+            linked_feature(f, &pairs, &of_file).or_else(|| folder_feature(f, &of_file))
+        } else {
+            linked_feature_among(f, &pairs, &of_file, &own).or_else(|| folder_feature(f, &of_file))
+        };
         if let Some(code) = code {
             of_file.insert(f.to_string(), code);
         }
@@ -590,8 +686,9 @@ pub fn cluster_features(code_files: &[String], links: &[(String, String, f64)]) 
                 Some(_) => slug(&c.label),
                 None => slug(c.area.as_deref().unwrap_or(&c.label)),
             },
-            // a code-like name its files share says more than the folder (`M02F00720` inside `M02`)
-            name: Some(code_name(c).unwrap_or(&c.label).to_string()),
+            // a code-like name its files share (`M02F00720` inside `M02`); a folder cluster has no name apart from its
+            // code, which already says the folder
+            name: code_name(c).map(str::to_string),
             files: files_of.get(code.as_str()).cloned().unwrap_or_default(),
         })
         .collect();
@@ -797,14 +894,19 @@ fn codes_matched(text: &str, vocab: &Vocab, plain_words: bool) -> Vec<String> {
 
 /// The codes of `features` that should be renamed so the codes a repo's features had before survive a new index:
 /// `previous` maps each file to the code it had. A new feature takes the old code it shares the most files with, when
-/// those files are most of the new feature or most of the old one; largest overlaps first, a feature's own code first
-/// on a tie, each old code to one feature. A feature that takes none keeps its new code, numbered when that is now taken.
+/// those files are most of the new feature or most of the old one, and the old code's first part names no folder of the repo or a folder the new feature has files
+/// in; largest overlaps first, a feature's own code first on a tie, each old code to one feature. A feature that takes none keeps its new code, numbered when that is now taken.
 /// Ties break by code, so the answer depends only on its inputs. Returns new code -> kept code, for the features that change.
 pub fn carried_codes(features: &[Feature], previous: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut old_size: BTreeMap<&str, usize> = BTreeMap::new();
     for code in previous.values() {
         *old_size.entry(code.as_str()).or_default() += 1;
     }
+    let folders: HashSet<String> = previous
+        .keys()
+        .chain(features.iter().flat_map(|f| &f.files))
+        .flat_map(|file| dirs_of(file).into_iter().map(slug))
+        .collect();
     let mut overlaps: Vec<(usize, bool, &str, &str)> = Vec::new();
     for f in features {
         let mut shared: BTreeMap<&str, usize> = BTreeMap::new();
@@ -813,8 +915,17 @@ pub fn carried_codes(features: &[Feature], previous: &BTreeMap<String, String>) 
                 *shared.entry(old.as_str()).or_default() += 1;
             }
         }
+        // a code whose first part names a folder of the repo goes on only to files in that folder: `core` does not go
+        // on to files of `store/` (a code that names the wrong place is worse than a new one)
+        // nor does a bare word go on to a cluster the index named more closely in front of it (`sandbox` ->
+        // `hook-probe-sandbox`): the index gave up the bare word for the main code
+        let fits = |old: &str| {
+            let head = slug(old.split('-').next().unwrap_or(old));
+            (!folders.contains(&head) || f.files.iter().any(|file| dirs_of(file).iter().any(|d| slug(d) == head)))
+                && !f.code.to_lowercase().ends_with(&format!("-{}", old.to_lowercase()))
+        };
         for (old, n) in shared {
-            if n * 2 > f.files.len() || n * 2 > old_size[old] {
+            if (n * 2 > f.files.len() || n * 2 > old_size[old]) && fits(old) {
                 overlaps.push((n, old != f.code, f.code.as_str(), old));
             }
         }
@@ -928,6 +1039,8 @@ pub fn file_links(graph: &crate::format::Graph) -> (Vec<String>, Vec<(String, St
 /// elsewhere clearly: more than `STAY_MARGIN` times the link weight to its old feature. Louvain redraws borders on every
 /// run, and a file that moves without reason breaks the file lists people and notes rely on. Returns file -> old code
 /// for the files that go back. Each file is judged against the new assignment, so the order of files does not matter.
+/// A file goes back only to a feature that now has a file in its own folder (a feature never spans two packages, and a
+/// folder sits in one), and never takes the last files of a feature with it.
 pub fn sticky_files(
     features: &[Feature],
     previous: &BTreeMap<String, String>,
@@ -952,15 +1065,23 @@ pub fn sticky_files(
             }
         }
     }
-    let mut back = BTreeMap::new();
+    let mut folders: HashSet<(String, &str)> = HashSet::new();
     for (file, code) in &now {
+        folders.insert((dir_of(file), code));
+    }
+    let mut back = BTreeMap::new();
+    let mut files: Vec<(&&str, &&str)> = now.iter().collect();
+    files.sort();
+    let mut left: HashMap<&str, usize> = features.iter().map(|f| (f.code.as_str(), f.files.len())).collect();
+    for (file, code) in files {
         let Some(old) = previous.get(*file) else { continue };
-        if old == code || !codes.contains(old.as_str()) {
+        if old == code || !codes.contains(old.as_str()) || !folders.contains(&(dir_of(file), old.as_str())) {
             continue;
         }
         let to_new = weight.get(&(*file, *code)).copied().unwrap_or(0.0);
         let to_old = weight.get(&(*file, old.as_str())).copied().unwrap_or(0.0);
-        if to_new <= to_old * STAY_MARGIN {
+        if to_new <= to_old * STAY_MARGIN && left[*code] > 1 {
+            *left.get_mut(*code).unwrap() -= 1;
             back.insert(file.to_string(), old.clone());
         }
     }

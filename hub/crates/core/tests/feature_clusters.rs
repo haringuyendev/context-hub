@@ -1,6 +1,6 @@
 //! Features from the code graph: clusters of linked files named by their folder, and codes found in text by the codes the
 //! hub knows. No pattern is configured.
-use ctxhub_core::features::{
+use ctxhub_core::features::{cluster_features_in, package_roots, 
     carried_codes, cluster_features, codes_in, codes_named, is_test_path, rename_codes, slug, Clustered,
 };
 use ctxhub_core::format::Feature;
@@ -55,7 +55,8 @@ fn linked_files_of_one_folder_become_one_feature_named_by_the_folder() {
     assert_eq!(c.feature_of("src/orders/order_repo.ts"), Some("orders"));
     assert_eq!(c.feature_of("src/billing/payment.ts"), Some("billing"));
     let orders = c.features.iter().find(|f| f.code == "orders").unwrap();
-    assert_eq!(orders.name.as_deref(), Some("orders"));
+    // a folder feature has no name apart from its code (round 4 F11): the code already says the folder
+    assert_eq!(orders.name, None);
 }
 
 #[test]
@@ -389,4 +390,63 @@ fn two_clusters_of_one_folder_are_told_apart_by_a_sub_folder_before_a_file_name(
     ];
     let c = cluster_features(&files, &links);
     assert_eq!(codes(&c), ["plugin-tools", "plugin-x1"], "{:?}", c.features);
+}
+
+#[test]
+fn a_feature_never_spans_two_packages() {
+    let files = s(&[
+        "crates/core/src/a.rs",
+        "crates/core/src/b.rs",
+        "crates/store/src/c.rs",
+        "crates/store/src/d.rs",
+    ]);
+    let links = vec![
+        link("crates/core/src/a.rs", "crates/store/src/c.rs", 20.0),
+        link("crates/core/src/b.rs", "crates/store/src/d.rs", 20.0),
+        link("crates/core/src/a.rs", "crates/core/src/b.rs", 5.0),
+        link("crates/store/src/c.rs", "crates/store/src/d.rs", 5.0),
+    ];
+    // without package roots the strong cross links make one feature
+    assert_eq!(cluster_features(&files, &links).features.len(), 1);
+    let roots = package_roots(&s(&["Cargo.toml", "crates/core/Cargo.toml", "crates/store/Cargo.toml", "README.md"]));
+    assert_eq!(roots, ["", "crates/core", "crates/store"]);
+    let c = cluster_features_in(&files, &links, &roots);
+    assert_eq!(codes(&c), ["core", "store"], "{:?}", c.features);
+}
+
+#[test]
+fn a_folder_of_a_small_tree_does_not_take_a_word_the_main_code_names_files_by() {
+    let files = s(&[
+        "scripts/probe/sandbox/echo.ts",
+        "scripts/probe/sandbox/run.ts",
+        "app/src/tools/sandbox_policy.rs",
+        "app/src/tools/sandbox_run.rs",
+        "app/src/tools/output.rs",
+    ]);
+    let links = vec![
+        link("scripts/probe/sandbox/echo.ts", "scripts/probe/sandbox/run.ts", 5.0),
+        link("app/src/tools/sandbox_policy.rs", "app/src/tools/sandbox_run.rs", 5.0),
+        link("app/src/tools/sandbox_run.rs", "app/src/tools/output.rs", 5.0),
+    ];
+    let c = cluster_features(&files, &links);
+    assert_eq!(codes(&c), ["probe-sandbox", "tools"], "{:?}", c.features);
+}
+
+#[test]
+fn a_code_that_names_a_folder_does_not_go_on_to_files_outside_it() {
+    // `core` held files of `core/` and `store/`; the new cluster holds only the `store/` files
+    let previous = before(&[
+        ("core/src/a.rs", "core"),
+        ("core/src/b.rs", "core"),
+        ("store/src/c.rs", "core"),
+        ("store/src/d.rs", "core"),
+        ("store/src/e.rs", "core"),
+    ]);
+    let now = [
+        feature("store-scope", &["store/src/c.rs", "store/src/d.rs", "store/src/e.rs"]),
+        feature("core-docs", &["core/src/a.rs", "core/src/b.rs"]),
+    ];
+    let renamed = carried_codes(&now, &previous);
+    assert_eq!(renamed.get("store-scope"), None, "{renamed:?}");
+    assert_eq!(renamed.get("core-docs").map(String::as_str), Some("core"), "{renamed:?}");
 }

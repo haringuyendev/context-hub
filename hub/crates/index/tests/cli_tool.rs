@@ -467,3 +467,27 @@ fn run_names_the_features_it_found() {
     let line = r.stdout.lines().find(|l| l.contains(" features over ")).unwrap_or_else(|| panic!("{}", r.stdout));
     assert!(line.starts_with("2 features over ") && line.contains("M02F00720 "), "{line}");
 }
+
+#[test]
+fn features_lists_every_feature_and_the_files_of_one_from_the_local_index() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let repo = tmp.dir().join("mini-his");
+    assert!(Command::new("cp")
+        .args(["-R", &s(&hubtest::fixtures().join("mini-his")), &s(&repo)])
+        .status()
+        .unwrap()
+        .success());
+    let out = tmp.dir().join("i").join("index.json.gz");
+    assert_eq!(hub.index(&["run", "--full", "--repo", &s(&repo), "--out", &s(&out)], &[]).code, 0);
+    let r = hub.index(&["features", "--index", &s(&out)], &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let lines: Vec<&str> = r.stdout.lines().collect();
+    assert!(lines[0].starts_with("2 features over "), "{}", r.stdout);
+    assert!(lines.iter().any(|l| l.trim_start().starts_with("M02F00720 ")), "{}", r.stdout);
+    let r = hub.index(&["features", "--index", &s(&out), "--code", "m02f00720"], &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.starts_with("M02F00720 (") && r.stdout.lines().count() > 1, "{}", r.stdout);
+    let r = hub.index(&["features", "--index", &s(&out), "--code", "nope"], &[]);
+    assert_eq!(r.code, 1);
+    assert!(r.stderr.contains("no feature nope"), "{}", r.stderr);
+}

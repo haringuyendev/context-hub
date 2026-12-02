@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::LazyLock;
 
-use crate::features::{cluster_features, Clustered};
+use crate::features::Clustered;
 
 /// Everything gathered file by file, before cross-file post-processing.
 #[derive(Default)]
@@ -103,7 +103,8 @@ pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, mut meta: Meta) -> anyhow:
         .as_ref()
         .map(|g| {
             let (files, links) = ctxhub_core::features::file_links(g);
-            cluster_features(&files, &links)
+            let roots = ctxhub_core::features::package_roots(&meta.files);
+            ctxhub_core::features::cluster_features_in(&files, &links, &roots)
         })
         .unwrap_or_default();
     apply_features(&mut c, &mut meta.commits, &clustered);

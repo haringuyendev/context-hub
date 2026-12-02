@@ -827,3 +827,11 @@ fn mode_feature_lists_files_before_flows_and_says_when_a_repo_is_unknown() {
     let r = c.hub(json!({ "mode": "feature", "q": "M02F00720", "repo": "nope" }));
     assert_eq!(r["reason"], "repo_not_found", "{r}");
 }
+
+#[test]
+fn mode_feature_follows_a_word_to_the_feature_whose_file_names_carry_it() {
+    let c = ctx();
+    // no code or name is `prescription`; `M02_Prescription.cs` is a file of M02F00720
+    let r = c.hub(json!({ "mode": "feature", "q": "prescription" }));
+    assert_eq!(r["feature"]["code"], "M02F00720", "{r}");
+}

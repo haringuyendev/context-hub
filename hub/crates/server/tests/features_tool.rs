@@ -453,3 +453,13 @@ fn hub_feature_counts_and_lists_the_files_of_the_feature() {
     assert!(!files.is_empty(), "{}", r.data);
     assert_eq!(r.data["counts"]["files"].as_u64().unwrap() as usize, files.len());
 }
+
+#[test]
+fn hub_feature_resolves_a_word_as_feature_mode_does() {
+    let h = mini_hub();
+    let r = h.call("hub_feature", json!({ "project": "his", "code": "prescription" }));
+    assert!(!r.is_error);
+    assert_eq!(r.data["feature"]["code"], CODE, "{}", r.data);
+    let r = h.call("hub_feature", json!({ "project": "his", "code": "zzzz-nothing" }));
+    assert_eq!(r.data["reason"], "feature_not_found", "{}", r.data);
+}
