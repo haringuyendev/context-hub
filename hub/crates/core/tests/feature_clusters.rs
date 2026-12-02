@@ -278,3 +278,93 @@ fn folder_names_with_diacritics_or_other_scripts_give_readable_codes() {
     assert_eq!(slug("kê đơn"), "ke-don");
     assert_eq!(slug("注文"), "注文");
 }
+
+#[test]
+fn a_number_in_file_names_is_not_cut_into_a_name_and_a_technical_name_alone_is_no_feature() {
+    // mod10..mod19 share `mod1`, which is no name: the folder names the cluster
+    let files: Vec<String> = (10..20).map(|n| format!("src/inventory/mod{n}.ts")).collect();
+    let links: Vec<(String, String, f64)> = files.windows(2).map(|w| link(&w[0], &w[1], 2.0)).collect();
+    let c = cluster_features(&files, &links);
+    assert_eq!(codes(&c), ["inventory"]);
+    // a lone file named like a standard is not a work item; one named by a work code is
+    let files = s(&["src/time/ISO8601Parser.ts", "src/iam/IAMF40030Controller.ts"]);
+    let c = cluster_features(&files, &[]);
+    assert_eq!(codes(&c), ["IAMF40030"]);
+}
+
+#[test]
+fn net_and_io_name_an_area_outside_a_java_package_path() {
+    let files = s(&["src/net/socket.ts", "src/net/retry.ts", "src/net/pool.ts"]);
+    let links = vec![link(&files[0], &files[1], 2.0), link(&files[1], &files[2], 2.0)];
+    assert_eq!(codes(&cluster_features(&files, &links)), ["net"]);
+    let files = s(&[
+        "src/main/java/net/acme/billing/Invoice.java",
+        "src/main/java/net/acme/billing/Payment.java",
+    ]);
+    let links = vec![link(&files[0], &files[1], 2.0)];
+    assert_eq!(codes(&cluster_features(&files, &links)), ["billing"]);
+}
+
+#[test]
+fn tests_are_placed_by_the_source_features_not_by_a_shared_test_helper() {
+    let files = s(&[
+        "crates/a/src/alpha.rs",
+        "crates/a/src/alpha_more.rs",
+        "crates/a/src/beta.rs",
+        "crates/a/src/beta_more.rs",
+        "crates/a/tests/common/mod.rs",
+        "crates/a/tests/x_alpha.rs",
+        "crates/a/tests/x_beta.rs",
+    ]);
+    let links = vec![
+        link("crates/a/src/alpha.rs", "crates/a/src/alpha_more.rs", 6.0),
+        link("crates/a/src/beta.rs", "crates/a/src/beta_more.rs", 6.0),
+        // the helper calls alpha a lot; every test calls the helper
+        link("crates/a/tests/common/mod.rs", "crates/a/src/alpha.rs", 9.0),
+        link("crates/a/tests/x_alpha.rs", "crates/a/tests/common/mod.rs", 9.0),
+        link("crates/a/tests/x_beta.rs", "crates/a/tests/common/mod.rs", 9.0),
+        link("crates/a/tests/x_alpha.rs", "crates/a/src/alpha.rs", 1.0),
+        link("crates/a/tests/x_beta.rs", "crates/a/src/beta.rs", 1.0),
+    ];
+    let c = cluster_features(&files, &links);
+    let of = |f: &str| c.of_file.get(f).cloned().unwrap_or_default();
+    assert_ne!(of("crates/a/tests/x_beta.rs"), of("crates/a/tests/x_alpha.rs"), "{:?}", c.of_file);
+    assert_eq!(of("crates/a/tests/x_beta.rs"), of("crates/a/src/beta.rs"));
+}
+
+#[test]
+fn a_file_stays_in_its_old_feature_unless_its_links_now_clearly_point_elsewhere() {
+    let previous = before(&[("a/x.rs", "core"), ("a/y.rs", "core"), ("b/p.rs", "store"), ("b/q.rs", "store")]);
+    // the new run put y.rs in store; its links to core and store weigh the same: it goes back
+    let now = [feature("core", &["a/x.rs"]), feature("store", &["a/y.rs", "b/p.rs", "b/q.rs"])];
+    let links = vec![link("a/y.rs", "a/x.rs", 2.0), link("a/y.rs", "b/p.rs", 2.0)];
+    let back = carried_back(&now, &previous, &links);
+    assert_eq!(back, BTreeMap::from([("a/y.rs".to_string(), "core".to_string())]));
+    // most of its links now go to store: it moves
+    let links = vec![link("a/y.rs", "a/x.rs", 1.0), link("a/y.rs", "b/p.rs", 4.0)];
+    assert!(carried_back(&now, &previous, &links).is_empty());
+}
+
+fn carried_back(
+    now: &[Feature],
+    previous: &BTreeMap<String, String>,
+    links: &[(String, String, f64)],
+) -> BTreeMap<String, String> {
+    ctxhub_core::features::sticky_files(now, previous, links)
+}
+
+#[test]
+fn moving_a_file_updates_the_feature_lists_and_its_records() {
+    let mut index: ctxhub_core::format::IndexJson = serde_json::from_value(serde_json::json!({
+        "engine_version": "1.0.0", "repo": "r", "branch": "main", "commit": "c", "indexed_at": "t",
+        "features": [{"code": "core", "module": "m1", "files": ["a.rs"]}, {"code": "store", "module": "m2", "files": ["b.rs", "y.rs"]}],
+        "symbols": [], "endpoints": [], "handlers": [], "services": [], "entities": [], "migrations": [],
+        "reports": [], "tests": [], "commits": [{"hash": "s", "author": "a", "date": "d", "message": "m", "files": ["y.rs"], "features": ["store"]}],
+        "docs": [], "warnings": [], "calls": []
+    }))
+    .unwrap();
+    ctxhub_core::features::move_files(&mut index, &BTreeMap::from([("y.rs".to_string(), "core".to_string())]));
+    assert_eq!(index.features[0].files, ["a.rs", "y.rs"]);
+    assert_eq!(index.features[1].files, ["b.rs"]);
+    assert_eq!(index.commits[0].features, ["core"]);
+}

@@ -263,7 +263,7 @@ pub fn timeline(
     let mut chunk_q = c.prepare("SELECT file, line, text FROM chunk WHERE id = ?1")?;
     let mut submissions = Vec::new();
     // feature vocabularies by submission repo ("" = the project: a document has no repo)
-    let mut patterns: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    let mut vocabs: HashMap<String, Vec<(String, String)>> = HashMap::new();
     let mut rows = q.query(params![p.id, filter.author, since.map(iso_of), code])?;
     while let Some(r) = rows.next()? {
         let (id, kind, repo, branch, commit, created): (
@@ -374,11 +374,28 @@ pub fn timeline(
         submissions.push(TimelineSubmission {
             id,
             features: {
-                if !patterns.contains_key(&repo) {
-                    let scoped = (!repo.is_empty()).then_some(repo.as_str());
-                    patterns.insert(repo.clone(), feature_vocab(c, Some(p.id), scoped)?);
+                // a note or document shows the features the hub tagged it with when stored
+                let mut stored: Vec<String> = Vec::new();
+                if kind != "code-index" {
+                    let mut tags = c.prepare_cached(
+                        "SELECT value FROM chunk c, json_each(c.features) WHERE c.submission_id = ?1 ORDER BY c.id, json_each.key",
+                    )?;
+                    for t in tags.query_map([id], |x| x.get::<_, String>(0))? {
+                        let t = t?;
+                        if !stored.contains(&t) {
+                            stored.push(t);
+                        }
+                    }
                 }
-                codes_in(&summary, &patterns[&repo])
+                if !stored.is_empty() {
+                    stored
+                } else {
+                if !vocabs.contains_key(&repo) {
+                    let scoped = (!repo.is_empty()).then_some(repo.as_str());
+                    vocabs.insert(repo.clone(), feature_vocab(c, Some(p.id), scoped)?);
+                }
+                codes_in(&summary, &vocabs[&repo])
+                }
             },
             summary,
             kind,

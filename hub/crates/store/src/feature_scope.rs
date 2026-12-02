@@ -17,8 +17,15 @@ pub fn feature_vocab(c: &Connection, project: Option<i64>, repo: Option<&str>) -
                 Some(repo) => (format!("{pid}|{repo}|"), format!("{pid}|{repo}}}")),
                 None => (format!("{pid}|"), format!("{pid}}}")),
             };
+            // the rsk values of the range first, one index step each (a project holds tens of thousands of nodes
+            // and only a few rsk values); then the features of each through (rsk, kind)
             let mut q = c.prepare_cached(
-                "SELECT DISTINCT key, name FROM node WHERE rsk >= ?1 AND rsk < ?2 AND kind = 'feature'",
+                "WITH RECURSIVE r(k) AS (
+                   SELECT (SELECT min(rsk) FROM node WHERE rsk >= ?1 AND rsk < ?2)
+                   UNION ALL
+                   SELECT (SELECT min(rsk) FROM node WHERE rsk > r.k AND rsk < ?2) FROM r WHERE r.k IS NOT NULL)
+                 SELECT DISTINCT n.key, n.name FROM r JOIN node n ON n.rsk = r.k AND n.kind = 'feature'
+                 WHERE r.k IS NOT NULL",
             )?;
             let rows = q.query_map(params![from, to], |r| Ok((r.get(0)?, r.get(1)?)))?;
             rows.collect::<rusqlite::Result<_>>()?

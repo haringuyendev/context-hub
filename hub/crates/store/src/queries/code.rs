@@ -137,8 +137,11 @@ pub fn list_features(
     };
     let mut order: Vec<String> = Vec::new();
     let mut defs: HashMap<String, (NodeRow, Vec<RepoState>)> = HashMap::new();
+    // files of a code over every repo that has it (a folder name can be a feature of several repos)
+    let mut file_count: HashMap<String, i64> = HashMap::new();
     for n in nodes_of(c, &scope, "feature", "1", &[])? {
         let state = scope.state(&n.rsk).clone();
+        *file_count.entry(n.key.clone()).or_default() += n.list_attr("files").len() as i64;
         match defs.get_mut(&n.key) {
             Some(d) => d.1.push(state),
             None => {
@@ -214,6 +217,7 @@ pub fn list_features(
             FeatureSummaryRow {
                 repos: {
                     let mut r: Vec<String> = states.iter().map(|s| s.repo.clone()).collect();
+                    r.sort();
                     r.dedup();
                     r
                 },
@@ -221,7 +225,7 @@ pub fn list_features(
                 module: row.module.clone(),
                 name: name_of(row),
                 counts: FeatureCounts {
-                    files: row.list_attr("files").len() as i64,
+                    files: file_count.get(code).copied().unwrap_or(0),
                     endpoints: endpoints.get(code).copied().unwrap_or(0),
                     handlers: handlers.get(code).copied().unwrap_or(0),
                     entities,

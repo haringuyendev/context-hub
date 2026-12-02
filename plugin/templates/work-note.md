@@ -1,4 +1,4 @@
-<!-- Ghi chú làm việc cho phiên sau. Đủ 6 mục, tổng tối đa 2.000 ký tự. Không trích nguyên văn hội thoại, không chép token, mật khẩu hay dữ liệu bệnh nhân. Dòng chú thích như dòng này không được nộp. -->
+<!-- Ghi chú làm việc cho phiên sau. Đủ 6 mục, tổng tối đa 2.000 ký tự. Không trích nguyên văn hội thoại, không chép token, mật khẩu hay dữ liệu bệnh nhân. Mã tính năng một từ (`queries`) viết trong backtick để hub gắn ghi chú vào tính năng đó. Dòng chú thích như dòng này không được nộp. -->
 
 ## Đang làm dở
 <!-- Việc đang làm giữa chừng và đang dừng ở đâu. -->

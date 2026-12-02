@@ -366,6 +366,10 @@ fn read_tool(c: &rusqlite::Connection, name: &str, args: &Value) -> Result<Reply
                     o.insert("names".into(), json!(names));
                 }
                 o.insert("counts".into(), serde_json::to_value(&row.counts)?);
+                // a code several repos have: the repos say the files are summed over them
+                if row.repos.len() > 1 {
+                    o.insert("repos".into(), json!(row.repos));
+                }
                 items.push(Value::Object(o));
             }
             let cl = call(

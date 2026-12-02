@@ -13,7 +13,7 @@ use crate::knowledge::{
 use crate::notes::{NoteRefs, NoteSections};
 use anyhow::Result;
 use crate::feature_scope::feature_vocab;
-use ctxhub_core::features::codes_named;
+use ctxhub_core::features::{codes_in, codes_named};
 use ctxhub_core::text::fold_text;
 use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -875,7 +875,11 @@ fn by_identifier(
     };
 
     // recall reads the whole project, so a code of any of its repos counts
-    let codes = codes_named(prompt, &feature_vocab(c, Some(p.id), None)?);
+    // a plain word counts only when it is the one code the prompt names (`sửa phần queries`): a sentence that holds
+    // several (`restart the server and check the index`) is ordinary text, so only marked codes count there
+    let vocab = feature_vocab(c, Some(p.id), None)?;
+    let plain = codes_named(prompt, &vocab);
+    let codes = if plain.len() == 1 { plain } else { codes_in(prompt, &vocab) };
     for code in &codes {
         let ids = referencing("feature", code, None)?; // a code the hub knows nothing about is no identifier
         let before = hits.len();

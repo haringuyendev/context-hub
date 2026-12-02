@@ -153,6 +153,10 @@ fn validate(cfg: &RepoConfig) -> Result<()> {
         if v.is_empty() {
             return Err(invalid(&format!("missing_field:{name}")));
         }
+        // `|` separates project, repo and branch in the hub's keys: a name with it would read another repo's data
+        if name != "project" && v.contains('|') {
+            return Err(invalid(&format!("invalid_field:{name}")));
+        }
     }
     let path = cfg.local_path.as_deref().unwrap_or("");
     if cfg.origin.is_empty() && path.is_empty() {

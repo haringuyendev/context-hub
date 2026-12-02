@@ -14,7 +14,6 @@ use std::fmt;
 use std::sync::LazyLock;
 
 use crate::features::{cluster_features, Clustered};
-use ctxhub_core::format::Graph;
 
 /// Everything gathered file by file, before cross-file post-processing.
 #[derive(Default)]
@@ -103,7 +102,7 @@ pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, mut meta: Meta) -> anyhow:
         .graph
         .as_ref()
         .map(|g| {
-            let (files, links) = file_links(g);
+            let (files, links) = ctxhub_core::features::file_links(g);
             cluster_features(&files, &links)
         })
         .unwrap_or_default();
@@ -175,41 +174,6 @@ fn cfg_conventions(cfg: &CtxhubConfig) -> &'static str {
         Generic => "generic",
         Folder => "folder",
     }
-}
-
-/// Links between files from the code graph: a call (weight 1), an `extends` or `implements` (weight 2), a use of an entity
-/// or an injection (weight 1) between symbols of two files; a guess by a unique name counts half, and a link between two
-/// languages is dropped (a name that happens to match across languages is not a call). Returns the files that hold symbols
-/// and the links.
-fn file_links(graph: &Graph) -> (Vec<String>, Vec<(String, String, f64)>) {
-    let lang: HashMap<&str, &str> = graph
-        .files
-        .iter()
-        .map(|f| (f.path.as_str(), f.language.as_str()))
-        .collect();
-    let file_of: HashMap<&str, &str> = graph
-        .symbols
-        .iter()
-        .map(|s| (s.id.as_str(), s.file.as_str()))
-        .chain(graph.entities.iter().map(|e| (e.id.as_str(), e.file.as_str())))
-        .collect();
-    let files: BTreeSet<String> = graph.symbols.iter().map(|s| s.file.clone()).collect();
-    let mut links = Vec::new();
-    for e in &graph.edges {
-        let w = match e.kind.as_str() {
-            "extends" | "implements" => 2.0,
-            "calls" | "uses_entity" | "injects" => 1.0,
-            _ => continue,
-        };
-        let w = if e.confidence == "low" { w / 2.0 } else { w };
-        if let (Some(a), Some(b)) = (file_of.get(e.src.as_str()), file_of.get(e.dst.as_str())) {
-            if lang.get(a) != lang.get(b) {
-                continue;
-            }
-            links.push((a.to_string(), b.to_string(), w));
-        }
-    }
-    (files.into_iter().collect(), links)
 }
 
 /// At most this many features per document chunk: the ones it mentions most.

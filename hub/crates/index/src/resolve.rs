@@ -694,7 +694,12 @@ impl<'a> Index<'a> {
         }
 
         if let Some(ty) = &call.receiver_type {
-            return self.by_receiver_type(ty, name, from, file);
+            let typed = self.by_receiver_type(ty, name, from, file);
+            // a type the index does not hold as such (a Go struct field, a Java interface): one method of that name
+            return match typed {
+                Err("unknown-receiver") => self.unique_guess(name, &call.from, file).ok_or("unknown-receiver"),
+                other => other,
+            };
         }
 
         let key = recv.map_or(name, |r| r.split('.').next().unwrap_or(r));
@@ -722,8 +727,10 @@ impl<'a> Index<'a> {
                 .filter_map(|t| self.member_id(t, name))
                 .map(|m| (m.id.as_str(), "using-visible"))
                 .collect();
+            // a receiver whose type is unknown (`h.svc.ProcessOrder`, `svc.processOrder`, a Go package
+            // `logic.CheckRules`): when one symbol of the repo has the name, that is the callee (a guess, marked so)
             return if members.is_empty() {
-                Err("unknown-receiver")
+                self.unique_guess(name, &call.from, file).ok_or("unknown-receiver")
             } else {
                 Ok(Rc::new(members))
             };
@@ -743,6 +750,21 @@ impl<'a> Index<'a> {
             }
         }
         Err("unknown-receiver")
+    }
+
+    /// The one symbol named `name` other than the caller, as a guess, for a call through a receiver in a language
+    /// whose parser keeps no receiver type (Go, Java, Scala, Python): there a call across files has no other link.
+    /// Languages with receiver types (C#, TS, Kotlin, ...) keep an unknown receiver unresolved.
+    fn unique_guess(&self, name: &str, caller: &str, file: &str) -> Option<Rc<Vec<(&'a str, &'static str)>>> {
+        const UNTYPED: &[&str] = &[".go", ".java", ".scala", ".py"];
+        if !UNTYPED.iter().any(|e| file.ends_with(e)) {
+            return None;
+        }
+        let all: Vec<&'a GSymbol> = self.named(name).iter().copied().filter(|s| s.id != caller).collect();
+        match all.as_slice() {
+            [one] => Some(Rc::new(vec![(one.id.as_str(), "name-unique-guess")])),
+            _ => None,
+        }
     }
 
     /// Files an import in `file` brings `name` from, each with the name it has there, following

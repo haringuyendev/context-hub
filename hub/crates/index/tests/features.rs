@@ -108,3 +108,52 @@ fn indexing_the_same_repo_twice_gives_the_same_features() {
         assert_eq!(of(&first), of(&again), "{fixture}");
     }
 }
+
+/// Writes `files` into a fresh git repo and indexes it.
+fn index_files(files: &[(String, String)]) -> (tempfile::TempDir, IndexJson) {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, text) in files {
+        let p = dir.path().join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    init_repo(dir.path(), "main");
+    commit_all(dir.path(), "chore: import");
+    let index = build(dir.path());
+    (dir, index)
+}
+
+const ENTITIES: [&str; 3] = ["Order", "Patient", "Invoice"];
+
+#[test]
+fn a_layered_go_app_gets_one_feature_per_entity_across_its_layer_folders() {
+    let mut files = vec![("go.mod".to_string(), "module app\n\ngo 1.22\n".to_string())];
+    for e in ENTITIES {
+        let l = e.to_lowercase();
+        files.push((format!("handlers/{l}.go"), format!(
+            "package handlers\n\nimport \"app/services\"\n\ntype {e}Handler struct {{ svc *services.{e}Service }}\n\nfunc (h *{e}Handler) Get{e}(id string) {{ h.svc.Process{e}(id) }}\n")));
+        files.push((format!("services/{l}.go"), format!(
+            "package services\n\nimport \"app/repos\"\n\ntype {e}Service struct {{ repo *repos.{e}Repo }}\n\nfunc (s *{e}Service) Process{e}(id string) {{ s.repo.Load{e}(id) }}\n")));
+        files.push((format!("repos/{l}.go"), format!(
+            "package repos\n\ntype {e}Repo struct {{}}\n\nfunc (r *{e}Repo) Load{e}(id string) {{}}\n")));
+    }
+    let (_dir, index) = index_files(&files);
+    assert_eq!(codes(&index), ["invoice", "order", "patient"], "{:?}", index.features);
+}
+
+#[test]
+fn a_layered_java_app_gets_one_feature_per_entity_across_its_layer_folders() {
+    let mut files = Vec::new();
+    let base = "src/main/java/com/acme/app";
+    for e in ENTITIES {
+        let v = e.to_lowercase();
+        files.push((format!("{base}/handlers/{e}Handler.java"), format!(
+            "package com.acme.app.handlers;\n\nimport com.acme.app.services.{e}Service;\n\npublic class {e}Handler {{\n  private final {e}Service svc;\n  public {e}Handler({e}Service svc) {{ this.svc = svc; }}\n  public void get{e}(String id) {{ svc.process{e}(id); }}\n}}\n")));
+        files.push((format!("{base}/services/{e}Service.java"), format!(
+            "package com.acme.app.services;\n\nimport com.acme.app.repos.{e}Repo;\n\npublic class {e}Service {{\n  private final {e}Repo repo;\n  public {e}Service({e}Repo repo) {{ this.repo = repo; }}\n  public void process{e}(String id) {{ repo.load{e}(id); }}\n}}\n")));
+        files.push((format!("{base}/repos/{e}Repo.java"), format!(
+            "package com.acme.app.repos;\n\npublic class {e}Repo {{\n  public void load{e}(String {v}Id) {{ }}\n}}\n")));
+    }
+    let (_dir, index) = index_files(&files);
+    assert_eq!(codes(&index), ["invoice", "order", "patient"], "{:?}", index.features);
+}

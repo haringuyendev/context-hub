@@ -10,7 +10,7 @@ use crate::feature_scope::{feature_vocab, previous_features};
 use crate::Store;
 use anyhow::{Context, Result};
 use ctxhub_core::docs::chunk_markdown_in;
-use ctxhub_core::features::{carried_codes, codes_named, rename_codes};
+use ctxhub_core::features::{carried_codes, codes_in, file_links, move_files, rename_codes, sticky_files};
 use ctxhub_core::format::{is_valid_index, IndexJson};
 use ctxhub_core::secrets::contains_secret;
 use rusqlite::{params, OptionalExtension, Transaction};
@@ -152,11 +152,10 @@ pub fn ingest_code_index(
 ) -> Result<IngestResult> {
     let mut idx = parse_index(sub.index_gz)?;
     let project_id = project_id_of(store, sub.project)?;
-    // Feature codes come from each index's clustering: keep the codes the hub already holds for this repo, so notes,
-    // knowledge and questions that name a feature still find it after the code moves on.
-    let previous = store.read(|c| previous_features(c, project_id, &idx.repo, &idx.branch))?;
-    let renamed = carried_codes(&idx.features, &previous);
-    rename_codes(&mut idx, &renamed);
+    // `|` separates project, repo and branch in the hub's keys
+    if idx.repo.contains('|') || idx.branch.contains('|') {
+        return Err(http(422, "invalid_repo_or_branch"));
+    }
     if major(&idx.engine_version) != major(SERVER_VERSION) {
         return Err(http(422, "engine_version_mismatch"));
     }
@@ -165,6 +164,18 @@ pub fn ingest_code_index(
     let mut created: Option<PathBuf> = None;
     let result = store.write(|c| {
         let tx = c.transaction()?;
+        // Feature codes come from each index's clustering: keep the codes the hub already holds for this repo, so
+        // notes, knowledge and questions that name a feature still find it after the code moves on; and the feature
+        // of each file, unless its links now clearly point elsewhere. Read inside the write, so two submits of one
+        // repo cannot both carry from the same older index.
+        let previous = previous_features(&tx, project_id, &idx.repo, &idx.branch)?;
+        let renamed = carried_codes(&idx.features, &previous);
+        rename_codes(&mut idx, &renamed);
+        if let Some(graph) = idx.graph.as_ref() {
+            let (_, links) = file_links(graph);
+            let back = sticky_files(&idx.features, &previous, &links);
+            move_files(&mut idx, &back);
+        }
         let r = record(&tx, data_dir, project_id, &idx, sub, &mut created)?;
         tx.commit()?;
         Ok(r)
@@ -502,7 +513,7 @@ pub fn ingest_session_note(
         file: "note.md".into(),
         heading: String::new(),
         text: sub.text.to_string(),
-        features: codes_named(sub.text, &vocab),
+        features: codes_in(sub.text, &vocab),
         line: 1,
     };
     store_submission(

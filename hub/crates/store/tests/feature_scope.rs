@@ -178,3 +178,64 @@ fn a_new_index_keeps_the_feature_codes_the_hub_already_holds_for_the_repo() {
         .iter()
         .all(|f| f == "core"));
 }
+
+#[test]
+fn the_vocabulary_of_a_large_project_reads_features_without_visiting_every_node() {
+    let s = store_with_projects(&[(1, "big")]);
+    s.write(|c| {
+        let mut q = c.prepare("INSERT INTO node(rsk, kind, key, name, file) VALUES (?1, ?2, ?3, ?3, ?4)")?;
+        for r in 0..35 {
+            let rsk = format!("1|repo{r}|main");
+            q.execute(rusqlite::params![rsk, "feature", format!("feat{r}"), "f.rs"])?;
+            for n in 0..6000 {
+                q.execute(rusqlite::params![rsk, "symbol", format!("s{n}"), format!("src/f{n}.rs")])?;
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let t = std::time::Instant::now();
+    let vocab = s.read(|c| feature_vocab(c, Some(1), None)).unwrap();
+    let ms = t.elapsed().as_millis();
+    assert_eq!(vocab.len(), 35);
+    let one = s.read(|c| feature_vocab(c, Some(1), Some("repo7"))).unwrap();
+    assert_eq!(one, [("feat7".to_string(), "feat7".to_string())]);
+    eprintln!("vocab of 35 repos, 210k nodes: {ms} ms");
+    // 210k nodes: a scan takes tens of milliseconds; the index steps take well under one
+    assert!(ms < 50, "{ms} ms");
+}
+
+#[test]
+fn a_repo_or_branch_name_with_a_bar_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = store_with_projects(&[(1, "his")]);
+    let user = new_user(&s, "dev", Role::Dev);
+    for (repo, branch) in [("a|b", "main"), ("a", "x|y")] {
+        let mut idx = common::make_index("a1");
+        idx.repo = repo.into();
+        idx.branch = branch.into();
+        let e = common::submit(&s, dir.path(), &user, "his", &idx, "").unwrap_err();
+        assert_eq!(common::http_error(&e), (422, "invalid_repo_or_branch".to_string()));
+    }
+}
+
+#[test]
+fn a_code_two_repos_have_lists_both_repos_and_the_files_of_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = store_with_projects(&[(1, "multi")]);
+    let user = new_user(&s, "dev", Role::Dev);
+    for (repo, file) in [("pyrepo", "src/auth/a.py"), ("tsrepo", "src/auth/a.ts")] {
+        let mut idx = common::make_index("a1");
+        idx.repo = repo.into();
+        idx.features[0].code = "auth".into();
+        idx.features[0].files = vec![file.into(), format!("{file}.2")];
+        common::submit(&s, dir.path(), &user, "multi", &idx, "").unwrap();
+    }
+    let rows = s
+        .read(|c| ctxhub_store::queries::code::list_features(c, "multi", None, None, None))
+        .unwrap();
+    let Answer::Found(rows) = rows else { panic!("{rows:?}") };
+    let auth = rows.iter().find(|r| r.code == "auth").unwrap();
+    assert_eq!(auth.repos, ["pyrepo", "tsrepo"]);
+    assert_eq!(auth.counts.files, 4);
+}
