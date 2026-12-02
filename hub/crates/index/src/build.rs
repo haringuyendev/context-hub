@@ -405,6 +405,12 @@ fn collect_his_server(
             if TESTS.is_match(file) {
                 c.tests.push(extract_test(file, cfg));
             }
+            if let Some(summary) = crate::docs::first_summary_comment(
+                files.sources.get(file).map_or("", String::as_str),
+                &cs.symbols,
+            ) {
+                c.summaries.insert(file.clone(), summary);
+            }
         } else if file.ends_with(".sql") {
             let sql = read_text(root, file);
             c.migrations.push(extract_migration(file, &sql, cfg));

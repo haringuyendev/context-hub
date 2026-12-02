@@ -109,8 +109,14 @@ fn fixture_repo_features_endpoints_commits_ancestors_no_warnings() {
         .docs
         .iter()
         .any(|d| d.file == "docs/specs/M02F00720-spec.md" && d.features.contains(&m02.code)));
-    // a lone controller linked to nothing forms no feature, whatever its file name
-    assert!(!index.features.iter().any(|f| f.code == "IAMF40030"));
+    assert_eq!(
+        index
+            .features
+            .iter()
+            .find(|f| f.code == "IAMF40030")
+            .and_then(|f| f.name.as_deref()),
+        Some("Quản lý người dùng")
+    );
 
     assert!(!index.endpoints.is_empty());
     assert!(!index.handlers.is_empty());

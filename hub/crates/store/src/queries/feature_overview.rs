@@ -6,12 +6,13 @@ use super::flows::{find_flows, FlowOptions};
 use super::r#ref::{at_of, encode_ref};
 use super::symbols::{callees_of_named, NamedTarget};
 use anyhow::Result;
+use crate::feature_scope::feature_vocab;
+use ctxhub_core::features::codes_named;
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
-/// Every list is paged by the caller (`more`); only `files` is cut, to FILE_LIMIT.
-const FILE_LIMIT: usize = 5;
+/// Every list is paged by the caller (`more`).
 
 #[derive(Debug, Clone)]
 pub struct FeatureView {
@@ -24,7 +25,9 @@ pub struct FeatureView {
     pub callees_skipped: usize,
     pub graph_absent: bool,
     pub tables: Vec<Value>,
+    /// Every file of the feature (in the repo asked about), source files first; paged by the caller.
     pub files: Vec<String>,
+    pub files_total: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -185,6 +188,16 @@ pub fn feature_view(
             return Ok(FeatureViewResult::Empty(e.clone()));
         }
     }
+    // a question that names one feature the hub knows (`sửa phần queries thì ảnh hưởng gì`) is about that feature
+    if let Answer::Empty(_) = found {
+        if let Some(p) = super::common::find_project(c, project)? {
+            let named = codes_named(term, &feature_vocab(c, Some(p.id), repo)?);
+            if named.len() == 1 {
+                code = named[0].clone();
+                found = get_feature(c, project, &code, branch)?;
+            }
+        }
+    }
     if let Answer::Empty(_) = found {
         let listed = match list_features(c, project, None, Some(term), branch)? {
             Answer::Found(l) => l,
@@ -326,6 +339,37 @@ pub fn feature_view(
         }
     }
 
+    // the files of the feature in the repo asked about (a code can name features of several repos), source files first
+    let mut files: Vec<String> = match repo {
+        Some(r) => {
+            let mut out = Vec::new();
+            if let Some(p) = super::common::find_project(c, project)? {
+                for at in full.feature.repos.iter().filter(|x| x.repo == r) {
+                    let attrs: Option<String> = c
+                        .query_row(
+                            "SELECT attrs FROM node WHERE rsk = ?1 AND kind = 'feature' AND key = ?2",
+                            rusqlite::params![format!("{}|{}|{}", p.id, at.repo, at.branch), code],
+                            |x| x.get(0),
+                        )
+                        .optional()?
+                        .flatten();
+                    let listed: Vec<String> = attrs
+                        .and_then(|a| serde_json::from_str::<Value>(&a).ok())
+                        .and_then(|v| v.get("files").cloned())
+                        .and_then(|f| serde_json::from_value(f).ok())
+                        .unwrap_or_default();
+                    for f in listed {
+                        if !out.contains(&f) {
+                            out.push(f);
+                        }
+                    }
+                }
+            }
+            out
+        }
+        None => full.feature.files.clone(),
+    };
+    files.sort_by_key(|f| ctxhub_core::features::is_test_path(f));
     Ok(FeatureViewResult::View(Box::new(FeatureView {
         code,
         name: full.feature.name.clone(),
@@ -335,12 +379,7 @@ pub fn feature_view(
         callees_skipped: skipped,
         graph_absent: absent,
         tables,
-        files: full
-            .feature
-            .files
-            .iter()
-            .take(FILE_LIMIT)
-            .cloned()
-            .collect(),
+        files_total: files.len(),
+        files,
     })))
 }

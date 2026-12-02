@@ -33,8 +33,9 @@ fn codes(index: &IndexJson) -> Vec<&str> {
 #[test]
 fn his_server_files_named_by_one_code_form_that_feature_and_every_record_carries_it() {
     let (_dir, index) = index_of("mini-his");
-    assert_eq!(codes(&index), ["M02F00720"], "{:?}", index.features);
-    let f = &index.features[0];
+    // a controller alone is still the feature its file name codes
+    assert_eq!(codes(&index), ["IAMF40030", "M02F00720"], "{:?}", index.features);
+    let f = &index.features[1];
     assert_eq!(f.module, "m02");
     // the name comes from the catalog table row whose cell is the code
     assert_eq!(f.name.as_deref(), Some("Chỉ định thuốc, dịch truyền, y lệnh"));
@@ -47,7 +48,7 @@ fn his_server_files_named_by_one_code_form_that_feature_and_every_record_carries
     }
     let in_feature = |file: &str| f.files.iter().any(|x| x == file);
     for e in &index.endpoints {
-        let want = if in_feature(&e.loc.file) { "M02F00720" } else { "" };
+        let want = if in_feature(&e.loc.file) { "M02F00720" } else { "IAMF40030" };
         assert_eq!(e.feature, want, "{e:?}");
     }
     assert!(index.endpoints.iter().any(|e| e.feature == "M02F00720"));
@@ -60,7 +61,9 @@ fn his_server_files_named_by_one_code_form_that_feature_and_every_record_carries
     for s in &index.symbols {
         assert_eq!(in_feature(&s.loc.file), s.feature.as_deref() == Some("M02F00720"), "{s:?}");
     }
-    assert!(index.commits.iter().all(|c| c.features == ["M02F00720"]), "{:?}", index.commits);
+    assert!(index.commits.iter().all(|c| c.features.contains(&"M02F00720".to_string())), "{:?}", index.commits);
+    // the test of M02 sits in no code folder of its own: it joins the feature its folder is named by
+    assert!(f.files.iter().any(|x| x == "HIS.Tests/M02/PrescriptionTests.cs"), "{:?}", f.files);
     // the spec names the code: its chunks carry the feature
     assert!(index
         .docs

@@ -147,3 +147,34 @@ fn search_codes_use_the_project_vocab() {
     let (in_p, in_q) = (doc_score(&s, "p"), doc_score(&s, "q"));
     assert!((in_q - in_p - 10.0).abs() < 1e-6, "q {in_q} vs p {in_p}");
 }
+
+/// The codes the hub holds for repo his-server on main.
+fn held_codes(s: &Store) -> Vec<String> {
+    common::strings(s, "SELECT key FROM node WHERE rsk = '1|his-server|main' AND kind = 'feature' ORDER BY key")
+}
+
+#[test]
+fn a_new_index_keeps_the_feature_codes_the_hub_already_holds_for_the_repo() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = store_with_projects(&[(1, "his")]);
+    let user = new_user(&s, "dev", Role::Dev);
+    let mut first = common::make_index("a1");
+    first.features[0].code = "core".into();
+    first.features[0].files = vec!["a.cs".into(), "b.cs".into()];
+    first.endpoints.iter_mut().for_each(|e| e.feature = "core".into());
+    common::submit(&s, dir.path(), &user, "his", &first, "").unwrap();
+    assert_eq!(held_codes(&s), ["core"]);
+
+    // the next index clusters the same files under another name
+    let mut next = common::make_index("b1");
+    next.ancestors = vec!["a1".into()];
+    next.features[0].code = "index".into();
+    next.features[0].files = vec!["a.cs".into(), "b.cs".into(), "c.cs".into()];
+    next.endpoints.iter_mut().for_each(|e| e.feature = "index".into());
+    common::submit(&s, dir.path(), &user, "his", &next, "").unwrap();
+    assert_eq!(held_codes(&s), ["core"]);
+    // records follow the kept code
+    assert!(common::strings(&s, "SELECT DISTINCT coalesce(feature, '') FROM node WHERE kind = 'endpoint'")
+        .iter()
+        .all(|f| f == "core"));
+}

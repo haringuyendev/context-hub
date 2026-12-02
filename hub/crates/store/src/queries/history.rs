@@ -4,7 +4,7 @@ use crate::auth::HttpError;
 use anyhow::Result;
 use crate::feature_scope::feature_vocab;
 use ctxhub_core::features::codes_in;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -250,17 +250,19 @@ pub fn timeline(
     let mut q = c.prepare(
         "SELECT s.id, s.kind, s.repo, s.branch, s.\"commit\", s.created_at, s.summary, s.meta_json, u.name,
            (SELECT c.id FROM chunk c WHERE c.submission_id = s.id AND c.origin != 'repo-doc' ORDER BY c.id LIMIT 1),
-           (SELECT k.key FROM knowledge k WHERE k.submission_id = s.id), (SELECT k.title FROM knowledge k WHERE k.submission_id = s.id)
+           (SELECT k.key FROM knowledge k WHERE k.submission_id = s.id), (SELECT k.title FROM knowledge k WHERE k.submission_id = s.id),
+           (?4 IS NOT NULL AND EXISTS (SELECT 1 FROM chunk c, json_each(c.features) WHERE c.submission_id = s.id AND upper(value) = ?4))
          FROM submissions s LEFT JOIN users u ON u.id = s.submitter_id
          WHERE s.project_id = ?1 AND (?2 IS NULL OR u.name = ?2) AND (?3 IS NULL OR datetime(s.created_at) >= datetime(?3))
            AND (?4 IS NULL OR instr(upper(coalesce(s.summary, '')), ?4) > 0 OR EXISTS (
              SELECT 1 FROM chunk c WHERE c.submission_id = s.id
                AND (instr(upper(c.text), ?4) > 0 OR EXISTS (SELECT 1 FROM json_each(c.features) WHERE upper(value) = ?4))))
+           -- the substring test above only narrows; a row counts when it is tagged with the feature or names it as a whole word
          ORDER BY s.created_at DESC, s.id DESC",
     )?;
     let mut chunk_q = c.prepare("SELECT file, line, text FROM chunk WHERE id = ?1")?;
     let mut submissions = Vec::new();
-    // feature regexes by submission repo ("" = the project: a document has no repo)
+    // feature vocabularies by submission repo ("" = the project: a document has no repo)
     let mut patterns: HashMap<String, Vec<(String, String)>> = HashMap::new();
     let mut rows = q.query(params![p.id, filter.author, since.map(iso_of), code])?;
     while let Some(r) = rows.next()? {
@@ -280,6 +282,23 @@ pub fn timeline(
             r.get(5)?,
         );
         let submitter: Option<String> = r.get(8)?;
+        if let Some(code) = &code {
+            let tagged: bool = r.get::<_, Option<bool>>(12)?.unwrap_or(false);
+            let first_text: Option<String> = match r.get::<_, Option<i64>>(9)? {
+                Some(cid) => chunk_q
+                    .query_row([cid], |x| x.get::<_, Option<String>>(2))
+                    .optional()?
+                    .flatten(),
+                None => None,
+            };
+            let summary_text = r.get::<_, Option<String>>(6)?.unwrap_or_default();
+            let named = [summary_text.as_str(), first_text.as_deref().unwrap_or("")]
+                .iter()
+                .any(|t| names_whole(t, code));
+            if !tagged && !named {
+                continue;
+            }
+        }
         if kind == "knowledge" {
             submissions.push(TimelineSubmission {
                 id,
@@ -471,4 +490,10 @@ pub fn log_tool(c: &Connection, user_id: i64, tool: &str, args: &Value, count: i
         params![user_id, tool, serde_json::to_string(args)?, count],
     )?;
     Ok(())
+}
+
+/// True when `text` holds `code` (upper case) as a whole word: not inside a longer word (`store` in `restore`).
+fn names_whole(text: &str, code: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    text.split(|c: char| !word(c)).any(|w| w.to_uppercase() == code)
 }

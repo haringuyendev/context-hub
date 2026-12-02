@@ -6,11 +6,11 @@
 use crate::auth::HttpError;
 use crate::documents::{extract, Reason};
 use crate::ingest::{add_chunk, ingest_tx, rsk_of, run, IngestOptions, NewChunk};
-use crate::feature_scope::feature_vocab;
+use crate::feature_scope::{feature_vocab, previous_features};
 use crate::Store;
 use anyhow::{Context, Result};
 use ctxhub_core::docs::chunk_markdown_in;
-use ctxhub_core::features::codes_in;
+use ctxhub_core::features::{carried_codes, codes_named, rename_codes};
 use ctxhub_core::format::{is_valid_index, IndexJson};
 use ctxhub_core::secrets::contains_secret;
 use rusqlite::{params, OptionalExtension, Transaction};
@@ -150,8 +150,13 @@ pub fn ingest_code_index(
     data_dir: &Path,
     sub: &CodeIndexSubmission,
 ) -> Result<IngestResult> {
-    let idx = parse_index(sub.index_gz)?;
+    let mut idx = parse_index(sub.index_gz)?;
     let project_id = project_id_of(store, sub.project)?;
+    // Feature codes come from each index's clustering: keep the codes the hub already holds for this repo, so notes,
+    // knowledge and questions that name a feature still find it after the code moves on.
+    let previous = store.read(|c| previous_features(c, project_id, &idx.repo, &idx.branch))?;
+    let renamed = carried_codes(&idx.features, &previous);
+    rename_codes(&mut idx, &renamed);
     if major(&idx.engine_version) != major(SERVER_VERSION) {
         return Err(http(422, "engine_version_mismatch"));
     }
@@ -426,7 +431,7 @@ pub fn ingest_document(
     let chunks: Vec<PendingChunk> = if extracted.reason.is_some() {
         vec![]
     } else {
-        // a document belongs to the project, not to one repo: every repo regex of the project applies
+        // a document belongs to the project, not to one repo: every feature of the project can be named
         let vocab = store.read(|c| feature_vocab(c, Some(project_id), None))?;
         chunk_markdown_in(filename, &extracted.text, &vocab)
             .into_iter()
@@ -497,7 +502,7 @@ pub fn ingest_session_note(
         file: "note.md".into(),
         heading: String::new(),
         text: sub.text.to_string(),
-        features: codes_in(sub.text, &vocab),
+        features: codes_named(sub.text, &vocab),
         line: 1,
     };
     store_submission(

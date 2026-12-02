@@ -17,6 +17,8 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Serialize)]
 pub struct FeatureCounts {
+    /// Code files in the feature (a feature is a cluster of files).
+    pub files: i64,
     pub endpoints: i64,
     pub handlers: i64,
     pub entities: i64,
@@ -26,6 +28,8 @@ pub struct FeatureCounts {
 #[derive(Debug, Serialize)]
 pub struct FeatureSummaryRow {
     pub code: String,
+    /// The repos whose indexes have this feature: a folder name can be a feature of several repos.
+    pub repos: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub module: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -208,10 +212,16 @@ pub fn list_features(
                 })
                 .sum();
             FeatureSummaryRow {
+                repos: {
+                    let mut r: Vec<String> = states.iter().map(|s| s.repo.clone()).collect();
+                    r.dedup();
+                    r
+                },
                 code: code.clone(),
                 module: row.module.clone(),
                 name: name_of(row),
                 counts: FeatureCounts {
+                    files: row.list_attr("files").len() as i64,
                     endpoints: endpoints.get(code).copied().unwrap_or(0),
                     handlers: handlers.get(code).copied().unwrap_or(0),
                     entities,

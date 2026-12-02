@@ -3,7 +3,7 @@
 //! is configured anywhere.
 use anyhow::Result;
 use ctxhub_core::features::distinctive;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 /// The words that name a feature in scope, each with its code, sorted: the code itself, and the feature's name where it
 /// differs and reads as a code (`M02F00720` for `m02-m02f00720`), so text written with an older code still finds the
@@ -49,4 +49,43 @@ pub fn has_repos(c: &Connection, project: Option<i64>, repo: Option<&str>) -> Re
         params![project, repo],
         |r| r.get(0),
     )?)
+}
+
+/// The feature code of each file in the index the hub holds for `repo` on `branch`, else on the repo's default branch:
+/// what a new index of the repo should keep its codes from.
+pub fn previous_features(
+    c: &Connection,
+    project: i64,
+    repo: &str,
+    branch: &str,
+) -> Result<std::collections::BTreeMap<String, String>> {
+    let default: Option<String> = c
+        .query_row(
+            "SELECT default_branch FROM repos WHERE project_id = ?1 AND name = ?2",
+            params![project, repo],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let mut q = c.prepare_cached("SELECT key, attrs FROM node WHERE rsk = ?1 AND kind = 'feature'")?;
+    for b in std::iter::once(branch).chain(default.as_deref()) {
+        let rows: Vec<(String, Option<String>)> = q
+            .query_map([format!("{project}|{repo}|{b}")], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        if rows.is_empty() {
+            continue;
+        }
+        let mut of_file = std::collections::BTreeMap::new();
+        for (code, attrs) in rows {
+            let files = attrs
+                .and_then(|a| serde_json::from_str::<serde_json::Value>(&a).ok())
+                .and_then(|v| v.get("files").cloned())
+                .and_then(|f| serde_json::from_value::<Vec<String>>(f).ok())
+                .unwrap_or_default();
+            for f in files {
+                of_file.entry(f).or_insert_with(|| code.clone());
+            }
+        }
+        return Ok(of_file);
+    }
+    Ok(std::collections::BTreeMap::new())
 }

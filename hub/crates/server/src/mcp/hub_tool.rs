@@ -493,7 +493,7 @@ fn read_mode(
                     if let Some(n) = &v.name {
                         feature["name"] = json!(n);
                     }
-                    let mut base = json!({ "staleness": staleness, "feature": feature });
+                    let mut base = json!({ "staleness": staleness, "feature": feature, "files_total": v.files_total });
                     if v.graph_absent {
                         base["graph"] = json!("absent");
                     }

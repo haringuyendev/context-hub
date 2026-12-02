@@ -19,11 +19,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// A cluster of fewer code files is no feature; its files join the feature of their folder, if any.
 pub const MIN_FILES: usize = 2;
-/// Modularity resolution of the file clustering: above 1.0 gives more, smaller features. A repo of up to
-/// `SMALL_REPO` source files is clustered at 1.0, a larger one at `RESOLUTION` (its areas are larger than the parts a
-/// person names).
+/// Modularity resolution of the file clustering: above 1.0 gives more, smaller features. One value for every repo size,
+/// so adding a file never moves a repo across a threshold that reshuffles its features.
 pub const RESOLUTION: f64 = 2.0;
-pub const SMALL_REPO: usize = 100;
 /// Total weight of the links a file gets to the other files of its folder.
 const FOLDER_WEIGHT: f64 = 1.0;
 /// A folder of more files than this links each file to its two next neighbours in name order instead of to every file.
@@ -52,12 +50,13 @@ fn generic(dir: &str) -> bool {
     GENERIC_DIRS.contains(&d.as_str()) || d.starts_with('.') || d.is_empty()
 }
 
-/// Lowercase ASCII letters and digits joined by single `-`.
+/// Lowercase letters and digits joined by single `-`; Vietnamese diacritics are folded (`đơn-thuốc` → `don-thuoc`),
+/// other letters are kept (`注文`).
 pub fn slug(s: &str) -> String {
     let mut out = String::new();
     let mut dash = false;
-    for ch in s.chars() {
-        if ch.is_ascii_alphanumeric() {
+    for ch in crate::text::fold_text(s).chars() {
+        if ch.is_alphanumeric() {
             if dash && !out.is_empty() {
                 out.push('-');
             }
@@ -206,7 +205,11 @@ fn cluster_of(files: Vec<String>, inner: &BTreeMap<(&str, &str), f64>) -> Cluste
         .map(|(f, _)| f.to_string())
         .unwrap_or_default();
     let stems: Vec<&str> = files.iter().map(|f| stem(f)).collect();
-    let shared_name = majority_prefix(&stems);
+    // else the code most file names start with (a single `IAMF40030Controller` is `IAMF40030`)
+    let shared_name = majority_prefix(&stems).or_else(|| {
+        let code = most_common(stems.iter().filter_map(|s| name_code(s)))?;
+        (stems.iter().filter(|s| name_code(s) == Some(code.as_str())).count() * 2 > stems.len()).then_some(code)
+    });
     let labelled: Vec<(String, Option<String>)> =
         files.iter().filter_map(|f| label_and_area(f)).collect();
     if let Some(label) = most_common(labelled.iter().map(|(l, _)| l.as_str())) {
@@ -471,8 +474,7 @@ pub fn cluster_features(code_files: &[String], links: &[(String, String, f64)]) 
         })
         .collect();
     let nodes: Vec<String> = sources.iter().map(|s| s.to_string()).collect();
-    let resolution = if sources.len() <= SMALL_REPO { 1.0 } else { RESOLUTION };
-    let communities = cluster_louvain_at(&nodes, &edges, resolution);
+    let communities = cluster_louvain_at(&nodes, &edges, RESOLUTION);
 
     let mut members: BTreeMap<u32, Vec<String>> = BTreeMap::new();
     for (file, k) in communities {
@@ -481,7 +483,8 @@ pub fn cluster_features(code_files: &[String], links: &[(String, String, f64)]) 
     let members = merge_loose(members, &graph);
     let mut groups: Vec<Vec<String>> = members
         .into_values()
-        .filter(|m| m.len() >= MIN_FILES)
+        // a file named by a code (`IAMF40030Controller`) is that feature even alone: the team named the work by it
+        .filter(|m| m.len() >= MIN_FILES || m.iter().any(|f| !is_test_path(f) && name_code(stem(f)).is_some()))
         .collect();
     for g in groups.iter_mut() {
         g.sort();
@@ -515,8 +518,21 @@ pub fn cluster_features(code_files: &[String], links: &[(String, String, f64)]) 
             of_file.insert(f.to_string(), code);
         }
     }
+    // the code a test sits beside (its crate or package) decides first: a shared test helper links a test to every
+    // area, so links only choose among the features of that nearest code
+    let label_of: Vec<(String, String)> = clusters
+        .iter()
+        .zip(&codes)
+        .map(|(c, code)| (slug(&c.label), code.clone()))
+        .collect();
     for t in &tests {
-        let code = linked_feature(t, &pairs, &of_file).or_else(|| nearest_feature(t, &of_file));
+        let near = nearest_features(t, &of_file);
+        let code = match near {
+            Some(near) => linked_feature_among(t, &pairs, &of_file, &near).or_else(|| {
+                most_common(of_file.values().filter(|c| near.contains(*c)).map(String::as_str))
+            }),
+            None => linked_feature(t, &pairs, &of_file).or_else(|| labelled_feature(t, &label_of)),
+        };
         if let Some(code) = code {
             of_file.insert(t.to_string(), code);
         }
@@ -593,6 +609,49 @@ fn merge_loose(
     }
 }
 
+/// The features of the source files under the nearest folder above `file` that holds any source file in a feature.
+fn nearest_features(file: &str, of_file: &BTreeMap<String, String>) -> Option<BTreeSet<String>> {
+    let dirs = dirs_of(file);
+    for depth in (1..=dirs.len()).rev() {
+        let prefix = format!("{}/", dirs[..depth].join("/"));
+        let codes: BTreeSet<String> = of_file
+            .iter()
+            .filter(|(f, _)| f.starts_with(&prefix) && !is_test_path(f))
+            .map(|(_, c)| c.clone())
+            .collect();
+        if !codes.is_empty() {
+            return Some(codes);
+        }
+    }
+    None
+}
+
+/// `linked_feature` among `allowed` codes only.
+fn linked_feature_among(
+    file: &str,
+    pairs: &BTreeMap<(&str, &str), f64>,
+    of_file: &BTreeMap<String, String>,
+    allowed: &BTreeSet<String>,
+) -> Option<String> {
+    let only: BTreeMap<String, String> = of_file
+        .iter()
+        .filter(|(_, c)| allowed.contains(*c))
+        .map(|(f, c)| (f.clone(), c.clone()))
+        .collect();
+    linked_feature(file, pairs, &only)
+}
+
+/// The one feature whose folder label names a folder on `file`'s path (`HIS.Tests/M02/...` and the cluster of `M02`).
+fn labelled_feature(file: &str, label_of: &[(String, String)]) -> Option<String> {
+    let dirs: Vec<String> = dirs_of(file).iter().map(|d| slug(d)).collect();
+    let hits: BTreeSet<&String> = label_of
+        .iter()
+        .filter(|(label, _)| dirs.contains(label))
+        .map(|(_, code)| code)
+        .collect();
+    (hits.len() == 1).then(|| hits.into_iter().next().unwrap().clone())
+}
+
 /// The feature `file` has the most link weight to.
 fn linked_feature(
     file: &str,
@@ -629,22 +688,6 @@ fn folder_feature(file: &str, of_file: &BTreeMap<String, String>) -> Option<Stri
     )
 }
 
-/// The feature most source files under the nearest folder above `file` belong to.
-fn nearest_feature(file: &str, of_file: &BTreeMap<String, String>) -> Option<String> {
-    let dirs = dirs_of(file);
-    for depth in (1..=dirs.len()).rev() {
-        let prefix = format!("{}/", dirs[..depth].join("/"));
-        let codes = of_file
-            .iter()
-            .filter(|(f, _)| f.starts_with(&prefix) && !is_test_path(f))
-            .map(|(_, c)| c.as_str());
-        if let Some(code) = most_common(codes) {
-            return Some(code);
-        }
-    }
-    None
-}
-
 /// True when a word can be told apart from an ordinary word in free text: it holds a digit, `-` or `_` (`store-queries`,
 /// `M02F00720`). A one-word code (`queries`) counts only when the text writes it as `` `queries` `` or `feature:queries`.
 pub fn distinctive(word: &str) -> bool {
@@ -659,6 +702,17 @@ pub type Vocab = [(String, String)];
 /// must stand whole (letters, digits, `-`, `_`). This replaces matching feature codes by a pattern: the hub knows its
 /// features, so the text is checked against them.
 pub fn codes_in(text: &str, vocab: &Vocab) -> Vec<String> {
+    codes_matched(text, vocab, false)
+}
+
+/// `codes_in` for a short text a person or agent writes about their work (a note, a prompt, a question): a one-word
+/// code of 4 or more characters counts as written (`sửa phần queries`), since such a text names features on purpose.
+/// Long documents keep the stricter rule of `codes_in`.
+pub fn codes_named(text: &str, vocab: &Vocab) -> Vec<String> {
+    codes_matched(text, vocab, true)
+}
+
+fn codes_matched(text: &str, vocab: &Vocab, plain_words: bool) -> Vec<String> {
     if vocab.is_empty() {
         return Vec::new();
     }
@@ -695,9 +749,104 @@ pub fn codes_in(text: &str, vocab: &Vocab) -> Vec<String> {
                     .iter()
                     .collect::<String>()
                     .eq_ignore_ascii_case("feature:"));
-        if (distinctive(word) || marked) && !out.iter().any(|c| c == code) {
+        let plain = plain_words && word.chars().count() >= 4;
+        if (distinctive(word) || marked || plain) && !out.iter().any(|c| c == code) {
             out.push(code.to_string());
         }
     }
     out
+}
+
+/// The codes of `features` that should be renamed so the codes a repo's features had before survive a new index:
+/// `previous` maps each file to the code it had. A new feature takes the old code it shares the most files with, when
+/// those files are most of the new feature or most of the old one; largest overlaps first, a feature's own code first
+/// on a tie, each old code to one feature. A feature that takes none keeps its new code, numbered when that is now taken.
+/// Ties break by code, so the answer depends only on its inputs. Returns new code -> kept code, for the features that change.
+pub fn carried_codes(features: &[Feature], previous: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut old_size: BTreeMap<&str, usize> = BTreeMap::new();
+    for code in previous.values() {
+        *old_size.entry(code.as_str()).or_default() += 1;
+    }
+    let mut overlaps: Vec<(usize, bool, &str, &str)> = Vec::new();
+    for f in features {
+        let mut shared: BTreeMap<&str, usize> = BTreeMap::new();
+        for file in &f.files {
+            if let Some(old) = previous.get(file) {
+                *shared.entry(old.as_str()).or_default() += 1;
+            }
+        }
+        for (old, n) in shared {
+            if n * 2 > f.files.len() || n * 2 > old_size[old] {
+                overlaps.push((n, old != f.code, f.code.as_str(), old));
+            }
+        }
+    }
+    overlaps.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then_with(|| a.2.cmp(b.2)).then_with(|| a.3.cmp(b.3)));
+    let mut kept: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut used: HashSet<String> = HashSet::new();
+    for (_, _, new, old) in overlaps {
+        if kept.contains_key(new) || used.contains(&old.to_lowercase()) {
+            continue;
+        }
+        used.insert(old.to_lowercase());
+        kept.insert(new, old);
+    }
+    let mut renamed: BTreeMap<String, String> = BTreeMap::new();
+    for f in features {
+        match kept.get(f.code.as_str()) {
+            Some(old) => {
+                if *old != f.code {
+                    renamed.insert(f.code.clone(), old.to_string());
+                }
+            }
+            None => {
+                let mut code = f.code.clone();
+                let mut n = 2;
+                while used.contains(&code.to_lowercase()) {
+                    code = format!("{}-{n}", f.code);
+                    n += 1;
+                }
+                used.insert(code.to_lowercase());
+                if code != f.code {
+                    renamed.insert(f.code.clone(), code);
+                }
+            }
+        }
+    }
+    renamed
+}
+
+/// Renames feature codes everywhere in `index` (features and every record that carries one).
+pub fn rename_codes(index: &mut crate::format::IndexJson, renamed: &BTreeMap<String, String>) {
+    if renamed.is_empty() {
+        return;
+    }
+    let one = |c: &mut String| {
+        if let Some(n) = renamed.get(c.as_str()) {
+            *c = n.clone();
+        }
+    };
+    let opt = |c: &mut Option<String>| {
+        if let Some(c) = c {
+            if let Some(n) = renamed.get(c.as_str()) {
+                *c = n.clone();
+            }
+        }
+    };
+    for f in index.features.iter_mut() {
+        one(&mut f.code);
+    }
+    index.features.sort_by(|a, b| a.code.cmp(&b.code));
+    index.endpoints.iter_mut().for_each(|e| one(&mut e.feature));
+    index.handlers.iter_mut().for_each(|h| one(&mut h.feature));
+    index.services.iter_mut().for_each(|s| opt(&mut s.feature));
+    index.migrations.iter_mut().for_each(|m| opt(&mut m.feature));
+    index.tests.iter_mut().for_each(|t| opt(&mut t.feature));
+    index.symbols.iter_mut().for_each(|s| opt(&mut s.feature));
+    for c in index.commits.iter_mut() {
+        c.features.iter_mut().for_each(one);
+    }
+    for d in index.docs.iter_mut() {
+        d.features.iter_mut().for_each(one);
+    }
 }

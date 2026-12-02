@@ -33,6 +33,8 @@ pub struct Collected {
     pub tests: Vec<TestFile>,
     pub docs: Vec<DocChunk>,
     pub warnings: Vec<Warning>,
+    /// The doc comment above the first type of a file (`<summary>` in C#), by file.
+    pub summaries: BTreeMap<String, String>,
 }
 
 /// What git (or the folder) and the graph steps add to the index.
@@ -128,6 +130,7 @@ pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, mut meta: Meta) -> anyhow:
     c.docs
         .sort_by(by_loc(|r: &DocChunk| (r.file.as_str(), r.loc.line)));
     name_from_tables(&mut features, &c.docs);
+    name_from_summaries(&mut features, &c.summaries);
 
     let mut index = IndexJson {
         engine_version: meta.engine_version,
@@ -592,10 +595,33 @@ fn table_cells(line: &str) -> Option<Vec<&str>> {
 /// A feature named only by its code takes the name a document's table gives it: the row whose cell is the code, its
 /// longest cell of several words (`| M02F00720 | Chỉ định thuốc, dịch truyền | M02 |`). The first such row in file order
 /// wins. Nothing is matched by pattern: only the codes the clustering gave.
+/// A code-like feature still named by its code takes the doc comment of the first of its files whose name starts
+/// with the code (`/// <summary>Quản lý người dùng</summary>` above `IAMF40030Controller`).
+fn name_from_summaries(features: &mut [Feature], summaries: &BTreeMap<String, String>) {
+    for f in features.iter_mut() {
+        if f.name.as_deref().is_some_and(|n| !n.eq_ignore_ascii_case(&f.code)) || !f.code.chars().any(|c| c.is_ascii_uppercase()) {
+            continue;
+        }
+        let named = f.files.iter().find_map(|file| {
+            let name = file.rsplit('/').next().unwrap_or(file);
+            let text = summaries.get(file)?.trim();
+            (name.starts_with(&f.code) && !text.is_empty() && text.chars().count() <= NAME_MAX).then(|| text.to_string())
+        });
+        if named.is_some() {
+            f.name = named;
+        }
+    }
+}
+
+/// A name from a table cell longer than this is a sentence, not a name.
+const NAME_MAX: usize = 80;
+
 fn name_from_tables(features: &mut [Feature], docs: &[DocChunk]) {
     let mut by_code: HashMap<String, usize> = HashMap::new();
     for (i, f) in features.iter().enumerate() {
-        if f.name.as_deref().is_none_or(|n| n.eq_ignore_ascii_case(&f.code)) {
+        // only a code-like code (`M02F00720`): a word like `store` is in tables about anything
+        let code_like = ctxhub_core::features::distinctive(&f.code) && f.code.chars().any(|c| c.is_ascii_uppercase());
+        if code_like && f.name.as_deref().is_none_or(|n| n.eq_ignore_ascii_case(&f.code)) {
             by_code.insert(f.code.to_lowercase(), i);
         }
     }
@@ -609,7 +635,7 @@ fn name_from_tables(features: &mut [Feature], docs: &[DocChunk]) {
             };
             let name = cells
                 .iter()
-                .filter(|c| c.contains(' ') && c.chars().any(char::is_alphabetic))
+                .filter(|c| c.contains(' ') && c.chars().any(char::is_alphabetic) && c.chars().count() <= NAME_MAX)
                 .max_by_key(|c| c.chars().count());
             if let Some(name) = name {
                 features[i].name = Some(name.to_string());

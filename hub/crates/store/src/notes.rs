@@ -6,7 +6,7 @@ use crate::queries::common::find_project;
 use crate::submit::{store_submission_with, NewSubmission, PendingChunk};
 use crate::Store;
 use anyhow::Result;
-use ctxhub_core::features::codes_in;
+use ctxhub_core::features::codes_named;
 use ctxhub_core::secrets::{redact_lines, scan_secrets};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -301,7 +301,7 @@ pub fn ingest_work_note(
         .iter()
         .cloned()
         .chain(file_features)
-        .chain(codes_in(&text, &vocab))
+        .chain(codes_named(&text, &vocab))
     {
         if !features.contains(&f) {
             features.push(f);
