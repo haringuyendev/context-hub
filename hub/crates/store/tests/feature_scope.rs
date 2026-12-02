@@ -1,10 +1,10 @@
-//! Feature codes follow the repo or project a call is about (R7b): there is no hub-wide default regex.
+//! Feature codes follow the repo or project a call is about (R7b): a code is a feature code where an index of a repo in
+//! scope has that feature. No pattern is configured anywhere.
 mod common;
 
 use common::{new_user, store_with_projects};
-use ctxhub_core::config::HIS_SERVER_FEATURE_REGEX;
 use ctxhub_store::auth::Role;
-use ctxhub_store::feature_scope::feature_patterns;
+use ctxhub_store::feature_scope::feature_vocab;
 use ctxhub_store::notes::ingest_work_note;
 use ctxhub_store::queries::common::Answer;
 use ctxhub_store::queries::search::{search, SearchKind, SearchOptions};
@@ -12,43 +12,82 @@ use ctxhub_store::submit::{ingest_document, DocumentSubmission};
 use ctxhub_store::Store;
 use serde_json::json;
 
-const TK: &str = "(?<![A-Z])TK-[0-9]+";
-
-/// Project p (id 1): repo a with the his-server regex, repo b with none; project q (id 2): repo c with the TK regex.
+/// Project p (id 1): repo a whose index has the features `M02F00720` (a code an older index carried) and `orders`, the
+/// file `src/orders/api.ts` in `orders`; repo b with no feature. Project q (id 2): repo c with the feature `TK-12`.
 fn hub() -> Store {
     let s = store_with_projects(&[(1, "p"), (2, "q")]);
     s.write(|c| {
-        for (pid, name, regex) in [(1, "a", HIS_SERVER_FEATURE_REGEX), (1, "b", ""), (2, "c", TK)] {
+        for (pid, name) in [(1, "a"), (1, "b"), (2, "c")] {
             c.execute(
-                "INSERT INTO repos(project_id, name, origin, conventions, default_branch, feature_regex) VALUES (?1, ?2, ?3, 'generic', 'main', ?4)",
-                rusqlite::params![pid, name, format!("example.com/org/{name}"), regex],
+                "INSERT INTO repos(project_id, name, origin, conventions, default_branch, feature_regex) VALUES (?1, ?2, ?3, 'generic', 'main', '')",
+                rusqlite::params![pid, name, format!("example.com/org/{name}")],
             )?;
         }
+        for (pid, repo, code) in [(1, "a", "M02F00720"), (1, "a", "orders"), (2, "c", "TK-12")] {
+            c.execute(
+                "INSERT INTO node(rsk, kind, key, name, feature) VALUES (?1, 'feature', ?2, ?2, ?2)",
+                rusqlite::params![format!("{pid}|{repo}|main"), code],
+            )?;
+            c.execute(
+                "INSERT INTO feature_text(project_id, code, text) VALUES (?1, ?2, ?2)",
+                rusqlite::params![pid, code],
+            )?;
+        }
+        c.execute(
+            "INSERT INTO node(rsk, kind, key, name, file, feature) VALUES ('1|a|main', 'file', 'src/orders/api.ts', 'api.ts', 'src/orders/api.ts', 'orders')",
+            [],
+        )?;
         Ok(())
     })
     .unwrap();
     s
 }
 
-fn patterns(s: &Store, project: Option<i64>, repo: Option<&str>) -> Vec<String> {
-    s.read(|c| feature_patterns(c, project, repo)).unwrap()
+/// The codes in scope (each code is also a word that names itself in the fixture).
+fn vocab(s: &Store, project: Option<i64>, repo: Option<&str>) -> Vec<String> {
+    let words = s.read(|c| feature_vocab(c, project, repo)).unwrap();
+    assert!(words.iter().all(|(w, c)| w == c), "{words:?}");
+    words.into_iter().map(|(w, _)| w).collect()
 }
 
 #[test]
-fn patterns_follow_the_scope() {
+fn a_feature_name_that_reads_as_a_code_names_the_feature() {
+    // a cluster in folder M02 whose files share the name M02F00720: notes written with the older code still find it
     let s = hub();
-    let his = HIS_SERVER_FEATURE_REGEX.to_string();
-    assert_eq!(patterns(&s, Some(1), Some("b")), Vec::<String>::new());
-    assert_eq!(patterns(&s, Some(1), Some("a")), vec![his.clone()]);
-    assert_eq!(patterns(&s, Some(1), None), vec![his.clone()]);
-    assert_eq!(patterns(&s, None, None), vec![his, TK.to_string()]);
+    s.write(|c| {
+        c.execute(
+            "INSERT INTO node(rsk, kind, key, name) VALUES ('1|b|main', 'feature', 'm02-m02f00720', 'M02F00720'), ('1|b|main', 'feature', 'orders-api', 'Orders')",
+            [],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let words = s.read(|c| feature_vocab(c, Some(1), Some("b"))).unwrap();
+    let pair = |w: &str, c: &str| (w.to_string(), c.to_string());
+    assert_eq!(
+        words,
+        vec![pair("M02F00720", "m02-m02f00720"), pair("m02-m02f00720", "m02-m02f00720"), pair("orders-api", "orders-api")]
+    );
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(note_features(&s, dir.path(), "b", &[]), vec!["m02-m02f00720".to_string()]);
 }
 
-fn note_features(s: &Store, dir: &std::path::Path, repo: &str) -> Vec<String> {
-    let dev = new_user(s, &format!("dev-{repo}"), Role::Dev);
+#[test]
+fn vocab_follows_the_scope() {
+    let s = hub();
+    let strs = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    assert_eq!(vocab(&s, Some(1), Some("b")), Vec::<String>::new());
+    assert_eq!(vocab(&s, Some(1), Some("a")), strs(&["M02F00720", "orders"]));
+    assert_eq!(vocab(&s, Some(1), None), strs(&["M02F00720", "orders"]));
+    assert_eq!(vocab(&s, Some(2), None), strs(&["TK-12"]));
+    assert_eq!(vocab(&s, None, None), strs(&["M02F00720", "TK-12", "orders"]));
+}
+
+fn note_features(s: &Store, dir: &std::path::Path, repo: &str, files: &[&str]) -> Vec<String> {
+    let dev = new_user(s, &format!("dev-{repo}-{}", files.len()), Role::Dev);
     let input = json!({
-        "project": "p", "repo": repo, "branch": "main", "commit": "abc123", "session_id": format!("s-{repo}"), "auto": false, "dirty": false,
-        "refs": { "files": [], "symbols": [], "features": [], "tickets": [] },
+        "project": "p", "repo": repo, "branch": "main", "commit": "abc123", "session_id": format!("s-{repo}-{}", files.len()), "auto": false, "dirty": false,
+        "refs": { "files": files, "symbols": [], "features": [], "tickets": [] },
         "sections": { "doing": "sửa M02F00720", "done": "", "decisions": "", "abandoned": "", "pointers": "", "next": "" },
     });
     let id = ingest_work_note(s, dir, &dev, &input).unwrap().id;
@@ -61,11 +100,17 @@ fn note_features(s: &Store, dir: &std::path::Path, repo: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_note_on_a_repo_without_regex_stores_no_feature_codes() {
+fn a_note_takes_the_codes_its_repo_knows_and_the_features_of_its_files() {
     let s = hub();
     let dir = tempfile::tempdir().unwrap();
-    assert_eq!(note_features(&s, dir.path(), "b"), Vec::<String>::new());
-    assert_eq!(note_features(&s, dir.path(), "a"), vec!["M02F00720".to_string()]);
+    // repo b has no feature: the same text names none
+    assert_eq!(note_features(&s, dir.path(), "b", &["x"]), Vec::<String>::new());
+    assert_eq!(note_features(&s, dir.path(), "a", &[]), vec!["M02F00720".to_string()]);
+    // a file the index put in `orders` gives the note that feature, ahead of the codes in its text
+    assert_eq!(
+        note_features(&s, dir.path(), "a", &["src/orders/api.ts"]),
+        vec!["orders".to_string(), "M02F00720".to_string()]
+    );
 }
 
 fn submit_doc(s: &Store, dir: &std::path::Path, project: &str, user_id: i64) {
@@ -91,8 +136,8 @@ fn doc_score(s: &Store, project: &str) -> f64 {
 }
 
 #[test]
-fn search_codes_use_the_project_patterns() {
-    // The same document in both projects ranks the same by words; only project q, whose repo declares TK codes,
+fn search_codes_use_the_project_vocab() {
+    // The same document in both projects ranks the same by words; only project q, whose index has the feature TK-12,
     // takes TK-12 for a feature code and adds the code bonus (+10).
     let s = hub();
     let dir = tempfile::tempdir().unwrap();

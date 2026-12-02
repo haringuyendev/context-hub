@@ -3,7 +3,7 @@
 
 use ctxhub_core::config::CtxhubConfig;
 use ctxhub_core::format::{
-    Call, Commit, DocChunk, Endpoint, Entity, Handler, IndexJson, Migration, Report,
+    Call, Commit, DocChunk, Endpoint, Entity, Feature, Handler, IndexJson, Migration, Report,
     Service, Symbol, TestFile, Warning,
 };
 use ctxhub_core::secrets::{redact_lines, scan_secrets};
@@ -106,7 +106,7 @@ pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, mut meta: Meta) -> anyhow:
         })
         .unwrap_or_default();
     apply_features(&mut c, &mut meta.commits, &clustered);
-    let features = clustered.features;
+    let mut features = clustered.features;
     c.endpoints
         .sort_by(by_loc(|r: &Endpoint| (r.loc.file.as_str(), r.loc.line)));
     c.handlers
@@ -127,6 +127,7 @@ pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, mut meta: Meta) -> anyhow:
     c.symbols.retain(|s| ids.insert(s.id.clone()));
     c.docs
         .sort_by(by_loc(|r: &DocChunk| (r.file.as_str(), r.loc.line)));
+    name_from_tables(&mut features, &c.docs);
 
     let mut index = IndexJson {
         engine_version: meta.engine_version,
@@ -284,6 +285,11 @@ fn apply_features(c: &mut Collected, commits: &mut [Commit], cl: &Clustered) {
             if start + 1 < parts.len() || tail.contains('.') {
                 note(&mut names, tail, code);
             }
+        }
+    }
+    for f in &cl.features {
+        if let Some(name) = f.name.as_deref().filter(|n| code_like(n)) {
+            note(&mut names, name.to_string(), &f.code);
         }
     }
     for s in &c.symbols {
@@ -566,4 +572,49 @@ pub fn iso_now() -> String {
         rem % 60,
         now.subsec_millis()
     )
+}
+
+/// A cell of a markdown table row, without emphasis, code marks and spaces.
+fn table_cells(line: &str) -> Option<Vec<&str>> {
+    let line = line.trim();
+    if !line.starts_with('|') {
+        return None;
+    }
+    let cells: Vec<&str> = line
+        .trim_matches('|')
+        .split('|')
+        .map(|c| c.trim().trim_matches(|ch| ch == '*' || ch == '`' || ch == '_').trim())
+        .collect();
+    let separator = cells.iter().all(|c| c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')));
+    (!separator).then_some(cells)
+}
+
+/// A feature named only by its code takes the name a document's table gives it: the row whose cell is the code, its
+/// longest cell of several words (`| M02F00720 | Chỉ định thuốc, dịch truyền | M02 |`). The first such row in file order
+/// wins. Nothing is matched by pattern: only the codes the clustering gave.
+fn name_from_tables(features: &mut [Feature], docs: &[DocChunk]) {
+    let mut by_code: HashMap<String, usize> = HashMap::new();
+    for (i, f) in features.iter().enumerate() {
+        if f.name.as_deref().is_none_or(|n| n.eq_ignore_ascii_case(&f.code)) {
+            by_code.insert(f.code.to_lowercase(), i);
+        }
+    }
+    if by_code.is_empty() {
+        return;
+    }
+    for d in docs {
+        for cells in d.text.lines().filter_map(table_cells) {
+            let Some(&i) = cells.iter().find_map(|c| by_code.get(&c.to_lowercase())) else {
+                continue;
+            };
+            let name = cells
+                .iter()
+                .filter(|c| c.contains(' ') && c.chars().any(char::is_alphabetic))
+                .max_by_key(|c| c.chars().count());
+            if let Some(name) = name {
+                features[i].name = Some(name.to_string());
+                by_code.retain(|_, v| *v != i);
+            }
+        }
+    }
 }

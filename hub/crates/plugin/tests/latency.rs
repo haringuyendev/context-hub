@@ -85,6 +85,8 @@ fn fixture() -> Fixture {
         .unwrap();
         assert_eq!(res.status, 200, "submit {i}: {:?}", res.body);
     }
+    // the feature the prompts and notes name, known from an index the checkout's own index job will not replace
+    h.know_feature("mini-his-0", FEATURE);
     for n in 1..=NOTES {
         let note = note_input(
             n as i64,

@@ -1,5 +1,5 @@
 //! Markdown chunks, feature-catalog names and C# summary comments. Port of engine/docs.ts.
-use crate::features::codes_in;
+use crate::features::{codes_in, Vocab};
 use crate::format::{DocChunk, Loc, Symbol};
 use regex::Regex;
 use std::sync::LazyLock;
@@ -123,8 +123,8 @@ pub fn chunk_markdown(file: &str, text: &str) -> Vec<DocChunk> {
     chunk_markdown_in(file, text, &[])
 }
 
-/// `chunk_markdown` whose chunks carry the codes of `vocab` (the feature codes the hub knows) that they name.
-pub fn chunk_markdown_in(file: &str, text: &str, vocab: &[String]) -> Vec<DocChunk> {
+/// `chunk_markdown` whose chunks carry the features that they name through `vocab` (the features the hub knows).
+pub fn chunk_markdown_in(file: &str, text: &str, vocab: &Vocab) -> Vec<DocChunk> {
     let mut sections: Vec<(String, Vec<Line>)> = vec![(String::new(), Vec::new())];
     let mut fence: Option<char> = None;
     for (i, s) in split_lines(text).into_iter().enumerate() {

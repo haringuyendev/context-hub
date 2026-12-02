@@ -97,9 +97,13 @@ fn a_code_query_still_works() {
 #[test]
 fn no_query_keeps_the_order_by_code() {
     let h = mini_hub();
+    // mini-his clusters into one feature: a second one in the same index gives an order to keep
+    h.exec(
+        "INSERT INTO node(rsk, kind, key, name, feature, attrs) SELECT rsk, 'feature', 'AB01', 'AB01', 'AB01', '{}' FROM node WHERE kind = 'feature' LIMIT 1",
+    );
     let r = h.call("hub_features", json!({ "project": "his" }));
     let codes = codes_of(&r.data);
-    assert!(codes.len() > 1);
+    assert!(codes.len() > 1, "{codes:?}");
     let mut sorted = codes.clone();
     sorted.sort();
     assert_eq!(codes, sorted);

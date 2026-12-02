@@ -2,7 +2,7 @@
 use ctxhub_core::config::Conventions;
 use ctxhub_store::auth::{create_user, user_by_token, HttpError, Role, User};
 use ctxhub_store::repos::{
-    enroll_repo, enroll_repo_declared, find_repo_by_origin, find_repo_by_path, list_repos,
+    enroll_repo, find_repo_by_origin, find_repo_by_path, list_repos,
     normalize_origin, RepoConfig,
 };
 use ctxhub_store::Store;
@@ -21,7 +21,6 @@ fn cfg(project: &str, repo: &str, origin: &str) -> RepoConfig {
         conventions: Conventions::HisServer,
         default_branch: "main".into(),
         exclude: vec![],
-        feature_regex: String::new(),
     }
 }
 
@@ -68,7 +67,6 @@ fn admin_enrols_a_repo_and_re_enrolling_updates_it() {
         (found.default_branch.as_str(), found.origin.as_str()),
         ("develop", "h.io/g/his-server")
     );
-    assert!(!found.feature_regex.is_empty());
     assert_eq!(list_repos(&s, Some("his")).unwrap().len(), 1);
     assert!(list_repos(&s, Some("other")).unwrap().is_empty());
 }
@@ -138,72 +136,27 @@ fn a_repo_without_remote_is_found_by_path_and_the_path_key_cannot_be_claimed() {
     );
 }
 
-#[test]
-fn enrolling_a_generic_repo_with_empty_regex_stores_empty() {
-    let s = Store::open_memory().unwrap();
-    let admin = user(&s, "root", Role::Admin);
-    let mut c = cfg("shop", "shop-api", "git@h.io:g/shop-api.git");
-    c.conventions = Conventions::Generic;
-    enroll_repo(&s, &admin, &c, false).unwrap();
-    let found = find_repo_by_origin(&s, "git@h.io:g/shop-api.git")
-        .unwrap()
-        .unwrap();
-    assert_eq!(found.feature_regex, "");
-}
+
+
+
+
 
 #[test]
-fn enrolling_his_server_without_a_declared_regex_stores_the_his_server_regex() {
+fn enrolling_stores_no_feature_regex_for_any_convention() {
+    // features come from the code graph: the old column is written empty and never read
     let s = Store::open_memory().unwrap();
     let admin = user(&s, "root", Role::Admin);
-    let c = cfg("his", "his-server", "git@h.io:g/his-server.git");
-    enroll_repo_declared(&s, &admin, &c, None, false).unwrap();
-    let found = find_repo_by_origin(&s, "git@h.io:g/his-server.git")
-        .unwrap()
+    for (repo, conventions) in [("his-api", Conventions::HisServer), ("shop-api", Conventions::Generic)] {
+        let mut c = cfg("shop", repo, &format!("git@h.io:g/{repo}.git"));
+        c.conventions = conventions;
+        enroll_repo(&s, &admin, &c, false).unwrap();
+    }
+    let stored: Vec<String> = s
+        .read(|c| {
+            let mut q = c.prepare("SELECT feature_regex FROM repos ORDER BY name")?;
+            let rows = q.query_map([], |r| r.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
         .unwrap();
-    assert_eq!(
-        found.feature_regex,
-        ctxhub_core::config::HIS_SERVER_FEATURE_REGEX
-    );
-}
-
-#[test]
-fn enrolling_his_server_with_an_explicit_empty_regex_stores_empty() {
-    let s = Store::open_memory().unwrap();
-    let admin = user(&s, "root", Role::Admin);
-    let c = cfg("his", "his-server", "git@h.io:g/his-server.git");
-    enroll_repo_declared(&s, &admin, &c, Some(""), false).unwrap();
-    let found = find_repo_by_origin(&s, "git@h.io:g/his-server.git")
-        .unwrap()
-        .unwrap();
-    assert_eq!(found.feature_regex, "");
-}
-
-#[test]
-fn re_enrolling_without_a_declared_regex_keeps_the_stored_one() {
-    use ctxhub_core::config::HIS_SERVER_FEATURE_REGEX;
-    let s = Store::open_memory().unwrap();
-    let admin = user(&s, "root", Role::Admin);
-    let mut c = cfg("web", "turbo-web", "git@h.io:g/turbo-web.git");
-    c.conventions = Conventions::Generic;
-    enroll_repo_declared(&s, &admin, &c, Some(HIS_SERVER_FEATURE_REGEX), false).unwrap();
-    assert!(!enroll_repo_declared(&s, &admin, &c, None, false).unwrap().1);
-    let found = find_repo_by_origin(&s, "git@h.io:g/turbo-web.git")
-        .unwrap()
-        .unwrap();
-    assert_eq!(found.feature_regex, HIS_SERVER_FEATURE_REGEX);
-}
-
-#[test]
-fn re_enrolling_with_an_explicit_empty_regex_turns_it_off() {
-    use ctxhub_core::config::HIS_SERVER_FEATURE_REGEX;
-    let s = Store::open_memory().unwrap();
-    let admin = user(&s, "root", Role::Admin);
-    let mut c = cfg("web", "turbo-web", "git@h.io:g/turbo-web.git");
-    c.conventions = Conventions::Generic;
-    enroll_repo_declared(&s, &admin, &c, Some(HIS_SERVER_FEATURE_REGEX), false).unwrap();
-    enroll_repo_declared(&s, &admin, &c, Some(""), false).unwrap();
-    let found = find_repo_by_origin(&s, "git@h.io:g/turbo-web.git")
-        .unwrap()
-        .unwrap();
-    assert_eq!(found.feature_regex, "");
+    assert_eq!(stored, vec![String::new(), String::new()]);
 }

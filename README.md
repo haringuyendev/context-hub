@@ -99,7 +99,7 @@ In an 8-question benchmark of real tasks, the hub alone cost the same as or less
 2. **Remember.** Editor hooks record what the agent read and changed; work notes and knowledge items are stored on the hub.
 3. **Serve.** Agents ask through MCP and get capped answers with repo, file, line and commit. In Claude Code, the plugin also runs the output sandbox and the session hooks.
 
-Repos that declare the `his-server` preset (C# server projects) get the deepest treatment (feature codes, endpoint → handler → entity flows); every other repo is indexed the `generic` way. A community graph (Louvain) is built for broad exploration; a Graphify `graph.json` (v1) can be loaded instead with `--graph-json`.
+Repos that declare the `his-server` preset (C# server projects) get the deepest treatment (endpoint → handler → entity flows); every other repo is indexed the `generic` way. A community graph (Louvain) is built for broad exploration; a Graphify `graph.json` (v1) can be loaded instead with `--graph-json`.
 
 ## Quick start: a hub on your own machine
 
@@ -152,7 +152,7 @@ ctxhub index setup --repo <path> --project shop --server https://hub.example.com
 
 `setup` writes `ctxhub.json` in the repo (no secrets), installs the `post-commit` hook and stores the token in `~/.config/ctxhub/token` with mode 0600. The plugin's MCP bridge reads the server address and token from that folder, so nothing needs to be exported. The `echo` line replaces an existing `config.json`, such as one written by `ctxhub admin init`; edit `server_url` by hand if you also run a local hub. To submit by hand: `ctxhub index submit`.
 
-`ctxhub.json` keys that shape the index: `conventions` is `generic` by default (no naming or layout rule from any one product); `"conventions": "his-server"` selects the preset for the MedViet C# layout. `feature_regex` is the pattern of feature codes in your tickets and code; `""` (the default) turns feature codes off, and only the `his-server` preset sets the MedViet code pattern.
+`ctxhub.json` keys that shape the index: `conventions` is `generic` by default (no naming or layout rule from any one product); `"conventions": "his-server"` selects the preset for the MedViet C# layout. Features need no setting: the indexer clusters files that call, extend or use each other (any language it parses) and names each cluster by its folder, or by the code its files share (`M02F00720Controller`, `M02F00720Service` → `M02F00720`). Notes and questions name a feature by any code or name the hub knows. An old `feature_regex` key is ignored.
 
 ### Other agents
 

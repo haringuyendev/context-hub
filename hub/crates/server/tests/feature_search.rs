@@ -29,7 +29,6 @@ fn declare_his(h: &Hub) {
             conventions: ctxhub_core::config::Conventions::HisServer,
             default_branch: "main".into(),
             exclude: vec![],
-            feature_regex: ctxhub_core::config::HIS_SERVER_FEATURE_REGEX.into(),
         },
         false,
     )

@@ -90,7 +90,7 @@ fn quote(t: &str) -> String {
 }
 
 /// `vocab`: the feature codes of the projects searched.
-fn fts_query(query: &str, vocab: &[String]) -> Query {
+fn fts_query(query: &str, vocab: &[(String, String)]) -> Query {
     let codes = codes_in(query, vocab);
     let tokens: Vec<&str> = query
         .split_whitespace()

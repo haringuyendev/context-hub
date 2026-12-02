@@ -138,7 +138,7 @@ impl Silent {
 static ENV: Mutex<()> = Mutex::new(());
 const ENV_KEYS: [&str; 3] = ["CTXHUB_CONFIG_DIR", "CTXHUB_WORKDIR", "CTXHUB_TOKEN"];
 
-/// A hub with project "example", a dev user "hai", a config dir pointing at it, and the repo `his` enrolled by origin through the real
+/// A hub with project "example", a dev user "hai", a config dir pointing at it, the feature `FEATURE` known for `his`, and the repo `his` enrolled by origin through the real
 /// route. Holds the env lock for its whole life and restores the three variables when dropped.
 pub struct TestHub {
     _lock: MutexGuard<'static, ()>,
@@ -179,12 +179,32 @@ impl TestHub {
             Method::Post,
             "/api/repos",
             Some(
-                &json!({"project": "example", "repo": "his", "origin": "git@example.com:org/his.git", "conventions": "his-server", "default_branch": "main", "exclude": [], "feature_regex": ctxhub_core::config::HIS_SERVER_FEATURE_REGEX}),
+                &json!({"project": "example", "repo": "his", "origin": "git@example.com:org/his.git", "conventions": "his-server", "default_branch": "main", "exclude": []}),
             ),
             2000,
         );
         assert!(res.is_some());
+        h.know_feature("his", FEATURE);
         h
+    }
+
+    /// Makes `code` a feature the hub knows for `repo`, as an ingested index would: the hub names features in prompts
+    /// and notes from the codes its indexes hold, not by a pattern.
+    pub fn know_feature(&self, repo: &str, code: &str) {
+        self.store
+            .write(|c| {
+                let pid: i64 = c.query_row("SELECT id FROM projects WHERE slug = 'example'", [], |r| r.get(0))?;
+                c.execute(
+                    "INSERT INTO node(rsk, kind, key, name, feature) VALUES (?1, 'feature', ?2, ?2, ?2)",
+                    rusqlite::params![format!("{pid}|{repo}|main"), code],
+                )?;
+                c.execute(
+                    "INSERT OR IGNORE INTO feature_text(project_id, code, text) VALUES (?1, ?2, ?2)",
+                    rusqlite::params![pid, code],
+                )?;
+                Ok(())
+            })
+            .unwrap();
     }
 
     pub fn write_config(&self, url: &str, with_token: bool) {

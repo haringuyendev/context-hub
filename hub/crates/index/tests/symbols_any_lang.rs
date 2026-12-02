@@ -103,5 +103,6 @@ fn mini_his_counts_are_unchanged() {
         idx.features.len(),
         calls_edges,
     );
-    assert_eq!(got, (29, 4, 3, 2, 1, 2, 8));
+    // one feature: M02F00720; the lone IAM controller links to nothing and forms none (it had a regex code before)
+    assert_eq!(got, (29, 4, 3, 2, 1, 1, 8));
 }

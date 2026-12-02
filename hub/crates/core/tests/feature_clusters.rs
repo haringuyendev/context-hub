@@ -136,7 +136,7 @@ fn nothing_to_cluster_gives_no_features() {
 
 #[test]
 fn codes_in_finds_known_codes_as_whole_words_in_order() {
-    let vocab = s(&["orders", "store-queries", "M02F00720"]);
+    let vocab = words(&["orders", "store-queries", "M02F00720"]);
     assert_eq!(
         codes_in("fix m02f00720 then Store-Queries; M02F007201 is not one", &vocab),
         vec!["M02F00720", "store-queries"]
@@ -145,7 +145,7 @@ fn codes_in_finds_known_codes_as_whole_words_in_order() {
 
 #[test]
 fn a_one_word_code_counts_only_when_marked() {
-    let vocab = s(&["orders"]);
+    let vocab = words(&["orders"]);
     assert!(codes_in("the orders page is slow", &vocab).is_empty());
     assert_eq!(codes_in("the `orders` feature", &vocab), vec!["orders"]);
     assert_eq!(codes_in("see feature:orders", &vocab), vec!["orders"]);
@@ -154,4 +154,47 @@ fn a_one_word_code_counts_only_when_marked() {
 #[test]
 fn codes_in_with_no_vocab_finds_nothing() {
     assert!(codes_in("M02F00720", &[]).is_empty());
+}
+
+/// Each code names itself.
+fn words(codes: &[&str]) -> Vec<(String, String)> {
+    codes.iter().map(|c| (c.to_string(), c.to_string())).collect()
+}
+
+#[test]
+fn a_name_in_the_vocab_gives_its_feature_code() {
+    let vocab = vec![
+        ("TK-12".to_string(), "kho-tk-12".to_string()),
+        ("kho-tk-12".to_string(), "kho-tk-12".to_string()),
+    ];
+    assert_eq!(codes_in("lập phiếu tk-12 rồi sửa kho-tk-12", &vocab), vec!["kho-tk-12"]);
+}
+
+#[test]
+fn files_that_share_a_code_like_name_take_it_as_their_code() {
+    // the same rule for every repo: the name most files of the cluster share, when it reads as a code
+    let files = s(&[
+        "api/Controllers/M02/M02F00720Controller.cs",
+        "api/Commands/M02/M02F00720Commands.cs",
+        "web/src/orders/OrderList.tsx",
+        "web/src/orders/OrderForm.tsx",
+    ]);
+    let links = vec![
+        (files[0].clone(), files[1].clone(), 3.0),
+        (files[2].clone(), files[3].clone(), 3.0),
+    ];
+    let codes: Vec<String> = cluster_features(&files, &links).features.into_iter().map(|f| f.code).collect();
+    assert_eq!(codes, vec!["M02F00720", "orders"]);
+}
+
+#[test]
+fn a_shared_name_without_a_letter_is_not_a_code() {
+    // dated migrations share `2026_11_27_1`: the folder names them
+    let files = s(&[
+        "api/migrations/versions/2026_11_27_1_layers.py",
+        "api/migrations/versions/2026_11_27_1_assets.py",
+    ]);
+    let links = vec![(files[0].clone(), files[1].clone(), 3.0)];
+    let codes: Vec<String> = cluster_features(&files, &links).features.into_iter().map(|f| f.code).collect();
+    assert_eq!(codes, vec!["versions"]);
 }

@@ -534,7 +534,6 @@ fn repo_list_prints_one_tab_separated_line_per_repo() {
         conventions: ctxhub_core::config::Conventions::HisServer,
         default_branch: "main".into(),
         exclude: vec![],
-        feature_regex: String::new(),
     };
     ctxhub_store::repos::enroll_repo(&s, &admin, &cfg, false).unwrap();
     drop(s);

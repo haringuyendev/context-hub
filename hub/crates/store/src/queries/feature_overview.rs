@@ -6,6 +6,7 @@ use super::flows::{find_flows, FlowOptions};
 use super::r#ref::{at_of, encode_ref};
 use super::symbols::{callees_of_named, NamedTarget};
 use anyhow::Result;
+use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
@@ -60,14 +61,23 @@ pub fn feature_summary_overview(
     if term.is_empty()
         || !term
             .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
     {
         return Ok(None);
     }
-    let code = term.to_uppercase();
     let Answer::Found(scope) = super::common::code_scope(c, project, branch)? else {
         return Ok(None);
     };
+    // the code as stored: codes are matched without case
+    let rsks = serde_json::to_string(&scope.states.iter().map(|s| s.rsk.as_str()).collect::<Vec<_>>())?;
+    let code: String = c
+        .query_row(
+            "SELECT key FROM node WHERE kind = 'feature' AND key = ?1 COLLATE NOCASE AND rsk IN (SELECT value FROM json_each(?2)) LIMIT 1",
+            rusqlite::params![term, rsks],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or_else(|| term.to_string());
     let mut top: Vec<Value> = Vec::new();
     let (mut routes, mut entities, mut docs, mut notes): (
         Vec<String>,
@@ -159,9 +169,9 @@ pub fn feature_view(
     let mut code = if !term.is_empty()
         && term
             .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
     {
-        term.to_uppercase()
+        term.to_string()
     } else {
         String::new()
     };
@@ -200,6 +210,8 @@ pub fn feature_view(
     let Answer::Found(full) = found else {
         return Ok(FeatureViewResult::Empty(empty("feature_not_found")));
     };
+    // the code as stored, whatever case it was typed in
+    let code = full.feature.code.clone();
     let in_repo = |r: &Option<String>| repo.is_none_or(|want| r.as_deref() == Some(want));
     let endpoints: Vec<_> = full
         .endpoints

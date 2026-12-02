@@ -797,18 +797,17 @@ fn recall_by_session_id_cuts_each_record_text() {
 }
 
 #[test]
-fn mode_feature_with_no_match_names_no_feature_regex_only_when_no_repo_in_scope_declares_one() {
+fn mode_feature_with_no_match_names_no_features_only_when_no_index_in_scope_has_one() {
     let c = ctx();
     c.hub.exec(
         "INSERT INTO repos(project_id, name, origin, conventions, default_branch, exclude_json, feature_regex)
-         SELECT id, 'his-server', 'path:/x', 'his-server', 'main', '[]', '[A-Z]{1,3}\\d{2}F\\d{5}' FROM projects WHERE slug = 'his'",
+         SELECT id, 'his-web', 'path:/x', 'generic', 'main', '[]', '' FROM projects WHERE slug = 'his'",
     );
+    // the project's indexes have features: an unknown code is just no match
     let r = c.hub(json!({ "mode": "feature", "q": "ZZ99F99999" }));
     assert_eq!(r["reason"], "no_match", "{r}");
-    c.hub.exec("UPDATE repos SET feature_regex = ''");
-    let r = c.hub(json!({ "mode": "feature", "q": "ZZ99F99999" }));
-    assert_eq!(r["reason"], "no_feature_regex", "{r}");
+    // the enrolled repo was never indexed: it has no feature to match yet
+    let r = c.hub(json!({ "mode": "feature", "q": "ZZ99F99999", "repo": "his-web" }));
+    assert_eq!(r["reason"], "no_features", "{r}");
     assert!(r["items"].as_array().unwrap().is_empty(), "{r}");
-    let r = c.hub(json!({ "mode": "feature", "q": "ZZ99F99999", "repo": "his-server" }));
-    assert_eq!(r["reason"], "no_feature_regex", "{r}");
 }

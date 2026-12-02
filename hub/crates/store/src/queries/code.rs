@@ -324,11 +324,13 @@ fn located<T>(scope: &Scope, n: &NodeRow, f: impl FnOnce(String, String, Source)
 }
 
 fn feature_in(c: &Connection, scope: &Scope, raw_code: &str) -> Result<Answer<FeatureFull>> {
-    let code = raw_code.to_uppercase();
-    let defs = nodes_of(c, scope, "feature", "n.key = ?3", &[&code])?;
+    // codes are matched without case (`orders`, `M02F00720`); the rest of the lookup uses the code as stored
+    let typed = raw_code.trim().to_string();
+    let defs = nodes_of(c, scope, "feature", "n.key = ?3 COLLATE NOCASE", &[&typed])?;
     if defs.is_empty() {
         return Ok(Answer::empty("feature_not_found"));
     }
+    let code = defs[0].key.clone();
     let mut files: Vec<String> = Vec::new();
     for d in &defs {
         for f in d.list_attr("files") {

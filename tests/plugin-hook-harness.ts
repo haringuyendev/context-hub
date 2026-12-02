@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { Database } from "bun:sqlite";
 import { join, resolve } from "node:path";
 // The body of POST /api/note (hub/crates/plugin/src/types.rs).
 type WorkNoteInput = {
@@ -119,9 +120,18 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
   writeConfig();
   await call("POST", "/api/repos", {
     project: "example", repo: "his", origin: ORIGIN, conventions: opts.conventions ?? "his-server",
-    // HIS_SERVER_FEATURE_REGEX (hub/crates/core/src/config.rs): `""` now turns feature codes off, and FEATURE is a MedViet-style code
-    default_branch: "main", exclude: [], feature_regex: "(?<![A-Za-z0-9])([A-Z][A-Z0-9]{1,2})F([0-9]{5})(?![0-9])",
+    default_branch: "main", exclude: [],
   });
+  // The hub names features in prompts and notes from the codes its indexes hold (no pattern): FEATURE is a feature of an
+  // index of the project, written as an ingest would, under a repo the checkout's own index job never replaces.
+  {
+    const db = new Database(join(dataDir, "hub.sqlite"));
+    db.exec("PRAGMA busy_timeout = 5000");
+    const pid = (db.query("SELECT id FROM projects WHERE slug = 'example'").get() as { id: number }).id;
+    db.query("INSERT INTO node(rsk, kind, key, name, feature) VALUES (?, 'feature', ?, ?, ?)").run(`${pid}|known|main`, FEATURE, FEATURE, FEATURE);
+    db.query("INSERT OR IGNORE INTO feature_text(project_id, code, text) VALUES (?, ?, ?)").run(pid, FEATURE, FEATURE);
+    db.close();
+  }
 
   const commit = (root: string, rel: string, message: string) => {
     mkdirSync(join(root, rel, ".."), { recursive: true });

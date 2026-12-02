@@ -56,7 +56,6 @@ fn cfg() -> RepoConfig {
         conventions: Conventions::HisServer,
         default_branch: "develop".into(),
         exclude: vec!["bin".into(), "obj".into()],
-        feature_regex: "X(\\d+)".into(),
     }
 }
 
@@ -163,7 +162,6 @@ fn re_enrolling_updates_the_stored_config() {
         c.conventions = Conventions::Generic;
         c.default_branch = "main".into();
         c.exclude = vec!["dist".into()];
-        c.feature_regex = "Y(\\d+)".into();
     });
     assert!(!enroll(&h, &h.dev, &update).unwrap().1);
     let expected = RepoConfig {

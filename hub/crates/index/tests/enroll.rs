@@ -683,18 +683,14 @@ fn a_repo_whose_ctxhub_json_declares_his_server_enrols_as_his_server_without_the
         serde_json::to_value(first.conventions).unwrap(),
         "his-server"
     );
-    assert_eq!(
-        first.feature_regex,
-        ctxhub_core::config::HIS_SERVER_FEATURE_REGEX
-    );
     let cached = read_json(&workdir.join("repo.json"));
     assert_eq!(cached["conventions"], "his-server");
-    // nothing declared: the cache leaves it out, and load_repo_config gives the his-server preset
+    // features come from the code graph: no feature pattern is cached
     assert!(cached.get("feature_regex").is_none(), "{cached}");
 }
 
 #[test]
-fn a_feature_regex_declared_in_ctxhub_json_is_what_enrol_caches() {
+fn an_old_feature_regex_in_ctxhub_json_is_ignored_neither_sent_nor_cached() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let root = make_repo(&tmp.dir().join("shop"), Some(BILLING), true);
     std::fs::write(
@@ -708,10 +704,10 @@ fn a_feature_regex_declared_in_ctxhub_json_is_what_enrol_caches() {
         &[("CTXHUB_WORKDIR", &s(&workdir))],
     );
     assert_eq!(r.code, 0, "{}", r.both());
-    assert_eq!(hub.repos()[0].feature_regex, "TCK-[0-9]+");
+    assert_eq!(hub.repos().len(), 1);
     let cached = read_json(&workdir.join("repo.json"));
     assert_eq!(cached["conventions"], "generic");
-    assert_eq!(cached["feature_regex"], "TCK-[0-9]+");
+    assert!(cached.get("feature_regex").is_none(), "{cached}");
 }
 
 #[test]
@@ -746,13 +742,13 @@ fn use_fake_hub(hub: &Hub, status: u16, body: String) -> Seen {
 
 #[test]
 fn a_fresh_clone_sends_the_convention_the_hub_stores_and_caches_it() {
-    use ctxhub_core::config::{Conventions, HIS_SERVER_FEATURE_REGEX};
+    use ctxhub_core::config::Conventions;
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     // the stored exclude, not the preset's, is what is sent back
     let stored = serde_json::json!({
         "project": "example", "repo": "his-server", "origin": "example.com/org/his-server",
         "conventions": "his-server", "default_branch": "main",
-        "exclude": ["bin/**", "Deploy/Data/**"], "feature_regex": HIS_SERVER_FEATURE_REGEX,
+        "exclude": ["bin/**", "Deploy/Data/**"], "feature_regex": "M\\d{2}F\\d{5}",
     });
     let seen = use_fake_hub(&hub, 200, stored.to_string());
     // no flag, no ctxhub.json, no repo.json
@@ -767,7 +763,7 @@ fn a_fresh_clone_sends_the_convention_the_hub_stores_and_caches_it() {
     assert!(sent.get("feature_regex").is_none(), "{sent}");
     let cached = read_json(&root.join(".ctxhub").join("repo.json"));
     assert_eq!(cached["conventions"], "his-server", "{cached}");
-    // the his-server preset's own regex: left out, so it never reads as declared
+    // a pattern an older hub still returns is not kept
     assert!(cached.get("feature_regex").is_none(), "{cached}");
     assert_eq!(
         ctxhub_core::config::load_repo_config(&root).unwrap().conventions,
@@ -804,7 +800,6 @@ fn re_enrolling_a_fresh_clone_of_a_his_server_repo_keeps_his_server_on_the_hub_a
         repos[0].exclude,
         ctxhub_core::config::default_exclude(ctxhub_core::config::Conventions::HisServer)
     );
-    assert_eq!(repos[0].feature_regex, ctxhub_core::config::HIS_SERVER_FEATURE_REGEX);
     let cached = read_json(&fresh.join(".ctxhub").join("repo.json"));
     assert_eq!(cached["conventions"], "his-server", "{cached}");
     assert!(again.stdout.contains("his-server"), "{}", again.stdout);

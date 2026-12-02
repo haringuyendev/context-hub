@@ -50,7 +50,8 @@ fn three_commits_on_a_feature_branch_with_no_default_branch() {
         vec!["chore: c", "fix(PROJ-2498): b", "feat(M02F00720): a"]
     );
     assert_eq!(info.commits[1].jira, vec!["PROJ-2498"]);
-    assert_eq!(info.commits[2].features, vec!["M02F00720"]);
+    // commit features come from the features of the files a commit changed, set when the index is assembled
+    assert!(info.commits[2].features.is_empty());
     assert!(info.commits[2].jira.is_empty());
     // fallback: branch tokens only reach HEAD
     assert_eq!(info.commits[0].jira, vec!["PROJ-2498"]);
@@ -75,7 +76,7 @@ fn branch_tokens_reach_only_commits_unique_to_the_branch_when_main_exists() {
     let commits = git_info(dir.path(), &cfg()).unwrap().commits;
     assert_eq!(commits[0].jira, vec!["PROJ-2498"]);
     assert_eq!(commits[1].jira, vec!["PROJ-2498"]);
-    assert_eq!(commits[1].features, vec!["M02F00720"]);
+    assert!(commits[1].features.is_empty());
     assert!(commits[2].jira.is_empty());
 }
 

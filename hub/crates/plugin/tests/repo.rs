@@ -236,7 +236,6 @@ fn the_plugins_types_agree_with_the_hubs_shapes() {
         conventions: ctxhub_core::config::Conventions::Folder,
         default_branch: "main".into(),
         exclude: vec!["bin/**".into()],
-        feature_regex: "x".into(),
     });
     let _ = src_json;
 }

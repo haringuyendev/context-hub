@@ -2,34 +2,43 @@
 //! or the codes an older index carried); text names a feature when it holds one of these codes (`codes_in`), so no pattern
 //! is configured anywhere.
 use anyhow::Result;
+use ctxhub_core::features::distinctive;
 use rusqlite::{params, Connection};
 
-/// The distinct feature codes in scope, sorted: project and repo -> the features of that repo's indexes (every branch);
-/// project only -> every feature of the project; no project -> every feature the hub knows.
-pub fn feature_vocab(c: &Connection, project: Option<i64>, repo: Option<&str>) -> Result<Vec<String>> {
-    let codes: Vec<String> = match (project, repo) {
-        (Some(pid), Some(repo)) => {
+/// The words that name a feature in scope, each with its code, sorted: the code itself, and the feature's name where it
+/// differs and reads as a code (`M02F00720` for `m02-m02f00720`), so text written with an older code still finds the
+/// feature. Project and repo -> the features of that repo's indexes (every branch); project only -> every feature of the
+/// project; no project -> every feature code the hub knows.
+pub fn feature_vocab(c: &Connection, project: Option<i64>, repo: Option<&str>) -> Result<Vec<(String, String)>> {
+    let rows: Vec<(String, Option<String>)> = match (project, repo) {
+        (Some(pid), repo) => {
             // rsk = "<project>|<repo>|<branch>": a range on the rsk prefix uses the node index
-            let from = format!("{pid}|{repo}|");
-            let to = format!("{pid}|{repo}}}");
+            let (from, to) = match repo {
+                Some(repo) => (format!("{pid}|{repo}|"), format!("{pid}|{repo}}}")),
+                None => (format!("{pid}|"), format!("{pid}}}")),
+            };
             let mut q = c.prepare_cached(
-                "SELECT DISTINCT key FROM node WHERE rsk >= ?1 AND rsk < ?2 AND kind = 'feature' ORDER BY key",
+                "SELECT DISTINCT key, name FROM node WHERE rsk >= ?1 AND rsk < ?2 AND kind = 'feature'",
             )?;
-            let rows = q.query_map(params![from, to], |r| r.get(0))?;
-            rows.collect::<rusqlite::Result<_>>()?
-        }
-        (Some(pid), None) => {
-            let mut q = c.prepare_cached("SELECT code FROM feature_text WHERE project_id = ?1 ORDER BY code")?;
-            let rows = q.query_map([pid], |r| r.get(0))?;
+            let rows = q.query_map(params![from, to], |r| Ok((r.get(0)?, r.get(1)?)))?;
             rows.collect::<rusqlite::Result<_>>()?
         }
         (None, _) => {
-            let mut q = c.prepare_cached("SELECT DISTINCT code FROM feature_text ORDER BY code")?;
-            let rows = q.query_map([], |r| r.get(0))?;
+            let mut q = c.prepare_cached("SELECT DISTINCT code, NULL FROM feature_text")?;
+            let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             rows.collect::<rusqlite::Result<_>>()?
         }
     };
-    Ok(codes)
+    let mut words: Vec<(String, String)> = Vec::new();
+    for (code, name) in rows {
+        if let Some(name) = name.filter(|n| n.as_str() != code && distinctive(n)) {
+            words.push((name, code.clone()));
+        }
+        words.push((code.clone(), code));
+    }
+    words.sort();
+    words.dedup();
+    Ok(words)
 }
 
 /// True when at least one enrolled repo is in scope (same scope rules as `feature_vocab`).

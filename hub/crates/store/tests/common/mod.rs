@@ -383,14 +383,13 @@ pub fn enroll(s: &Store, user: &ctxhub_store::auth::User, project: &str, repo: &
             conventions: ctxhub_core::config::Conventions::Generic,
             default_branch: "main".into(),
             exclude: vec![],
-            feature_regex: String::new(),
         },
         false,
     )
     .unwrap();
 }
 
-/// Enrols `repo` of `project` as a his-server repo that declares the MedViet feature regex (feature codes on).
+/// Enrols `repo` of `project` as a his-server repo.
 pub fn enroll_his(s: &Store, user: &ctxhub_store::auth::User, project: &str, repo: &str) {
     ctxhub_store::repos::enroll_repo(
         s,
@@ -403,7 +402,6 @@ pub fn enroll_his(s: &Store, user: &ctxhub_store::auth::User, project: &str, rep
             conventions: ctxhub_core::config::Conventions::HisServer,
             default_branch: "main".into(),
             exclude: vec![],
-            feature_regex: ctxhub_core::config::HIS_SERVER_FEATURE_REGEX.into(),
         },
         false,
     )
@@ -434,4 +432,22 @@ pub fn merge(mut base: serde_json::Value, over: serde_json::Value) -> serde_json
         }
     }
     base
+}
+
+/// Makes `code` a feature the hub knows for `repo` of `project`, as an ingested index would (a feature node and the
+/// project's feature search row): text that names the code is then tagged with it.
+pub fn know_feature(s: &Store, project: &str, repo: &str, code: &str) {
+    s.write(|c| {
+        let pid: i64 = c.query_row("SELECT id FROM projects WHERE slug = ?1", [project], |r| r.get(0))?;
+        c.execute(
+            "INSERT INTO node(rsk, kind, key, name, feature) VALUES (?1, 'feature', ?2, ?2, ?2)",
+            rusqlite::params![format!("{pid}|{repo}|main"), code],
+        )?;
+        c.execute(
+            "INSERT OR IGNORE INTO feature_text(project_id, code, text) VALUES (?1, ?2, ?2)",
+            rusqlite::params![pid, code],
+        )?;
+        Ok(())
+    })
+    .unwrap();
 }

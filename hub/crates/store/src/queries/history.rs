@@ -245,7 +245,7 @@ pub fn timeline(
     let Some(p) = find_project(c, project)? else {
         return Ok(Answer::empty("project_not_found"));
     };
-    let code = filter.feature.as_ref().map(|f| f.to_uppercase());
+    let code = filter.feature.as_ref().map(|f| f.to_uppercase()); // compared with upper(...) and, without case, with codes
     let since = since_ms(filter.since.as_deref())?;
     let mut q = c.prepare(
         "SELECT s.id, s.kind, s.repo, s.branch, s.\"commit\", s.created_at, s.summary, s.meta_json, u.name,
@@ -255,13 +255,13 @@ pub fn timeline(
          WHERE s.project_id = ?1 AND (?2 IS NULL OR u.name = ?2) AND (?3 IS NULL OR datetime(s.created_at) >= datetime(?3))
            AND (?4 IS NULL OR instr(upper(coalesce(s.summary, '')), ?4) > 0 OR EXISTS (
              SELECT 1 FROM chunk c WHERE c.submission_id = s.id
-               AND (instr(upper(c.text), ?4) > 0 OR EXISTS (SELECT 1 FROM json_each(c.features) WHERE value = ?4))))
+               AND (instr(upper(c.text), ?4) > 0 OR EXISTS (SELECT 1 FROM json_each(c.features) WHERE upper(value) = ?4))))
          ORDER BY s.created_at DESC, s.id DESC",
     )?;
     let mut chunk_q = c.prepare("SELECT file, line, text FROM chunk WHERE id = ?1")?;
     let mut submissions = Vec::new();
     // feature regexes by submission repo ("" = the project: a document has no repo)
-    let mut patterns: HashMap<String, Vec<String>> = HashMap::new();
+    let mut patterns: HashMap<String, Vec<(String, String)>> = HashMap::new();
     let mut rows = q.query(params![p.id, filter.author, since.map(iso_of), code])?;
     while let Some(r) = rows.next()? {
         let (id, kind, repo, branch, commit, created): (

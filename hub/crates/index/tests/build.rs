@@ -97,23 +97,20 @@ fn fixture_repo_features_endpoints_commits_ancestors_no_warnings() {
         .iter()
         .find(|f| f.code == "M02F00720")
         .unwrap();
-    assert_eq!(m02.module, "M02");
+    // a cluster named by the code its files share sits in their folder
+    assert_eq!(m02.module, "m02");
     assert_eq!(
         m02.name.as_deref(),
         Some("Chỉ định thuốc, dịch truyền, y lệnh")
     );
     assert!(m02.files.contains(&CONTROLLER.to_string()));
-    assert!(m02
-        .files
-        .contains(&"docs/specs/M02F00720-spec.md".to_string()));
-    assert_eq!(
-        index
-            .features
-            .iter()
-            .find(|f| f.code == "IAMF40030")
-            .and_then(|f| f.name.as_deref()),
-        Some("Quản lý người dùng")
-    );
+    // a feature lists code files; the spec that names the code carries the feature on its chunks
+    assert!(index
+        .docs
+        .iter()
+        .any(|d| d.file == "docs/specs/M02F00720-spec.md" && d.features.contains(&m02.code)));
+    // a lone controller linked to nothing forms no feature, whatever its file name
+    assert!(!index.features.iter().any(|f| f.code == "IAMF40030"));
 
     assert!(!index.endpoints.is_empty());
     assert!(!index.handlers.is_empty());

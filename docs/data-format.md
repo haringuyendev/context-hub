@@ -122,7 +122,7 @@ Gửi: REST `POST /api/repos` (tool MCP chưa có). Vai dev hoặc admin. Ghi da
 | `exclude` | string[] | có | mẫu đường dẫn loại trừ, có thể rỗng |
 | `origin` | string | không | git remote; đúng một trong `origin` và `local_path` |
 | `local_path` | string | không | đường dẫn tuyệt đối, chỉ cho repo không có remote |
-| `feature_regex` | string | không | rỗng thì dùng mặc định của engine |
+| `feature_regex` | string | không | khóa cũ, bị bỏ qua: tính năng lấy từ đồ thị code |
 | `move` | boolean | không | `true` gắn lại repo cùng (`project`, `repo`) sang định danh mới, ghi chú và index đi theo |
 
 ## Tài liệu (`document`)

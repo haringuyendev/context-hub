@@ -26,7 +26,6 @@ fn enroll(h: &Hub, project: &str, repo: &str) {
             conventions: ctxhub_core::config::Conventions::Generic,
             default_branch: "main".into(),
             exclude: vec![],
-            feature_regex: String::new(),
         },
         false,
     )
