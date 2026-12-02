@@ -501,15 +501,13 @@ fn read_mode(
                         base["callees_skipped"] = json!(v.callees_skipped);
                         base["epistemic"] = json!({ "bound": "lower", "reasons": ["ambiguous"] });
                     }
+                    // the files first: they are what a feature is; then what the code does with them
                     let lists = vec![
+                        ("files".to_string(), v.files.clone()),
                         ("endpoints".to_string(), v.endpoints.clone()),
                         ("callees".to_string(), v.callees.clone()),
                         ("flows".to_string(), v.flows.clone()),
                         ("tables".to_string(), v.tables.clone()),
-                        (
-                            "files".to_string(),
-                            v.files.iter().map(|f| json!(f)).collect(),
-                        ),
                     ];
                     Ok(page_object_sourced(&base, &lists, &call, start, cap))
                 }

@@ -607,6 +607,8 @@ pub struct VerbRoute {
 
 #[derive(Debug, Serialize)]
 pub struct SummaryCounts {
+    /// Code files in the feature, over every repo that has it.
+    pub files: usize,
     pub handlers: usize,
     pub services: usize,
     pub entities: usize,
@@ -624,6 +626,8 @@ pub struct FeatureSummary {
     pub endpoints: Vec<VerbRoute>,
     pub counts: SummaryCounts,
     pub sections: Vec<&'static str>,
+    /// The files of the feature, source files first (the tool pages them).
+    pub files: Vec<String>,
 }
 
 /// Branches of `repo` other than `branch` that also hold feature `code`.
@@ -716,6 +720,7 @@ pub fn feature_summary(
             })
             .collect(),
         counts: SummaryCounts {
+            files: f.files.len(),
             handlers: full.handlers.len(),
             services: full.services.len(),
             entities: full.entities.len(),
@@ -726,6 +731,11 @@ pub fn feature_summary(
             commits: full.commits.len(),
         },
         sections,
+        files: {
+            let mut files = f.files.clone();
+            files.sort_by_key(|x| ctxhub_core::features::is_test_path(x));
+            files
+        },
     }))
 }
 

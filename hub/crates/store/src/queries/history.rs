@@ -295,7 +295,10 @@ pub fn timeline(
             let named = [summary_text.as_str(), first_text.as_deref().unwrap_or("")]
                 .iter()
                 .any(|t| names_whole(t, code));
-            if !tagged && !named {
+            // a note or document counts by the tags the hub stored (what its row shows); only a code index, which
+            // carries no tags of its own, counts by naming the code in its summary
+            let counts = if kind == "code-index" { tagged || named } else { tagged };
+            if !counts {
                 continue;
             }
         }

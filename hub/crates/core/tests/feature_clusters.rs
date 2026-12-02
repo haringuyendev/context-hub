@@ -368,3 +368,25 @@ fn moving_a_file_updates_the_feature_lists_and_its_records() {
     assert_eq!(index.features[1].files, ["b.rs"]);
     assert_eq!(index.commits[0].features, ["core"]);
 }
+
+#[test]
+fn two_clusters_of_one_folder_are_told_apart_by_a_sub_folder_before_a_file_name() {
+    let files = s(&[
+        "plugin/src/x1.rs",
+        "plugin/src/x2.rs",
+        "plugin/src/x3.rs",
+        "plugin/src/y1.rs",
+        "plugin/src/y2.rs",
+        "plugin/src/tools/t1.rs",
+    ]);
+    let links = vec![
+        link("plugin/src/x1.rs", "plugin/src/x2.rs", 10.0),
+        link("plugin/src/x2.rs", "plugin/src/x3.rs", 10.0),
+        link("plugin/src/x1.rs", "plugin/src/x3.rs", 10.0),
+        link("plugin/src/y1.rs", "plugin/src/y2.rs", 10.0),
+        link("plugin/src/y2.rs", "plugin/src/tools/t1.rs", 10.0),
+        link("plugin/src/y1.rs", "plugin/src/tools/t1.rs", 10.0),
+    ];
+    let c = cluster_features(&files, &links);
+    assert_eq!(codes(&c), ["plugin-tools", "plugin-x1"], "{:?}", c.features);
+}

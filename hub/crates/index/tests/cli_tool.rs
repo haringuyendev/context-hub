@@ -452,3 +452,18 @@ fn a_hook_of_the_user_is_not_touched_by_setup_or_enroll_even_one_that_carries_ou
     assert_eq!(hook_of(&repo, "post-merge"), extended);
     assert!(!hooks.join("post-rewrite").exists());
 }
+#[test]
+fn run_names_the_features_it_found() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let repo = tmp.dir().join("mini-his");
+    assert!(Command::new("cp")
+        .args(["-R", &s(&hubtest::fixtures().join("mini-his")), &s(&repo)])
+        .status()
+        .unwrap()
+        .success());
+    let out = tmp.dir().join("elsewhere").join("index.json.gz");
+    let r = hub.index(&["run", "--full", "--repo", &s(&repo), "--out", &s(&out)], &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let line = r.stdout.lines().find(|l| l.contains(" features over ")).unwrap_or_else(|| panic!("{}", r.stdout));
+    assert!(line.starts_with("2 features over ") && line.contains("M02F00720 "), "{line}");
+}

@@ -152,7 +152,7 @@ ctxhub index setup --repo <path> --project shop --server https://hub.example.com
 
 `setup` writes `ctxhub.json` in the repo (no secrets), installs the `post-commit` hook and stores the token in `~/.config/ctxhub/token` with mode 0600. The plugin's MCP bridge reads the server address and token from that folder, so nothing needs to be exported. The `echo` line replaces an existing `config.json`, such as one written by `ctxhub admin init`; edit `server_url` by hand if you also run a local hub. To submit by hand: `ctxhub index submit`.
 
-`ctxhub.json` keys that shape the index: `conventions` is `generic` by default (no naming or layout rule from any one product); `"conventions": "his-server"` selects the preset for the MedViet C# layout. Features need no setting: the indexer clusters files that call, extend or use each other (any language it parses) and names each cluster by its folder, or by the code its files share (`M02F00720Controller`, `M02F00720Service` → `M02F00720`). A file whose name starts with such a code (5+ capitals and digits, a letter and a digit) is that feature even alone; this is the one name rule left, and it is the same for every language. Files under `test`, `tests`, `spec`, `specs` or `testing` folders are tests: they join the feature of the code beside them and never form one. When the hub receives a new index of a repo, each feature keeps the code it had in the index before (the new cluster takes the old code it shares most files with), so notes tagged with a code still find it. Text names a feature by any code or name the hub knows. A one-word code (`queries`, `store`) is also an ordinary word, so notes and documents count it only in backticks or as `feature:queries`; a prompt or a `hub` feature question counts a plain word when it is the only code the text names (`sửa phần queries`). Processes per feature (flows traced from each endpoint) are not built: feature mode shows the existing `flows`. An old `feature_regex` key is ignored.
+`ctxhub.json` keys that shape the index: `conventions` is `generic` by default (no naming or layout rule from any one product); `"conventions": "his-server"` selects the preset for the MedViet C# layout. Features need no setting; see [Features](#features). An old `feature_regex` key is ignored.
 
 ### Other agents
 
@@ -164,6 +164,16 @@ ctxhub index setup --repo <path> --project shop --server https://hub.example.com
 | Claude Desktop (BA/PO) | `sh desktop/build.sh` → open `context-hub.mcpb` | Asks for server URL and token; not re-tested with 1.0.0; see [desktop/README.md](desktop/README.md) |
 
 Notes written from one agent show up in the others' sessions on the same repo. What each agent can and cannot automate is listed in [docs/usage.vi.md](docs/usage.vi.md).
+
+## Features
+
+- **What a feature is.** Files that call, extend or use each other, in any language the indexer parses, clustered and named by the folder most of them sit in, or by a code most of their names share (`M02F00720Controller`, `M02F00720Service` → `M02F00720`). Two clusters in one folder are told apart by their first file. Only files with symbols are clustered; a flat repo gets names from its file names. `ctxhub index run` prints the count, the cover and the largest features.
+- **Where Go, Java, Scala and Python get links.** Their parsers keep no receiver type, so a call like `svc.processOrder(id)` links to the one symbol of that name in the repo, marked as a guess. C#, TS, Kotlin and the rest keep an unknown receiver unlinked.
+- **The one name rule.** A file whose name starts with a work code (5+ capitals and digits, with a letter after a digit or five digits: `IAMF40030`, `TK12A`, not `ISO8601`) is that feature even alone. It is the same rule for every language.
+- **Tests.** Files under `test`, `tests`, `spec`, `specs` or `testing` folders join the feature of the code nearest them and never form one.
+- **On the hub, features hold still.** When the hub receives a new index of a repo, each feature keeps the code it had, and a file keeps its feature unless its links now clearly point to another (1.5 times the weight). So what the hub shows depends on the indexes it has received, not only on the last commit; `ctxhub index run` on one commit always gives the same output.
+- **Naming a feature in text.** A code with digits or `-` counts as written. A one-word code (`queries`, `store`) is also an ordinary word: notes and documents count it in backticks or as `feature:queries`; a prompt or a `hub` feature question counts it when it is the only code the text names (`sửa phần queries`).
+- **Limits.** A folder repo is indexed up to 20,000 files. Processes per feature (flows traced from each endpoint) are not built: feature mode shows at most 3 existing flows that lie in the feature's files.
 
 ## MCP tools
 

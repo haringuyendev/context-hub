@@ -366,10 +366,8 @@ fn read_tool(c: &rusqlite::Connection, name: &str, args: &Value) -> Result<Reply
                     o.insert("names".into(), json!(names));
                 }
                 o.insert("counts".into(), serde_json::to_value(&row.counts)?);
-                // a code several repos have: the repos say the files are summed over them
-                if row.repos.len() > 1 {
-                    o.insert("repos".into(), json!(row.repos));
-                }
+                // where the feature lives; a code several repos have sums the files over them
+                o.insert("repos".into(), json!(row.repos));
                 items.push(Value::Object(o));
             }
             let cl = call(
@@ -453,9 +451,13 @@ fn read_tool(c: &rusqlite::Connection, name: &str, args: &Value) -> Result<Reply
                         .remove("endpoints")
                         .and_then(|e| e.as_array().cloned())
                         .unwrap_or_default();
+                    let files = rest
+                        .remove("files")
+                        .and_then(|e| e.as_array().cloned())
+                        .unwrap_or_default();
                     Ok(page_object_sourced(
                         &Value::Object(rest),
-                        &[("endpoints".to_string(), endpoints)],
+                        &[("files".to_string(), files), ("endpoints".to_string(), endpoints)],
                         &cl,
                         start,
                         cap,

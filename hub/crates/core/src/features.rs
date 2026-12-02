@@ -40,7 +40,7 @@ fn hub_threshold(degrees: &[usize]) -> usize {
 
 /// Folder names that say nothing about what the code does; the label looks past them to the folder above.
 const GENERIC_DIRS: &[&str] = &[
-    "src", "lib", "libs", "utils", "util", "common", "shared", "helpers", "helper", "internal", "pkg", "app", "main",
+    "src", "lib", "libs", "utils", "util", "common", "shared", "helpers", "helper", "pkg", "app", "main",
     "java", "kotlin", "scala", "com", "org", "net", "io", "crates", "packages", "source", "sources", "test", "tests",
     "__tests__", "spec", "specs", "testing",
 ];
@@ -263,6 +263,24 @@ fn cluster_of(files: Vec<String>, inner: &BTreeMap<(&str, &str), f64>) -> Cluste
     }
 }
 
+/// The non-generic folder right below the cluster's label folder that the most of its files sit in, when that is at
+/// least a third of them (`tools` of `plugin/src/tools/*.rs` in a cluster labelled `plugin`).
+fn sub_folder(c: &Cluster) -> Option<String> {
+    let label = slug(&c.label);
+    let subs: Vec<String> = c
+        .files
+        .iter()
+        .filter_map(|f| {
+            let dirs = dirs_of(f);
+            let at = dirs.iter().rposition(|d| slug(d) == label)?;
+            dirs[at + 1..].iter().find(|d| !generic(d)).map(|d| slug(d))
+        })
+        .collect();
+    let best = most_common(subs.iter().map(String::as_str))?;
+    let held = subs.iter().filter(|s| **s == best).count();
+    (held * 3 >= c.files.len() && best != label).then_some(best)
+}
+
 /// The name most files of a cluster share, when it reads as a code (`M02F00720`, `TK_12`): letters and digits with a
 /// digit, `-` or `_`. Such a name is the cluster's code as written.
 fn code_name(c: &Cluster) -> Option<&str> {
@@ -300,7 +318,9 @@ fn assign_codes(clusters: &[Cluster]) -> Vec<String> {
                     .as_deref()
                     .map(slug)
                     .filter(|n| *n != label)
-                    // the cluster's first file in path order: a new link does not move it, as it moves the most linked file
+                    // else the sub-folder a good part of its files sit in (`plugin` + `tools`), else its first file in
+                    // path order: a new link does not move either, as it moves the most linked file
+                    .or_else(|| sub_folder(c))
                     .unwrap_or_else(|| slug(stem(c.files.iter().min().map_or("", String::as_str))));
                 let own = own
                     .strip_prefix(&format!("{label}-"))

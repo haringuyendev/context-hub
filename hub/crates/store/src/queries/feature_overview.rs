@@ -12,7 +12,19 @@ use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
-/// Every list is paged by the caller (`more`).
+/// Every list is paged by the caller (`more`); flows are cut to the first FLOW_LIMIT that lie in the feature.
+const FLOW_LIMIT: usize = 3;
+/// Text matches listed after the features whose code or name is or starts with the word asked.
+const CANDIDATE_TEXT: usize = 3;
+
+/// The file of a step's `at` (`repo@commit:path/to/file.rs:12`).
+fn file_of_at(at: &str) -> Option<&str> {
+    let (_, rest) = at.split_once(':')?;
+    Some(match rest.rsplit_once(':') {
+        Some((file, line)) if line.chars().all(|c| c.is_ascii_digit()) => file,
+        _ => rest,
+    })
+}
 
 #[derive(Debug, Clone)]
 pub struct FeatureView {
@@ -25,8 +37,9 @@ pub struct FeatureView {
     pub callees_skipped: usize,
     pub graph_absent: bool,
     pub tables: Vec<Value>,
-    /// Every file of the feature (in the repo asked about), source files first; paged by the caller.
-    pub files: Vec<String>,
+    /// Every file of the feature (in the repo asked about), source files first; paged by the caller. A path, or
+    /// `{repo, path}` when the files come from several repos.
+    pub files: Vec<Value>,
     pub files_total: usize,
 }
 
@@ -168,6 +181,18 @@ pub fn feature_view(
     branch: Option<&str>,
     repo: Option<&str>,
 ) -> Result<FeatureViewResult> {
+    // a repo the project neither enrolled nor indexed answers so, not with an empty feature
+    if let (Some(r), Some(p)) = (repo, super::common::find_project(c, project)?) {
+        let known: bool = c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM repo_state WHERE project_id = ?1 AND repo = ?2)
+                 OR EXISTS(SELECT 1 FROM repos WHERE project_id = ?1 AND name = ?2)",
+            rusqlite::params![p.id, r],
+            |x| x.get(0),
+        )?;
+        if !known {
+            return Ok(FeatureViewResult::Empty(empty("repo_not_found")));
+        }
+    }
     let term = q.trim();
     let mut code = if !term.is_empty()
         && term
@@ -203,18 +228,44 @@ pub fn feature_view(
             Answer::Found(l) => l,
             Answer::Empty(e) => return Ok(FeatureViewResult::Empty(e)),
         };
+        // the features whose code or name is the word, then those that start with it (`plugin` -> `plugin-adapters`),
+        // then at most CANDIDATE_TEXT text matches: a full-text list alone reads as random
+        let t = term.to_lowercase();
+        let rank = |f: &super::code::FeatureSummaryRow| {
+            let names = std::iter::once(f.code.to_lowercase()).chain(f.name.iter().map(|n| n.to_lowercase()));
+            let names: Vec<String> = names.collect();
+            if names.contains(&t) {
+                0
+            } else if names.iter().any(|n| n.starts_with(&t)) {
+                1
+            } else {
+                2
+            }
+        };
+        let mut listed: Vec<(u8, super::code::FeatureSummaryRow)> = listed.into_iter().map(|f| (rank(&f), f)).collect();
+        listed.sort_by_key(|(r, _)| *r);
+        let exact: Vec<usize> = listed.iter().enumerate().filter(|(_, (r, _))| *r == 0).map(|(i, _)| i).collect();
+        if exact.len() == 1 {
+            listed.swap(0, exact[0]);
+            listed.truncate(1);
+        }
+        let mut text = 0;
+        listed.retain(|(r, _)| {
+            text += usize::from(*r == 2);
+            *r < 2 || text <= CANDIDATE_TEXT
+        });
         if listed.len() > 1 {
             return Ok(FeatureViewResult::Ambiguous(
                 listed
                     .into_iter()
-                    .map(|f| FeatureCandidate {
+                    .map(|(_, f)| FeatureCandidate {
                         code: f.code,
                         name: f.name,
                     })
                     .collect(),
             ));
         }
-        code = listed[0].code.clone();
+        code = listed[0].1.code.clone();
         found = get_feature(c, project, &code, branch)?;
         if let Answer::Empty(e) = &found {
             return Ok(FeatureViewResult::Empty(e.clone()));
@@ -330,6 +381,22 @@ pub fn feature_view(
         ),
         Answer::Empty(_) => (Vec::new(), false),
     };
+    // the search above matches the words of the code: a flow counts only when most of its steps lie in the feature's
+    // files (a code like `store` or `main` is in every flow), and only the first few, so the file list is not buried
+    let own: HashSet<&str> = full.feature.files.iter().map(String::as_str).collect();
+    let flows: Vec<Value> = flows
+        .into_iter()
+        .filter(|f| {
+            let steps = f.get("steps").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+            let inside = steps
+                .iter()
+                .filter_map(|st| st.get("at").and_then(Value::as_str).and_then(file_of_at))
+                .filter(|file| own.contains(file))
+                .count();
+            !steps.is_empty() && inside * 2 > steps.len()
+        })
+        .take(FLOW_LIMIT)
+        .collect();
 
     let mut table_names: HashSet<String> = HashSet::new();
     let mut tables: Vec<Value> = Vec::new();
@@ -339,37 +406,39 @@ pub fn feature_view(
         }
     }
 
-    // the files of the feature in the repo asked about (a code can name features of several repos), source files first
-    let mut files: Vec<String> = match repo {
-        Some(r) => {
-            let mut out = Vec::new();
-            if let Some(p) = super::common::find_project(c, project)? {
-                for at in full.feature.repos.iter().filter(|x| x.repo == r) {
-                    let attrs: Option<String> = c
-                        .query_row(
-                            "SELECT attrs FROM node WHERE rsk = ?1 AND kind = 'feature' AND key = ?2",
-                            rusqlite::params![format!("{}|{}|{}", p.id, at.repo, at.branch), code],
-                            |x| x.get(0),
-                        )
-                        .optional()?
-                        .flatten();
-                    let listed: Vec<String> = attrs
-                        .and_then(|a| serde_json::from_str::<Value>(&a).ok())
-                        .and_then(|v| v.get("files").cloned())
-                        .and_then(|f| serde_json::from_value(f).ok())
-                        .unwrap_or_default();
-                    for f in listed {
-                        if !out.contains(&f) {
-                            out.push(f);
-                        }
-                    }
+    // the files of the feature, by repo (a code can name features of several repos: a folder name), in the repo asked
+    // about when one is; source files first
+    let mut files: Vec<(String, String)> = Vec::new();
+    if let Some(p) = super::common::find_project(c, project)? {
+        for at in full.feature.repos.iter().filter(|x| repo.is_none_or(|r| x.repo == r)) {
+            let attrs: Option<String> = c
+                .query_row(
+                    "SELECT attrs FROM node WHERE rsk = ?1 AND kind = 'feature' AND key = ?2",
+                    rusqlite::params![format!("{}|{}|{}", p.id, at.repo, at.branch), code],
+                    |x| x.get(0),
+                )
+                .optional()?
+                .flatten();
+            let listed: Vec<String> = attrs
+                .and_then(|a| serde_json::from_str::<Value>(&a).ok())
+                .and_then(|v| v.get("files").cloned())
+                .and_then(|f| serde_json::from_value(f).ok())
+                .unwrap_or_default();
+            for f in listed {
+                let item = (at.repo.clone(), f);
+                if !files.contains(&item) {
+                    files.push(item);
                 }
             }
-            out
         }
-        None => full.feature.files.clone(),
-    };
-    files.sort_by_key(|f| ctxhub_core::features::is_test_path(f));
+    }
+    files.sort_by_key(|(_, f)| ctxhub_core::features::is_test_path(f));
+    let many = files.iter().any(|(r, _)| *r != files[0].0);
+    let files_total = files.len();
+    let files: Vec<Value> = files
+        .into_iter()
+        .map(|(r, f)| if many { json!({"repo": r, "path": f}) } else { json!(f) })
+        .collect();
     Ok(FeatureViewResult::View(Box::new(FeatureView {
         code,
         name: full.feature.name.clone(),
@@ -379,7 +448,7 @@ pub fn feature_view(
         callees_skipped: skipped,
         graph_absent: absent,
         tables,
-        files_total: files.len(),
+        files_total,
         files,
     })))
 }

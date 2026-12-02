@@ -128,6 +128,26 @@ pub fn run_index(opts: &RunOptions) -> Result<i32> {
         "indexed {} files in {ms}ms, {kb}KB, {} warnings",
         stats.files, meta.warnings
     );
+    // what the features are, the first thing to look at in an index: count, cover, the largest by files
+    if !index.features.is_empty() {
+        let code_files: std::collections::BTreeSet<&str> = index
+            .graph
+            .as_ref()
+            .map(|g| g.symbols.iter().map(|s| s.file.as_str()).collect())
+            .unwrap_or_default();
+        let covered: usize = index.features.iter().map(|f| f.files.len()).sum();
+        let mut by_size: Vec<(&str, usize)> = index.features.iter().map(|f| (f.code.as_str(), f.files.len())).collect();
+        by_size.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        let top: Vec<String> = by_size.iter().take(10).map(|(c, n)| format!("{c} {n}")).collect();
+        let more = by_size.len().saturating_sub(10);
+        println!(
+            "{} features over {covered} of {} code files: {}{}",
+            index.features.len(),
+            code_files.len().max(covered),
+            top.join(", "),
+            if more > 0 { format!(", +{more} more") } else { String::new() }
+        );
+    }
     let redacted = index
         .warnings
         .iter()

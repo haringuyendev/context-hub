@@ -811,3 +811,19 @@ fn mode_feature_with_no_match_names_no_features_only_when_no_index_in_scope_has_
     assert_eq!(r["reason"], "no_features", "{r}");
     assert!(r["items"].as_array().unwrap().is_empty(), "{r}");
 }
+
+#[test]
+fn mode_feature_lists_files_before_flows_and_says_when_a_repo_is_unknown() {
+    let c = ctx();
+    let r = c.hub(json!({ "mode": "feature", "q": "M02F00720" }));
+    let keys: Vec<&String> = r.as_object().unwrap().keys().collect();
+    let pos = |k: &str| keys.iter().position(|x| *x == k);
+    assert!(pos("files").is_some(), "{r}");
+    assert!(r["files_total"].as_u64().unwrap() >= 1, "{r}");
+    if let Some(flows) = pos("flows") {
+        assert!(pos("files").unwrap() < flows, "{r}");
+    }
+    assert!(r["flows"].as_array().map_or(0, Vec::len) <= 3, "{r}");
+    let r = c.hub(json!({ "mode": "feature", "q": "M02F00720", "repo": "nope" }));
+    assert_eq!(r["reason"], "repo_not_found", "{r}");
+}

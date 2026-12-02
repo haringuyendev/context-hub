@@ -443,3 +443,13 @@ fn names_given_by_knowledge_items_appear_in_the_summary() {
         .unwrap()
         .contains(&json!("Kê đơn thuốc ngoại trú")));
 }
+
+#[test]
+fn hub_feature_counts_and_lists_the_files_of_the_feature() {
+    let h = mini_hub();
+    let r = h.call("hub_feature", json!({ "project": "his", "code": CODE }));
+    assert!(!r.is_error);
+    let files = r.data["files"].as_array().unwrap();
+    assert!(!files.is_empty(), "{}", r.data);
+    assert_eq!(r.data["counts"]["files"].as_u64().unwrap() as usize, files.len());
+}
