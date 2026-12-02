@@ -8,9 +8,7 @@ use super::common::{
 };
 use super::memory::{notes_for_symbol, NoteView};
 use anyhow::Result;
-use crate::feature_scope::{as_strs, feature_patterns};
-use ctxhub_core::features::feature_of_path_in;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
@@ -116,13 +114,15 @@ pub fn linked(c: &Connection, rsk: &str, sym_id: &str, dir: Dir) -> Result<Vec<S
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The symbol's feature: the indexed one, else from its path by the regex of the repo that holds it.
-pub fn feature_of(c: &Connection, project_id: i64, repo: &str, row: &SymRow) -> Result<Option<String>> {
+/// The symbol's feature: the indexed one, else the feature another node of the same file carries in that index.
+pub fn feature_of(c: &Connection, _project_id: i64, _repo: &str, row: &SymRow) -> Result<Option<String>> {
     if row.feature.is_some() {
         return Ok(row.feature.clone());
     }
-    let patterns = feature_patterns(c, Some(project_id), Some(repo))?;
-    Ok(feature_of_path_in(&row.file, &as_strs(&patterns)).feature)
+    let mut q = c.prepare_cached(
+        "SELECT feature FROM node WHERE rsk = ?1 AND file = ?2 AND feature IS NOT NULL AND feature <> '' LIMIT 1",
+    )?;
+    Ok(q.query_row(params![row.rsk, row.file], |r| r.get(0)).optional()?)
 }
 
 fn sym_key(row: &SymRow) -> (String, String) {

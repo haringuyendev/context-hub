@@ -1,7 +1,6 @@
 //! his-server conventions: endpoints, handlers, services, entities, migrations, reports, tests.
 //! Port of engine/extract/*.ts.
 use crate::csharp::RawCall;
-use crate::features::{extract_feature_codes, feature_of_path, module_of};
 use ctxhub_core::config::CtxhubConfig;
 use ctxhub_core::format::{
     Endpoint, Entity, Handler, Loc, Migration, Prop, Report, Service, Symbol, TestFile,
@@ -144,14 +143,11 @@ pub fn extract_endpoints(
     file: &str,
     symbols: &[Symbol],
     raw_calls: &[RawCall],
-    cfg: &CtxhubConfig,
+    _cfg: &CtxhubConfig,
 ) -> Vec<Endpoint> {
     if !IN_CONTROLLERS.is_match(file) {
         return Vec::new();
     }
-    let Some(feature) = feature_of_path(file, cfg).feature else {
-        return Vec::new();
-    };
 
     let mut out = Vec::new();
     for cls in top_classes(symbols) {
@@ -166,12 +162,7 @@ pub fn extract_endpoints(
             };
             let sends = raw_calls
                 .iter()
-                .find(|c| {
-                    c.from == m.id
-                        && FEATURE_CALL
-                            .captures(&c.callee)
-                            .is_some_and(|hit| !extract_feature_codes(&hit[1], cfg).is_empty())
-                })
+                .find(|c| c.from == m.id && FEATURE_CALL.is_match(&c.callee))
                 .map(|c| c.callee.clone());
             out.push(Endpoint {
                 verb: HTTP
@@ -182,7 +173,8 @@ pub fn extract_endpoints(
                 controller: cls.name.clone(),
                 method: m.name.clone(),
                 sends,
-                feature: feature.clone(),
+                // the feature of the file, given after clustering
+                feature: String::new(),
                 loc: m.loc.clone(),
             });
         }
@@ -191,7 +183,7 @@ pub fn extract_endpoints(
 }
 
 /// One Handler per request class nested in `<Code>Commands` / `<Code>Queries`.
-pub fn extract_handlers(file: &str, symbols: &[Symbol], cfg: &CtxhubConfig) -> Vec<Handler> {
+pub fn extract_handlers(file: &str, symbols: &[Symbol], _cfg: &CtxhubConfig) -> Vec<Handler> {
     let kinds: [(Regex, &str, &str); 2] = [
         (re("(^|/)Features/Command/"), "command", "Commands"),
         (re("(^|/)Features/Query/"), "query", "Queries"),
@@ -199,12 +191,8 @@ pub fn extract_handlers(file: &str, symbols: &[Symbol], cfg: &CtxhubConfig) -> V
     let Some((_, kind, suffix)) = kinds.iter().find(|(r, _, _)| r.is_match(file)) else {
         return Vec::new();
     };
-    let Some(feature) = feature_of_path(file, cfg).feature else {
-        return Vec::new();
-    };
-
     let holders: HashSet<&str> = top_classes(symbols)
-        .filter(|s| s.name.ends_with(suffix) && !extract_feature_codes(&s.name, cfg).is_empty())
+        .filter(|s| s.name.len() > suffix.len() && s.name.ends_with(suffix))
         .map(|s| s.name.as_str())
         .collect();
     let nested: Vec<&Symbol> = symbols
@@ -248,7 +236,7 @@ pub fn extract_handlers(file: &str, symbols: &[Symbol], cfg: &CtxhubConfig) -> V
             request: req.name.clone(),
             handler: handler.map(|h| h.name.clone()).unwrap_or_default(),
             kind: kind.to_string(),
-            feature: feature.clone(),
+            feature: String::new(),
             loc: req.loc.clone(),
             body: handler
                 .and_then(|h| handle_of(h))
@@ -259,12 +247,10 @@ pub fn extract_handlers(file: &str, symbols: &[Symbol], cfg: &CtxhubConfig) -> V
     out
 }
 
-pub fn extract_services(file: &str, symbols: &[Symbol], cfg: &CtxhubConfig) -> Vec<Service> {
+pub fn extract_services(file: &str, symbols: &[Symbol], _cfg: &CtxhubConfig) -> Vec<Service> {
     let Some(dir) = SERVICE_DIR.captures(file) else {
         return Vec::new();
     };
-    let path = feature_of_path(file, cfg);
-
     top_classes(symbols)
         .map(|cls| {
             let ctor = members(symbols, "ctor", &cls.name).next();
@@ -280,8 +266,8 @@ pub fn extract_services(file: &str, symbols: &[Symbol], cfg: &CtxhubConfig) -> V
                     .filter(|s| is_public(s))
                     .map(|s| s.name.clone())
                     .collect(),
-                module: path.module.clone().unwrap_or_else(|| dir[2].to_string()),
-                feature: path.feature.clone(),
+                module: dir[2].to_string(),
+                feature: None,
                 loc: cls.loc.clone(),
             }
         })
@@ -319,7 +305,7 @@ pub fn extract_entities(file: &str, symbols: &[Symbol], _cfg: &CtxhubConfig) -> 
 }
 
 /// `20260617_M02_AddFrequency.sql` -> date `20260617`, name `M02_AddFrequency`.
-pub fn extract_migration(file: &str, sql: &str, cfg: &CtxhubConfig) -> Migration {
+pub fn extract_migration(file: &str, sql: &str, _cfg: &CtxhubConfig) -> Migration {
     let base = SQL_EXT
         .replace(file.rsplit('/').next().unwrap_or(file), "")
         .into_owned();
@@ -328,12 +314,8 @@ pub fn extract_migration(file: &str, sql: &str, cfg: &CtxhubConfig) -> Migration
         None => (String::new(), base.clone()),
     };
 
-    let feature = extract_feature_codes(&name, cfg).into_iter().next();
     let token = name.split('_').next().unwrap_or_default();
-    let module = match &feature {
-        Some(f) => Some(module_of(f)),
-        None => MODULE_TOKEN.is_match(token).then(|| token.to_string()),
-    };
+    let module = MODULE_TOKEN.is_match(token).then(|| token.to_string());
 
     let statements = sql
         .split('\n')
@@ -344,7 +326,7 @@ pub fn extract_migration(file: &str, sql: &str, cfg: &CtxhubConfig) -> Migration
 
     Migration {
         date,
-        feature,
+        feature: None,
         module,
         name,
         statements,
@@ -365,13 +347,13 @@ pub fn extract_report(file: &str) -> Report {
     }
 }
 
-pub fn extract_test(file: &str, cfg: &CtxhubConfig) -> TestFile {
+pub fn extract_test(file: &str, _cfg: &CtxhubConfig) -> TestFile {
     TestFile {
         file: file.to_string(),
         module: TEST_DIR
             .captures(file)
             .map(|c| c[2].to_string())
             .unwrap_or_default(),
-        feature: extract_feature_codes(file, cfg).into_iter().next(),
+        feature: None,
     }
 }

@@ -3,7 +3,7 @@
 
 use ctxhub_core::config::CtxhubConfig;
 use ctxhub_core::format::{
-    Call, Commit, DocChunk, Endpoint, Entity, Feature, Handler, IndexJson, Migration, Report,
+    Call, Commit, DocChunk, Endpoint, Entity, Handler, IndexJson, Migration, Report,
     Service, Symbol, TestFile, Warning,
 };
 use ctxhub_core::secrets::{redact_lines, scan_secrets};
@@ -13,7 +13,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::LazyLock;
 
-use crate::features::{feature_of_path, module_of};
+use crate::features::{cluster_features, Clustered};
+use ctxhub_core::format::Graph;
 
 /// Everything gathered file by file, before cross-file post-processing.
 #[derive(Default)]
@@ -32,8 +33,6 @@ pub struct Collected {
     pub tests: Vec<TestFile>,
     pub docs: Vec<DocChunk>,
     pub warnings: Vec<Warning>,
-    pub catalog_names: BTreeMap<String, String>,
-    pub summary_names: BTreeMap<String, String>,
 }
 
 /// What git (or the folder) and the graph steps add to the index.
@@ -80,7 +79,7 @@ fn by_loc<T>(loc: impl Fn(&T) -> (&str, u32)) -> impl Fn(&T, &T) -> std::cmp::Or
 }
 
 /// Cross-file steps: features, source retention, stable ordering, secret redaction.
-pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, meta: Meta) -> anyhow::Result<IndexJson> {
+pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, mut meta: Meta) -> anyhow::Result<IndexJson> {
     c.calls
         .sort_by(|a, b| a.from.cmp(&b.from).then_with(|| a.to.cmp(&b.to)));
     for s in c
@@ -98,7 +97,16 @@ pub fn assemble(mut c: Collected, cfg: &CtxhubConfig, meta: Meta) -> anyhow::Res
         h.body = None;
     }
 
-    let features = features(&c, &meta.commits, cfg);
+    let clustered = meta
+        .graph
+        .as_ref()
+        .map(|g| {
+            let (files, links) = file_links(g);
+            cluster_features(&files, &links)
+        })
+        .unwrap_or_default();
+    apply_features(&mut c, &mut meta.commits, &clustered);
+    let features = clustered.features;
     c.endpoints
         .sort_by(by_loc(|r: &Endpoint| (r.loc.file.as_str(), r.loc.line)));
     c.handlers
@@ -165,64 +173,145 @@ fn cfg_conventions(cfg: &CtxhubConfig) -> &'static str {
     }
 }
 
-fn features(c: &Collected, commits: &[Commit], cfg: &CtxhubConfig) -> Vec<Feature> {
-    let mut files: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut add = |code: &str, file: Option<&str>| {
-        if code.is_empty() {
-            return;
-        }
-        let set = files.entry(code.to_string()).or_default();
-        if let Some(f) = file {
-            set.insert(f.to_string());
-        }
-    };
-    for f in &c.files {
-        add(
-            feature_of_path(f, cfg).feature.as_deref().unwrap_or(""),
-            Some(f),
-        );
-    }
-    for r in &c.endpoints {
-        add(&r.feature, Some(&r.loc.file));
-    }
-    for r in &c.handlers {
-        add(&r.feature, Some(&r.loc.file));
-    }
-    for r in &c.services {
-        add(r.feature.as_deref().unwrap_or(""), Some(&r.loc.file));
-    }
-    for r in &c.migrations {
-        add(r.feature.as_deref().unwrap_or(""), Some(&r.loc.file));
-    }
-    for t in &c.tests {
-        add(t.feature.as_deref().unwrap_or(""), Some(&t.file));
-    }
-    for d in &c.docs {
-        for code in &d.features {
-            add(code, Some(&d.file));
-        }
-    }
-    for cm in commits {
-        for code in &cm.features {
-            add(code, None);
-        }
-    }
-    files
-        .into_iter()
-        .map(|(code, set)| {
-            let name = c
-                .catalog_names
-                .get(&code)
-                .or_else(|| c.summary_names.get(&code))
-                .cloned();
-            Feature {
-                module: module_of(&code),
-                code,
-                name,
-                files: set.into_iter().collect(),
+/// Links between files from the code graph: a call (weight 1), an `extends` or `implements` (weight 2), a use of an entity
+/// or an injection (weight 1) between symbols of two files; a guess by a unique name counts half, and a link between two
+/// languages is dropped (a name that happens to match across languages is not a call). Returns the files that hold symbols
+/// and the links.
+fn file_links(graph: &Graph) -> (Vec<String>, Vec<(String, String, f64)>) {
+    let lang: HashMap<&str, &str> = graph
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f.language.as_str()))
+        .collect();
+    let file_of: HashMap<&str, &str> = graph
+        .symbols
+        .iter()
+        .map(|s| (s.id.as_str(), s.file.as_str()))
+        .chain(graph.entities.iter().map(|e| (e.id.as_str(), e.file.as_str())))
+        .collect();
+    let files: BTreeSet<String> = graph.symbols.iter().map(|s| s.file.clone()).collect();
+    let mut links = Vec::new();
+    for e in &graph.edges {
+        let w = match e.kind.as_str() {
+            "extends" | "implements" => 2.0,
+            "calls" | "uses_entity" | "injects" => 1.0,
+            _ => continue,
+        };
+        let w = if e.confidence == "low" { w / 2.0 } else { w };
+        if let (Some(a), Some(b)) = (file_of.get(e.src.as_str()), file_of.get(e.dst.as_str())) {
+            if lang.get(a) != lang.get(b) {
+                continue;
             }
-        })
-        .collect()
+            links.push((a.to_string(), b.to_string(), w));
+        }
+    }
+    (files.into_iter().collect(), links)
+}
+
+/// At most this many features per document chunk: the ones it mentions most.
+const DOC_FEATURES: usize = 5;
+
+/// Words of a text that can name a file or a symbol: letters, digits, `_ . / -`, trailing dots dropped.
+fn mention_tokens(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '/' | '-')))
+        .map(|t| t.trim_end_matches('.').trim_start_matches("./"))
+        .filter(|t| t.len() >= 3)
+}
+
+/// A symbol name that reads as code, not as a word: it holds `_`, a digit or an inner capital (`fast_search`, `parseArgs`).
+fn code_like(name: &str) -> bool {
+    name.len() >= 4
+        && (name.contains('_')
+            || name.chars().any(|c| c.is_ascii_digit())
+            || name.chars().skip(1).any(|c| c.is_ascii_uppercase()))
+}
+
+/// Puts each record on the feature of its file, gives every commit the features of the files it changed and every
+/// document chunk the features of the files and symbols it mentions.
+fn apply_features(c: &mut Collected, commits: &mut [Commit], cl: &Clustered) {
+    let of = |file: &str| cl.feature_of(file).map(str::to_string);
+    for e in c.endpoints.iter_mut() {
+        e.feature = of(&e.loc.file).unwrap_or_default();
+    }
+    for h in c.handlers.iter_mut() {
+        h.feature = of(&h.loc.file).unwrap_or_default();
+    }
+    for s in c.services.iter_mut() {
+        s.feature = of(&s.loc.file);
+    }
+    for m in c.migrations.iter_mut() {
+        m.feature = of(&m.loc.file);
+    }
+    for t in c.tests.iter_mut() {
+        t.feature = of(&t.file);
+    }
+    for s in c.symbols.iter_mut() {
+        s.feature = of(&s.loc.file);
+        s.module = s
+            .feature
+            .as_deref()
+            .and_then(|f| cl.module_of(f))
+            .map(str::to_string);
+    }
+    for cm in commits.iter_mut() {
+        let mut count: BTreeMap<&str, usize> = BTreeMap::new();
+        for f in &cm.files {
+            if let Some(code) = cl.feature_of(f) {
+                *count.entry(code).or_default() += 1;
+            }
+        }
+        let mut ranked: Vec<(&str, usize)> = count.into_iter().collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        cm.features = ranked.into_iter().map(|(code, _)| code.to_string()).collect();
+    }
+
+    // what a document can name: a file by any path ending of 2+ parts or a unique base name, a symbol by a code-like name
+    let mut names: HashMap<String, Option<&str>> = HashMap::new();
+    fn note<'a>(names: &mut HashMap<String, Option<&'a str>>, key: String, code: &'a str) {
+        names
+            .entry(key)
+            .and_modify(|v| {
+                if *v != Some(code) {
+                    *v = None;
+                }
+            })
+            .or_insert(Some(code));
+    }
+    for (file, code) in &cl.of_file {
+        let parts: Vec<&str> = file.split('/').collect();
+        for start in 0..parts.len() {
+            let tail = parts[start..].join("/");
+            if start + 1 < parts.len() || tail.contains('.') {
+                note(&mut names, tail, code);
+            }
+        }
+    }
+    for s in &c.symbols {
+        if let (Some(code), true) = (cl.feature_of(&s.loc.file), code_like(&s.name)) {
+            note(&mut names, s.name.clone(), code);
+        }
+    }
+    for d in c.docs.iter_mut() {
+        let mut hits: Vec<(&str, usize, usize)> = Vec::new(); // code, count, first position
+        let text = format!("{}\n{}", d.heading, d.text);
+        for (pos, tok) in mention_tokens(&text).enumerate() {
+            let Some(Some(code)) = names.get(tok) else {
+                continue;
+            };
+            match hits.iter_mut().find(|h| h.0 == *code) {
+                Some(h) => h.1 += 1,
+                None => hits.push((code, 1, pos)),
+            }
+        }
+        hits.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.cmp(&b.2)));
+        let mut features: Vec<String> = d.features.clone();
+        for (code, _, _) in hits.into_iter().take(DOC_FEATURES) {
+            if !features.iter().any(|f| f == code) {
+                features.push(code.to_string());
+            }
+        }
+        d.features = features;
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]

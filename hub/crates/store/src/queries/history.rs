@@ -2,7 +2,7 @@
 use super::common::{empty, find_project, Answer, Source, SourceKind, INDEX_NODE};
 use crate::auth::HttpError;
 use anyhow::Result;
-use crate::feature_scope::{as_strs, feature_patterns};
+use crate::feature_scope::feature_vocab;
 use ctxhub_core::features::codes_in;
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -357,9 +357,9 @@ pub fn timeline(
             features: {
                 if !patterns.contains_key(&repo) {
                     let scoped = (!repo.is_empty()).then_some(repo.as_str());
-                    patterns.insert(repo.clone(), feature_patterns(c, Some(p.id), scoped)?);
+                    patterns.insert(repo.clone(), feature_vocab(c, Some(p.id), scoped)?);
                 }
-                codes_in(&summary, &as_strs(&patterns[&repo]))
+                codes_in(&summary, &patterns[&repo])
             },
             summary,
             kind,

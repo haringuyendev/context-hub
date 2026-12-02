@@ -1,17 +1,13 @@
 //! Markdown chunks, feature-catalog names and C# summary comments. Port of engine/docs.ts.
-use crate::config::CtxhubConfig;
-use crate::features::{codes_in, extract_feature_codes};
+use crate::features::codes_in;
 use crate::format::{DocChunk, Loc, Symbol};
 use regex::Regex;
-use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 const MAX_WORDS: usize = 800;
 
 static HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^#{1,3}\s+(.+?)\s*$").unwrap());
 static FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(`{3,}|~{3,})").unwrap());
-static CATALOG_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\*\*(.+)\*\*$").unwrap());
-static EMPHASIS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[*`]|__").unwrap());
 static SUMMARY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<summary>(.*?)</summary>").unwrap());
 static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]*>").unwrap());
@@ -122,12 +118,13 @@ fn split_body(lines: &[Line]) -> Vec<Piece> {
 }
 
 /// Splits markdown at `#`..`###` headings into searchable chunks of at most 800 words.
-pub fn chunk_markdown(file: &str, text: &str, cfg: &CtxhubConfig) -> Vec<DocChunk> {
-    chunk_markdown_in(file, text, &[&cfg.feature_regex])
+/// Chunks carry no features: the indexer gives them the features of the code they mention.
+pub fn chunk_markdown(file: &str, text: &str) -> Vec<DocChunk> {
+    chunk_markdown_in(file, text, &[])
 }
 
-/// `chunk_markdown` whose chunks carry the feature codes of the given patterns.
-pub fn chunk_markdown_in(file: &str, text: &str, patterns: &[&str]) -> Vec<DocChunk> {
+/// `chunk_markdown` whose chunks carry the codes of `vocab` (the feature codes the hub knows) that they name.
+pub fn chunk_markdown_in(file: &str, text: &str, vocab: &[String]) -> Vec<DocChunk> {
     let mut sections: Vec<(String, Vec<Line>)> = vec![(String::new(), Vec::new())];
     let mut fence: Option<char> = None;
     for (i, s) in split_lines(text).into_iter().enumerate() {
@@ -161,7 +158,7 @@ pub fn chunk_markdown_in(file: &str, text: &str, patterns: &[&str]) -> Vec<DocCh
             chunks.push(DocChunk {
                 file: file.to_string(),
                 heading: heading.clone(),
-                features: codes_in(&format!("{heading}\n{}", p.text), patterns),
+                features: codes_in(&format!("{heading}\n{}", p.text), vocab),
                 text: p.text,
                 loc: Loc {
                     file: file.to_string(),
@@ -172,34 +169,6 @@ pub fn chunk_markdown_in(file: &str, text: &str, patterns: &[&str]) -> Vec<DocCh
         }
     }
     chunks
-}
-
-/// Code -> Vietnamese name from the markdown catalog table (first cell `**CODE**`, second cell the name).
-pub fn feature_names_from_catalog(text: &str, cfg: &CtxhubConfig) -> BTreeMap<String, String> {
-    let mut names = BTreeMap::new();
-    for raw in split_lines(text) {
-        let line = raw.trim();
-        if !line.starts_with('|') {
-            continue;
-        }
-        let cells: Vec<&str> = line.split('|').skip(1).map(str::trim).collect();
-        let Some(code) = cells
-            .first()
-            .and_then(|c| CATALOG_CODE.captures(c))
-            .map(|m| m[1].to_string())
-        else {
-            continue;
-        };
-        let codes = extract_feature_codes(&code, cfg);
-        if codes.len() != 1 || codes[0] != code {
-            continue;
-        }
-        let name = collapse_spaces(&EMPHASIS.replace_all(cells.get(1).copied().unwrap_or(""), ""));
-        if !name.is_empty() {
-            names.entry(code).or_insert(name);
-        }
-    }
-    names
 }
 
 /// Text of the `<summary>` doc comment directly above the first class (attributes skipped).

@@ -31,7 +31,6 @@ pub fn collect_generic(
             chunk_markdown(
                 f,
                 &String::from_utf8_lossy(&std::fs::read(root.join(f)).unwrap_or_default()),
-                cfg,
             )
         })
         .collect();

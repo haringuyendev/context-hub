@@ -20,31 +20,9 @@ pub struct CtxhubConfig {
     pub repo: String,
     pub conventions: Conventions,
     pub default_branch: String,
-    pub feature_regex: String,
     pub exclude: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_url: Option<String>,
-}
-
-impl CtxhubConfig {
-    /// `feature_regex` compiled with `fancy-regex` (the his-server preset uses look-around, which `regex` cannot compile).
-    pub fn feature_regex_compiled(&self) -> Result<fancy_regex::Regex> {
-        fancy_regex::Regex::new(&self.feature_regex)
-            .with_context(|| format!("invalid feature_regex {:?}", self.feature_regex))
-    }
-}
-
-/// MedViet feature codes (`M02F00720`): the his-server preset only.
-pub const HIS_SERVER_FEATURE_REGEX: &str =
-    "(?<![A-Za-z0-9])([A-Z][A-Z0-9]{1,2})F([0-9]{5})(?![0-9])";
-
-/// The feature regex a repo gets when it names none: the his-server preset carries one, any other repo has
-/// none (`""`, feature codes off).
-pub fn default_feature_regex(c: Conventions) -> &'static str {
-    match c {
-        Conventions::HisServer => HIS_SERVER_FEATURE_REGEX,
-        Conventions::Generic | Conventions::Folder => "",
-    }
 }
 
 const DEFAULT_EXCLUDE: [&str; 10] = [
@@ -79,7 +57,6 @@ struct Fields {
     repo: Option<String>,
     conventions: Option<Conventions>,
     default_branch: Option<String>,
-    feature_regex: Option<String>,
     exclude: Option<Vec<String>>,
     server_url: Option<String>,
 }
@@ -94,16 +71,6 @@ fn string_field(
         None => Ok(None),
         Some(Value::String(s)) if !s.is_empty() => Ok(Some(s.clone())),
         Some(_) if strict => bail!("{label}: \"{key}\" must be a non-empty string"),
-        Some(_) => Ok(None),
-    }
-}
-
-/// `feature_regex` is the one key where `""` is a value: it turns feature codes off.
-fn regex_field(obj: &Map<String, Value>, label: &str, strict: bool) -> Result<Option<String>> {
-    match obj.get("feature_regex") {
-        None => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s.clone())),
-        Some(_) if strict => bail!("{label}: \"feature_regex\" must be a string"),
         Some(_) => Ok(None),
     }
 }
@@ -132,7 +99,6 @@ fn read_fields(file: &Path, label: &str, strict: bool) -> Result<Fields> {
         project: string_field(&obj, "project", label, strict)?,
         repo: string_field(&obj, "repo", label, strict)?,
         default_branch: string_field(&obj, "default_branch", label, strict)?,
-        feature_regex: regex_field(&obj, label, strict)?,
         server_url: string_field(&obj, "server_url", label, strict)?,
         ..Fields::default()
     };
@@ -173,15 +139,6 @@ pub fn configured_repo_name(root: &Path) -> Result<Option<String>> {
         return Ok(user.repo);
     }
     Ok(read_fields(&workdir_of(root).join("repo.json"), "repo.json", false)?.repo)
-}
-
-/// The `feature_regex` a repo declares, `ctxhub.json` first, then `<workdir>/repo.json`; `Some("")` is "off".
-pub fn declared_feature_regex(root: &Path) -> Result<Option<String>> {
-    let user = read_fields(&root.join("ctxhub.json"), "ctxhub.json", true)?;
-    if user.feature_regex.is_some() {
-        return Ok(user.feature_regex);
-    }
-    Ok(read_fields(&workdir_of(root).join("repo.json"), "repo.json", false)?.feature_regex)
 }
 
 /// The conventions a repo declares, `ctxhub.json` first, then `<workdir>/repo.json`; None when neither says.
@@ -227,10 +184,6 @@ pub fn load_repo_config(root: &Path) -> Result<CtxhubConfig> {
             .default_branch
             .or(cached.default_branch)
             .unwrap_or_else(|| "main".into()),
-        feature_regex: user
-            .feature_regex
-            .or(cached.feature_regex)
-            .unwrap_or_else(|| default_feature_regex(conventions).into()),
         exclude: user
             .exclude
             .or(cached.exclude)

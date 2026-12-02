@@ -6,7 +6,7 @@ use super::common::{
     RepoState, Source, SourceKind, INDEX_NODE, INDEX_SYMBOL,
 };
 use anyhow::Result;
-use crate::feature_scope::{as_strs, feature_patterns};
+use crate::feature_scope::feature_vocab;
 use ctxhub_core::features::codes_in;
 use ctxhub_core::text::fold_text;
 use rusqlite::{params, Connection};
@@ -89,9 +89,9 @@ fn quote(t: &str) -> String {
     format!("\"{}\"", t.replace('"', "\"\""))
 }
 
-/// `patterns`: the feature regexes of the projects searched.
-fn fts_query(query: &str, patterns: &[String]) -> Query {
-    let codes = codes_in(&query.to_uppercase(), &as_strs(patterns));
+/// `vocab`: the feature codes of the projects searched.
+fn fts_query(query: &str, vocab: &[String]) -> Query {
+    let codes = codes_in(query, vocab);
     let tokens: Vec<&str> = query
         .split_whitespace()
         .filter(|t| t.chars().any(char::is_alphanumeric))
@@ -99,8 +99,8 @@ fn fts_query(query: &str, patterns: &[String]) -> Query {
     let tokens: Vec<String> = tokens
         .iter()
         .map(|t| {
-            if codes.contains(&t.to_uppercase()) {
-                t.to_uppercase()
+            if let Some(code) = codes.iter().find(|c| c.eq_ignore_ascii_case(t)) {
+                code.clone()
             } else {
                 t.to_string()
             }
@@ -147,8 +147,8 @@ pub fn search(c: &Connection, query: &str, opts: &SearchOptions) -> Result<Answe
     };
     // one named project: its repos regexes; all projects: every repo regex
     let in_scope = opts.project.and(projects.first()).map(|p| p.id);
-    let patterns = feature_patterns(c, in_scope, None)?;
-    let q = fts_query(query, &patterns);
+    let vocab = feature_vocab(c, in_scope, None)?;
+    let q = fts_query(query, &vocab);
     if q.raw.is_empty() {
         return Ok(Answer::empty("no_match"));
     }

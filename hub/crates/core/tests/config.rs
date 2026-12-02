@@ -21,7 +21,6 @@ fn load_config_without_a_file_returns_defaults() {
     let cfg = load_repo_config(dir.path()).unwrap();
     assert_eq!(cfg.conventions, Conventions::Generic);
     assert_eq!(cfg.default_branch, "main");
-    assert_eq!(cfg.feature_regex, "");
     assert_eq!(
         cfg.exclude,
         [
@@ -133,27 +132,6 @@ fn ctxhub_token_env_overrides_the_token_file_and_is_trimmed() {
     );
 }
 
-#[test]
-fn default_feature_regex_compiles_and_matches_whole_codes_only() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(
-        dir.path().join("ctxhub.json"),
-        r#"{"conventions":"his-server"}"#,
-    )
-    .unwrap();
-    let re = load_repo_config(dir.path())
-        .unwrap()
-        .feature_regex_compiled()
-        .unwrap();
-    assert!(re.is_match("fix(M02F00720): x").unwrap());
-    assert!(!re.is_match("XM02F007201").unwrap());
-    assert!(!re.is_match("m02f00720").unwrap());
-    fs::write(dir.path().join("ctxhub.json"), r#"{"feature_regex":"("}"#).unwrap();
-    assert!(load_repo_config(dir.path())
-        .unwrap()
-        .feature_regex_compiled()
-        .is_err());
-}
 
 // Port of the loadConfig cases of tests/engine-generic.test.ts
 
@@ -290,87 +268,12 @@ fn a_declared_convention_wins() {
     );
 }
 
-#[test]
-fn empty_feature_regex_finds_no_codes() {
-    use ctxhub_core::config::HIS_SERVER_FEATURE_REGEX;
-    use ctxhub_core::features::codes_in;
-    assert!(codes_in("M02F00720 abc", &[""]).is_empty());
-    assert_eq!(
-        codes_in("x M02F00720 y", &[HIS_SERVER_FEATURE_REGEX]),
-        vec!["M02F00720"]
-    );
-}
 
-#[test]
-fn codes_in_skips_bad_patterns_and_keeps_first_appearance_order() {
-    use ctxhub_core::config::HIS_SERVER_FEATURE_REGEX;
-    use ctxhub_core::features::codes_in;
-    assert_eq!(
-        codes_in(
-            "B01F00002 then M02F00720 and B01F00002 TCK-12",
-            &["(", "", HIS_SERVER_FEATURE_REGEX, r"TCK-[0-9]+"]
-        ),
-        vec!["B01F00002", "M02F00720", "TCK-12"]
-    );
-}
 
-#[test]
-fn codes_in_skips_empty_matches() {
-    use ctxhub_core::features::codes_in;
-    let codes = codes_in("ab M02F00720", &["[A-Z]*"]);
-    assert!(!codes.iter().any(String::is_empty), "{codes:?}");
-    assert_eq!(codes, vec!["M", "F"]);
-}
 
-#[test]
-fn default_feature_regex_is_only_for_his_server() {
-    use ctxhub_core::config::{default_feature_regex, HIS_SERVER_FEATURE_REGEX};
-    assert_eq!(
-        default_feature_regex(Conventions::HisServer),
-        HIS_SERVER_FEATURE_REGEX
-    );
-    assert_eq!(default_feature_regex(Conventions::Generic), "");
-    assert_eq!(default_feature_regex(Conventions::Folder), "");
-}
 
-#[test]
-fn generic_repo_defaults_to_no_feature_regex() {
-    pin_workdir();
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join("shop-api");
-    fs::create_dir_all(&root).unwrap();
-    let cfg = load_repo_config(&root).unwrap();
-    assert_eq!(cfg.conventions, Conventions::Generic);
-    assert_eq!(cfg.feature_regex, "");
-}
 
-#[test]
-fn his_server_declared_without_regex_gets_the_his_server_regex() {
-    use ctxhub_core::config::HIS_SERVER_FEATURE_REGEX;
-    pin_workdir();
-    let tmp = tempfile::tempdir().unwrap();
-    fs::write(
-        tmp.path().join("ctxhub.json"),
-        r#"{"conventions":"his-server"}"#,
-    )
-    .unwrap();
-    let cfg = load_repo_config(tmp.path()).unwrap();
-    assert_eq!(cfg.feature_regex, HIS_SERVER_FEATURE_REGEX);
-}
 
-#[test]
-fn ctxhub_json_empty_feature_regex_turns_codes_off() {
-    pin_workdir();
-    let tmp = tempfile::tempdir().unwrap();
-    fs::write(
-        tmp.path().join("ctxhub.json"),
-        r#"{"conventions":"his-server","feature_regex":""}"#,
-    )
-    .unwrap();
-    let cfg = load_repo_config(tmp.path()).unwrap();
-    assert_eq!(cfg.conventions, Conventions::HisServer);
-    assert_eq!(cfg.feature_regex, "");
-}
 
 #[test]
 fn ctxhub_json_other_empty_strings_stay_rejected() {
@@ -380,15 +283,19 @@ fn ctxhub_json_other_empty_strings_stay_rejected() {
     assert!(load_repo_config(tmp.path()).is_err());
 }
 
+
 #[test]
-fn feature_of_path_without_regex_is_empty() {
-    use ctxhub_core::features::{feature_of_path, PathFeature};
+fn ctxhub_json_with_an_old_feature_regex_still_loads() {
+    // features come from the code graph now: a `feature_regex` an older ctxhub.json declares is accepted and ignored
     pin_workdir();
     let tmp = tempfile::tempdir().unwrap();
-    let mut cfg = load_repo_config(tmp.path()).unwrap();
-    cfg.feature_regex = String::new();
-    assert_eq!(
-        feature_of_path("HIS.Server/M02/M02F00720Service.cs", &cfg),
-        PathFeature::default()
-    );
+    fs::write(
+        tmp.path().join("ctxhub.json"),
+        r#"{"conventions":"his-server","feature_regex":"(?<![A-Z])M[0-9]{2}F[0-9]{5}"}"#,
+    )
+    .unwrap();
+    let cfg = load_repo_config(tmp.path()).unwrap();
+    assert_eq!(cfg.conventions, Conventions::HisServer);
+    let json = serde_json::to_value(&cfg).unwrap();
+    assert!(json.get("feature_regex").is_none(), "{json}");
 }

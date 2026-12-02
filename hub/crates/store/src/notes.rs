@@ -1,7 +1,7 @@
 //! Work notes (src/notes.ts): `note.md` (six titled sections, or the file list of an automatic note without sections), one `note`
 //! chunk and the structured references. Secrets are redacted line by line (sections) or dropped (ref values).
 use crate::auth::{require_role, HttpError, Role, User};
-use crate::feature_scope::{as_strs, feature_patterns};
+use crate::feature_scope::feature_vocab;
 use crate::queries::common::find_project;
 use crate::submit::{store_submission_with, NewSubmission, PendingChunk};
 use crate::Store;
@@ -212,9 +212,13 @@ pub fn ingest_work_note(
     let project_id = store
         .read(|c| Ok(find_project(c, &note.project)?.map(|p| p.id)))?
         .ok_or_else(|| HttpError::new(404, "project_not_found"))?;
-    // the note's repo decides what a feature code is; a note without a repo takes its project's repos
-    let patterns = store.read(|c| {
-        feature_patterns(c, Some(project_id), (!note.repo.is_empty()).then_some(note.repo.as_str()))
+    // the features of the note's repo; a note without a repo takes its project's features
+    let repo_scope = (!note.repo.is_empty()).then_some(note.repo.as_str());
+    let (vocab, file_features) = store.read(|c| {
+        Ok((
+            feature_vocab(c, Some(project_id), repo_scope)?,
+            features_of_files(c, project_id, repo_scope, &note.refs.files)?,
+        ))
     })?;
 
     let mut redacted = 0;
@@ -296,7 +300,8 @@ pub fn ingest_work_note(
         .features
         .iter()
         .cloned()
-        .chain(codes_in(&text, &as_strs(&patterns)))
+        .chain(file_features)
+        .chain(codes_in(&text, &vocab))
     {
         if !features.contains(&f) {
             features.push(f);
@@ -346,4 +351,31 @@ pub fn ingest_work_note(
         Ok(())
     })?;
     Ok(IngestedNote { id, redacted })
+}
+
+/// The features the indexes of the repo (or, without one, of the project) put the given files in, in order of the files.
+fn features_of_files(
+    c: &rusqlite::Connection,
+    project_id: i64,
+    repo: Option<&str>,
+    files: &[String],
+) -> Result<Vec<String>> {
+    let (from, to) = match repo {
+        Some(r) => (format!("{project_id}|{r}|"), format!("{project_id}|{r}}}")),
+        None => (format!("{project_id}|"), format!("{project_id}}}")),
+    };
+    let mut q = c.prepare_cached(
+        "SELECT DISTINCT feature FROM node WHERE rsk >= ?1 AND rsk < ?2 AND file = ?3 AND feature IS NOT NULL AND feature <> ''
+         ORDER BY feature",
+    )?;
+    let mut out: Vec<String> = Vec::new();
+    for f in files {
+        for code in q.query_map(rusqlite::params![from, to, f], |r| r.get::<_, String>(0))? {
+            let code = code?;
+            if !out.contains(&code) {
+                out.push(code);
+            }
+        }
+    }
+    Ok(out)
 }

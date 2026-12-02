@@ -1,31 +1,38 @@
-//! The feature regexes of the repos a call is about. There is no hub-wide regex: a code is a feature code only where an
-//! enrolled repo declares a `feature_regex` that finds it ("" turns codes off for that repo).
+//! The feature codes the hub knows for the repos a call is about. Codes come from the indexes (clusters of the code graph,
+//! or the codes an older index carried); text names a feature when it holds one of these codes (`codes_in`), so no pattern
+//! is configured anywhere.
 use anyhow::Result;
 use rusqlite::{params, Connection};
 
-/// The distinct non-empty `feature_regex` values of the repos in scope, in enrolment order:
-/// project and repo -> that repo's; project only -> every repo of the project; no project -> every repo.
-pub fn feature_patterns(
-    c: &Connection,
-    project: Option<i64>,
-    repo: Option<&str>,
-) -> Result<Vec<String>> {
-    let mut q = c.prepare_cached(
-        "SELECT feature_regex FROM repos
-         WHERE feature_regex <> '' AND (?1 IS NULL OR project_id = ?1) AND (?1 IS NULL OR ?2 IS NULL OR name = ?2)
-         ORDER BY id",
-    )?;
-    let mut out: Vec<String> = Vec::new();
-    for r in q.query_map(params![project, repo], |r| r.get::<_, String>(0))? {
-        let r = r?;
-        if !out.contains(&r) {
-            out.push(r);
+/// The distinct feature codes in scope, sorted: project and repo -> the features of that repo's indexes (every branch);
+/// project only -> every feature of the project; no project -> every feature the hub knows.
+pub fn feature_vocab(c: &Connection, project: Option<i64>, repo: Option<&str>) -> Result<Vec<String>> {
+    let codes: Vec<String> = match (project, repo) {
+        (Some(pid), Some(repo)) => {
+            // rsk = "<project>|<repo>|<branch>": a range on the rsk prefix uses the node index
+            let from = format!("{pid}|{repo}|");
+            let to = format!("{pid}|{repo}}}");
+            let mut q = c.prepare_cached(
+                "SELECT DISTINCT key FROM node WHERE rsk >= ?1 AND rsk < ?2 AND kind = 'feature' ORDER BY key",
+            )?;
+            let rows = q.query_map(params![from, to], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
         }
-    }
-    Ok(out)
+        (Some(pid), None) => {
+            let mut q = c.prepare_cached("SELECT code FROM feature_text WHERE project_id = ?1 ORDER BY code")?;
+            let rows = q.query_map([pid], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        }
+        (None, _) => {
+            let mut q = c.prepare_cached("SELECT DISTINCT code FROM feature_text ORDER BY code")?;
+            let rows = q.query_map([], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        }
+    };
+    Ok(codes)
 }
 
-/// True when at least one enrolled repo is in scope (same scope rules as `feature_patterns`).
+/// True when at least one enrolled repo is in scope (same scope rules as `feature_vocab`).
 pub fn has_repos(c: &Connection, project: Option<i64>, repo: Option<&str>) -> Result<bool> {
     Ok(c.query_row(
         "SELECT EXISTS(SELECT 1 FROM repos
@@ -33,9 +40,4 @@ pub fn has_repos(c: &Connection, project: Option<i64>, repo: Option<&str>) -> Re
         params![project, repo],
         |r| r.get(0),
     )?)
-}
-
-/// `patterns` as the `&str` slice `codes_in` takes.
-pub fn as_strs(patterns: &[String]) -> Vec<&str> {
-    patterns.iter().map(String::as_str).collect()
 }

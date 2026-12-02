@@ -11,9 +11,8 @@ use crate::conventions::{
 };
 use crate::csharp::CsFile;
 use crate::discovery::{build_discovery, normalize_graphify_json};
-use crate::docs::{chunk_markdown, feature_names_from_catalog, first_summary_comment};
+use crate::docs::chunk_markdown;
 use crate::entities::entity_graph;
-use crate::features::feature_of_path;
 use crate::flows::{flows_with_calls, FlowCall};
 use crate::folder::{list_folder_files, FOLDER_MAX_FILES};
 use crate::frameworks::{
@@ -65,7 +64,6 @@ pub struct BuildStats {
     pub ms: u128,
 }
 
-static CONTROLLERS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|/)Controllers/").unwrap());
 static TESTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|/)HIS\.Tests/").unwrap());
 
 fn is_doc(file: &str) -> bool {
@@ -327,16 +325,6 @@ pub fn build_with_cache(
     }
 
     if cfg.conventions == Conventions::HisServer {
-        for cs in files.cs.iter_mut() {
-            // the feature and module a file's path names are put on its symbols
-            if let Some(first) = cs.symbols.first() {
-                let place = feature_of_path(&first.loc.file, &cfg);
-                for s in cs.symbols.iter_mut() {
-                    s.feature = place.feature.clone().or(s.feature.take());
-                    s.module = place.module.clone().or(s.module.take());
-                }
-            }
-        }
         collect_his_server(&root, &cfg, &walked, &files, &cs_at, &mut c);
         c.calls = resolve_calls(&files.cs);
     }
@@ -409,7 +397,6 @@ fn collect_his_server(
         if file.ends_with(".cs") {
             let Some(&at) = cs_at.get(file) else { continue };
             let cs = &files.cs[at];
-            let place = feature_of_path(file, cfg);
             c.endpoints
                 .extend(extract_endpoints(file, &cs.symbols, &cs.raw_calls, cfg));
             c.handlers.extend(extract_handlers(file, &cs.symbols, cfg));
@@ -417,17 +404,6 @@ fn collect_his_server(
             c.entities.extend(extract_entities(file, &cs.symbols, cfg));
             if TESTS.is_match(file) {
                 c.tests.push(extract_test(file, cfg));
-            }
-            if let Some(feature) = place
-                .feature
-                .filter(|f| CONTROLLERS.is_match(file) && !c.summary_names.contains_key(f))
-            {
-                if let Some(summary) = first_summary_comment(
-                    files.sources.get(file).map_or("", String::as_str),
-                    &cs.symbols,
-                ) {
-                    c.summary_names.insert(feature, summary);
-                }
             }
         } else if file.ends_with(".sql") {
             let sql = read_text(root, file);
@@ -437,11 +413,7 @@ fn collect_his_server(
             c.reports.push(extract_report(file));
         } else if is_doc(file) {
             let text = read_text(root, file);
-            c.docs.extend(chunk_markdown(file, &text, cfg));
-            // names from an earlier catalog win
-            for (code, name) in feature_names_from_catalog(&text, cfg) {
-                c.catalog_names.entry(code).or_insert(name);
-            }
+            c.docs.extend(chunk_markdown(file, &text));
         } else {
             continue; // markdown outside docs/ and other languages are not indexed here
         }

@@ -3,7 +3,7 @@
 use super::reply::{cut_text, decode_cursor, page_object_sourced, Call, Reply};
 use anyhow::Result;
 use ctxhub_store::auth::{require_role, HttpError, Role, User};
-use ctxhub_store::feature_scope::{feature_patterns, has_repos};
+use ctxhub_store::feature_scope::{feature_vocab, has_repos};
 use ctxhub_store::feature_search::feature_names;
 use ctxhub_store::handoff::{build_handoff, latest_handoff, render_handoff, LatestQuery};
 use ctxhub_store::queries::code::list_features;
@@ -457,14 +457,14 @@ fn read_mode(
             let call = call_of(mode, args, scope(Some(json!(q))));
             match feature_view(c, &project, q, branch, args.repo.as_deref())? {
                 FeatureViewResult::Empty(mut e) => {
-                    // Nothing found and no repo in scope declares a feature regex: say why codes are not looked up.
+                    // Nothing found and no repo in scope has a feature yet (never indexed since features came from the code graph): say so.
                     if e.reason == "no_match" {
                         let pid = find_project(c, &project)?.map(|p| p.id);
                         if pid.is_some()
                             && has_repos(c, pid, args.repo.as_deref())?
-                            && feature_patterns(c, pid, args.repo.as_deref())?.is_empty()
+                            && feature_vocab(c, pid, args.repo.as_deref())?.is_empty()
                         {
-                            e = empty("no_feature_regex");
+                            e = empty("no_features");
                         }
                     }
                     Ok(plain(marked(serde_json::to_value(e)?, staleness)))

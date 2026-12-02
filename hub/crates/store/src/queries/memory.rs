@@ -12,7 +12,7 @@ use crate::knowledge::{
 };
 use crate::notes::{NoteRefs, NoteSections};
 use anyhow::Result;
-use crate::feature_scope::{as_strs, feature_patterns};
+use crate::feature_scope::feature_vocab;
 use ctxhub_core::features::codes_in;
 use ctxhub_core::text::fold_text;
 use regex::Regex;
@@ -875,7 +875,7 @@ fn by_identifier(
     };
 
     // recall reads the whole project, so a code of any of its repos counts
-    let codes = codes_in(&prompt.to_uppercase(), &as_strs(&feature_patterns(c, Some(p.id), None)?));
+    let codes = codes_in(prompt, &feature_vocab(c, Some(p.id), None)?);
     for code in &codes {
         let ids = referencing("feature", code, None)?; // a code the hub knows nothing about is no identifier
         let before = hits.len();
