@@ -223,6 +223,27 @@ Please report vulnerabilities privately (a GitHub security advisory on this repo
 - [docs/hook-contract.md](docs/hook-contract.md): verified hook contracts for Claude Code, Codex and Antigravity *(Vietnamese)*
 - [AGENTS.md](AGENTS.md): architecture and conventions for contributors and coding agents
 
+## Explore the code graph offline
+
+Build a local index, then export a self-contained HTML map and a Markdown report:
+
+```bash
+ctxhub index run
+ctxhub index graph export
+ctxhub index graph report > GRAPH_REPORT.md
+```
+
+Open `.ctxhub/graph.html` in a browser. Select a community, or search across the entire snapshot by symbol name, ID, or source file. The inspector shows file and line, relationship direction, and confidence when available. The map shows a limited number of nodes at once and the sidebar lets you browse the rest.
+
+```bash
+ctxhub index graph explain --symbol '<symbol label or ID>'
+ctxhub index graph path --from '<entry symbol>' --to '<destination symbol>'
+```
+
+`path` finds the fewest hops following edge direction. Add `--undirected` to allow walking an edge in reverse. When a label is shared, use a listed ID. These commands accept `--repo <path>` or `--index <index.json.gz>` and use the discovery graph recorded in that snapshot, including a Graphify graph imported by `index run --graph-json`.
+
+The HTML file contains the snapshot's symbol names, relationships, and source paths and works without a server. Use `export --out <path>` to choose the output file. Export refuses to overwrite an existing file.
+
 ## Development
 
 ```bash

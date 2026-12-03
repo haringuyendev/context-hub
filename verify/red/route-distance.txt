@@ -1,0 +1,4 @@
+FAIL route-distance — shortest_path_matches_all_four_node_graphs, with a deliberately altered copy of shortest_path.
+assertion `left == right` failed: mask=1, from=0, to=1, undirected=false
+  left: Some(0)
+ right: Some(1)

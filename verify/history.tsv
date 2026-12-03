@@ -1,0 +1,12 @@
+ts	id	event	commit	hash	note	result
+2026-12-03T17:27:27Z	route-direction	add	5fc2ff8	cbd708b18cdb374e	Each hop follows an indexed edge in the requested direction	unchecked
+2026-12-03T17:27:27Z	route-distance	add	5fc2ff8	cbd708b18cdb374e	Each returned path uses the fewest edges	unchecked
+2026-12-03T17:27:28Z	route-reachability	add	5fc2ff8	cbd708b18cdb374e	Finite connected or disconnected components return the expected route or no route	unchecked
+2026-12-03T17:27:29Z	graphify-direction	add	5fc2ff8	7af6f03512f1fffb	An imported Graphify edge preserves the original direction when both original endpoints are present	unchecked
+2026-12-03T17:27:29Z	waived-hub-crates-index-src-cli-rs	waive	5fc2ff8		CLI adapter dispatch and module registration; covered by the graph CLI integration tests	waived
+2026-12-03T17:27:29Z	waived-hub-crates-index-src-lib-rs	waive	5fc2ff8		CLI adapter dispatch and module registration; covered by the graph CLI integration tests	waived
+2026-12-03T17:27:59Z	route-direction	run	5fc2ff8	cbd708b18cdb374e	exit 0, 51.8 s	holds
+2026-12-03T17:28:51Z	route-distance	run	5fc2ff8	cbd708b18cdb374e	exit 0, 1.9 s	holds
+2026-12-03T17:28:53Z	route-reachability	run	5fc2ff8	cbd708b18cdb374e	exit 0, 1.6 s	holds
+2026-12-03T17:28:54Z	graphify-direction	run	5fc2ff8	f592395b40940482	exit 0, 239.6 s	holds
+2026-12-03T17:33:11Z	graphify-direction	sync	5fc2ff8	f592395b40940482	Preserved partial legacy endpoint fallback while preferring the complete original pair; CLI import and both path directions tested.	holds

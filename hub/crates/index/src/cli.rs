@@ -18,6 +18,10 @@ use std::time::Instant;
 const USAGE: &str = "usage: ctxhub index run [--full] [--out <path>] [--repo <path>] [--graph-json <path>]
        ctxhub index submit [--summary <file>] [--repo <path>]
        ctxhub index features [--code <code>] [--repo <path>] [--index <path>]
+       ctxhub index graph export [--out <path>] [--repo <path>] [--index <path>]
+       ctxhub index graph path --from <symbol> --to <symbol> [--undirected] [--repo <path>] [--index <path>]
+       ctxhub index graph explain --symbol <symbol> [--repo <path>] [--index <path>]
+       ctxhub index graph report [--repo <path>] [--index <path>]
        ctxhub index setup [--project <slug>] [--server <url>] [--token <token>] [--repo <path>]
        ctxhub index enroll --project <slug> (--repo <path> | --all <dir>) [--conventions his-server|generic] [--git-hooks]
                       [--name <tên>] [--move]   (--name, --move chỉ dùng với --repo)";
@@ -350,10 +354,61 @@ fn usage() -> Result<i32> {
     Ok(1)
 }
 
+fn graph_command(args: &[String]) -> Result<i32> {
+    use crate::graph_view::{Snapshot, View};
+
+    let Some((action, rest)) = args.split_first() else {
+        return usage();
+    };
+    let (bools, values): (&[&str], &[&str]) = match action.as_str() {
+        "export" => (&[], &["repo", "index", "out"]),
+        "path" => (&["undirected"], &["repo", "index", "from", "to"]),
+        "explain" => (&[], &["repo", "index", "symbol"]),
+        "report" => (&[], &["repo", "index"]),
+        _ => return usage(),
+    };
+    let Some(flags) = parse_flags(rest, bools, values) else {
+        return usage();
+    };
+    let value = |k: &str| flags.get(k).and_then(|v| v.as_deref());
+    let render: View<'_> = match action.as_str() {
+        "export" => View::Export(value("out").map(PathBuf::from)),
+        "path" => {
+            let (Some(from), Some(to)) = (value("from"), value("to")) else {
+                return usage();
+            };
+            View::Path {
+                from,
+                to,
+                undirected: flags.contains_key("undirected"),
+            }
+        }
+        "explain" => {
+            let Some(symbol) = value("symbol") else {
+                return usage();
+            };
+            View::Explain(symbol)
+        }
+        _ => View::Report,
+    };
+    let index = match value("index") {
+        Some(path) => PathBuf::from(path),
+        None => {
+            let repo = value("repo").map_or_else(std::env::current_dir, std::path::absolute)?;
+            workdir_of(&repo).join("index.json.gz")
+        }
+    };
+    let snapshot = Snapshot::read(&index)?;
+    Ok(emit(&snapshot.render(render, &index)?))
+}
+
 fn dispatch(argv: &[String]) -> Result<i32> {
     let Some((cmd, rest)) = argv.split_first() else {
         return usage();
     };
+    if cmd == "graph" {
+        return graph_command(rest);
+    }
     let (bools, values): (&[&str], &[&str]) = match cmd.as_str() {
         "run" => (&["full"], &["out", "repo", "graph-json"]),
         "submit" => (&[], &["summary", "repo"]),
