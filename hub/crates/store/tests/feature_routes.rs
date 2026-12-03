@@ -68,3 +68,27 @@ fn a_word_only_a_camel_case_file_name_carries_leads_to_its_feature() {
     let FeatureViewResult::View(v) = r else { panic!("feature view, got {r:?}") };
     assert_eq!(v.code, "orders");
 }
+
+#[test]
+fn a_route_set_up_in_a_test_file_is_no_endpoint_of_the_feature() {
+    let mut idx = mini_ts();
+    let orders = idx.features.iter().find(|f| f.code == "orders").expect("feature orders").clone();
+    let test_file = "src/orders/orders.spec.ts";
+    let f = idx.features.iter_mut().find(|f| f.code == "orders").unwrap();
+    f.files.push(test_file.into());
+    // the test file has a symbol tagged with the feature, as a test placed in it does
+    let mut sym = idx.symbols.iter().find(|s| s.feature.as_deref() == Some("orders")).expect("an orders symbol").clone();
+    sym.id = format!("{test_file}#handler");
+    sym.loc.file = test_file.into();
+    idx.symbols.push(sym);
+    let g = idx.graph.as_mut().unwrap();
+    let mut fake = g.routes.iter().find(|r| orders.files.iter().any(|f| r.handler.starts_with(&format!("{f}#")))).unwrap().clone();
+    fake.handler = format!("{test_file}#handler");
+    fake.path = "/only-in-a-test".into();
+    g.routes.push(fake);
+    let s = store_with_projects(&[(1, "p")]);
+    ingest(&s, 1, &idx);
+    let Answer::Found(full) = s.read(|c| get_feature(c, "p", "orders", None)).unwrap() else { panic!("no feature") };
+    assert!(full.endpoints.iter().all(|e| e.route != "/only-in-a-test"), "{:?}", full.endpoints);
+    assert!(!full.endpoints.is_empty());
+}

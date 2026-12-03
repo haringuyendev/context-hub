@@ -391,7 +391,10 @@ fn graph_extras(n: &mut Nodes, edges: &mut Vec<EdgeSpec>, g: &Graph, feature_of_
             key: format!("{name} {}", r.handler),
             name: name.clone(),
             file: Some(file_of_id(&r.handler)),
-            feature: feature_of_file.get(file_of_id(&r.handler).as_str()).map(|f| f.to_string()),
+            // a route a test sets up (`app.get(...)` in a spec) is no endpoint of the feature
+            feature: Some(file_of_id(&r.handler))
+                .filter(|f| !ctxhub_core::features::is_test_path(f))
+                .and_then(|f| feature_of_file.get(f.as_str()).map(|x| x.to_string())),
             attrs,
             text: r.path.clone(),
             ..Spec::default()

@@ -527,3 +527,23 @@ fn a_new_file_at_the_edge_of_a_cluster_does_not_rename_it() {
     }
     assert!(!codes(&after).iter().any(|c| c.contains("aaa")), "{:?}", codes(&after));
 }
+
+#[test]
+fn a_test_of_a_package_with_no_feature_does_not_join_a_feature_of_the_package_it_calls() {
+    // `crates/cli` is a binary crate of one file, so no feature; its tests call into `crates/tools`
+    let files = s(&[
+        "crates/tools/src/a.rs",
+        "crates/tools/src/b.rs",
+        "crates/cli/src/main.rs",
+        "crates/cli/tests/run.rs",
+    ]);
+    let links = vec![
+        link("crates/tools/src/a.rs", "crates/tools/src/b.rs", 5.0),
+        link("crates/cli/tests/run.rs", "crates/tools/src/a.rs", 10.0),
+        link("crates/cli/src/main.rs", "crates/tools/src/a.rs", 3.0),
+    ];
+    let roots = package_roots(&s(&["Cargo.toml", "crates/tools/Cargo.toml", "crates/cli/Cargo.toml"]));
+    let c = cluster_features_in(&files, &links, &roots);
+    assert_eq!(c.feature_of("crates/cli/tests/run.rs"), None, "{c:?}");
+    assert!(c.feature_of("crates/tools/src/a.rs").is_some(), "{c:?}");
+}

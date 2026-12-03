@@ -728,6 +728,20 @@ pub fn cluster_features_in(code_files: &[String], links: &[(String, String, f64)
             }),
             None => linked_feature(t, &pairs, &sources_only).or_else(|| labelled_feature(t, &label_of)),
         };
+        // a test stays among the features of its own package (the tests of a binary crate do not go to the library
+        // crate they call), and outside every feature when its package has none
+        let package = package_of(t, roots);
+        let own: BTreeSet<String> = sources_only
+            .iter()
+            .filter(|(g, _)| package_of(g, roots) == package)
+            .map(|(_, c)| c.clone())
+            .collect();
+        let code = match code {
+            Some(c) if roots.is_empty() || own.contains(&c) => Some(c),
+            _ if own.is_empty() => None,
+            _ => linked_feature_among(t, &pairs, &sources_only, &own)
+                .or_else(|| most_common(sources_only.values().filter(|c| own.contains(*c)).map(String::as_str))),
+        };
         if let Some(code) = code {
             of_file.insert(t.to_string(), code);
         }

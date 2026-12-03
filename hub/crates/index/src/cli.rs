@@ -63,6 +63,19 @@ fn features_line(index: &ctxhub_core::format::IndexJson) -> String {
     )
 }
 
+/// Write `out` to stdout; a reader that stops early (`| head`) ends the command quietly instead of a panic.
+fn emit(out: &str) -> i32 {
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
+    match stdout.write_all(out.as_bytes()).and_then(|_| stdout.flush()) {
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
+            eprintln!("{e}");
+            1
+        }
+        _ => 0,
+    }
+}
+
 /// `ctxhub index features [--code <code>]`: every feature of the last index with its size and main folder, and the code
 /// files in none; with a code, the files of that feature. Reads the index `run` wrote, so it needs no hub.
 fn list_features(repo: &std::path::Path, index_path: Option<PathBuf>, code: Option<&str>) -> Result<i32> {
@@ -74,6 +87,8 @@ fn list_features(repo: &std::path::Path, index_path: Option<PathBuf>, code: Opti
     let mut json = Vec::new();
     std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(bytes.as_slice()), &mut json)?;
     let index: ctxhub_core::format::IndexJson = serde_json::from_slice(&json)?;
+    use std::fmt::Write as _;
+    let mut out = String::new();
     if let Some(code) = code {
         let Some(f) = index.features.iter().find(|f| f.code.eq_ignore_ascii_case(code)) else {
             let near: Vec<&str> = index
@@ -87,13 +102,13 @@ fn list_features(repo: &std::path::Path, index_path: Option<PathBuf>, code: Opti
         };
         let mut files = f.files.clone();
         files.sort_by_key(|x| ctxhub_core::features::is_test_path(x));
-        println!("{} ({})", f.code, count(files.len(), "file"));
+        let _ = writeln!(out, "{} ({})", f.code, count(files.len(), "file"));
         for x in files {
-            println!("  {x}");
+            let _ = writeln!(out, "  {x}");
         }
-        return Ok(0);
+        return Ok(emit(&out));
     }
-    println!("{}", features_line(&index));
+    let _ = writeln!(out, "{}", features_line(&index));
     let mut rows: Vec<&ctxhub_core::format::Feature> = index.features.iter().collect();
     rows.sort_by(|a, b| b.files.len().cmp(&a.files.len()).then_with(|| a.code.cmp(&b.code)));
     let width = rows.iter().map(|f| f.code.len()).max().unwrap_or(0);
@@ -103,15 +118,15 @@ fn list_features(repo: &std::path::Path, index_path: Option<PathBuf>, code: Opti
             *dirs.entry(x.rsplit_once('/').map_or("", |(d, _)| d).to_string()).or_default() += 1;
         }
         let folder = dirs.into_iter().max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0))).map(|(d, _)| d).unwrap_or_default();
-        println!("  {:width$}  {:>4}  {}", f.code, f.files.len(), if folder.is_empty() { "." } else { folder.as_str() });
+        let _ = writeln!(out, "  {:width$}  {:>4}  {}", f.code, f.files.len(), if folder.is_empty() { "." } else { folder.as_str() });
     }
     let held: std::collections::HashSet<&str> = index.features.iter().flat_map(|f| f.files.iter().map(String::as_str)).collect();
     let outside: Vec<&str> = code_files(&index).into_iter().filter(|f| !held.contains(f)).collect();
     if !outside.is_empty() {
         let tests = outside.iter().filter(|f| ctxhub_core::features::is_test_path(f)).count();
-        println!("  no feature: {} ({tests} under test folders)", count(outside.len(), "code file"));
+        let _ = writeln!(out, "  no feature: {} ({tests} under test folders)", count(outside.len(), "code file"));
     }
-    Ok(0)
+    Ok(emit(&out))
 }
 
 /// The words after `ctxhub index`.
