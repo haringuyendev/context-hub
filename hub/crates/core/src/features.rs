@@ -185,6 +185,9 @@ struct Cluster {
     /// The longest start of a file name that more than half the files share (`M02F00720` of `M02F00720Service`,
     /// `M02F00720Controller`), when it says more than the folder.
     shared_name: Option<String>,
+    /// The file most tied to the others of the cluster (ties: first in path order). A new file at the edge, with one
+    /// link, never displaces it, so a name taken from it holds.
+    anchor: String,
 }
 
 /// The longest prefix of at least 4 characters that more than half of `stems` start with, trimmed to letters and digits.
@@ -224,9 +227,11 @@ fn majority_prefix(stems: &[&str]) -> Option<String> {
         .filter(|b| b.len() >= 4)
 }
 
-fn cluster_of(files: Vec<String>, inner: &BTreeMap<(&str, &str), f64>) -> Cluster {
+/// `links`: the code links of the repo by file pair, as written (no folder links, no hub cut), so the anchor is the
+/// file the code itself ties most to the rest.
+fn cluster_of(files: Vec<String>, links: &BTreeMap<(&str, &str), f64>) -> Cluster {
     let mut weight: BTreeMap<&str, f64> = files.iter().map(|f| (f.as_str(), 0.0)).collect();
-    for ((a, b), w) in inner {
+    for ((a, b), w) in links {
         if weight.contains_key(a) && weight.contains_key(b) {
             *weight.get_mut(a).unwrap() += w;
             *weight.get_mut(b).unwrap() += w;
@@ -256,6 +261,7 @@ fn cluster_of(files: Vec<String>, inner: &BTreeMap<(&str, &str), f64>) -> Cluste
                     label: name,
                     area: None,
                     shared_name,
+                    anchor,
                 };
             }
         }
@@ -269,7 +275,8 @@ fn cluster_of(files: Vec<String>, inner: &BTreeMap<(&str, &str), f64>) -> Cluste
             files,
             label,
             area,
-                shared_name,
+            shared_name,
+            anchor,
         };
     }
     // no telling folder (a flat repo): the work code most file names start with (`TK12A_report` beside `ISO8601`), else
@@ -298,6 +305,7 @@ fn cluster_of(files: Vec<String>, inner: &BTreeMap<(&str, &str), f64>) -> Cluste
         label,
         area: None,
         shared_name,
+        anchor,
     }
 }
 
@@ -413,11 +421,11 @@ fn assign_codes(clusters: &[Cluster]) -> Vec<String> {
                     .as_deref()
                     .map(slug)
                     .filter(|n| *n != label)
-                    // else the sub-folder a good part of its files sit in (`plugin` + `tools`), else its first file in
-                    // path order: a new link does not move either, as it moves the most linked file
+                    // else the sub-folder a good part of its files sit in (`plugin` + `tools`), else its most linked
+                    // file: a new file at the edge moves none of these, as it would move the first file in path order
                     .or_else(|| sub_folder(c).filter(|s| !labels.contains(s)))
                     .or_else(|| shared_word(c, &label))
-                    .unwrap_or_else(|| slug(stem(c.files.iter().min().map_or("", String::as_str))));
+                    .unwrap_or_else(|| slug(stem(&c.anchor)));
                 let own = own
                     .strip_prefix(&format!("{label}-"))
                     .map(str::to_string)
@@ -664,7 +672,7 @@ pub fn cluster_features_in(code_files: &[String], links: &[(String, String, f64)
     groups.sort();
     let clusters: Vec<Cluster> = groups
         .into_iter()
-        .map(|g| cluster_of(g, &graph))
+        .map(|g| cluster_of(g, &pairs))
         .collect();
     let codes = assign_codes(&clusters);
 

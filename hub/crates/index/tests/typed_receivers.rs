@@ -245,3 +245,33 @@ fn an_outside_type_or_an_untyped_name_adds_no_typed_edge() {
         "{edges:#?}"
     );
 }
+
+/// `to_file` gets every edge out of `from_file` that names `method`, by the receiver's type, and `wrong_file` none.
+fn assert_qualified(sources: &[(&str, &str)], from_file: &str, to_file: &str, wrong_file: &str) {
+    let edges = edges_of(sources);
+    let out: Vec<&GEdge> = edges.iter().filter(|e| e.src.starts_with(&format!("{from_file}#"))).collect();
+    assert!(out.iter().any(|e| e.dst.starts_with(&format!("{to_file}#")) && e.reason == "receiver-type"), "{out:#?}");
+    assert!(!out.iter().any(|e| e.dst.starts_with(&format!("{wrong_file}#"))), "{out:#?}");
+}
+
+#[test]
+fn a_go_type_written_with_its_package_goes_to_that_package_not_the_same_name_beside_the_caller() {
+    let sources = [
+        ("api/handler.go", "package api\nimport \"x/billing\"\ntype Handler struct { bill *billing.Service }\nfunc (h *Handler) Pay(id int) { h.bill.Save(id) }"),
+        ("api/service.go", "package api\ntype Service struct{}\nfunc (s *Service) Save(id int) {}"),
+        ("billing/service.go", "package billing\ntype Service struct{}\nfunc (s *Service) Save(id int) {}"),
+        ("shipping/service.go", "package shipping\ntype Service struct{}\nfunc (s *Service) Save(id int) {}"),
+    ];
+    assert_qualified(&sources, "api/handler.go", "billing/service.go", "api/service.go");
+}
+
+#[test]
+fn a_rust_type_written_with_its_module_path_goes_to_that_module() {
+    let sources = [
+        ("src/api/handler.rs", "pub struct Handler { bill: crate::billing::service::Service }\nimpl Handler { pub fn pay(&self, id: u32) { self.bill.save(id); } }"),
+        ("src/api/service.rs", "pub struct Service;\nimpl Service { pub fn save(&self, id: u32) {} }"),
+        ("src/billing/service.rs", "pub struct Service;\nimpl Service { pub fn save(&self, id: u32) {} }"),
+        ("src/shipping/service.rs", "pub struct Service;\nimpl Service { pub fn save(&self, id: u32) {} }"),
+    ];
+    assert_qualified(&sources, "src/api/handler.rs", "src/billing/service.rs", "src/api/service.rs");
+}

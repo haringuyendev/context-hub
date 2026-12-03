@@ -499,3 +499,31 @@ fn a_generic_folder_names_its_files_not_its_first_file() {
     let files = ["src/utils/alpha.ts", "src/utils/beta.ts", "src/utils/gamma.ts", "src/utils/delta.ts"];
     assert_eq!(codes_of(&files, &[]), ["utils"]);
 }
+
+#[test]
+fn a_new_file_at_the_edge_of_a_cluster_does_not_rename_it() {
+    // two clusters in `src/store`, no sub-folder and no shared word: the one of `db.rs` is named by its most linked file
+    let files = s(&[
+        "src/store/db.rs",
+        "src/store/users.rs",
+        "src/store/tokens.rs",
+        "src/store/summary.rs",
+        "src/store/report.rs",
+    ]);
+    let mut links = vec![
+        link("src/store/users.rs", "src/store/db.rs", 5.0),
+        link("src/store/tokens.rs", "src/store/db.rs", 5.0),
+        link("src/store/users.rs", "src/store/tokens.rs", 2.0),
+        link("src/store/summary.rs", "src/store/report.rs", 5.0),
+    ];
+    let before = cluster_features(&files, &links);
+    let mut files = files;
+    files.push("src/store/aaa_audit.rs".into());
+    links.push(link("src/store/aaa_audit.rs", "src/store/tokens.rs", 1.0));
+    let after = cluster_features(&files, &links);
+    assert_eq!(after.feature_of("src/store/aaa_audit.rs"), after.feature_of("src/store/db.rs"), "{after:?}");
+    for (file, code) in &before.of_file {
+        assert_eq!(after.feature_of(file), Some(code.as_str()), "{file}: {after:?}");
+    }
+    assert!(!codes(&after).iter().any(|c| c.contains("aaa")), "{:?}", codes(&after));
+}

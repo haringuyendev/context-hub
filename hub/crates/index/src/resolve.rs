@@ -110,6 +110,39 @@ pub fn qualified_matches<'a>(types: Vec<&'a GSymbol>, type_name: &str) -> Vec<&'
     }
 }
 
+/// Types named `a.b.Name` in a parsed language: those whose folder, or folder and file stem, end in `a/b`, or whose
+/// qualified name ends in it (an outer class), else the same for the longest tail of the qualifier. A plain name keeps
+/// all; a qualifier no type matches gives None, so a
+/// call on `billing.Service` never goes to a `Service` of another package.
+pub fn package_matches<'a>(types: Vec<&'a GSymbol>, type_name: &str) -> Option<Vec<&'a GSymbol>> {
+    let mut segs: Vec<String> = type_name.split('.').map(str::to_lowercase).collect();
+    segs.pop();
+    if segs.is_empty() {
+        return Some(types);
+    }
+    // the longest tail of the qualifier some type's path carries: `App\Models\User` in `src/Models/User.php`
+    for start in 0..segs.len() {
+        let want = &segs[start..];
+        let ends = |parts: &[String]| parts.len() >= want.len() && parts[parts.len() - want.len()..] == *want;
+        let hits: Vec<&GSymbol> = types
+            .iter()
+            .copied()
+            .filter(|t| {
+                let mut parts: Vec<String> = t.file.to_lowercase().split('/').map(str::to_string).collect();
+                let name = parts.pop().unwrap_or_default();
+                let mut with_stem = parts.clone();
+                with_stem.push(name.split('.').next().unwrap_or("").to_string());
+                let owner = t.qualified.rsplit_once('.').map(|(o, _)| o.to_lowercase());
+                ends(&parts) || ends(&with_stem) || owner.is_some_and(|o| o.ends_with(&want.join(".")))
+            })
+            .collect();
+        if !hits.is_empty() {
+            return Some(hits);
+        }
+    }
+    None
+}
+
 /// The single type left after keeping those in a visible module, an imported file or `from_file`; None otherwise.
 pub fn visible_type<'a>(
     types: &[&'a GSymbol],
@@ -273,7 +306,7 @@ fn input_of(files: &ParsedFiles) -> ResolveInput {
                     let (owner, field) = c.receiver_via.as_ref()?;
                     fields.get(owner.as_str())?.get(field).map(str::to_string)
                 })
-                .filter(|t| repo_types.contains(t.as_str()));
+                .filter(|t| repo_types.contains(last_segment(t)));
             let receiver = c
                 .receiver
                 .as_deref()
@@ -572,7 +605,14 @@ impl<'a> Index<'a> {
     /// The one type `type_name` means where `module`/`file` use it: a single same-named type, or the
     /// single one left after keeping types in visible namespaces or imported files.
     fn type_for(&self, type_name: &str, module: Option<&str>, file: &str) -> TypeFor<'a> {
-        let types = qualified_matches(self.types(last_segment(type_name)), type_name);
+        let types = if self.input.generic_files.contains(file) {
+            match package_matches(self.types(last_segment(type_name)), type_name) {
+                Some(t) => t,
+                None => return TypeFor::Ambiguous,
+            }
+        } else {
+            qualified_matches(self.types(last_segment(type_name)), type_name)
+        };
         match types.as_slice() {
             [] => TypeFor::None,
             [one] => TypeFor::One(one),

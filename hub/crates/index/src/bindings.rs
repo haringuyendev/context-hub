@@ -79,8 +79,8 @@ fn plain(s: &str) -> bool {
     cs.next().is_some_and(|c| c.is_alphabetic() || c == '_') && cs.all(|c| c.is_alphanumeric() || c == '_')
 }
 
-/// The base name of a written type: `*OrderStore`, `&mut Repo`, `List<Item>` -> `List`, `pkg.Store` -> `Store`,
-/// `App\Repo` -> `Repo`, `Repo?` -> `Repo`. None for placeholders (`var`, `auto`) and anything that is no name.
+/// The base name of a written type: `*OrderStore`, `&mut Repo`, `List<Item>` -> `List`, `pkg.Store` -> `pkg.Store`,
+/// `a::b::Repo` -> `a.b.Repo`, `App\Repo` -> `App.Repo`, `Repo?` -> `Repo`. None for placeholders (`var`, `auto`) and anything that is no name.
 pub fn base_type(raw: &str) -> Option<String> {
     let s = raw.trim().trim_start_matches(':').trim();
     let s = s.trim_start_matches(['*', '&', '?', '^']).trim();
@@ -90,7 +90,16 @@ pub fn base_type(raw: &str) -> Option<String> {
     let s = s[..end].trim_end_matches(['*', '&', '?', '!']);
     let last = s.rsplit(['.', '\\', ':']).next().unwrap_or(s);
     let placeholder = matches!(last, "var" | "val" | "let" | "auto" | "dynamic" | "Self" | "self" | "any" | "object");
-    (plain(last) && !placeholder).then(|| last.to_string())
+    if !plain(last) || placeholder {
+        return None;
+    }
+    // the package or module it was written with stays in front (`billing.Service`): the resolver picks the type
+    // of that package and never a same-named one beside the caller
+    let segs: Vec<&str> = s
+        .split(['.', '\\', ':'])
+        .filter(|p| !p.is_empty() && !matches!(*p, "crate" | "self" | "super"))
+        .collect();
+    Some(if segs.len() > 1 && segs.iter().all(|p| plain(p)) { segs.join(".") } else { last.to_string() })
 }
 
 /// `this.x`, `self.x`, `@x`, `$this->x` -> `x` with true; a plain name -> it with false; else None.
