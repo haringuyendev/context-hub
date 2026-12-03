@@ -272,10 +272,24 @@ fn cluster_of(files: Vec<String>, inner: &BTreeMap<(&str, &str), f64>) -> Cluste
                 shared_name,
         };
     }
-    // no telling folder (a flat repo): the common start of the file names, else the most linked file's name
+    // no telling folder (a flat repo): the work code most file names start with (`TK12A_report` beside `ISO8601`), else
+    // the common start of the file names, else the one folder all files sit in even when it says little (`utils`), else
+    // the most linked file's name
+    let work = most_common(stems.iter().filter_map(|s| name_code(s)).filter(|c| work_code(c)));
     let prefix = common_prefix(&stems);
-    let label = if prefix.chars().count() >= 3 {
+    let one_dir = {
+        let dirs: BTreeSet<String> = files.iter().map(|f| dir_of(f)).collect();
+        (dirs.len() == 1)
+            .then(|| dirs.into_iter().next().unwrap_or_default())
+            .and_then(|d| d.rsplit('/').next().map(str::to_string))
+            .filter(|d| !d.is_empty() && !d.starts_with('.'))
+    };
+    let label = if let Some(code) = work {
+        code
+    } else if prefix.chars().count() >= 3 {
         prefix
+    } else if let Some(dir) = one_dir {
+        dir
     } else {
         stem(&anchor).to_string()
     };
@@ -330,12 +344,14 @@ fn sub_folder(c: &Cluster) -> Option<String> {
     (held * 3 >= c.files.len() && best != label).then_some(best)
 }
 
-/// The name most files of a cluster share, when it reads as a code (`M02F00720`, `TK_12`): letters and digits with a
-/// digit, `-` or `_`. Such a name is the cluster's code as written.
+/// The name most files of a cluster share, when it reads as a code (`M02F00720`, `TK_12`): letters, digits, `-` or
+/// `_`, with a digit. Such a name is the cluster's code as written; a plain word pair (`billing_part` of
+/// `billing_part0..9`) is not.
 fn code_name(c: &Cluster) -> Option<&str> {
     c.shared_name.as_deref().filter(|n| {
         distinctive(n)
             && n.chars().any(|ch| ch.is_ascii_alphabetic())
+            && n.chars().any(|ch| ch.is_ascii_digit())
             && n.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
     })
 }

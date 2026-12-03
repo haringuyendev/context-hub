@@ -747,7 +747,11 @@ fn hub_note(store: &Store, data_dir: &Path, user: &User, args: &Value) -> Result
         input.insert("agent".into(), a.clone());
     }
     let note = ingest_work_note(store, data_dir, user, &Value::Object(input))?;
-    Ok(plain(json!({ "id": note.id, "redacted": note.redacted })))
+    let mut out = json!({ "id": note.id, "redacted": note.redacted });
+    if !note.unknown_features.is_empty() {
+        out["unknown_features"] = json!(note.unknown_features);
+    }
+    Ok(plain(out))
 }
 
 fn hub_submit_document(store: &Store, data_dir: &Path, user: &User, args: &Value) -> Result<Reply> {

@@ -327,6 +327,24 @@ pub fn build_with_cache(
     if cfg.conventions == Conventions::HisServer {
         collect_his_server(&root, &cfg, &walked, &files, &cs_at, &mut c);
         c.calls = resolve_calls(&files.cs);
+    } else if cfg.conventions == Conventions::Generic {
+        // test files of any language, by their folder (`tests/`, `__tests__/`, `spec/`) or name: they get the feature of
+        // their file like every other record, so a feature counts and lists its tests
+        let tests: Vec<String> = c
+            .files
+            .iter()
+            .filter(|f| crate::lang::for_path(f).is_some() && ctxhub_core::features::is_test_path(f))
+            .cloned()
+            .collect();
+        c.tests.extend(
+            tests
+                .iter()
+                .map(|f| ctxhub_core::format::TestFile {
+                    file: f.clone(),
+                    module: f.split('/').next().unwrap_or_default().to_string(),
+                    feature: None,
+                }),
+        );
     }
 
     // every convention lists its symbols with signatures; the store's symbol queries need them

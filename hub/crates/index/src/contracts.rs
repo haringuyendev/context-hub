@@ -3,22 +3,27 @@
 
 use crate::frameworks::{is_cs_path, Repo};
 use crate::resolve::ParsedFiles;
-use crate::route_path::{all_caps, fre, group, line_at, normalize};
+use crate::route_path::{all_caps, fre, line_at, normalize};
 use ctxhub_core::format::{GContract, GRoute, GSymbol};
 use fancy_regex::Regex;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
-// A bare `fetch(` or window/globalThis/self.fetch; any other receiver (cache.fetch) is not HTTP.
-static TS_CALL: LazyLock<Regex> = LazyLock::new(|| {
-    fre(
-        r"(?:(?<![\w$.])(fetch)|\b(?:window|globalThis|self)\s*\.\s*(fetch)|\baxios\s*\.\s*(get|post|put|patch|delete|head))\s*(?:<[^>(]*>)?\s*\(",
+// A bare `fetch(` or window/globalThis/self.fetch; any other receiver (cache.fetch) is not HTTP. No look-behind:
+// one would run the whole pattern in the backtracking VM, which took minutes on a 500 KB file; the char before a bare
+// `fetch` is matched instead, and the call starts at the `fetch` group. Both call patterns use the `regex` crate:
+// fancy_regex took over 5 s on the same 500 KB file for a pattern with no fancy feature.
+static TS_CALL: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?:(?:^|[^\w$.])(fetch)|\b(?:window|globalThis|self)\s*\.\s*(fetch)|\baxios\s*\.\s*(get|post|put|patch|delete|head))\s*(?:<[^>(]*>)?\s*\(",
     )
+    .unwrap()
 });
-static CS_CALL: LazyLock<Regex> = LazyLock::new(|| {
-    fre(
+static CS_CALL: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(
         r"\.\s*(Get|Post|Put|Patch|Delete)(?:String|FromJson|AsJson|ByteArray|Stream)?Async\s*(?:<[^>(]*>)?\s*\(",
     )
+    .unwrap()
 });
 static TS_CONST: LazyLock<Regex> = LazyLock::new(|| {
     fre(
@@ -331,7 +336,7 @@ pub fn contracts(files: &ParsedFiles, routes: &[GRoute]) -> Vec<GContract> {
         let text = blank_comments(repo.read(file), csharp);
         let consts = consts_of(&text, csharp);
         let calls = if csharp { &*CS_CALL } else { &*TS_CALL };
-        for m in all_caps(calls, &text) {
+        for m in calls.captures_iter(&text) {
             let whole = m.get(0).unwrap();
             let start = whole.end();
             let (end, close) = arg_end(&text, start);
@@ -340,13 +345,13 @@ pub fn contracts(files: &ParsedFiles, routes: &[GRoute]) -> Vec<GContract> {
             };
             let verb = if csharp {
                 Some(m[1].to_uppercase())
-            } else if let Some(v) = group(&m, 3) {
+            } else if let Some(v) = m.get(3).map(|g| g.as_str()) {
                 Some(v.to_uppercase())
             } else {
                 fetch_verb(text.get(end + 1..close).unwrap_or(""), end < close)
             };
             let Some(verb) = verb else { continue };
-            let line = line_at(&text, whole.start());
+            let line = line_at(&text, m.get(1).map_or(whole.start(), |g| g.start()));
             let symbol = enclosing(by_file.get(file).map_or(&[], Vec::as_slice), line)
                 .map_or_else(|| file.to_string(), |s| s.id.clone());
             if seen.insert(format!("{verb} {path} {symbol}")) {

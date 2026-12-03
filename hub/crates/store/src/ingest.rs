@@ -366,12 +366,18 @@ fn build_nodes(idx: &IndexJson) -> (Nodes, Vec<EdgeSpec>, usize) {
             ..Spec::default()
         });
     }
-    graph_extras(&mut n, &mut edges, g);
+    // a route belongs to the feature of its handler's file, so a feature of any framework counts its endpoints
+    let feature_of_file: HashMap<&str, &str> = idx
+        .symbols
+        .iter()
+        .filter_map(|s| s.feature.as_deref().map(|f| (s.loc.file.as_str(), f)))
+        .collect();
+    graph_extras(&mut n, &mut edges, g, &feature_of_file);
     finish(n, edges, idx)
 }
 
 /// Routes, flows, contracts and the unresolved counts of the graph (after its symbols and entities are nodes).
-fn graph_extras(n: &mut Nodes, edges: &mut Vec<EdgeSpec>, g: &Graph) {
+fn graph_extras(n: &mut Nodes, edges: &mut Vec<EdgeSpec>, g: &Graph, feature_of_file: &HashMap<&str, &str>) {
     let by_id = |n: &Nodes, id: &str| n.get("symbol", id).or_else(|| n.get("entity", id));
     for r in &g.routes {
         let name = format!("{} {}", r.verb, r.path);
@@ -385,6 +391,7 @@ fn graph_extras(n: &mut Nodes, edges: &mut Vec<EdgeSpec>, g: &Graph) {
             key: format!("{name} {}", r.handler),
             name: name.clone(),
             file: Some(file_of_id(&r.handler)),
+            feature: feature_of_file.get(file_of_id(&r.handler).as_str()).map(|f| f.to_string()),
             attrs,
             text: r.path.clone(),
             ..Spec::default()

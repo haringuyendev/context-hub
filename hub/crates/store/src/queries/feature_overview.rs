@@ -297,6 +297,18 @@ pub fn feature_view(
     };
     // the code as stored, whatever case it was typed in
     let code = full.feature.code.clone();
+    // a feature other repos have but the repo asked about does not: say so and name them, not an empty feature
+    if let Some(want) = repo {
+        if !full.feature.repos.iter().any(|r| r.repo == want) {
+            let mut have: Vec<&str> = full.feature.repos.iter().map(|r| r.repo.as_str()).collect();
+            have.sort();
+            have.dedup();
+            return Ok(FeatureViewResult::Empty(super::common::empty_with_hint(
+                "feature_not_in_repo",
+                &format!("{code} có trong repo: {}", have.join(", ")),
+            )));
+        }
+    }
     let in_repo = |r: &Option<String>| repo.is_none_or(|want| r.as_deref() == Some(want));
     let endpoints: Vec<_> = full
         .endpoints

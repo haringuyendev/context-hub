@@ -472,7 +472,11 @@ pub async fn note(
     dev_only(&user)?;
     let body = Value::Object(json_body(req, API_JSON_MAX_BYTES).await?);
     let n = blocking(&st, move |s, dir| ingest_work_note(s, dir, &user, &body)).await?;
-    Ok(Json(json!({ "id": n.id, "redacted": n.redacted })))
+    let mut out = json!({ "id": n.id, "redacted": n.redacted });
+    if !n.unknown_features.is_empty() {
+        out["unknown_features"] = json!(n.unknown_features);
+    }
+    Ok(Json(out))
 }
 
 // ---- POST /api/submit-discovery, /api/session/records; GET /api/handoff, /api/session/{id} ----

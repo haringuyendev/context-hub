@@ -157,3 +157,25 @@ fn a_layered_java_app_gets_one_feature_per_entity_across_its_layer_folders() {
     let (_dir, index) = index_files(&files);
     assert_eq!(codes(&index), ["invoice", "order", "patient"], "{:?}", index.features);
 }
+
+#[test]
+fn test_files_of_any_language_are_listed_with_the_feature_of_their_file() {
+    let (dir, _) = index_of("mini-ts");
+    let test = dir.path().join("src/nest/tests");
+    std::fs::create_dir_all(&test).unwrap();
+    std::fs::write(
+        test.join("orders.controller.spec.ts"),
+        "import { OrdersController } from '../orders.controller';\nexport function check() { return new OrdersController(); }\n",
+    )
+    .unwrap();
+    commit_all(dir.path(), "test: orders");
+    let index = build(dir.path());
+    let t = index
+        .tests
+        .iter()
+        .find(|t| t.file == "src/nest/tests/orders.controller.spec.ts")
+        .unwrap_or_else(|| panic!("{:?}", index.tests));
+    let feature = t.feature.as_deref().expect("a feature");
+    let f = index.features.iter().find(|f| f.code == feature).unwrap();
+    assert!(f.files.iter().any(|x| x == &t.file), "{f:?}");
+}

@@ -152,7 +152,7 @@ ctxhub index setup --repo <path> --project shop --server https://hub.example.com
 
 `setup` ghi `ctxhub.json` trong repo (không có secret), cài hook `post-commit` và lưu token vào `~/.config/ctxhub/token` với quyền 0600. Cầu nối MCP của plugin đọc địa chỉ server và token từ thư mục đó, không cần đặt biến môi trường. Dòng `echo` thay `config.json` đang có (ví dụ file do `ctxhub admin init` ghi); nếu cũng chạy hub local thì sửa tay `server_url`. Nộp bằng tay: `ctxhub index submit`.
 
-Các khóa `ctxhub.json` định hình index: `conventions` mặc định là `generic` (không có quy tắc đặt tên hay bố cục của riêng sản phẩm nào); `"conventions": "his-server"` chọn preset cho bố cục C# của MedViet. Tính năng không cần cấu hình: indexer gom các file gọi, kế thừa hay dùng nhau (mọi ngôn ngữ nó parse) thành cụm và đặt tên theo thư mục, hoặc theo mã chung của tên file (`M02F00720Controller`, `M02F00720Service` → `M02F00720`). Ghi chú và câu hỏi gọi tên tính năng bằng mã hoặc tên mà hub đã biết. Khóa cũ `feature_regex` bị bỏ qua.
+Các khóa `ctxhub.json` định hình index: `conventions` mặc định là `generic` (không có quy tắc đặt tên hay bố cục của riêng sản phẩm nào); `"conventions": "his-server"` chọn preset cho bố cục C# của MedViet. Tính năng không cần cấu hình: indexer gom các file gọi, kế thừa hay dùng nhau, hoặc chỉ chung thư mục (mọi ngôn ngữ nó parse), thành cụm và đặt tên theo thư mục, hoặc theo mã chung của tên file (`M02F00720Controller`, `M02F00720Service` → `M02F00720`). Ghi chú và câu hỏi gọi tên tính năng bằng mã hoặc tên mà hub đã biết. Khóa cũ `feature_regex` bị bỏ qua.
 
 ### Agent khác
 

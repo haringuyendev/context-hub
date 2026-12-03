@@ -475,3 +475,27 @@ fn a_flat_repo_of_numbered_files_is_not_named_by_a_cut_number() {
     let c = cluster_features(&files, &links);
     assert_eq!(codes(&c), ["mod"], "{:?}", c.features);
 }
+
+fn codes_of(files: &[&str], links: &[(String, String, f64)]) -> Vec<String> {
+    cluster_features(&s(files), links).features.into_iter().map(|f| f.code).collect()
+}
+
+#[test]
+fn a_numbered_series_of_files_is_named_by_its_folder_not_by_the_words_before_the_number() {
+    let files = ["src/billing/billing_part0.py", "src/billing/billing_part1.py", "src/billing/billing_part2.py"];
+    let links = vec![link(files[0], files[1], 1.0), link(files[1], files[2], 1.0)];
+    assert_eq!(codes_of(&files, &links), ["billing"]);
+}
+
+#[test]
+fn a_work_code_names_a_flat_cluster_beside_a_technical_name() {
+    let files = ["lib/ISO8601.py", "lib/TK12A_report.py"];
+    let links = vec![link(files[0], files[1], 2.0)];
+    assert_eq!(codes_of(&files, &links), ["tk12a"]);
+}
+
+#[test]
+fn a_generic_folder_names_its_files_not_its_first_file() {
+    let files = ["src/utils/alpha.ts", "src/utils/beta.ts", "src/utils/gamma.ts", "src/utils/delta.ts"];
+    assert_eq!(codes_of(&files, &[]), ["utils"]);
+}

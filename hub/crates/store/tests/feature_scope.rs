@@ -285,3 +285,22 @@ fn the_timeline_finds_the_commits_of_a_lower_case_feature() {
         assert_eq!(t.commits.len(), 1, "{asked}");
     }
 }
+
+#[test]
+fn a_note_takes_the_feature_of_a_file_its_text_names_and_reports_codes_no_index_has() {
+    let s = hub();
+    let dir = tempfile::tempdir().unwrap();
+    let dev = new_user(&s, "dev-paths", Role::Dev);
+    let input = json!({
+        "project": "p", "repo": "a", "branch": "main", "commit": "abc123", "session_id": "s-paths", "auto": false, "dirty": false,
+        "refs": { "files": [], "symbols": [], "features": ["nope-feature", "ORDERS"], "tickets": [] },
+        "sections": { "doing": "", "done": "Fixed `src/orders/api.ts:12` path handling.", "decisions": "", "abandoned": "", "pointers": "", "next": "" },
+    });
+    let note = ingest_work_note(&s, dir.path(), &dev, &input).unwrap();
+    assert_eq!(note.unknown_features, vec!["nope-feature".to_string()]);
+    let features: String = s
+        .read(|c| Ok(c.query_row("SELECT features FROM chunk WHERE submission_id = ?1", [note.id], |r| r.get(0))?))
+        .unwrap();
+    let features: Vec<String> = serde_json::from_str(&features).unwrap();
+    assert!(features.contains(&"orders".to_string()), "{features:?}");
+}

@@ -196,6 +196,24 @@ pub struct IngestedNote {
     pub id: i64,
     /// Redacted section lines.
     pub redacted: usize,
+    /// Codes in `refs.features` that no index in the note's scope has: kept on the note, but the caller is told.
+    pub unknown_features: Vec<String>,
+}
+
+/// Repo paths written in a text (`hub/crates/plugin/src/install/codex.rs`, in backticks or not): a token with a `/`
+/// and a file extension, without a scheme.
+fn paths_in(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in text.split(|c: char| c.is_whitespace() || matches!(c, '`' | '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>' | ',')) {
+        let t = raw.trim_end_matches(['.', ':', ';']).trim_start_matches("./");
+        // `file.rs:42` names the file
+        let t = t.split(':').next().unwrap_or(t);
+        let name = t.rsplit('/').next().unwrap_or(t);
+        if t.contains('/') && !raw.contains("://") && name.contains('.') && !name.starts_with('.') && !out.iter().any(|x| x == t) {
+            out.push(t.to_string());
+        }
+    }
+    out
 }
 
 /// Stores a work note: `note.md`, one `note` chunk and the structured references. `redacted` counts the redacted section lines.
@@ -214,12 +232,7 @@ pub fn ingest_work_note(
         .ok_or_else(|| HttpError::new(404, "project_not_found"))?;
     // the features of the note's repo; a note without a repo takes its project's features
     let repo_scope = (!note.repo.is_empty()).then_some(note.repo.as_str());
-    let (vocab, file_features) = store.read(|c| {
-        Ok((
-            feature_vocab(c, Some(project_id), repo_scope)?,
-            features_of_files(c, project_id, repo_scope, &note.refs.files)?,
-        ))
-    })?;
+    let vocab = store.read(|c| feature_vocab(c, Some(project_id), repo_scope))?;
 
     let mut redacted = 0;
     let mut sections: Option<NoteSections> = None;
@@ -295,6 +308,16 @@ pub fn ingest_work_note(
             format!("## {AUTO_FILES_TITLE}\n{list}")
         }
     };
+    // the features of the files the note lists and of the files its text names
+    let mut named_files = note.refs.files.clone();
+    named_files.extend(paths_in(&text));
+    let file_features = store.read(|c| features_of_files(c, project_id, repo_scope, &named_files))?;
+    let unknown_features: Vec<String> = refs
+        .features
+        .iter()
+        .filter(|f| !vocab.iter().any(|(w, code)| w.eq_ignore_ascii_case(f) || code.eq_ignore_ascii_case(f)))
+        .cloned()
+        .collect();
     let mut features: Vec<String> = Vec::new();
     for f in refs
         .features
@@ -350,7 +373,7 @@ pub fn ingest_work_note(
         }
         Ok(())
     })?;
-    Ok(IngestedNote { id, redacted })
+    Ok(IngestedNote { id, redacted, unknown_features })
 }
 
 /// The features the indexes of the repo (or, without one, of the project) put the given files in, in order of the files.

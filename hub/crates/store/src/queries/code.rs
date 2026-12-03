@@ -230,7 +230,11 @@ pub fn list_features(
     if picked.is_empty() {
         return Ok(Answer::empty("no_match"));
     }
-    let endpoints = count_by_feature(c, &scope, "endpoint")?;
+    let mut endpoints = count_by_feature(c, &scope, "endpoint")?;
+    // routes of the code graph count for a feature with no his-server endpoint
+    for (code, n) in count_by_feature(c, &scope, "route")? {
+        endpoints.entry(code).or_insert(n);
+    }
     let handlers = count_by_feature(c, &scope, "handler")?;
     let docs = doc_counts(c, &scope)?;
     let links = table_links(c, &scope, None)?;
@@ -403,7 +407,7 @@ fn feature_in(c: &Connection, scope: &Scope, raw_code: &str) -> Result<Answer<Fe
             })
             .collect(),
     };
-    let endpoints: Vec<EndpointRow> = nodes_of(c, scope, "endpoint", "n.feature = ?3", &[&code])?
+    let mut endpoints: Vec<EndpointRow> = nodes_of(c, scope, "endpoint", "n.feature = ?3", &[&code])?
         .iter()
         .map(|n| {
             located(scope, n, |repo, branch, source| EndpointRow {
@@ -418,6 +422,28 @@ fn feature_in(c: &Connection, scope: &Scope, raw_code: &str) -> Result<Answer<Fe
             })
         })
         .collect();
+    if endpoints.is_empty() {
+        // a repo without the his-server endpoint list: the routes of the code graph whose handler is in the feature
+        endpoints = nodes_of(c, scope, "route", "n.feature = ?3", &[&code])?
+            .iter()
+            .map(|n| {
+                let handler = n.str_attr("handler").unwrap_or_default();
+                let local = handler.split_once('#').map_or(handler.as_str(), |(_, l)| l);
+                let (controller, method) = local.rsplit_once('.').unwrap_or(("", local));
+                let (controller, method) = (controller.to_string(), method.to_string());
+                located(scope, n, |repo, branch, source| EndpointRow {
+                    verb: n.str_attr("verb").unwrap_or_default(),
+                    route: n.str_attr("path").unwrap_or_default(),
+                    controller,
+                    method,
+                    sends: None,
+                    repo,
+                    branch,
+                    source,
+                })
+            })
+            .collect();
+    }
     let handlers: Vec<HandlerRow> = nodes_of(c, scope, "handler", "n.feature = ?3", &[&code])?
         .iter()
         .map(|n| {
