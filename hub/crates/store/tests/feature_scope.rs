@@ -257,3 +257,31 @@ fn the_submit_result_names_the_codes_the_hub_kept() {
     let r = common::submit(&s, dir.path(), &user, "his", &next, "").unwrap();
     assert_eq!(r.kept_codes.get("index").map(String::as_str), Some("core"));
 }
+
+#[test]
+fn the_timeline_finds_the_commits_of_a_lower_case_feature() {
+    use ctxhub_store::queries::history::{timeline, TimelineFilter};
+    let dir = tempfile::tempdir().unwrap();
+    let s = store_with_projects(&[(1, "his")]);
+    let user = new_user(&s, "dev", Role::Dev);
+    let mut idx = common::make_index("a1");
+    idx.features[0].code = "orders".into();
+    idx.commits = vec![ctxhub_core::format::Commit {
+        hash: "a1".into(),
+        date: "2026-12-01T00:00:00Z".into(),
+        author: "dev".into(),
+        message: "fix order totals".into(),
+        features: vec!["orders".into()],
+        jira: vec![],
+        files: vec![],
+    }];
+    common::submit(&s, dir.path(), &user, "his", &idx, "").unwrap();
+    for asked in ["orders", "ORDERS"] {
+        let f = TimelineFilter { feature: Some(asked.into()), ..Default::default() };
+        let t = match s.read(|c| timeline(c, "his", &f)).unwrap() {
+            Answer::Found(t) => t,
+            Answer::Empty(e) => panic!("{e:?}"),
+        };
+        assert_eq!(t.commits.len(), 1, "{asked}");
+    }
+}

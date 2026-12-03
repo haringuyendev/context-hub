@@ -450,3 +450,28 @@ fn a_code_that_names_a_folder_does_not_go_on_to_files_outside_it() {
     assert_eq!(renamed.get("store-scope"), None, "{renamed:?}");
     assert_eq!(renamed.get("core-docs").map(String::as_str), Some("core"), "{renamed:?}");
 }
+
+#[test]
+fn a_lone_file_of_a_package_without_a_feature_joins_no_other_package() {
+    let files = s(&["app/src/main.rs", "store/src/a.rs", "store/src/b.rs"]);
+    let links = vec![
+        link("app/src/main.rs", "store/src/a.rs", 20.0),
+        link("store/src/a.rs", "store/src/b.rs", 5.0),
+    ];
+    let roots = package_roots(&s(&["app/Cargo.toml", "store/Cargo.toml"]));
+    let c = cluster_features_in(&files, &links, &roots);
+    assert_eq!(c.feature_of("app/src/main.rs"), None, "{:?}", c.features);
+    assert_eq!(c.feature_of("store/src/a.rs"), Some("store"));
+}
+
+#[test]
+fn a_flat_repo_of_numbered_files_is_not_named_by_a_cut_number() {
+    let files = s(&["mod10.ts", "mod11.ts", "mod12.ts", "mod13.ts"]);
+    let links = vec![
+        link("mod10.ts", "mod11.ts", 5.0),
+        link("mod11.ts", "mod12.ts", 5.0),
+        link("mod12.ts", "mod13.ts", 5.0),
+    ];
+    let c = cluster_features(&files, &links);
+    assert_eq!(codes(&c), ["mod"], "{:?}", c.features);
+}

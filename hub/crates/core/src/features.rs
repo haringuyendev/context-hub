@@ -158,14 +158,22 @@ fn common_prefix(names: &[&str]) -> String {
     let (Some(first), Some(last)) = (names.iter().min(), names.iter().max()) else {
         return String::new();
     };
-    first
+    let prefix = first
         .chars()
         .zip(last.chars())
         .take_while(|(a, b)| a == b)
         .map(|(a, _)| a)
         .collect::<String>()
         .trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
-        .to_string()
+        .to_string();
+    // not inside a number: `mod1` of `mod10`..`mod13` is no name
+    let cut_number = prefix.ends_with(|c: char| c.is_ascii_digit())
+        && names.iter().any(|n| n.as_bytes().get(prefix.len()).is_some_and(u8::is_ascii_digit));
+    if cut_number {
+        prefix.trim_end_matches(|c: char| c.is_ascii_digit()).to_string()
+    } else {
+        prefix
+    }
 }
 
 /// One cluster before it gets its code.
@@ -279,6 +287,31 @@ fn cluster_of(files: Vec<String>, inner: &BTreeMap<(&str, &str), f64>) -> Cluste
     }
 }
 
+/// File-name words that say nothing about what a file does.
+const PLAIN_WORDS: &[&str] = &[
+    "mod", "lib", "main", "index", "init", "test", "tests", "spec", "common", "util", "utils", "helper", "helpers", "base",
+    "impl", "types", "type", "config", "src", "rs", "ts", "py", "go", "java", "cs", "the", "and", "of", "to",
+];
+
+/// The word most of a cluster's source file names carry, when at least two carry it and it is not the label
+/// (`ingest.rs`, `ingest_discovery.rs` -> `ingest`); ties by word. It moves only when files that carry it move.
+fn shared_word(c: &Cluster, label: &str) -> Option<String> {
+    let mut count: BTreeMap<String, usize> = BTreeMap::new();
+    for f in c.files.iter().filter(|f| !is_test_path(f)) {
+        let words: BTreeSet<String> = name_words(f).into_iter().collect();
+        for w in words {
+            if w.chars().count() >= 3 && w != label && !PLAIN_WORDS.contains(&w.as_str()) && !w.chars().all(|ch| ch.is_ascii_digit()) {
+                *count.entry(w).or_default() += 1;
+            }
+        }
+    }
+    count
+        .into_iter()
+        .filter(|(_, n)| *n >= 2)
+        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+        .map(|(w, _)| w)
+}
+
 /// The non-generic folder right below the cluster's label folder that the most of its files sit in, when that is at
 /// least a third of them (`tools` of `plugin/src/tools/*.rs` in a cluster labelled `plugin`).
 fn sub_folder(c: &Cluster) -> Option<String> {
@@ -367,6 +400,7 @@ fn assign_codes(clusters: &[Cluster]) -> Vec<String> {
                     // else the sub-folder a good part of its files sit in (`plugin` + `tools`), else its first file in
                     // path order: a new link does not move either, as it moves the most linked file
                     .or_else(|| sub_folder(c).filter(|s| !labels.contains(s)))
+                    .or_else(|| shared_word(c, &label))
                     .unwrap_or_else(|| slug(stem(c.files.iter().min().map_or("", String::as_str))));
                 let own = own
                     .strip_prefix(&format!("{label}-"))
@@ -640,7 +674,10 @@ pub fn cluster_features_in(code_files: &[String], links: &[(String, String, f64)
             .filter(|(g, _)| package_of(g, roots) == package)
             .map(|(_, c)| c.clone())
             .collect();
-        let code = if own.is_empty() {
+        let code = if own.is_empty() && !roots.is_empty() {
+            // a package with no feature of its own (`ctxhub/src/main.rs`) keeps its file outside every feature
+            None
+        } else if own.is_empty() {
             linked_feature(f, &pairs, &of_file).or_else(|| folder_feature(f, &of_file))
         } else {
             linked_feature_among(f, &pairs, &of_file, &own).or_else(|| folder_feature(f, &of_file))

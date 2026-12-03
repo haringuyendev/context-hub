@@ -128,7 +128,7 @@ pub static TOOLS: [ToolDef; 15] = [
     },
     ToolDef {
         name: "hub_features",
-        description: "Tính năng (mã, module, tên) kèm số endpoint, handler, entity, tài liệu. Gọi trước khi đoán mã.",
+        description: "Tính năng là cụm file gọi nhau, tên theo thư mục (mã, repo, số file, endpoint, tài liệu). Gọi trước khi đoán mã.",
         empty_hint: true,
         read_only: true,
         input_schema: r##"{
@@ -209,7 +209,7 @@ pub static TOOLS: [ToolDef; 15] = [
     },
     ToolDef {
         name: "hub_feature",
-        description: "Tóm tắt một tính năng; gọi lại với section để xem chi tiết, mỗi dòng có ref, at.",
+        description: "Tóm tắt một tính năng kèm danh sách file; mã chưa có thì tìm như hub mode feature; gọi lại với section để xem chi tiết, mỗi dòng có ref, at.",
         empty_hint: true,
         read_only: true,
         input_schema: r##"{

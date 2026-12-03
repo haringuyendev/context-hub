@@ -468,7 +468,7 @@ fn commits_of(
         {
             continue;
         }
-        if code.is_some_and(|code| !features.iter().any(|f| f == code)) {
+        if code.is_some_and(|code| !features.iter().any(|f| f.eq_ignore_ascii_case(code))) {
             continue;
         }
         if let Some(since) = since {
