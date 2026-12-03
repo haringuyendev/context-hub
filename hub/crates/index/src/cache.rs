@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Bumped when a framework layer changes what facts it needs from the parse (part of every cache key).
-pub const FRAMEWORK_LAYER_VERSION: &str = "fw1";
+pub const FRAMEWORK_LAYER_VERSION: &str = "fw2";
 
 /// Hash of the inputs that shape cached facts besides file content: the query texts (every language's
 /// tags.scm) and the framework-layer version. Query or layer changes therefore invalidate cached facts.

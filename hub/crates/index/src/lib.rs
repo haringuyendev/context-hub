@@ -1,5 +1,6 @@
 pub use ctxhub_core::{discovery, docs, features};
 pub mod assemble;
+pub mod bindings;
 pub mod build;
 pub mod cache;
 pub mod calls;

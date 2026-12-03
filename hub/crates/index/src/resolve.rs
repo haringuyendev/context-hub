@@ -42,12 +42,13 @@ pub struct ParsedFiles {
     pub sources: BTreeMap<String, String>,
 }
 
+/// Kinds a receiver can be typed as: classes and interfaces, Go/Rust/C++ structs, Kotlin/Scala objects.
 fn is_type(kind: &str) -> bool {
-    kind == "class" || kind == "interface"
+    matches!(kind, "class" | "interface" | "struct" | "object")
 }
 
 fn is_self(receiver: &str) -> bool {
-    matches!(receiver, "this" | "base" | "super")
+    matches!(receiver, "this" | "base" | "super" | "self")
 }
 
 /// `a.b.c` with every segment an identifier (letters, digits, `_`, `$`; not starting with a digit).
@@ -242,17 +243,46 @@ fn input_of(files: &ParsedFiles) -> ResolveInput {
             add_symbol(&mut input, s, dirname(&s.loc.file).to_string(), false);
         }
     }
+    // fields of every type the generic files declare, for receivers typed in another file (a Go struct)
+    let mut fields: HashMap<&str, crate::bindings::Scope> = HashMap::new();
+    for (_, facts) in &files.generic {
+        for (owner, name, ty) in &facts.fields {
+            fields.entry(owner.as_str()).or_default().add(name, ty);
+        }
+    }
+    let repo_types: HashSet<&str> = files
+        .generic
+        .iter()
+        .flat_map(|(_, f)| &f.symbols)
+        .chain(files.cs.iter().flat_map(|f| &f.symbols))
+        .chain(files.ts.iter().flat_map(|f| &f.symbols))
+        .filter(|s| is_type(&s.kind))
+        .map(|s| s.name.as_str())
+        .collect();
     for (path, facts) in &files.generic {
         input.generic_files.insert(path.clone());
         for s in &facts.symbols {
             add_symbol(&mut input, s, dirname(path).to_string(), false);
         }
         for c in &facts.calls {
+            // only a type of the repo: an outside type (`List`) leaves the call to the other tiers
+            let receiver_type = c
+                .receiver_type
+                .clone()
+                .or_else(|| {
+                    let (owner, field) = c.receiver_via.as_ref()?;
+                    fields.get(owner.as_str())?.get(field).map(str::to_string)
+                })
+                .filter(|t| repo_types.contains(t.as_str()));
+            let receiver = c
+                .receiver
+                .as_deref()
+                .map(|r| crate::bindings::normalize_receiver(r).unwrap_or_else(|| r.to_string()));
             input.raw_calls.push(RawCall {
                 from: c.from.clone(),
                 callee: c.callee.clone(),
-                receiver: c.receiver.clone(),
-                receiver_type: None,
+                receiver,
+                receiver_type,
                 arg0_type: None,
                 loc: Loc {
                     file: path.clone(),
@@ -501,10 +531,27 @@ impl<'a> Index<'a> {
             .collect()
     }
 
+    /// `name` declared in `owner`; else the one `Owner.name` of the owner's module, else of the repo (a Go method
+    /// in another file of the package, a Rust `impl` in another module).
     fn member_id(&self, owner: &GSymbol, name: &str) -> Option<&'a GSymbol> {
-        self.by_id
-            .get(format!("{}.{name}", owner.id).as_str())
+        if let Some(own) = self.by_id.get(format!("{}.{name}", owner.id).as_str()) {
+            return Some(own);
+        }
+        if !self.input.generic_files.contains(&owner.file) {
+            return None;
+        }
+        let qualified = format!("{}.{name}", owner.name);
+        let all: Vec<&'a GSymbol> = self
+            .named(name)
+            .iter()
             .copied()
+            .filter(|s| s.qualified == qualified && self.input.generic_files.contains(&s.file))
+            .collect();
+        let near: Vec<&'a GSymbol> = all.iter().copied().filter(|s| s.module == owner.module).collect();
+        match (near.as_slice(), all.as_slice()) {
+            ([one], _) | ([], [one]) => Some(one),
+            _ => None,
+        }
     }
 
     /// The class or interface a member is declared in, found by its qualified name in the same file.
@@ -631,7 +678,12 @@ impl<'a> Index<'a> {
             );
         }
         if out.is_empty() {
-            Err("external")
+            // a repo type with no such member the index knows (a Go interface, a trait default): the guess may still find it
+            if self.input.generic_files.contains(file) {
+                Err("unknown-receiver")
+            } else {
+                Err("external")
+            }
         } else {
             Ok(Rc::new(out))
         }
@@ -661,7 +713,7 @@ impl<'a> Index<'a> {
         let from = self.by_id.get(call.from.as_str()).copied();
         let file = from.map_or_else(|| file_of(&call.from), |f| f.file.as_str());
         let recv = call.receiver.as_deref();
-        if recv.is_some_and(|r| !is_plain_receiver(r)) {
+        if call.receiver_type.is_none() && recv.is_some_and(|r| !is_plain_receiver(r)) {
             return Err("dynamic");
         }
 

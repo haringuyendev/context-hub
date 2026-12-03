@@ -5,7 +5,9 @@
 //! `@import.name` (imported names). A definition may name its container with `@container` (a Go receiver type);
 //! `@definition.impl` (a Rust `impl` block) is a container only and gives no symbol.
 
+use crate::bindings::{self, normalize_receiver, Place, Scope, TypeSrc};
 use crate::lang::LangSpec;
+use std::collections::BTreeMap;
 use ctxhub_core::format::{Loc, Symbol};
 use serde::{Deserialize, Serialize};
 use streaming_iterator::StreamingIterator;
@@ -35,6 +37,12 @@ pub struct RawCall {
     pub callee: String,
     pub receiver: Option<String>,
     pub line: u32,
+    /// The repo type the receiver is declared as, when this file says it (`store` of `OrderStore store`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_type: Option<String>,
+    /// The receiver is field `.1` of type `.0`, whose type another file may declare (a Go struct in its own file).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receiver_via: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +57,9 @@ pub struct FileFacts {
     pub imports: Vec<Import>,
     pub calls: Vec<RawCall>,
     pub refs: Vec<Ref>,
+    /// (type, field, field type) for every field of a type this file declares or sets with a known type.
+    #[serde(default)]
+    pub fields: Vec<(String, String, String)>,
 }
 
 struct Def {
@@ -246,19 +257,72 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
         })
         .collect();
 
+    // typed names: locals per function, fields per type, the rest of the file
+    let callable_at = |at: usize| enclosing(at, at, None, &|d| is_callable(&d.kind));
+    let type_at = |at: usize| enclosing(at, at, None, &|d| !is_callable(&d.kind));
+    let owner_of = |ci: usize| all[ci].container.clone();
+    let mut locals: BTreeMap<usize, Scope> = BTreeMap::new();
+    let mut file_scope = Scope::default();
+    let mut fields: BTreeMap<String, Scope> = BTreeMap::new();
+    let raw = bindings::collect(tree.root_node(), src);
+    for pass in 0..2 {
+        for b in &raw {
+            let ty = match (&b.ty, pass) {
+                (TypeSrc::Named(t), 0) => t.clone(),
+                (TypeSrc::Local(name), 1) => {
+                    let at = match b.place {
+                        Place::At(at) | Place::SelfField(at) => at,
+                    };
+                    match callable_at(at).and_then(|ci| locals.get(&ci)).and_then(|l| l.get(name)) {
+                        Some(t) => t.to_string(),
+                        None => continue,
+                    }
+                }
+                _ => continue,
+            };
+            match b.place {
+                Place::At(at) => match (callable_at(at), type_at(at)) {
+                    (Some(ci), _) => locals.entry(ci).or_default().add(&b.name, &ty),
+                    (None, Some(ti)) => fields.entry(defs[ti].name.clone()).or_default().add(&b.name, &ty),
+                    (None, None) => file_scope.add(&b.name, &ty),
+                },
+                Place::SelfField(at) => {
+                    let owner = callable_at(at)
+                        .and_then(owner_of)
+                        .or_else(|| type_at(at).map(|ti| defs[ti].name.clone()));
+                    if let Some(owner) = owner {
+                        fields.entry(owner).or_default().add(&b.name, &ty);
+                    }
+                }
+            }
+        }
+    }
+    let empty = Scope::default();
     let calls = pending
         .into_iter()
         .map(|p| {
-            let from = enclosing(p.at, p.at, None, &|d| is_callable(&d.kind))
-                .map(|i| all[i].id.clone())
-                .unwrap_or_else(|| path.to_string());
+            let ci = callable_at(p.at);
+            let from = ci.map(|i| all[i].id.clone()).unwrap_or_else(|| path.to_string());
+            let local = ci.and_then(|i| locals.get(&i)).unwrap_or(&empty);
+            let owner = ci.and_then(owner_of);
+            let (receiver_type, receiver_via) = p
+                .receiver
+                .as_deref()
+                .and_then(normalize_receiver)
+                .map_or((None, None), |r| receiver_of(&r, local, &file_scope, owner.as_deref(), &fields));
             RawCall {
                 from,
                 callee: p.callee,
                 receiver: p.receiver,
                 line: p.line,
+                receiver_type,
+                receiver_via,
             }
         })
+        .collect();
+    let fields = fields
+        .iter()
+        .flat_map(|(owner, scope)| scope.iter().map(move |(f, t)| (owner.clone(), f.to_string(), t.to_string())))
         .collect();
 
     // an `impl` block only names the container of its methods
@@ -273,5 +337,50 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
         imports,
         calls,
         refs,
+        fields,
     })
+}
+
+/// The type a dotted receiver is declared as, through locals, the file, the caller's own fields and fields of each
+/// type on the way; or the type and field whose type another file must give. `OrderStore` alone is that type.
+fn receiver_of(
+    receiver: &str,
+    local: &Scope,
+    file: &Scope,
+    owner: Option<&str>,
+    fields: &BTreeMap<String, Scope>,
+) -> (Option<String>, Option<(String, String)>) {
+    let segs: Vec<&str> = receiver.split('.').collect();
+    let field_of = |ty: &str, name: &str| fields.get(ty).and_then(|f| f.get(name)).map(str::to_string);
+    let first = segs[0];
+    let mut cur = if bindings::is_self(first) {
+        match owner {
+            Some(o) => o.to_string(),
+            None => return (None, None),
+        }
+    } else if local.has(first) {
+        match local.get(first) {
+            Some(t) => t.to_string(),
+            None => return (None, None),
+        }
+    } else if let Some(t) = file.get(first) {
+        t.to_string()
+    } else if let Some(t) = owner.and_then(|o| field_of(o, first)) {
+        // a field used without `this` (Java, Kotlin, C++, Scala)
+        t
+    } else if first.starts_with(char::is_uppercase) {
+        first.to_string()
+    } else if let (Some(o), 1) = (owner, segs.len()) {
+        return (None, Some((o.to_string(), first.to_string())));
+    } else {
+        return (None, None);
+    };
+    for (i, seg) in segs.iter().enumerate().skip(1) {
+        match field_of(&cur, seg) {
+            Some(t) => cur = t,
+            None if i == segs.len() - 1 => return (None, Some((cur, seg.to_string()))),
+            None => return (None, None),
+        }
+    }
+    (Some(cur), None)
 }
