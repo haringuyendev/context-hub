@@ -155,6 +155,7 @@ fn parse_file(root: &Path, cache: &ParseCache, path: &str, kind: Kind) -> Parsed
             }
         }
         Kind::Other(lang) => {
+            let lang = lang::for_source(path, &bytes).unwrap_or(lang);
             let facts = Facts::Other(cache.generic(lang, path, &bytes));
             // the framework passes scan the text of every parsed file, whatever its language
             let text = if matches!(facts, Facts::Other(Ok(_))) {

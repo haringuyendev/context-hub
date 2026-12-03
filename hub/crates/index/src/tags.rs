@@ -221,9 +221,15 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
         .iter()
         .zip(&containers)
         .map(|(d, c)| {
+            // a C++ method defined outside its class (`void CartStore::save(int id)`) belongs to that class
+            let (owner, name) = match d.name.rsplit_once("::") {
+                Some((o, n)) if !n.is_empty() => (o.rsplit("::").next().map(str::to_string), n.to_string()),
+                _ => (None, d.name.clone()),
+            };
             let container = d
                 .container
                 .clone()
+                .or(owner)
                 .or_else(|| c.map(|i| defs[i].name.clone()));
             let kind = if d.kind == "function" && container.is_some() {
                 "method"
@@ -237,10 +243,10 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
                         .as_ref()
                         .map(|c| format!("{c}."))
                         .unwrap_or_default(),
-                    d.name
+                    name
                 ),
                 kind: kind.to_string(),
-                name: d.name.clone(),
+                name,
                 container,
                 signature: d.signature.clone(),
                 body: None,

@@ -275,3 +275,36 @@ fn a_rust_type_written_with_its_module_path_goes_to_that_module() {
     ];
     assert_qualified(&sources, "src/api/handler.rs", "src/billing/service.rs", "src/api/service.rs");
 }
+
+fn edges_with_headers(sources: &[(&str, &str)]) -> Vec<GEdge> {
+    let mut files = ParsedFiles::default();
+    for (path, text) in sources {
+        let spec = lang::for_source(path, text.as_bytes()).unwrap();
+        files.generic.push((path.to_string(), tags::extract(spec, path, text.as_bytes()).unwrap()));
+    }
+    resolve(&files).0
+}
+
+#[test]
+fn cpp_classes_in_h_headers_with_methods_defined_in_cpp_files_get_their_calls() {
+    let sources = [
+        ("src/cart/CartStore.h", "class CartStore {\npublic:\n  void save(int id);\n  void find(int id);\n};"),
+        ("src/cart/CartStore.cpp", "#include \"CartStore.h\"\nvoid CartStore::save(int id) {}\nvoid CartStore::find(int id) {}"),
+        ("src/bill/BillStore.h", "class BillStore {\npublic:\n  void save(int id);\n  void find(int id);\n};"),
+        ("src/bill/BillStore.cpp", "#include \"BillStore.h\"\nvoid BillStore::save(int id) {}\nvoid BillStore::find(int id) {}"),
+        (
+            "src/cart/CartLogic.cpp",
+            "#include \"CartStore.h\"\nclass CartLogic {\n  CartStore store;\npublic:\n  void put(int id) { store.save(id); CartStore* p = new CartStore(); p->find(id); CartStore local; local.find(id); }\n};",
+        ),
+    ];
+    assert_eq!(lang::for_source("src/cart/CartStore.h", sources[0].1.as_bytes()).unwrap().id, "cpp");
+    assert_eq!(lang::for_source("src/c/util.h", b"int add(int a, int b);").unwrap().id, "c");
+    let edges = edges_with_headers(&sources);
+    let out: Vec<&GEdge> = edges
+        .iter()
+        .filter(|e| e.src.starts_with("src/cart/CartLogic.cpp#") && !e.dst.starts_with("src/cart/CartLogic.cpp#"))
+        .collect();
+    assert!(!out.is_empty(), "{edges:#?}");
+    assert!(out.iter().all(|e| e.dst.starts_with("src/cart/CartStore")), "{out:#?}");
+    assert!(out.iter().any(|e| e.reason == "receiver-type"), "{out:#?}");
+}
