@@ -3,14 +3,15 @@
 //! Mirrors ingestCodeIndex, ingestDocument and ingestSessionNote of src/ingest.ts. Failures are `HttpError`s (the status a
 //! server answers with; mapping them is the server's job): 404 project_not_found, 422 invalid_index | engine_version_mismatch |
 //! secret_found | unsupported | invalid_document.
+use std::collections::BTreeMap;
 use crate::auth::HttpError;
 use crate::documents::{extract, Reason};
 use crate::ingest::{add_chunk, ingest_tx, rsk_of, run, IngestOptions, NewChunk};
-use crate::feature_scope::{as_strs, feature_patterns};
+use crate::feature_scope::{feature_vocab, previous_features};
 use crate::Store;
 use anyhow::{Context, Result};
 use ctxhub_core::docs::chunk_markdown_in;
-use ctxhub_core::features::codes_in;
+use ctxhub_core::features::{carried_codes, codes_in, file_links, move_files, rename_codes, sticky_files};
 use ctxhub_core::format::{is_valid_index, IndexJson};
 use ctxhub_core::secrets::contains_secret;
 use rusqlite::{params, OptionalExtension, Transaction};
@@ -37,6 +38,8 @@ pub struct IngestResult {
     pub status: IngestStatus,
     /// "<file>: <reason>" of the index's warnings.
     pub warnings: Vec<String>,
+    /// Feature codes of the index the hub keeps under the code it already held (index code -> held code).
+    pub kept_codes: BTreeMap<String, String>,
 }
 
 pub struct CodeIndexSubmission<'a> {
@@ -150,16 +153,34 @@ pub fn ingest_code_index(
     data_dir: &Path,
     sub: &CodeIndexSubmission,
 ) -> Result<IngestResult> {
-    let idx = parse_index(sub.index_gz)?;
+    let mut idx = parse_index(sub.index_gz)?;
     let project_id = project_id_of(store, sub.project)?;
+    // `|` separates project, repo and branch in the hub's keys
+    if idx.repo.contains('|') || idx.branch.contains('|') {
+        return Err(http(422, "invalid_repo_or_branch"));
+    }
     if major(&idx.engine_version) != major(SERVER_VERSION) {
         return Err(http(422, "engine_version_mismatch"));
     }
     assert_no_secrets(&idx, sub.summary)?;
 
     let mut created: Option<PathBuf> = None;
+    let mut kept_codes: BTreeMap<String, String> = BTreeMap::new();
     let result = store.write(|c| {
         let tx = c.transaction()?;
+        // Feature codes come from each index's clustering: keep the codes the hub already holds for this repo, so
+        // notes, knowledge and questions that name a feature still find it after the code moves on; and the feature
+        // of each file, unless its links now clearly point elsewhere. Read inside the write, so two submits of one
+        // repo cannot both carry from the same older index.
+        let previous = previous_features(&tx, project_id, &idx.repo, &idx.branch)?;
+        let renamed = carried_codes(&idx.features, &previous);
+        rename_codes(&mut idx, &renamed);
+        kept_codes = renamed;
+        if let Some(graph) = idx.graph.as_ref() {
+            let (_, links) = file_links(graph);
+            let back = sticky_files(&idx.features, &previous, &links);
+            move_files(&mut idx, &back);
+        }
         let r = record(&tx, data_dir, project_id, &idx, sub, &mut created)?;
         tx.commit()?;
         Ok(r)
@@ -195,6 +216,7 @@ pub fn ingest_code_index(
             .iter()
             .map(|w| format!("{}: {}", w.file, w.reason))
             .collect(),
+        kept_codes,
     })
 }
 
@@ -426,9 +448,9 @@ pub fn ingest_document(
     let chunks: Vec<PendingChunk> = if extracted.reason.is_some() {
         vec![]
     } else {
-        // a document belongs to the project, not to one repo: every repo regex of the project applies
-        let patterns = store.read(|c| feature_patterns(c, Some(project_id), None))?;
-        chunk_markdown_in(filename, &extracted.text, &as_strs(&patterns))
+        // a document belongs to the project, not to one repo: every feature of the project can be named
+        let vocab = store.read(|c| feature_vocab(c, Some(project_id), None))?;
+        chunk_markdown_in(filename, &extracted.text, &vocab)
             .into_iter()
             .map(|c| PendingChunk {
                 file: filename.to_string(),
@@ -492,12 +514,12 @@ pub fn ingest_session_note(
         return Err(http(422, "secret_found"));
     }
     let repo = (!sub.repo.is_empty()).then_some(sub.repo);
-    let patterns = store.read(|c| feature_patterns(c, Some(project_id), repo))?;
+    let vocab = store.read(|c| feature_vocab(c, Some(project_id), repo))?;
     let chunk = PendingChunk {
         file: "note.md".into(),
         heading: String::new(),
         text: sub.text.to_string(),
-        features: codes_in(sub.text, &as_strs(&patterns)),
+        features: codes_in(sub.text, &vocab),
         line: 1,
     };
     store_submission(

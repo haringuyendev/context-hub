@@ -28,7 +28,7 @@ use ctxhub_store::queries::memory::{
     file_history, recall as recall_query, repo_state, RecallQuery,
 };
 use ctxhub_store::repos::{
-    enroll_repo_declared, find_repo_by_origin, find_repo_by_path, RepoConfig,
+    enroll_repo, find_repo_by_origin, find_repo_by_path, RepoConfig,
 };
 use ctxhub_store::sessions::{get_session, ingest_records, now_ms};
 use ctxhub_store::submit::{ingest_code_index, CodeIndexSubmission, IngestStatus};
@@ -263,16 +263,11 @@ pub async fn repos(
         conventions,
         default_branch,
         exclude,
-        feature_regex: String::new(),
     };
-    // a missing (or null) key declares nothing, so an enrolled repo keeps its regex; any string, "" too, is declared
-    let declared: Option<String> = body
-        .get("feature_regex")
-        .and_then(Value::as_str)
-        .map(String::from);
+    // an old client may still send `feature_regex`: features come from the code graph, so the key is ignored
     let move_ = body.get("move") == Some(&Value::Bool(true));
     let (id, created) = blocking(&st, move |s, _| {
-        enroll_repo_declared(s, &user, &cfg, declared.as_deref(), move_)
+        enroll_repo(s, &user, &cfg, move_)
     })
     .await?;
     Ok(Json(json!({ "id": id, "created": created })))
@@ -477,7 +472,11 @@ pub async fn note(
     dev_only(&user)?;
     let body = Value::Object(json_body(req, API_JSON_MAX_BYTES).await?);
     let n = blocking(&st, move |s, dir| ingest_work_note(s, dir, &user, &body)).await?;
-    Ok(Json(json!({ "id": n.id, "redacted": n.redacted })))
+    let mut out = json!({ "id": n.id, "redacted": n.redacted });
+    if !n.unknown_features.is_empty() {
+        out["unknown_features"] = json!(n.unknown_features);
+    }
+    Ok(Json(out))
 }
 
 // ---- POST /api/submit-discovery, /api/session/records; GET /api/handoff, /api/session/{id} ----
@@ -704,5 +703,10 @@ pub async fn submit(
         IngestStatus::Stale => "stale",
         IngestStatus::Divergent => "divergent",
     };
-    Ok((status, Json(json!({ "id": r.id, "status": label }))).into_response())
+    let mut body = json!({ "id": r.id, "status": label });
+    // the codes the hub keeps for features of this index: what `index run` printed is not what the hub shows for them
+    if !r.kept_codes.is_empty() {
+        body["kept_codes"] = json!(r.kept_codes);
+    }
+    Ok((status, Json(body)).into_response())
 }

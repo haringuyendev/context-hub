@@ -1,7 +1,7 @@
 //! Port of tests/server-memory-queries.test.ts (repoState, fileHistory, recall, getSymbol notes, knowledge staleness).
 mod common;
 
-use common::{enroll, enroll_his, merge, new_user, store_with_projects, submit, synthetic_index};
+use common::{enroll, enroll_his, know_feature, merge, new_user, store_with_projects, submit, synthetic_index};
 use ctxhub_core::format::{Commit, Feature, IndexJson, Loc, Symbol};
 use ctxhub_store::auth::{Role, User};
 use ctxhub_store::knowledge::put_knowledge;
@@ -561,7 +561,7 @@ mod recall_cases {
     #[test]
     fn a_feature_code_in_the_prompt_finds_notes_about_it_then_the_feature_itself() {
         let h = hub();
-        enroll_his(&h.store, &h.dev, "p", "r1"); // the repo declares the MedViet feature codes the prompt names
+        enroll_his(&h.store, &h.dev, "p", "r1");
         index_repo(&h, "r1");
         let id = note(
             &h,
@@ -754,7 +754,8 @@ mod recall_cases {
     #[test]
     fn exclude_lists_keys_that_are_not_returned_again() {
         let h = hub();
-        enroll_his(&h.store, &h.dev, "p", "r1"); // the repo declares the MedViet feature codes the prompt names
+        enroll_his(&h.store, &h.dev, "p", "r1");
+        know_feature(&h.store, "p", "r1", "M02F00720"); // an index of the repo has the feature the prompt names
         note(
             &h,
             json!({ "refs": refs(json!({ "features": ["M02F00720"] })) }),
@@ -767,7 +768,8 @@ mod recall_cases {
     #[test]
     fn never_more_than_three_items() {
         let h = hub();
-        enroll_his(&h.store, &h.dev, "p", "r1"); // the repo declares the MedViet feature codes the prompt names
+        enroll_his(&h.store, &h.dev, "p", "r1");
+        know_feature(&h.store, "p", "r1", "M02F00720"); // an index of the repo has the feature the prompt names
         for i in 0..6 {
             note(
                 &h,
@@ -780,7 +782,8 @@ mod recall_cases {
     #[test]
     fn items_of_the_same_repo_come_first_then_newest_first() {
         let h = hub();
-        enroll_his(&h.store, &h.dev, "p", "r1"); // the repo declares the MedViet feature codes the prompt names
+        enroll_his(&h.store, &h.dev, "p", "r1");
+        know_feature(&h.store, "p", "r1", "M02F00720"); // an index of the repo has the feature the prompt names
         let other = note(
             &h,
             json!({ "repo": "r2", "session_id": "x", "refs": refs(json!({ "features": ["M02F00720"] })) }),
@@ -820,7 +823,8 @@ mod recall_cases {
     #[test]
     fn only_the_first_2000_characters_are_examined() {
         let h = hub();
-        enroll_his(&h.store, &h.dev, "p", "r1"); // the repo declares the MedViet feature codes the prompt names
+        enroll_his(&h.store, &h.dev, "p", "r1");
+        know_feature(&h.store, "p", "r1", "M02F00720"); // an index of the repo has the feature the prompt names
         note(
             &h,
             json!({ "refs": refs(json!({ "features": ["M02F00720"] })) }),

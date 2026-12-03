@@ -2,7 +2,7 @@
 use ctxhub_store::auth::HttpError;
 mod common;
 
-use common::{count, enroll_his, http_error, new_user, store_with_projects, strings};
+use common::{count, enroll_his, http_error, know_feature, new_user, store_with_projects, strings};
 use ctxhub_store::auth::{Role, User};
 use ctxhub_store::documents::{extract, extract_text, Reason};
 use ctxhub_store::submit::{
@@ -153,7 +153,8 @@ fn expect_nothing_stored(s: &Store, dir: &std::path::Path) {
 #[test]
 fn md_becomes_chunks_with_origin_document_and_a_stored_payload() {
     let (s, dir, u) = hub();
-    enroll_his(&s, &new_user(&s, "dev", Role::Dev), "his", "his-server"); // the repo declares the MedViet feature codes
+    enroll_his(&s, &new_user(&s, "dev", Role::Dev), "his", "his-server");
+    know_feature(&s, "his", "his-server", "M02F00720"); // an index of the repo has this feature
     let bytes = fixture("spec.md");
     let r = doc(
         &s,
@@ -440,7 +441,8 @@ fn windows_style_separators_are_stripped_too() {
 #[test]
 fn session_note_stores_one_chunk_with_origin_note_feature_codes_and_note_md() {
     let (s, dir, u) = hub();
-    enroll_his(&s, &new_user(&s, "dev", Role::Dev), "his", "his-server"); // the repo declares the MedViet feature codes
+    enroll_his(&s, &new_user(&s, "dev", Role::Dev), "his", "his-server");
+    know_feature(&s, "his", "his-server", "M02F00720"); // an index of the repo has this feature
     let id = note(
         &s,
         dir.path(),

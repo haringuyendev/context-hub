@@ -23,7 +23,14 @@ fn strs(v: &Value, key: &str) -> Vec<String> {
 fn summary_lists_feature_routes() {
     let s = store_with_projects(&[(1, "his")]);
     let idx = mini_his();
-    let code = idx.endpoints[0].feature.clone();
+    // the first endpoint whose file is in a feature (a lone controller joins none)
+    let code = idx
+        .endpoints
+        .iter()
+        .find(|e| !e.feature.is_empty())
+        .expect("an endpoint in a feature")
+        .feature
+        .clone();
     ingest(&s, 1, &idx);
     let body = get(&s, &rsk(&s), "feature", &code)
         .unwrap()

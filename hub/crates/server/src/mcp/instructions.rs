@@ -10,7 +10,7 @@ pub const INSTRUCTIONS: &str = concat!(
     "\n",
     "Nêu index lấy từ commit nào, ngày nào (xem hub_state).",
     "\n",
-    "Gọi hub_features trước khi đoán mã tính năng.",
+    "Tính năng là cụm file gọi nhau, tên theo thư mục; gọi hub_features lấy tên, đừng đoán.",
     "\n",
     "BA hoặc PO: kết thúc bằng mục \"Gợi ý task cho dev\".",
     "\n",

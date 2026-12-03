@@ -227,7 +227,10 @@ fn setup_writes_the_convention_the_enrolment_cache_holds() {
     );
     assert_eq!((r.code, r.stderr.as_str()), (0, ""));
     // a generic ctxhub.json would win over the cache for good
-    assert_eq!(read_json(&repo.join("ctxhub.json"))["conventions"], "his-server");
+    assert_eq!(
+        read_json(&repo.join("ctxhub.json"))["conventions"],
+        "his-server"
+    );
 }
 
 #[test]
@@ -451,4 +454,108 @@ fn a_hook_of_the_user_is_not_touched_by_setup_or_enroll_even_one_that_carries_ou
     assert_eq!(hook_of(&repo, "post-commit"), mine);
     assert_eq!(hook_of(&repo, "post-merge"), extended);
     assert!(!hooks.join("post-rewrite").exists());
+}
+#[test]
+fn run_names_the_features_it_found() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let repo = tmp.dir().join("mini-his");
+    assert!(Command::new("cp")
+        .args(["-R", &s(&hubtest::fixtures().join("mini-his")), &s(&repo)])
+        .status()
+        .unwrap()
+        .success());
+    let out = tmp.dir().join("elsewhere").join("index.json.gz");
+    let r = hub.index(
+        &["run", "--full", "--repo", &s(&repo), "--out", &s(&out)],
+        &[],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let line = r
+        .stdout
+        .lines()
+        .find(|l| l.contains(" features over "))
+        .unwrap_or_else(|| panic!("{}", r.stdout));
+    assert!(
+        line.starts_with("2 features over ") && line.contains("M02F00720 "),
+        "{line}"
+    );
+}
+
+#[test]
+fn features_lists_every_feature_and_the_files_of_one_from_the_local_index() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let repo = tmp.dir().join("mini-his");
+    assert!(Command::new("cp")
+        .args(["-R", &s(&hubtest::fixtures().join("mini-his")), &s(&repo)])
+        .status()
+        .unwrap()
+        .success());
+    let out = tmp.dir().join("i").join("index.json.gz");
+    assert_eq!(
+        hub.index(
+            &["run", "--full", "--repo", &s(&repo), "--out", &s(&out)],
+            &[]
+        )
+        .code,
+        0
+    );
+    let r = hub.index(&["features", "--index", &s(&out)], &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let lines: Vec<&str> = r.stdout.lines().collect();
+    assert!(lines[0].starts_with("2 features over "), "{}", r.stdout);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.trim_start().starts_with("M02F00720 ")),
+        "{}",
+        r.stdout
+    );
+    let r = hub.index(
+        &["features", "--index", &s(&out), "--code", "m02f00720"],
+        &[],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.starts_with("M02F00720 (") && r.stdout.lines().count() > 1,
+        "{}",
+        r.stdout
+    );
+    let r = hub.index(&["features", "--index", &s(&out), "--code", "nope"], &[]);
+    assert_eq!(r.code, 1);
+    assert!(r.stderr.contains("no feature nope"), "{}", r.stderr);
+}
+
+#[test]
+fn run_keeps_the_feature_names_of_the_last_local_index_of_the_repo() {
+    let (hub, mut tmp) = (Hub::start(), Tmp::default());
+    let repo = tmp.dir().join("mini-his");
+    assert!(Command::new("cp")
+        .args(["-R", &s(&hubtest::fixtures().join("mini-his")), &s(&repo)])
+        .status()
+        .unwrap()
+        .success());
+    let out = tmp.dir().join("i").join("index.json.gz");
+    let run = || hub.index(&["run", "--full", "--repo", &s(&repo), "--out", &s(&out)], &[]);
+    assert_eq!(run().code, 0);
+    // the last index named the IAM feature otherwise (an earlier cut of the clusters)
+    let read = || -> serde_json::Value {
+        serde_json::from_reader(flate2::read::GzDecoder::new(std::fs::File::open(&out).unwrap())).unwrap()
+    };
+    let mut index = read();
+    for f in index["features"].as_array_mut().unwrap() {
+        if f["code"] == "IAMF40030" {
+            f["code"] = "user-admin".into();
+        }
+    }
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    std::io::Write::write_all(&mut gz, &serde_json::to_vec(&index).unwrap()).unwrap();
+    std::fs::write(&out, gz.finish().unwrap()).unwrap();
+
+    let r = run();
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let line = r.stdout.lines().find(|l| l.contains(" features over ")).unwrap_or_else(|| panic!("{}", r.stdout));
+    assert!(line.contains("user-admin ") && line.contains("M02F00720 "), "{line}");
+    let mut codes: Vec<String> = read()["features"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap().to_string()).collect();
+    codes.sort();
+    assert_eq!(codes, ["M02F00720", "user-admin"], "{codes:?}");
 }

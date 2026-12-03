@@ -3,7 +3,7 @@
 Chỉ dựa trên commit/diff và việc đã làm; không trích nguyên văn hội thoại; không chép token, mật khẩu hay dữ liệu bệnh nhân.
 
 ## Mã chức năng
-Mã tính năng liên quan (ví dụ M02F00720, lấy từ commit, nhánh hoặc `hub` mode find); không có thì ghi "không có".
+Mã tính năng liên quan (ví dụ `queries` hay M02F00720, lấy từ `hub` mode find hoặc mode feature); không có thì ghi "không có".
 
 ## Làm gì
 Một đến ba câu bằng ngôn ngữ nghiệp vụ: phiên này thay đổi gì cho người dùng.

@@ -493,7 +493,8 @@ fn the_200_builds_the_index_first_posts_multipart_prints_submitted() {
         ("project", "his"),
         (
             "summary",
-            "M02F00720 kê đơn\n\nMã chức năng: M02F00720, M01F00010",
+            // the commit subject only: the hub names features from its indexes, no codes are cut out of the message or branch
+            "M02F00720 kê đơn",
         ),
     ]
     .iter()

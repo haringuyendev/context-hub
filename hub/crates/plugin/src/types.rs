@@ -19,8 +19,6 @@ pub struct RepoConfig {
     pub default_branch: String,
     #[serde(default)]
     pub exclude: Vec<String>,
-    #[serde(default)]
-    pub feature_regex: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

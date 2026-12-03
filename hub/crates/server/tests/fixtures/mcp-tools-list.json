@@ -91,7 +91,7 @@
    },
    {
     "name": "hub_features",
-    "description": "Tính năng (mã, module, tên) kèm số endpoint, handler, entity, tài liệu. Gọi trước khi đoán mã. Rỗng: \"hub chưa có thông tin này\".",
+    "description": "Tính năng là cụm file gọi nhau, tên theo thư mục (mã, repo, số file, endpoint, tài liệu). Gọi trước khi đoán mã. Rỗng: \"hub chưa có thông tin này\".",
     "inputSchema": {
      "type": "object",
      "properties": {
@@ -184,7 +184,7 @@
    },
    {
     "name": "hub_feature",
-    "description": "Tóm tắt một tính năng; gọi lại với section để xem chi tiết, mỗi dòng có ref, at. Rỗng: \"hub chưa có thông tin này\".",
+    "description": "Tóm tắt một tính năng kèm danh sách file; mã chưa có thì tìm như hub mode feature; gọi lại với section để xem chi tiết, mỗi dòng có ref, at. Rỗng: \"hub chưa có thông tin này\".",
     "inputSchema": {
      "type": "object",
      "properties": {

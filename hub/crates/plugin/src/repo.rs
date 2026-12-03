@@ -3,7 +3,7 @@
 use crate::config::read_config;
 use crate::hub_client::{encode_component, hub_call, Method};
 use crate::types::RepoConfig;
-use ctxhub_core::config::{default_exclude, default_feature_regex, Conventions};
+use ctxhub_core::config::{default_exclude, Conventions};
 use serde_json::{json, Map, Value};
 use std::cell::Cell;
 use std::io::Read;
@@ -126,12 +126,6 @@ fn to_config(o: &Map<String, Value>, root: &Path, origin: &str) -> RepoConfig {
             .unwrap_or("main")
             .to_string(),
         exclude,
-        // `""` is a value here: feature codes off
-        feature_regex: o
-            .get("feature_regex")
-            .and_then(Value::as_str)
-            .unwrap_or(default_feature_regex(conventions))
-            .to_string(),
     }
 }
 
@@ -459,7 +453,6 @@ fn resolve_in(cwd: &Path, unknown: &mut bool) -> Option<RepoContext> {
         c.insert("conventions".into(), json!(cfg.conventions));
         c.insert("default_branch".into(), json!(cfg.default_branch));
         c.insert("exclude".into(), json!(cfg.exclude));
-        c.insert("feature_regex".into(), json!(cfg.feature_regex));
         if let Some(c0) = read_config() {
             c.insert("server_url".into(), json!(c0.server_url));
         }

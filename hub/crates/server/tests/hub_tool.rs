@@ -797,18 +797,41 @@ fn recall_by_session_id_cuts_each_record_text() {
 }
 
 #[test]
-fn mode_feature_with_no_match_names_no_feature_regex_only_when_no_repo_in_scope_declares_one() {
+fn mode_feature_with_no_match_names_no_features_only_when_no_index_in_scope_has_one() {
     let c = ctx();
     c.hub.exec(
         "INSERT INTO repos(project_id, name, origin, conventions, default_branch, exclude_json, feature_regex)
-         SELECT id, 'his-server', 'path:/x', 'his-server', 'main', '[]', '[A-Z]{1,3}\\d{2}F\\d{5}' FROM projects WHERE slug = 'his'",
+         SELECT id, 'his-web', 'path:/x', 'generic', 'main', '[]', '' FROM projects WHERE slug = 'his'",
     );
+    // the project's indexes have features: an unknown code is just no match
     let r = c.hub(json!({ "mode": "feature", "q": "ZZ99F99999" }));
     assert_eq!(r["reason"], "no_match", "{r}");
-    c.hub.exec("UPDATE repos SET feature_regex = ''");
-    let r = c.hub(json!({ "mode": "feature", "q": "ZZ99F99999" }));
-    assert_eq!(r["reason"], "no_feature_regex", "{r}");
+    // the enrolled repo was never indexed: it has no feature to match yet
+    let r = c.hub(json!({ "mode": "feature", "q": "ZZ99F99999", "repo": "his-web" }));
+    assert_eq!(r["reason"], "no_features", "{r}");
     assert!(r["items"].as_array().unwrap().is_empty(), "{r}");
-    let r = c.hub(json!({ "mode": "feature", "q": "ZZ99F99999", "repo": "his-server" }));
-    assert_eq!(r["reason"], "no_feature_regex", "{r}");
+}
+
+#[test]
+fn mode_feature_lists_files_before_flows_and_says_when_a_repo_is_unknown() {
+    let c = ctx();
+    let r = c.hub(json!({ "mode": "feature", "q": "M02F00720" }));
+    let keys: Vec<&String> = r.as_object().unwrap().keys().collect();
+    let pos = |k: &str| keys.iter().position(|x| *x == k);
+    assert!(pos("files").is_some(), "{r}");
+    assert!(r["files_total"].as_u64().unwrap() >= 1, "{r}");
+    if let Some(flows) = pos("flows") {
+        assert!(pos("files").unwrap() < flows, "{r}");
+    }
+    assert!(r["flows"].as_array().map_or(0, Vec::len) <= 3, "{r}");
+    let r = c.hub(json!({ "mode": "feature", "q": "M02F00720", "repo": "nope" }));
+    assert_eq!(r["reason"], "repo_not_found", "{r}");
+}
+
+#[test]
+fn mode_feature_follows_a_word_to_the_feature_whose_file_names_carry_it() {
+    let c = ctx();
+    // no code or name is `prescription`; `M02_Prescription.cs` is a file of M02F00720
+    let r = c.hub(json!({ "mode": "feature", "q": "prescription" }));
+    assert_eq!(r["feature"]["code"], "M02F00720", "{r}");
 }

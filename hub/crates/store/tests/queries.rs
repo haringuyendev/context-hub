@@ -719,6 +719,12 @@ fn list_features_counts_module_and_query_filters() {
     );
     assert!(m02.counts.docs >= 1);
     assert!(all.iter().all(|f| f.source.submission_id > 0));
+    // the module of a feature named by a code is the folder it sits in; a lone controller is the feature its file name codes
+    let m02_module = list(Some("m02"), None, "his")
+        .found()
+        .map(|v| v.into_iter().map(|f| f.code).collect::<Vec<_>>())
+        .unwrap_or_default();
+    assert_eq!(m02_module, ["M02F00720"], "{:?}", all.iter().map(|f| (&f.code, &f.module)).collect::<Vec<_>>());
     let iam = list(Some("IAM"), None, "his")
         .found()
         .map(|v| v.into_iter().map(|f| f.code).collect::<Vec<_>>())

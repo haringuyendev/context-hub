@@ -149,7 +149,8 @@ pub fn unnoted(work: &SessionWork, j: &Journal) -> SessionWork {
     }
 }
 
-/// References for a note: the files, plus feature codes and tickets found in branch name, commit messages and paths.
+/// References for a note: the files and the tickets found in branch name, commit messages and paths. The hub gives the
+/// note the features of its files and of the codes its text names.
 pub fn note_refs(ctx: &RepoContext, work: &SessionWork) -> NoteRefs {
     let messages = if work.commits.is_empty() {
         String::new()
@@ -163,17 +164,6 @@ pub fn note_refs(ctx: &RepoContext, work: &SessionWork) -> NoteRefs {
         .chain(work.files.iter().map(String::as_str))
         .collect::<Vec<_>>()
         .join("\n");
-    let mut features = vec![];
-    if !ctx.cfg.feature_regex.is_empty() {
-        // a broken feature_regex only costs the feature codes
-        if let Ok(re) = Regex::new(&ctx.cfg.feature_regex) {
-            features = re
-                .find_iter(&text)
-                .filter_map(Result::ok)
-                .map(|m| m.as_str().to_string())
-                .collect();
-        }
-    }
     let tickets = TICKET
         .find_iter(&text)
         .filter_map(Result::ok)
@@ -181,7 +171,7 @@ pub fn note_refs(ctx: &RepoContext, work: &SessionWork) -> NoteRefs {
     NoteRefs {
         files: work.files.clone(),
         symbols: vec![],
-        features: unique(features),
+        features: vec![],
         tickets: unique(tickets),
     }
 }

@@ -117,6 +117,15 @@ impl Adj {
 /// Deterministic Louvain community detection over an undirected weighted graph.
 /// Maps node id to a dense community index (0..K-1, largest community first).
 pub fn cluster_louvain(node_ids: &[String], edges: &[WeightedEdge]) -> BTreeMap<String, u32> {
+    cluster_louvain_at(node_ids, edges, 1.0)
+}
+
+/// `cluster_louvain` at a modularity resolution: above 1.0 gives more, smaller communities.
+pub fn cluster_louvain_at(
+    node_ids: &[String],
+    edges: &[WeightedEdge],
+    resolution: f64,
+) -> BTreeMap<String, u32> {
     let mut unique: Vec<&String> = node_ids
         .iter()
         .collect::<std::collections::BTreeSet<_>>()
@@ -183,7 +192,7 @@ pub fn cluster_louvain(node_ids: &[String], edges: &[WeightedEdge]) -> BTreeMap<
                     *neigh.entry(comm[j]).or_insert(0.0) += w;
                 }
                 let score_of = |c: usize, tot: &[f64]| {
-                    neigh.get(&c).copied().unwrap_or(0.0) - ki * tot[c] / two_m
+                    neigh.get(&c).copied().unwrap_or(0.0) - resolution * ki * tot[c] / two_m
                 };
                 let mut c_best = c_old;
                 let mut best_score = score_of(c_old, &tot);

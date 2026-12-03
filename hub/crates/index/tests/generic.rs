@@ -4,7 +4,6 @@ mod common;
 use common::{commit_all, copy_dir, fixture_repo, fixtures, git};
 use ctxhub_core::config::{load_repo_config, CtxhubConfig};
 use ctxhub_index::build::{build_index, BuildOptions};
-use ctxhub_index::features::{extract_feature_codes, feature_of_path, module_of, PathFeature};
 use ctxhub_index::walk::walk;
 use std::path::Path;
 
@@ -110,41 +109,4 @@ fn walk_honours_double_star_and_star_excludes() {
     assert!(files.contains(&"HIS.Server/Service/M02/M02F00720Service.cs".to_string()));
 }
 
-#[test]
-fn extract_feature_codes_is_case_sensitive_unique_ordered() {
-    let (_, cfg) = mini_his();
-    let codes = |t: &str| extract_feature_codes(t, &cfg);
-    assert_eq!(codes("fix(M02F30000): ... m02f00720"), vec!["M02F30000"]);
-    assert_eq!(
-        codes("20260724_M02F40010_LaborChart.sql"),
-        vec!["M02F40010"]
-    );
-    assert_eq!(
-        codes("IAMF40030 and DWHF00000"),
-        vec!["IAMF40030", "DWHF00000"]
-    );
-    assert_eq!(
-        codes("M02F00720 IAMF40030 M02F00720"),
-        vec!["M02F00720", "IAMF40030"]
-    );
-}
 
-#[test]
-fn module_of_and_feature_of_path() {
-    let (_, cfg) = mini_his();
-    assert_eq!(module_of("M02F00720"), "M02");
-    assert_eq!(
-        feature_of_path("HIS.API/Controllers/M02/M02F00720Controller.cs", &cfg),
-        PathFeature {
-            feature: Some("M02F00720".into()),
-            module: Some("M02".into())
-        }
-    );
-    assert_eq!(
-        feature_of_path("HIS.Server/Service/M02/AdmissionWarningService.cs", &cfg),
-        PathFeature {
-            feature: None,
-            module: Some("M02".into())
-        }
-    );
-}

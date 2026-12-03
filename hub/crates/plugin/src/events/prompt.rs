@@ -18,6 +18,11 @@ fn answering(prompt: &str, items: Vec<RecallItem>) -> Vec<RecallItem> {
     items
         .into_iter()
         .filter(|it| {
+            // a feature the prompt names by its code, as a whole word (`sửa phần queries`): the hub already decided the
+            // prompt names it, so a plain word counts as a code with digits does
+            if it.kind == "feature" && names_feature(prompt, &it.title) {
+                return true;
+            }
             // what a note is about, beside its words
             let named = it
                 .note
@@ -161,4 +166,16 @@ fn recall_touched(session_id: &str, prompt: &str) -> Option<String> {
         remember_shown(c, session_id, shown);
     }
     Some(text)
+}
+
+/// True when the feature code (the first word of a feature title) is a whole word of `prompt`, case ignored.
+fn names_feature(prompt: &str, title: &str) -> bool {
+    let Some(code) = title.split_whitespace().next() else {
+        return false;
+    };
+    let code = code.to_lowercase();
+    prompt
+        .to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+        .any(|w| w == code)
 }

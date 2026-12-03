@@ -23,7 +23,6 @@ fn cfg() -> RepoConfig {
         conventions: "his-server".into(),
         default_branch: "main".into(),
         exclude: vec![],
-        feature_regex: String::new(),
         ..Default::default()
     }
 }

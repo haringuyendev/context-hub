@@ -17,6 +17,8 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Serialize)]
 pub struct FeatureCounts {
+    /// Code files in the feature (a feature is a cluster of files).
+    pub files: i64,
     pub endpoints: i64,
     pub handlers: i64,
     pub entities: i64,
@@ -26,6 +28,8 @@ pub struct FeatureCounts {
 #[derive(Debug, Serialize)]
 pub struct FeatureSummaryRow {
     pub code: String,
+    /// The repos whose indexes have this feature: a folder name can be a feature of several repos.
+    pub repos: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub module: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -118,6 +122,36 @@ fn name_of(n: &NodeRow) -> Option<String> {
     (n.name != n.key).then(|| n.name.clone())
 }
 
+/// For each feature of the project, how many of its files have `word` as a word of their name (`sandbox` in
+/// `sandbox_policy.rs`): where a word leads when no code or name is the word.
+pub fn features_by_file_word(
+    c: &Connection,
+    project: &str,
+    word: &str,
+    branch: Option<&str>,
+) -> Result<HashMap<String, usize>> {
+    let scope = match code_scope(c, project, branch)? {
+        Answer::Found(s) => s,
+        Answer::Empty(_) => return Ok(HashMap::new()),
+    };
+    let word = ctxhub_core::features::slug(word);
+    let mut out: HashMap<String, usize> = HashMap::new();
+    if word.is_empty() || word.contains('-') {
+        return Ok(out);
+    }
+    for n in nodes_of(c, &scope, "feature", "1", &[])? {
+        let hits = n
+            .list_attr("files")
+            .iter()
+            .filter(|f| ctxhub_core::features::name_words(f).contains(&word))
+            .count();
+        if hits > 0 {
+            *out.entry(n.key).or_default() += hits;
+        }
+    }
+    Ok(out)
+}
+
 /// Features of the project, merged across repos, optionally filtered by module and a query. A query keeps every feature whose
 /// code or name contains it and adds those the keyword search finds (best score first, ahead of the rest).
 pub fn list_features(
@@ -133,8 +167,11 @@ pub fn list_features(
     };
     let mut order: Vec<String> = Vec::new();
     let mut defs: HashMap<String, (NodeRow, Vec<RepoState>)> = HashMap::new();
+    // files of a code over every repo that has it (a folder name can be a feature of several repos)
+    let mut file_count: HashMap<String, i64> = HashMap::new();
     for n in nodes_of(c, &scope, "feature", "1", &[])? {
         let state = scope.state(&n.rsk).clone();
+        *file_count.entry(n.key.clone()).or_default() += n.list_attr("files").len() as i64;
         match defs.get_mut(&n.key) {
             Some(d) => d.1.push(state),
             None => {
@@ -142,6 +179,10 @@ pub fn list_features(
                 defs.insert(n.key.clone(), (n, vec![state]));
             }
         }
+    }
+    // no index in scope has a feature yet: say so, not that a search found nothing
+    if order.is_empty() {
+        return Ok(Answer::empty("no_features"));
     }
     let q = query.filter(|q| !q.is_empty()).map(fold);
     order.sort();
@@ -189,7 +230,11 @@ pub fn list_features(
     if picked.is_empty() {
         return Ok(Answer::empty("no_match"));
     }
-    let endpoints = count_by_feature(c, &scope, "endpoint")?;
+    let mut endpoints = count_by_feature(c, &scope, "endpoint")?;
+    // routes of the code graph count for a feature with no his-server endpoint
+    for (code, n) in count_by_feature(c, &scope, "route")? {
+        endpoints.entry(code).or_insert(n);
+    }
     let handlers = count_by_feature(c, &scope, "handler")?;
     let docs = doc_counts(c, &scope)?;
     let links = table_links(c, &scope, None)?;
@@ -208,10 +253,17 @@ pub fn list_features(
                 })
                 .sum();
             FeatureSummaryRow {
+                repos: {
+                    let mut r: Vec<String> = states.iter().map(|s| s.repo.clone()).collect();
+                    r.sort();
+                    r.dedup();
+                    r
+                },
                 code: code.clone(),
                 module: row.module.clone(),
                 name: name_of(row),
                 counts: FeatureCounts {
+                    files: file_count.get(code).copied().unwrap_or(0),
                     endpoints: endpoints.get(code).copied().unwrap_or(0),
                     handlers: handlers.get(code).copied().unwrap_or(0),
                     entities,
@@ -324,11 +376,13 @@ fn located<T>(scope: &Scope, n: &NodeRow, f: impl FnOnce(String, String, Source)
 }
 
 fn feature_in(c: &Connection, scope: &Scope, raw_code: &str) -> Result<Answer<FeatureFull>> {
-    let code = raw_code.to_uppercase();
-    let defs = nodes_of(c, scope, "feature", "n.key = ?3", &[&code])?;
+    // codes are matched without case (`orders`, `M02F00720`); the rest of the lookup uses the code as stored
+    let typed = raw_code.trim().to_string();
+    let defs = nodes_of(c, scope, "feature", "n.key = ?3 COLLATE NOCASE", &[&typed])?;
     if defs.is_empty() {
         return Ok(Answer::empty("feature_not_found"));
     }
+    let code = defs[0].key.clone();
     let mut files: Vec<String> = Vec::new();
     for d in &defs {
         for f in d.list_attr("files") {
@@ -353,7 +407,7 @@ fn feature_in(c: &Connection, scope: &Scope, raw_code: &str) -> Result<Answer<Fe
             })
             .collect(),
     };
-    let endpoints: Vec<EndpointRow> = nodes_of(c, scope, "endpoint", "n.feature = ?3", &[&code])?
+    let mut endpoints: Vec<EndpointRow> = nodes_of(c, scope, "endpoint", "n.feature = ?3", &[&code])?
         .iter()
         .map(|n| {
             located(scope, n, |repo, branch, source| EndpointRow {
@@ -368,6 +422,28 @@ fn feature_in(c: &Connection, scope: &Scope, raw_code: &str) -> Result<Answer<Fe
             })
         })
         .collect();
+    if endpoints.is_empty() {
+        // a repo without the his-server endpoint list: the routes of the code graph whose handler is in the feature
+        endpoints = nodes_of(c, scope, "route", "n.feature = ?3", &[&code])?
+            .iter()
+            .map(|n| {
+                let handler = n.str_attr("handler").unwrap_or_default();
+                let local = handler.split_once('#').map_or(handler.as_str(), |(_, l)| l);
+                let (controller, method) = local.rsplit_once('.').unwrap_or(("", local));
+                let (controller, method) = (controller.to_string(), method.to_string());
+                located(scope, n, |repo, branch, source| EndpointRow {
+                    verb: n.str_attr("verb").unwrap_or_default(),
+                    route: n.str_attr("path").unwrap_or_default(),
+                    controller,
+                    method,
+                    sends: None,
+                    repo,
+                    branch,
+                    source,
+                })
+            })
+            .collect();
+    }
     let handlers: Vec<HandlerRow> = nodes_of(c, scope, "handler", "n.feature = ?3", &[&code])?
         .iter()
         .map(|n| {
@@ -591,6 +667,8 @@ pub struct VerbRoute {
 
 #[derive(Debug, Serialize)]
 pub struct SummaryCounts {
+    /// Code files in the feature, over every repo that has it.
+    pub files: usize,
     pub handlers: usize,
     pub services: usize,
     pub entities: usize,
@@ -608,6 +686,9 @@ pub struct FeatureSummary {
     pub endpoints: Vec<VerbRoute>,
     pub counts: SummaryCounts,
     pub sections: Vec<&'static str>,
+    /// The files of the feature, source files first (the tool pages them): paths, or `{repo, path}` when the files
+    /// come from several repos, as feature mode gives them.
+    pub files: Vec<Value>,
 }
 
 /// Branches of `repo` other than `branch` that also hold feature `code`.
@@ -649,6 +730,7 @@ pub fn feature_summary(
         Answer::Empty(e) => return Ok(Answer::Empty(e)),
     };
     let f = &full.feature;
+    let (_, files) = super::feature_overview::feature_files(c, project, f, None)?;
     let mut repos = Vec::new();
     for r in &f.repos {
         let other = other_branches(c, &scope, &f.code, &r.repo, &r.branch)?;
@@ -700,6 +782,7 @@ pub fn feature_summary(
             })
             .collect(),
         counts: SummaryCounts {
+            files: files.len(),
             handlers: full.handlers.len(),
             services: full.services.len(),
             entities: full.entities.len(),
@@ -710,6 +793,7 @@ pub fn feature_summary(
             commits: full.commits.len(),
         },
         sections,
+        files,
     }))
 }
 

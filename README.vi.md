@@ -99,7 +99,7 @@ Trong bộ đo 8 câu hỏi trên việc thật, chỉ dùng hub có chi phí ng
 2. **Ghi nhớ.** Hook của editor ghi lại agent đã đọc và sửa gì; ghi chú làm việc và mục tri thức được lưu trên hub.
 3. **Phục vụ.** Agent hỏi qua MCP và nhận câu trả lời có trần, kèm repo, file, dòng, commit. Trong Claude Code, plugin còn chạy hộp output và các hook của phiên.
 
-Repo khai báo preset `his-server` (dự án server C#) được phân tích sâu nhất (mã tính năng, luồng endpoint → handler → entity); repo khác được index theo cách `generic`. Đồ thị cộng đồng (Louvain) dùng cho khám phá diện rộng; có thể nạp `graph.json` (v1) của Graphify thay thế bằng `--graph-json`.
+Repo khai báo preset `his-server` (dự án server C#) được phân tích sâu nhất (luồng endpoint → handler → entity); repo khác được index theo cách `generic`. Đồ thị cộng đồng (Louvain) dùng cho khám phá diện rộng; có thể nạp `graph.json` (v1) của Graphify thay thế bằng `--graph-json`.
 
 ## Bắt đầu nhanh: hub trên chính máy mình
 
@@ -152,7 +152,7 @@ ctxhub index setup --repo <path> --project shop --server https://hub.example.com
 
 `setup` ghi `ctxhub.json` trong repo (không có secret), cài hook `post-commit` và lưu token vào `~/.config/ctxhub/token` với quyền 0600. Cầu nối MCP của plugin đọc địa chỉ server và token từ thư mục đó, không cần đặt biến môi trường. Dòng `echo` thay `config.json` đang có (ví dụ file do `ctxhub admin init` ghi); nếu cũng chạy hub local thì sửa tay `server_url`. Nộp bằng tay: `ctxhub index submit`.
 
-Các khóa `ctxhub.json` định hình index: `conventions` mặc định là `generic` (không có quy tắc đặt tên hay bố cục của riêng sản phẩm nào); `"conventions": "his-server"` chọn preset cho bố cục C# của MedViet. `feature_regex` là mẫu mã tính năng trong ticket và code; `""` (mặc định) tắt mã tính năng, chỉ preset `his-server` đặt mẫu mã của MedViet.
+Các khóa `ctxhub.json` định hình index: `conventions` mặc định là `generic` (không có quy tắc đặt tên hay bố cục của riêng sản phẩm nào); `"conventions": "his-server"` chọn preset cho bố cục C# của MedViet. Tính năng không cần cấu hình: indexer gom các file gọi, kế thừa hay dùng nhau, hoặc chỉ chung thư mục (mọi ngôn ngữ nó parse), thành cụm và đặt tên theo thư mục, hoặc theo mã chung của tên file (`M02F00720Controller`, `M02F00720Service` → `M02F00720`). Ghi chú và câu hỏi gọi tên tính năng bằng mã hoặc tên mà hub đã biết. Khóa cũ `feature_regex` bị bỏ qua.
 
 ### Agent khác
 

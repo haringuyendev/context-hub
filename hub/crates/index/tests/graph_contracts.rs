@@ -240,3 +240,41 @@ fn a_member_fetch_is_not_http_unless_the_receiver_is_window_globalthis_or_self()
         ["GET /api/self", "GET /api/win", "PUT /api/glob"]
     );
 }
+
+/// A large TS file of ordinary lines: the HTTP-call pattern once ran in a backtracking engine and took minutes on
+/// a 500 KB file of a real repo (no output, no progress). The scan must stay quick on any size.
+#[test]
+fn a_700_kb_file_is_scanned_for_http_calls_in_seconds() {
+    let mut seed: u64 = 1;
+    let mut next = move || {
+        seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+        seed as usize
+    };
+    let alphabet: Vec<char> = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ_$".chars().collect();
+    let word = |next: &mut dyn FnMut() -> usize| -> String {
+        let n = 3 + next() % 8;
+        (0..n).map(|_| alphabet[next() % alphabet.len()]).collect()
+    };
+    let mut text = String::new();
+    while text.len() < 700_000 {
+        let (a, b, c) = (word(&mut next), word(&mut next), word(&mut next));
+        let line = match next() % 6 {
+            0 => format!("  const {a} = await this.{b}.{c}({a}, {{ {b}: {c} }});\n"),
+            1 => format!("  // Tính năng {a} – xử lý “{b}” {c}\n"),
+            2 => format!("  if ({a}.length === 0) return {{ error: `{b} ${{{c}}} not found` }};\n"),
+            3 => format!("  const {a} = {b}.map((c: any) => ({{ id: c.id || c[0], label: c.{c} }}));\n"),
+            4 => format!("  RETURN c.{a} AS {b}, c.{c} AS {a}\n"),
+            _ => format!("export async function {a}({b}: string): Promise<{c}> {{\n"),
+        };
+        text.push_str(&line);
+    }
+    text.push_str("export async function load() { return fetch('/api/orders'); }\n");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut files = ctxhub_index::resolve::ParsedFiles::default();
+        files.sources.insert("src/big.ts".into(), text);
+        let _ = tx.send(ctxhub_index::contracts::contracts(&files, &[]));
+    });
+    let found = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the scan took over 10 s");
+    assert!(found.iter().any(|c| c.role == "consumer" && c.path == "/api/orders"), "{found:?}");
+}

@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS repos (
   conventions TEXT NOT NULL,
   default_branch TEXT NOT NULL,
   exclude_json TEXT NOT NULL DEFAULT '[]',
-  feature_regex TEXT NOT NULL,
+  feature_regex TEXT NOT NULL, -- unused: features come from the code graph; kept so an older database needs no migration
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE (project_id, name)
 );

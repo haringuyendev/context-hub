@@ -12,8 +12,8 @@ use crate::knowledge::{
 };
 use crate::notes::{NoteRefs, NoteSections};
 use anyhow::Result;
-use crate::feature_scope::{as_strs, feature_patterns};
-use ctxhub_core::features::codes_in;
+use crate::feature_scope::feature_vocab;
+use ctxhub_core::features::{codes_in, codes_named};
 use ctxhub_core::text::fold_text;
 use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -159,6 +159,9 @@ static STOP_WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     .into_iter()
     .collect()
 });
+
+/// The most features a prompt names by plain words for them to count.
+const PROMPT_FEATURES: usize = 3;
 
 fn snippet_of(text: &str) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -875,7 +878,11 @@ fn by_identifier(
     };
 
     // recall reads the whole project, so a code of any of its repos counts
-    let codes = codes_in(&prompt.to_uppercase(), &as_strs(&feature_patterns(c, Some(p.id), None)?));
+    // a plain word counts when the prompt names one to PROMPT_FEATURES codes (`how do orders and payments relate`):
+    // a sentence that names more is ordinary text that happens to hold folder names, so only marked codes count there
+    let vocab = feature_vocab(c, Some(p.id), None)?;
+    let plain = codes_named(prompt, &vocab);
+    let codes = if (1..=PROMPT_FEATURES).contains(&plain.len()) { plain } else { codes_in(prompt, &vocab) };
     for code in &codes {
         let ids = referencing("feature", code, None)?; // a code the hub knows nothing about is no identifier
         let before = hits.len();

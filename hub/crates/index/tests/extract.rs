@@ -50,7 +50,7 @@ fn endpoint_post_cuprescription_sends_the_command() {
         eps[0].sends.as_deref(),
         Some("M02F00720Commands.CUPrescription")
     );
-    assert_eq!(eps[0].feature, "M02F00720");
+    assert_eq!(eps[0].feature, ""); // the feature comes from the cluster of the file, set when the index is assembled (tests/features.rs)
     assert_eq!(eps[0].loc.file, CONTROLLER);
     assert_eq!(eps[0].loc.line, 18);
     assert!(eps[0].loc.end_line.is_some());
@@ -100,12 +100,14 @@ public class M05F00001Controller : ControllerBase {
 }
 
 #[test]
-fn endpoint_controller_without_a_feature_code_in_its_file_name_is_skipped() {
+fn endpoint_controller_without_a_feature_code_in_its_file_name_is_extracted_too() {
     let src =
         r#"[Route("api/x")] public class XController { [HttpGet] public int A() { return 1; } }"#;
     let file = "HIS.API/Controllers/XController.cs";
     let f = parse_csharp(file, src);
-    assert!(extract_endpoints(file, &f.symbols, &f.raw_calls, &cfg()).is_empty());
+    // no file name pattern gates extraction any more
+    let eps = extract_endpoints(file, &f.symbols, &f.raw_calls, &cfg());
+    assert_eq!(eps.iter().map(|e| e.route.as_str()).collect::<Vec<_>>(), ["api/x"]);
 }
 
 #[test]
@@ -120,7 +122,7 @@ fn handlers_requests_paired_with_their_handle_bodies() {
     assert_eq!(hs[0].request, "CUPrescription");
     assert_eq!(hs[0].handler, "CUPrescriptionHandler");
     assert_eq!(hs[0].kind, "command");
-    assert_eq!(hs[0].feature, "M02F00720");
+    assert_eq!(hs[0].feature, ""); // the feature comes from the cluster of the file, set when the index is assembled (tests/features.rs)
     let body = hs[0].body.as_deref().unwrap();
     assert!(body.contains("_service.Save"));
     assert!(!body.is_empty());
@@ -140,7 +142,7 @@ fn handlers_features_query_is_a_query() {
     assert_eq!(hs[0].request, "Find");
     assert_eq!(hs[0].handler, "FindHandler");
     assert_eq!(hs[0].kind, "query");
-    assert_eq!(hs[0].feature, "M02F00730");
+    assert_eq!(hs[0].feature, ""); // the feature comes from the cluster of the file, set when the index is assembled (tests/features.rs)
 }
 
 #[test]
@@ -154,7 +156,7 @@ fn service_interface_deps_public_methods_module() {
     assert_eq!(svcs[0].deps, vec!["HIS_DBContext"]);
     assert_eq!(svcs[0].methods, vec!["Save"]);
     assert_eq!(svcs[0].module, "M02");
-    assert_eq!(svcs[0].feature.as_deref(), Some("M02F00720"));
+    assert_eq!(svcs[0].feature, None); // the feature comes from the cluster of the file, set when the index is assembled (tests/features.rs)
     assert!(extract_services("HIS.Server/Other/M02F00720Service.cs", &f.symbols, &cfg).is_empty());
 }
 
@@ -213,7 +215,7 @@ fn migration_date_module_statements() {
 }
 
 #[test]
-fn migration_feature_code_case_insensitive_statements_200_char_cut() {
+fn migration_module_statements_200_char_cut() {
     let file = "Migrations/20260701_M02F00720_Seed.sql";
     let long = format!("insert into T values ('{}')", "x".repeat(300));
     let m = extract_migration(
@@ -221,8 +223,9 @@ fn migration_feature_code_case_insensitive_statements_200_char_cut() {
         &format!("  create table T (id int);\nGO\n{long}\nselect 1;\n"),
         &cfg(),
     );
-    assert_eq!(m.feature.as_deref(), Some("M02F00720"));
-    assert_eq!(m.module.as_deref(), Some("M02"));
+    assert_eq!(m.feature, None); // the feature comes from the cluster of the file, set when the index is assembled (tests/features.rs)
+    // the module is the short token after the date (`M02` of `20260617_M02_...`), not cut out of a feature code
+    assert_eq!(m.module, None);
     assert_eq!(m.statements.len(), 2);
     assert_eq!(m.statements[0], "create table T (id int);");
     assert_eq!(m.statements[1].chars().count(), 200);
@@ -241,10 +244,6 @@ fn report_and_test_file() {
         (t.file.as_str(), t.module.as_str(), t.feature.as_deref()),
         ("HIS.Tests/M02/PrescriptionTests.cs", "M02", None)
     );
-    assert_eq!(
-        extract_test("HIS.Tests/M02/M02F00720Tests.cs", &cfg)
-            .feature
-            .as_deref(),
-        Some("M02F00720")
-    );
+    // a test file joins the feature it links to when the index is assembled, not by its name
+    assert_eq!(extract_test("HIS.Tests/M02/M02F00720Tests.cs", &cfg).feature, None);
 }

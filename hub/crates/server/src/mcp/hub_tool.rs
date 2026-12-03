@@ -3,7 +3,7 @@
 use super::reply::{cut_text, decode_cursor, page_object_sourced, Call, Reply};
 use anyhow::Result;
 use ctxhub_store::auth::{require_role, HttpError, Role, User};
-use ctxhub_store::feature_scope::{feature_patterns, has_repos};
+use ctxhub_store::feature_scope::{feature_vocab, has_repos};
 use ctxhub_store::feature_search::feature_names;
 use ctxhub_store::handoff::{build_handoff, latest_handoff, render_handoff, LatestQuery};
 use ctxhub_store::queries::code::list_features;
@@ -457,14 +457,14 @@ fn read_mode(
             let call = call_of(mode, args, scope(Some(json!(q))));
             match feature_view(c, &project, q, branch, args.repo.as_deref())? {
                 FeatureViewResult::Empty(mut e) => {
-                    // Nothing found and no repo in scope declares a feature regex: say why codes are not looked up.
+                    // Nothing found and no repo in scope has a feature yet (never indexed since features came from the code graph): say so.
                     if e.reason == "no_match" {
                         let pid = find_project(c, &project)?.map(|p| p.id);
                         if pid.is_some()
                             && has_repos(c, pid, args.repo.as_deref())?
-                            && feature_patterns(c, pid, args.repo.as_deref())?.is_empty()
+                            && feature_vocab(c, pid, args.repo.as_deref())?.is_empty()
                         {
-                            e = empty("no_feature_regex");
+                            e = empty("no_features");
                         }
                     }
                     Ok(plain(marked(serde_json::to_value(e)?, staleness)))
@@ -473,7 +473,7 @@ fn read_mode(
                     let list: Vec<Value> = candidates
                         .into_iter()
                         .map(|c| {
-                            let mut o = json!({ "code": c.code });
+                            let mut o = json!({ "code": c.code, "files": c.files });
                             if let Some(n) = c.name {
                                 o["name"] = json!(n);
                             }
@@ -493,7 +493,7 @@ fn read_mode(
                     if let Some(n) = &v.name {
                         feature["name"] = json!(n);
                     }
-                    let mut base = json!({ "staleness": staleness, "feature": feature });
+                    let mut base = json!({ "staleness": staleness, "feature": feature, "files_total": v.files_total });
                     if v.graph_absent {
                         base["graph"] = json!("absent");
                     }
@@ -501,15 +501,13 @@ fn read_mode(
                         base["callees_skipped"] = json!(v.callees_skipped);
                         base["epistemic"] = json!({ "bound": "lower", "reasons": ["ambiguous"] });
                     }
+                    // the files first: they are what a feature is; then what the code does with them
                     let lists = vec![
+                        ("files".to_string(), v.files.clone()),
                         ("endpoints".to_string(), v.endpoints.clone()),
                         ("callees".to_string(), v.callees.clone()),
                         ("flows".to_string(), v.flows.clone()),
                         ("tables".to_string(), v.tables.clone()),
-                        (
-                            "files".to_string(),
-                            v.files.iter().map(|f| json!(f)).collect(),
-                        ),
                     ];
                     Ok(page_object_sourced(&base, &lists, &call, start, cap))
                 }

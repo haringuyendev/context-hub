@@ -8,7 +8,6 @@ use ctxhub_plugin::types::RepoConfig;
 use ctxhub_plugin::work::{note_refs, session_work, unnoted, SessionWork};
 use std::path::Path;
 
-const FEATURE_REGEX: &str = "(?<![A-Za-z0-9])([A-Z][A-Z0-9]{1,2})F([0-9]{5})(?![0-9])";
 
 fn commit(root: &Path, rel: &str, message: &str, email: &str) {
     put(root, rel, message);
@@ -39,7 +38,6 @@ fn make_repo(branch: &str) -> (RepoContext, tempfile::TempDir) {
         repo: "r".into(),
         conventions: "his-server".into(),
         default_branch: "main".into(),
-        feature_regex: FEATURE_REGEX.into(),
         ..Default::default()
     };
     (
@@ -220,7 +218,7 @@ fn unnoted_removes_files_and_commits_already_noted() {
 }
 
 #[test]
-fn note_refs_takes_feature_codes_and_tickets_from_branch_commit_messages_and_paths() {
+fn note_refs_takes_tickets_from_branch_commit_messages_and_paths_and_leaves_features_to_the_hub() {
     let (ctx, _d) = make_repo("fix/PROJ-2498-x");
     commit(
         &ctx.root,
@@ -238,7 +236,8 @@ fn note_refs_takes_feature_codes_and_tickets_from_branch_commit_messages_and_pat
         },
     );
     assert_eq!(refs.tickets, strs(&["PROJ-2498", "OPS-7"]));
-    assert_eq!(refs.features, strs(&["M02F00720"]));
+    // the hub gives the note the features of its files (from its index), not a pattern on the text
+    assert!(refs.features.is_empty(), "{:?}", refs.features);
     assert_eq!(refs.files, strs(&["M02/M02F00720Service.cs"]));
     assert!(refs.symbols.is_empty());
 }

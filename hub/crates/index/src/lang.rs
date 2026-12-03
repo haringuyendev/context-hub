@@ -63,6 +63,28 @@ static LANGS: [LangSpec; 16] = [
     spec!("bash", [".sh", ".bash"], tree_sitter_bash::LANGUAGE),
 ];
 
+/// Language of a source file by its path and text: a `.h` header that declares a class, a namespace or a template is
+/// C++, not C (most C++ code names its headers `.h`).
+pub fn for_source(path: &str, bytes: &[u8]) -> Option<&'static LangSpec> {
+    let spec = for_path(path)?;
+    if spec.id != "c" || !path.to_ascii_lowercase().ends_with(".h") {
+        return Some(spec);
+    }
+    let text = String::from_utf8_lossy(bytes);
+    let cpp = text.lines().any(|line| {
+        let t = line.trim_start();
+        ["class ", "namespace ", "template<", "template <", "public:", "private:", "protected:"]
+            .iter()
+            .any(|w| t.starts_with(w))
+            || t.contains("std::")
+    });
+    if cpp {
+        LANGS.iter().find(|l| l.id == "cpp")
+    } else {
+        Some(spec)
+    }
+}
+
 pub fn all() -> &'static [LangSpec] {
     &LANGS
 }

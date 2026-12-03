@@ -6,7 +6,6 @@ use crate::http;
 use crate::setup::token_file;
 use anyhow::Result;
 use ctxhub_core::config::{config_dir, load_repo_config, workdir_of, Conventions, CtxhubConfig};
-use ctxhub_core::features::extract_feature_codes;
 use ctxhub_core::secrets::scan_secrets;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -58,12 +57,8 @@ fn default_summary(repo: &Path, cfg: &CtxhubConfig) -> Result<String> {
     if cfg.conventions == Conventions::Folder {
         return Ok(format!("Thư mục {}", cfg.repo)); // no git, no commit subject
     }
-    let subject = git(repo, &["log", "-1", "--format=%s"])?.trim().to_string();
-    let branch = git(repo, &["rev-parse", "--abbrev-ref", "HEAD"])?
-        .trim()
-        .to_string();
-    let codes = extract_feature_codes(&format!("{subject}\n{branch}"), cfg);
-    Ok(format!("{subject}\n\nMã chức năng: {}", codes.join(", ")))
+    // the features of the commit are in the index (from the files it changed), not in its subject
+    Ok(git(repo, &["log", "-1", "--format=%s"])?.trim().to_string())
 }
 
 pub struct SubmitOptions {
@@ -151,10 +146,17 @@ pub fn submit(opts: SubmitOptions) -> Result<i32> {
                 .and_then(|b| b.get("id"))
                 .and_then(|i| i.as_i64())
             {
-                Some(id) => println!(
-                    "submitted #{id} ({})",
-                    res.text("status").unwrap_or("undefined")
-                ),
+                Some(id) => {
+                    println!("submitted #{id} ({})", res.text("status").unwrap_or("undefined"));
+                    // the hub keeps the codes it already held: say which names differ from what `index run` printed
+                    if let Some(kept) = res.body.as_ref().and_then(|b| b.get("kept_codes")).and_then(|k| k.as_object()) {
+                        let pairs: Vec<String> = kept
+                            .iter()
+                            .map(|(new, old)| format!("{new} is {} on the hub", old.as_str().unwrap_or("")))
+                            .collect();
+                        println!("the hub keeps the names it had: {}", pairs.join(", "));
+                    }
+                }
                 None => println!("submitted (phản hồi không đọc được)"),
             }
             Ok(0)

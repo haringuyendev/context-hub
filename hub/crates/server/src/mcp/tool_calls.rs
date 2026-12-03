@@ -366,6 +366,8 @@ fn read_tool(c: &rusqlite::Connection, name: &str, args: &Value) -> Result<Reply
                     o.insert("names".into(), json!(names));
                 }
                 o.insert("counts".into(), serde_json::to_value(&row.counts)?);
+                // where the feature lives; a code several repos have sums the files over them
+                o.insert("repos".into(), json!(row.repos));
                 items.push(Value::Object(o));
             }
             let cl = call(
@@ -440,6 +442,37 @@ fn read_tool(c: &rusqlite::Connection, name: &str, args: &Value) -> Result<Reply
                 None => {
                     let summary = match feature_summary(c, &project, &code, branch.as_deref())? {
                         Answer::Found(s) => s,
+                        // a code the hub does not hold resolves as feature mode resolves a word (`payment` ->
+                        // `payments`, `sandbox` -> the feature of `sandbox_*.rs`), or offers the same candidates
+                        Answer::Empty(e) if e.reason == "feature_not_found" => {
+                            use ctxhub_store::queries::feature_overview::{feature_view, FeatureViewResult};
+                            match feature_view(c, &project, &code, branch.as_deref(), None)? {
+                                FeatureViewResult::View(v) => {
+                                    match feature_summary(c, &project, &v.code, branch.as_deref())? {
+                                        Answer::Found(s) => s,
+                                        Answer::Empty(e) => return Ok(plain(serde_json::to_value(e)?)),
+                                    }
+                                }
+                                FeatureViewResult::Ambiguous(list) => {
+                                    let candidates: Vec<Value> = list
+                                        .into_iter()
+                                        .map(|c| {
+                                            let mut o = json!({ "code": c.code, "files": c.files });
+                                            if let Some(n) = c.name {
+                                                o["name"] = json!(n);
+                                            }
+                                            o
+                                        })
+                                        .collect();
+                                    return Ok(plain(json!({
+                                        "items": [],
+                                        "reason": "feature_not_found",
+                                        "candidates": candidates
+                                    })));
+                                }
+                                _ => return Ok(plain(serde_json::to_value(e)?)),
+                            }
+                        }
                         Answer::Empty(e) => return Ok(plain(serde_json::to_value(e)?)),
                     };
                     let Value::Object(mut rest) = serde_json::to_value(&summary)? else {
@@ -449,9 +482,13 @@ fn read_tool(c: &rusqlite::Connection, name: &str, args: &Value) -> Result<Reply
                         .remove("endpoints")
                         .and_then(|e| e.as_array().cloned())
                         .unwrap_or_default();
+                    let files = rest
+                        .remove("files")
+                        .and_then(|e| e.as_array().cloned())
+                        .unwrap_or_default();
                     Ok(page_object_sourced(
                         &Value::Object(rest),
-                        &[("endpoints".to_string(), endpoints)],
+                        &[("files".to_string(), files), ("endpoints".to_string(), endpoints)],
                         &cl,
                         start,
                         cap,
@@ -710,7 +747,11 @@ fn hub_note(store: &Store, data_dir: &Path, user: &User, args: &Value) -> Result
         input.insert("agent".into(), a.clone());
     }
     let note = ingest_work_note(store, data_dir, user, &Value::Object(input))?;
-    Ok(plain(json!({ "id": note.id, "redacted": note.redacted })))
+    let mut out = json!({ "id": note.id, "redacted": note.redacted });
+    if !note.unknown_features.is_empty() {
+        out["unknown_features"] = json!(note.unknown_features);
+    }
+    Ok(plain(out))
 }
 
 fn hub_submit_document(store: &Store, data_dir: &Path, user: &User, args: &Value) -> Result<Reply> {
@@ -847,9 +888,11 @@ fn hub_submit(store: &Store, data_dir: &Path, user: &User, args: &Value) -> Resu
                 IngestStatus::Stale => "stale",
                 IngestStatus::Divergent => "divergent",
             };
-            Ok(plain(
-                json!({ "id": r.id, "status": status, "warnings": r.warnings }),
-            ))
+            let mut body = json!({ "id": r.id, "status": status, "warnings": r.warnings });
+            if !r.kept_codes.is_empty() {
+                body["kept_codes"] = json!(r.kept_codes);
+            }
+            Ok(plain(body))
         }
         Some("session-note") => {
             let (repo, branch, commit, text) = (

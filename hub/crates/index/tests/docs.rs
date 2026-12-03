@@ -1,17 +1,22 @@
 //! Port of tests/engine-docs.test.ts
-use ctxhub_core::config::{load_repo_config, CtxhubConfig};
 use ctxhub_core::format::{Loc, Symbol};
 use ctxhub_index::csharp::parse_csharp;
-use ctxhub_index::docs::{chunk_markdown, feature_names_from_catalog, first_summary_comment};
-use std::collections::BTreeMap;
+use ctxhub_index::docs::{chunk_markdown, chunk_markdown_in, first_summary_comment};
 use std::path::PathBuf;
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/mini-his")
 }
 
-fn cfg() -> CtxhubConfig {
-    load_repo_config(&fixture()).unwrap()
+/// The feature code the hub knows for the fixture (a chunk names a feature through the hub's vocabulary).
+fn known() -> Vec<(String, String)> {
+    vec![("M02F00720".to_string(), "M02F00720".to_string())]
+}
+
+#[test]
+fn chunk_markdown_without_a_vocabulary_tags_no_feature() {
+    let file = "docs/specs/M02F00720-spec.md";
+    assert!(chunk_markdown(file, &read(file)).iter().all(|c| c.features.is_empty()));
 }
 
 fn read(rel: &str) -> String {
@@ -48,45 +53,12 @@ fn class_at(line: u32) -> Vec<Symbol> {
     }]
 }
 
-#[test]
-fn catalog_fixture_gives_the_vietnamese_name_header_and_separator_rows_are_skipped() {
-    let names = feature_names_from_catalog(
-        &read("docs/wiki/02-function-and-code-reference-catalog.md"),
-        &cfg(),
-    );
-    let want: BTreeMap<String, String> = [(
-        "M02F00720".to_string(),
-        "Chỉ định thuốc, dịch truyền, y lệnh".to_string(),
-    )]
-    .into();
-    assert_eq!(names, want);
-}
 
-#[test]
-fn catalog_emphasis_and_backticks_removed_first_occurrence_wins_non_code_rows_ignored() {
-    let md = [
-        "| Mã | Tên |",
-        "|---|---|",
-        "| **M02F00000** | **Tiếp nhận** `Nội trú` / Vào khoa | [`M02F00000Controller`](x) |",
-        "| **M02F00000** | Trùng |",
-        "| M02F00001 | không in đậm |",
-        "| **abc** | không phải mã |",
-        "| **M02F00002** |  | rỗng |",
-        "text | **M02F00003** | không bắt đầu bằng cột",
-    ]
-    .join("\n");
-    let want: BTreeMap<String, String> = [(
-        "M02F00000".to_string(),
-        "Tiếp nhận Nội trú / Vào khoa".to_string(),
-    )]
-    .into();
-    assert_eq!(feature_names_from_catalog(&md, &cfg()), want);
-}
 
 #[test]
 fn chunk_markdown_on_the_spec_fixture_heading_chunks_features_1_based_loc() {
     let file = "docs/specs/M02F00720-spec.md";
-    let chunks = chunk_markdown(file, &read(file), &cfg());
+    let chunks = chunk_markdown_in(file, &read(file), &known());
     assert!(chunks.len() >= 2);
     assert_eq!(
         chunks
@@ -113,7 +85,7 @@ fn chunk_markdown_on_the_spec_fixture_heading_chunks_features_1_based_loc() {
 
 #[test]
 fn text_before_any_heading_has_heading_empty_and_empty_body_chunks_are_dropped() {
-    let chunks = chunk_markdown("a.md", "intro\n\n# Rỗng\n\n## B\nbody", &cfg());
+    let chunks = chunk_markdown("a.md", "intro\n\n# Rỗng\n\n## B\nbody");
     let got: Vec<(&str, &str)> = chunks
         .iter()
         .map(|c| (c.heading.as_str(), c.text.as_str()))
@@ -124,7 +96,7 @@ fn text_before_any_heading_has_heading_empty_and_empty_body_chunks_are_dropped()
 #[test]
 fn no_headings_2000_words_pieces_of_at_most_800_words_split_at_paragraphs() {
     let text = [words(700, 0), words(700, 700), words(600, 1400)].join("\n\n");
-    let chunks = chunk_markdown("a.md", &text, &cfg());
+    let chunks = chunk_markdown("a.md", &text);
     assert!(chunks.len() >= 3);
     for c in &chunks {
         assert_eq!(c.heading, "");
@@ -142,7 +114,7 @@ fn no_headings_2000_words_pieces_of_at_most_800_words_split_at_paragraphs() {
 
 #[test]
 fn a_single_2000_word_paragraph_is_split_at_the_800th_word() {
-    let chunks = chunk_markdown("a.md", &words(2000, 0), &cfg());
+    let chunks = chunk_markdown("a.md", &words(2000, 0));
     assert_eq!(
         chunks
             .iter()
@@ -156,7 +128,7 @@ fn a_single_2000_word_paragraph_is_split_at_the_800th_word() {
 #[test]
 fn headings_inside_fenced_code_blocks_are_ignored() {
     let md = "# Real\n```sh\n# not a heading\n```\n~~~\n## nor this\n~~~\nM02F00720 tail";
-    let chunks = chunk_markdown("a.md", md, &cfg());
+    let chunks = chunk_markdown_in("a.md", md, &known());
     assert_eq!(chunks.len(), 1);
     assert_eq!(chunks[0].heading, "Real");
     assert!(chunks[0].text.contains("# not a heading"));

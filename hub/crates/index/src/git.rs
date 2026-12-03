@@ -1,6 +1,5 @@
 //! Repository metadata from the `git` binary. Port of engine/git.ts.
 
-use crate::features::extract_feature_codes;
 use anyhow::{bail, Context, Result};
 use ctxhub_core::config::CtxhubConfig;
 use ctxhub_core::format::Commit;
@@ -141,7 +140,6 @@ pub fn git_info(root: &Path, cfg: &CtxhubConfig) -> Result<GitInfo> {
     } else {
         branch.as_str()
     };
-    let branch_features = extract_feature_codes(branch_text, cfg);
     let branch_jira = jira_keys(branch_text);
     let only = branch_only_commits(root, &cfg.default_branch, &commit);
 
@@ -149,11 +147,6 @@ pub fn git_info(root: &Path, cfg: &CtxhubConfig) -> Result<GitInfo> {
         .into_iter()
         .map(|(hash, date, author, message, files)| {
             let own = only.contains(&hash);
-            let features = unique(
-                extract_feature_codes(&message, cfg)
-                    .into_iter()
-                    .chain(if own { branch_features.clone() } else { vec![] }),
-            );
             let jira = unique(jira_keys(&message).into_iter().chain(if own {
                 branch_jira.clone()
             } else {
@@ -164,7 +157,8 @@ pub fn git_info(root: &Path, cfg: &CtxhubConfig) -> Result<GitInfo> {
                 date,
                 author,
                 message,
-                features,
+                // the features of the files it changed, given after clustering
+                features: Vec::new(),
                 jira,
                 files,
             }

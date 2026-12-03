@@ -226,6 +226,8 @@ impl<'s> Walker<'s> {
                 self.visit_children(node, &inner);
                 return;
             }
+            // a component rendered as `<CartList />` is a use of that function, as a call is
+            "jsx_opening_element" | "jsx_self_closing_element" => self.record_call(node, ctx),
             "call_expression" | "new_expression" => {
                 self.record_call(node, ctx);
                 let in_module = ctx.from.is_some() && ctx.from == *ctx.module.borrow();
@@ -562,6 +564,11 @@ impl<'s> Walker<'s> {
 
     /// `a.b.send(` -> `send`; `fetch(` -> `fetch`; `new A.B(` -> `A.B`.
     fn callee_of(&self, node: Node) -> Option<String> {
+        if matches!(node.kind(), "jsx_opening_element" | "jsx_self_closing_element") {
+            let tag = field(node, "name").filter(|n| n.kind() == "identifier")?;
+            let name = self.text(tag);
+            return name.starts_with(|c: char| c.is_ascii_uppercase()).then(|| name.to_string());
+        }
         if node.kind() == "new_expression" {
             let ctor = field(node, "constructor")?;
             return matches!(ctor.kind(), "identifier" | "member_expression")
@@ -708,12 +715,45 @@ impl<'s> Walker<'s> {
         Rc::new(RefCell::new(types))
     }
 
-    /// `this.x` types of a class: typed fields and constructor parameter properties.
+    /// The class of `new X()`, when the value is one.
+    fn constructed(&self, value: Option<Node>) -> Option<String> {
+        value
+            .filter(|v| v.kind() == "new_expression")
+            .and_then(|v| self.field_text(v, "constructor"))
+            .map(str::to_string)
+    }
+
+    /// `this.x = new X()` statements in a constructor body.
+    fn constructor_assignments(&self, body: Node, types: &mut HashMap<String, String>) {
+        for st in named_kids(body)
+            .into_iter()
+            .filter(|n| n.kind() == "expression_statement")
+        {
+            let Some(a) = st
+                .named_child(0)
+                .filter(|a| a.kind() == "assignment_expression")
+            else {
+                continue;
+            };
+            let left = field(a, "left").filter(|l| l.kind() == "member_expression");
+            let this_prop = left
+                .filter(|l| field(*l, "object").is_some_and(|o| o.kind() == "this"))
+                .and_then(|l| self.field_text(l, "property"));
+            if let (Some(prop), Some(ty)) = (this_prop, self.constructed(field(a, "right"))) {
+                types.entry(format!("this.{prop}")).or_insert(ty);
+            }
+        }
+    }
+
+    /// `this.x` types of a class: typed fields, fields set to `new X()`, constructor parameter properties and
+    /// `this.x = new X()` in the constructor.
     fn member_types(&self, body: Node) -> HashMap<String, String> {
         let mut types = HashMap::new();
         for member in named_kids(body) {
             if member.kind() == "public_field_definition" {
-                let ty = self.type_name(field(member, "type"));
+                let ty = self
+                    .type_name(field(member, "type"))
+                    .or_else(|| self.constructed(field(member, "value")));
                 if let (Some(name), Some(ty)) = (self.field_text(member, "name"), ty) {
                     types.insert(format!("this.{name}"), ty);
                 }
@@ -721,6 +761,9 @@ impl<'s> Walker<'s> {
             if member.kind() == "method_definition"
                 && self.field_text(member, "name") == Some("constructor")
             {
+                if let Some(b) = field(member, "body") {
+                    self.constructor_assignments(b, &mut types);
+                }
                 for p in field(member, "parameters")
                     .map(named_kids)
                     .unwrap_or_default()

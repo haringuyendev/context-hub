@@ -11,9 +11,8 @@ use crate::conventions::{
 };
 use crate::csharp::CsFile;
 use crate::discovery::{build_discovery, normalize_graphify_json};
-use crate::docs::{chunk_markdown, feature_names_from_catalog, first_summary_comment};
+use crate::docs::chunk_markdown;
 use crate::entities::entity_graph;
-use crate::features::feature_of_path;
 use crate::flows::{flows_with_calls, FlowCall};
 use crate::folder::{list_folder_files, FOLDER_MAX_FILES};
 use crate::frameworks::{
@@ -65,7 +64,6 @@ pub struct BuildStats {
     pub ms: u128,
 }
 
-static CONTROLLERS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|/)Controllers/").unwrap());
 static TESTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|/)HIS\.Tests/").unwrap());
 
 fn is_doc(file: &str) -> bool {
@@ -157,6 +155,7 @@ fn parse_file(root: &Path, cache: &ParseCache, path: &str, kind: Kind) -> Parsed
             }
         }
         Kind::Other(lang) => {
+            let lang = lang::for_source(path, &bytes).unwrap_or(lang);
             let facts = Facts::Other(cache.generic(lang, path, &bytes));
             // the framework passes scan the text of every parsed file, whatever its language
             let text = if matches!(facts, Facts::Other(Ok(_))) {
@@ -327,18 +326,26 @@ pub fn build_with_cache(
     }
 
     if cfg.conventions == Conventions::HisServer {
-        for cs in files.cs.iter_mut() {
-            // the feature and module a file's path names are put on its symbols
-            if let Some(first) = cs.symbols.first() {
-                let place = feature_of_path(&first.loc.file, &cfg);
-                for s in cs.symbols.iter_mut() {
-                    s.feature = place.feature.clone().or(s.feature.take());
-                    s.module = place.module.clone().or(s.module.take());
-                }
-            }
-        }
         collect_his_server(&root, &cfg, &walked, &files, &cs_at, &mut c);
         c.calls = resolve_calls(&files.cs);
+    } else if cfg.conventions == Conventions::Generic {
+        // test files of any language, by their folder (`tests/`, `__tests__/`, `spec/`) or name: they get the feature of
+        // their file like every other record, so a feature counts and lists its tests
+        let tests: Vec<String> = c
+            .files
+            .iter()
+            .filter(|f| crate::lang::for_path(f).is_some() && ctxhub_core::features::is_test_path(f))
+            .cloned()
+            .collect();
+        c.tests.extend(
+            tests
+                .iter()
+                .map(|f| ctxhub_core::format::TestFile {
+                    file: f.clone(),
+                    module: f.split('/').next().unwrap_or_default().to_string(),
+                    feature: None,
+                }),
+        );
     }
 
     // every convention lists its symbols with signatures; the store's symbol queries need them
@@ -409,7 +416,6 @@ fn collect_his_server(
         if file.ends_with(".cs") {
             let Some(&at) = cs_at.get(file) else { continue };
             let cs = &files.cs[at];
-            let place = feature_of_path(file, cfg);
             c.endpoints
                 .extend(extract_endpoints(file, &cs.symbols, &cs.raw_calls, cfg));
             c.handlers.extend(extract_handlers(file, &cs.symbols, cfg));
@@ -418,16 +424,11 @@ fn collect_his_server(
             if TESTS.is_match(file) {
                 c.tests.push(extract_test(file, cfg));
             }
-            if let Some(feature) = place
-                .feature
-                .filter(|f| CONTROLLERS.is_match(file) && !c.summary_names.contains_key(f))
-            {
-                if let Some(summary) = first_summary_comment(
-                    files.sources.get(file).map_or("", String::as_str),
-                    &cs.symbols,
-                ) {
-                    c.summary_names.insert(feature, summary);
-                }
+            if let Some(summary) = crate::docs::first_summary_comment(
+                files.sources.get(file).map_or("", String::as_str),
+                &cs.symbols,
+            ) {
+                c.summaries.insert(file.clone(), summary);
             }
         } else if file.ends_with(".sql") {
             let sql = read_text(root, file);
@@ -437,11 +438,7 @@ fn collect_his_server(
             c.reports.push(extract_report(file));
         } else if is_doc(file) {
             let text = read_text(root, file);
-            c.docs.extend(chunk_markdown(file, &text, cfg));
-            // names from an earlier catalog win
-            for (code, name) in feature_names_from_catalog(&text, cfg) {
-                c.catalog_names.entry(code).or_insert(name);
-            }
+            c.docs.extend(chunk_markdown(file, &text));
         } else {
             continue; // markdown outside docs/ and other languages are not indexed here
         }

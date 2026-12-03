@@ -97,15 +97,18 @@ fn fixture_repo_features_endpoints_commits_ancestors_no_warnings() {
         .iter()
         .find(|f| f.code == "M02F00720")
         .unwrap();
-    assert_eq!(m02.module, "M02");
+    // a cluster named by the code its files share sits in their folder
+    assert_eq!(m02.module, "m02");
     assert_eq!(
         m02.name.as_deref(),
         Some("Chỉ định thuốc, dịch truyền, y lệnh")
     );
     assert!(m02.files.contains(&CONTROLLER.to_string()));
-    assert!(m02
-        .files
-        .contains(&"docs/specs/M02F00720-spec.md".to_string()));
+    // a feature lists code files; the spec that names the code carries the feature on its chunks
+    assert!(index
+        .docs
+        .iter()
+        .any(|d| d.file == "docs/specs/M02F00720-spec.md" && d.features.contains(&m02.code)));
     assert_eq!(
         index
             .features

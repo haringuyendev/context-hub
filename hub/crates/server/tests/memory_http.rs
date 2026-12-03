@@ -192,10 +192,11 @@ async fn post_repos_refuses_unknown_conventions_and_bad_exclude_enrolling_nothin
 #[tokio::test]
 async fn state_file_and_recall_return_the_query_results_as_json() {
     let h = hub();
-    // r1 declares the MedViet feature codes the recall prompt names
-    let mut his = repo();
-    his["feature_regex"] = json!(ctxhub_core::config::HIS_SERVER_FEATURE_REGEX);
-    assert_eq!(h.post("/api/repos", Some(&h.dev), &his).await.status, 200);
+    assert_eq!(h.post("/api/repos", Some(&h.dev), &repo()).await.status, 200);
+    // an index of r1 has the feature the recall prompt names
+    h.exec(
+        "INSERT OR IGNORE INTO node(rsk, kind, key, name, feature) SELECT id || '|r1|main', 'feature', 'M02F00720', 'M02F00720', 'M02F00720' FROM projects WHERE slug = 'p'",
+    );
     let mut refs = notes_refs();
     refs["files"] = json!(["a.cs"]);
     refs["symbols"] = json!(["KhamBenhService.Save"]);

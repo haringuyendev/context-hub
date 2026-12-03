@@ -22,7 +22,6 @@ fn create_fast_search_hub(drop_discovery: bool) -> Hub {
             conventions: Conventions::HisServer,
             default_branch: "main".into(),
             exclude: vec![],
-            feature_regex: "M\\d{2}F\\d{5}".into(),
         },
         false,
     )
