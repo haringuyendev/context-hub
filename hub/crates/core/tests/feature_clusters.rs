@@ -547,3 +547,33 @@ fn a_test_of_a_package_with_no_feature_does_not_join_a_feature_of_the_package_it
     assert_eq!(c.feature_of("crates/cli/tests/run.rs"), None, "{c:?}");
     assert!(c.feature_of("crates/tools/src/a.rs").is_some(), "{c:?}");
 }
+
+#[test]
+fn root_package_tests_with_no_link_into_its_feature_and_fixture_trees_join_no_feature() {
+    // the root `package.json` package has one feature (`bench`); `hub/` is a Rust package of its own
+    let files = s(&[
+        "bench/compare.ts",
+        "bench/collect.ts",
+        "bench/report.ts",
+        "hub/src/a.rs",
+        "hub/src/b.rs",
+        "tests/bench-collect.test.ts",
+        "tests/plugin-hook.test.ts",
+        "tests/fixtures/langs/c/sample.c",
+        "tests/fixtures/langs/java/ItemController.java",
+    ]);
+    let links = vec![
+        link("bench/compare.ts", "bench/collect.ts", 3.0),
+        link("bench/collect.ts", "bench/report.ts", 3.0),
+        link("hub/src/a.rs", "hub/src/b.rs", 5.0),
+        link("tests/bench-collect.test.ts", "bench/collect.ts", 4.0),
+        link("tests/fixtures/langs/java/ItemController.java", "bench/report.ts", 1.0),
+    ];
+    let roots = package_roots(&s(&["package.json", "hub/Cargo.toml"]));
+    let c = cluster_features_in(&files, &links, &roots);
+    let bench = c.feature_of("bench/collect.ts").expect("bench is a feature");
+    assert_eq!(c.feature_of("tests/bench-collect.test.ts"), Some(bench), "{c:?}");
+    assert_eq!(c.feature_of("tests/plugin-hook.test.ts"), None, "{c:?}");
+    assert_eq!(c.feature_of("tests/fixtures/langs/c/sample.c"), None, "{c:?}");
+    assert_eq!(c.feature_of("tests/fixtures/langs/java/ItemController.java"), None, "{c:?}");
+}

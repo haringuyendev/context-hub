@@ -50,16 +50,28 @@ fn features_line(index: &ctxhub_core::format::IndexJson) -> String {
         );
     }
     let covered: usize = index.features.iter().map(|f| f.files.len()).sum();
-    let mut by_size: Vec<(&str, usize)> = index.features.iter().map(|f| (f.code.as_str(), f.files.len())).collect();
+    let mut by_size: Vec<(&str, usize)> = index
+        .features
+        .iter()
+        .map(|f| (f.code.as_str(), f.files.len()))
+        .collect();
     by_size.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-    let top: Vec<String> = by_size.iter().take(10).map(|(c, n)| format!("{c} {n}")).collect();
+    let top: Vec<String> = by_size
+        .iter()
+        .take(10)
+        .map(|(c, n)| format!("{c} {n}"))
+        .collect();
     let more = by_size.len().saturating_sub(10);
     format!(
         "{} over {covered} of {}: {}{}",
         count(index.features.len(), "feature"),
         count(code.len().max(covered), "code file"),
         top.join(", "),
-        if more > 0 { format!(", +{more} more (ctxhub index features lists all)") } else { String::new() }
+        if more > 0 {
+            format!(", +{more} more (ctxhub index features lists all)")
+        } else {
+            String::new()
+        }
     )
 }
 
@@ -67,7 +79,10 @@ fn features_line(index: &ctxhub_core::format::IndexJson) -> String {
 fn emit(out: &str) -> i32 {
     use std::io::Write;
     let mut stdout = std::io::stdout().lock();
-    match stdout.write_all(out.as_bytes()).and_then(|_| stdout.flush()) {
+    match stdout
+        .write_all(out.as_bytes())
+        .and_then(|_| stdout.flush())
+    {
         Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
             eprintln!("{e}");
             1
@@ -78,26 +93,46 @@ fn emit(out: &str) -> i32 {
 
 /// `ctxhub index features [--code <code>]`: every feature of the last index with its size and main folder, and the code
 /// files in none; with a code, the files of that feature. Reads the index `run` wrote, so it needs no hub.
-fn list_features(repo: &std::path::Path, index_path: Option<PathBuf>, code: Option<&str>) -> Result<i32> {
-    let path = index_path.unwrap_or_else(|| workdir_of(&std::path::absolute(repo).unwrap_or(repo.to_path_buf())).join("index.json.gz"));
+fn list_features(
+    repo: &std::path::Path,
+    index_path: Option<PathBuf>,
+    code: Option<&str>,
+) -> Result<i32> {
+    let path = index_path.unwrap_or_else(|| {
+        workdir_of(&std::path::absolute(repo).unwrap_or(repo.to_path_buf())).join("index.json.gz")
+    });
     let Ok(bytes) = std::fs::read(&path) else {
         eprintln!("no index at {}: run ctxhub index run first", path.display());
         return Ok(1);
     };
     let mut json = Vec::new();
-    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(bytes.as_slice()), &mut json)?;
+    std::io::Read::read_to_end(
+        &mut flate2::read::GzDecoder::new(bytes.as_slice()),
+        &mut json,
+    )?;
     let index: ctxhub_core::format::IndexJson = serde_json::from_slice(&json)?;
     use std::fmt::Write as _;
     let mut out = String::new();
     if let Some(code) = code {
-        let Some(f) = index.features.iter().find(|f| f.code.eq_ignore_ascii_case(code)) else {
+        let Some(f) = index
+            .features
+            .iter()
+            .find(|f| f.code.eq_ignore_ascii_case(code))
+        else {
             let near: Vec<&str> = index
                 .features
                 .iter()
                 .map(|f| f.code.as_str())
                 .filter(|c| c.to_lowercase().contains(&code.to_lowercase()))
                 .collect();
-            eprintln!("no feature {code} in the index{}", if near.is_empty() { String::new() } else { format!("; did you mean {}", near.join(", ")) });
+            eprintln!(
+                "no feature {code} in the index{}",
+                if near.is_empty() {
+                    String::new()
+                } else {
+                    format!("; did you mean {}", near.join(", "))
+                }
+            );
             return Ok(1);
         };
         let mut files = f.files.clone();
@@ -110,21 +145,60 @@ fn list_features(repo: &std::path::Path, index_path: Option<PathBuf>, code: Opti
     }
     let _ = writeln!(out, "{}", features_line(&index));
     let mut rows: Vec<&ctxhub_core::format::Feature> = index.features.iter().collect();
-    rows.sort_by(|a, b| b.files.len().cmp(&a.files.len()).then_with(|| a.code.cmp(&b.code)));
+    rows.sort_by(|a, b| {
+        b.files
+            .len()
+            .cmp(&a.files.len())
+            .then_with(|| a.code.cmp(&b.code))
+    });
     let width = rows.iter().map(|f| f.code.len()).max().unwrap_or(0);
     for f in rows {
         let mut dirs: HashMap<String, usize> = HashMap::new();
-        for x in f.files.iter().filter(|x| !ctxhub_core::features::is_test_path(x)) {
-            *dirs.entry(x.rsplit_once('/').map_or("", |(d, _)| d).to_string()).or_default() += 1;
+        for x in f
+            .files
+            .iter()
+            .filter(|x| !ctxhub_core::features::is_test_path(x))
+        {
+            *dirs
+                .entry(x.rsplit_once('/').map_or("", |(d, _)| d).to_string())
+                .or_default() += 1;
         }
-        let folder = dirs.into_iter().max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0))).map(|(d, _)| d).unwrap_or_default();
-        let _ = writeln!(out, "  {:width$}  {:>4}  {}", f.code, f.files.len(), if folder.is_empty() { "." } else { folder.as_str() });
+        let folder = dirs
+            .into_iter()
+            .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+            .map(|(d, _)| d)
+            .unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "  {:width$}  {:>4}  {}",
+            f.code,
+            f.files.len(),
+            if folder.is_empty() {
+                "."
+            } else {
+                folder.as_str()
+            }
+        );
     }
-    let held: std::collections::HashSet<&str> = index.features.iter().flat_map(|f| f.files.iter().map(String::as_str)).collect();
-    let outside: Vec<&str> = code_files(&index).into_iter().filter(|f| !held.contains(f)).collect();
+    let held: std::collections::HashSet<&str> = index
+        .features
+        .iter()
+        .flat_map(|f| f.files.iter().map(String::as_str))
+        .collect();
+    let outside: Vec<&str> = code_files(&index)
+        .into_iter()
+        .filter(|f| !held.contains(f))
+        .collect();
     if !outside.is_empty() {
-        let tests = outside.iter().filter(|f| ctxhub_core::features::is_test_path(f)).count();
-        let _ = writeln!(out, "  no feature: {} ({tests} under test folders)", count(outside.len(), "code file"));
+        let tests = outside
+            .iter()
+            .filter(|f| ctxhub_core::features::is_test_path(f))
+            .count();
+        let _ = writeln!(
+            out,
+            "  no feature: {} ({tests} under test folders)",
+            count(outside.len(), "code file")
+        );
     }
     Ok(emit(&out))
 }
@@ -177,6 +251,25 @@ struct Meta<'a> {
     warnings: usize,
 }
 
+/// File -> feature code of the index at `path` when it is of the same repo and branch as `index`; empty when there is
+/// none or it cannot be read.
+fn previous_feature_map(
+    path: &std::path::Path,
+    index: &ctxhub_core::format::IndexJson,
+) -> std::collections::BTreeMap<String, String> {
+    let old: Option<ctxhub_core::format::IndexJson> = std::fs::File::open(path)
+        .ok()
+        .and_then(|f| serde_json::from_reader(flate2::read::GzDecoder::new(std::io::BufReader::new(f))).ok());
+    old.filter(|o| o.repo == index.repo && o.branch == index.branch)
+        .map(|o| {
+            o.features
+                .into_iter()
+                .flat_map(|f| f.files.into_iter().map(move |file| (file, f.code.clone())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// `ctxhub index run`: writes `index.json.gz` and `index.meta.json`. Exit code 2 when secrets survive redaction.
 pub fn run_index(opts: &RunOptions) -> Result<i32> {
     let started = Instant::now();
@@ -192,7 +285,7 @@ pub fn run_index(opts: &RunOptions) -> Result<i32> {
             .transpose()?,
     };
     let cache = ParseCache::open(&workdir, ENGINE_VERSION, opts.full)?;
-    let (index, stats) = match build_with_cache(&build, &cache) {
+    let (mut index, stats) = match build_with_cache(&build, &cache) {
         Ok(built) => built,
         Err(e) => {
             let Some(found) = e.downcast_ref::<SecretFoundError>() else {
@@ -211,6 +304,9 @@ pub fn run_index(opts: &RunOptions) -> Result<i32> {
         .map(std::path::absolute)
         .transpose()?
         .unwrap_or_else(|| workdir.join("index.json.gz"));
+    // the last index of this repo and branch keeps its feature names, as on the hub
+    let previous = previous_feature_map(&out, &index);
+    ctxhub_core::features::carry_forward(&mut index, &previous);
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gz.write_all(&serde_json::to_vec(&index)?)?;
     let gz = gz.finish()?;

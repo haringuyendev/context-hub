@@ -578,16 +578,24 @@ const PACKAGE_MANIFESTS: &[&str] = &[
     "pyproject.toml", "setup.py", "composer.json", "Gemfile", "mix.exs", "pubspec.yaml", "Package.swift",
 ];
 
-/// The folders of `all_files` (every file of the repo) that hold a package manifest or a C# project (`*.csproj`).
+/// The folders of `all_files` (every file of the repo) that hold a package manifest. A C# project (`*.csproj`) is no
+/// package line: a solution splits by layer (Api, Core, Tests) and a feature runs across its projects.
 pub fn package_roots(all_files: &[String]) -> Vec<String> {
     let mut roots: BTreeSet<String> = BTreeSet::new();
     for f in all_files {
         let name = f.rsplit('/').next().unwrap_or(f);
-        if PACKAGE_MANIFESTS.contains(&name) || name.ends_with(".csproj") {
+        if PACKAGE_MANIFESTS.contains(&name) {
             roots.insert(dir_of(f));
         }
     }
     roots.into_iter().collect()
+}
+
+/// A file in a test data tree (`fixtures`, `testdata`, `__fixtures__`): sample code, no test of the repo's features.
+fn is_fixture_path(path: &str) -> bool {
+    path.split('/').rev().skip(1).any(|d| {
+        matches!(d.to_ascii_lowercase().as_str(), "fixtures" | "fixture" | "testdata" | "__fixtures__" | "test-data" | "test_data")
+    })
 }
 
 /// The deepest of `roots` that holds `file` (`""` is the repo root).
@@ -721,6 +729,10 @@ pub fn cluster_features_in(code_files: &[String], links: &[(String, String, f64)
     // uses it after it
     let sources_only = of_file.clone();
     for t in &tests {
+        // test data (`tests/fixtures/langs/c/sample.c`) is no test of any feature
+        if is_fixture_path(t) {
+            continue;
+        }
         let near = nearest_features(t, &sources_only);
         let code = match near {
             Some(near) => linked_feature_among(t, &pairs, &sources_only, &near).or_else(|| {
@@ -739,8 +751,9 @@ pub fn cluster_features_in(code_files: &[String], links: &[(String, String, f64)
         let code = match code {
             Some(c) if roots.is_empty() || own.contains(&c) => Some(c),
             _ if own.is_empty() => None,
-            _ => linked_feature_among(t, &pairs, &sources_only, &own)
-                .or_else(|| most_common(sources_only.values().filter(|c| own.contains(*c)).map(String::as_str))),
+            // the code near it is of another package: only a link into its own package places it (a root package of
+            // one bench feature must not take every test under `tests/`)
+            _ => linked_feature_among(t, &pairs, &sources_only, &own),
         };
         if let Some(code) = code {
             of_file.insert(t.to_string(), code);
@@ -1213,4 +1226,24 @@ pub fn move_files(index: &mut crate::format::IndexJson, moves: &BTreeMap<String,
         ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
         cm.features = ranked.into_iter().map(|(code, _)| code.to_string()).collect();
     }
+}
+
+/// Keeps the feature codes and file places of an older index of the same repo and branch (`previous`, file -> code)
+/// in `index`, as the hub does on submit: a small commit then does not rename the features `ctxhub index run` prints.
+/// Returns new code -> kept code for the features that took an old code.
+pub fn carry_forward(
+    index: &mut crate::format::IndexJson,
+    previous: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    if previous.is_empty() {
+        return BTreeMap::new();
+    }
+    let renamed = carried_codes(&index.features, previous);
+    rename_codes(index, &renamed);
+    if let Some(graph) = index.graph.as_ref() {
+        let (_, links) = file_links(graph);
+        let back = sticky_files(&index.features, previous, &links);
+        move_files(index, &back);
+    }
+    renamed
 }

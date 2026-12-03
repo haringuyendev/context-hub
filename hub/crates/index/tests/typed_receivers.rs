@@ -13,7 +13,10 @@ fn edges_of(sources: &[(&str, &str)]) -> Vec<GEdge> {
             files.ts.push(parse_ts(path, text));
         } else {
             let spec = lang::for_path(path).unwrap();
-            files.generic.push((path.to_string(), tags::extract(spec, path, text.as_bytes()).unwrap()));
+            files.generic.push((
+                path.to_string(),
+                tags::extract(spec, path, text.as_bytes()).unwrap(),
+            ));
         }
     }
     resolve(&files).0
@@ -24,19 +27,40 @@ fn assert_typed(sources: &[(&str, &str)], from_file: &str, to_file: &str) {
     let edges = edges_of(sources);
     let out: Vec<&GEdge> = edges
         .iter()
-        .filter(|e| e.src.starts_with(&format!("{from_file}#")) && !e.dst.starts_with(&format!("{from_file}#")))
+        .filter(|e| {
+            e.src.starts_with(&format!("{from_file}#"))
+                && !e.dst.starts_with(&format!("{from_file}#"))
+        })
         .collect();
     assert!(!out.is_empty(), "{from_file}: no edge out\n{edges:#?}");
     for e in &out {
-        assert!(e.dst.starts_with(&format!("{to_file}#")), "{from_file}: {e:?}");
+        assert!(
+            e.dst.starts_with(&format!("{to_file}#")),
+            "{from_file}: {e:?}"
+        );
     }
-    assert!(out.iter().any(|e| e.reason == "receiver-type"), "{from_file}: {out:#?}");
+    assert!(
+        out.iter().any(|e| e.reason == "receiver-type"),
+        "{from_file}: {out:#?}"
+    );
 }
 
 /// Both slices: `orders` calls only its own store, `billing` only its own.
 fn assert_slices(sources: &[(&str, &str)]) {
-    let svc = |slice: &str| sources.iter().find(|(p, _)| p.contains(slice) && p.contains("ervice")).unwrap().0;
-    let store = |slice: &str| sources.iter().find(|(p, _)| p.contains(slice) && p.contains("tore")).unwrap().0;
+    let svc = |slice: &str| {
+        sources
+            .iter()
+            .find(|(p, _)| p.contains(slice) && p.contains("ervice"))
+            .unwrap()
+            .0
+    };
+    let store = |slice: &str| {
+        sources
+            .iter()
+            .find(|(p, _)| p.contains(slice) && p.contains("tore"))
+            .unwrap()
+            .0
+    };
     for slice in ["orders", "billing"] {
         assert_typed(sources, svc(slice), store(slice));
     }
@@ -241,7 +265,9 @@ fn an_outside_type_or_an_untyped_name_adds_no_typed_edge() {
         ("src/orders/Repo.java", "class Repo { void add(int id) {} }"),
     ]);
     assert!(
-        edges.iter().all(|e| !(e.src.contains("OrderService") && e.confidence == "high" && e.dst.contains("Repo"))),
+        edges.iter().all(|e| !(e.src.contains("OrderService")
+            && e.confidence == "high"
+            && e.dst.contains("Repo"))),
         "{edges:#?}"
     );
 }
@@ -249,9 +275,20 @@ fn an_outside_type_or_an_untyped_name_adds_no_typed_edge() {
 /// `to_file` gets every edge out of `from_file` that names `method`, by the receiver's type, and `wrong_file` none.
 fn assert_qualified(sources: &[(&str, &str)], from_file: &str, to_file: &str, wrong_file: &str) {
     let edges = edges_of(sources);
-    let out: Vec<&GEdge> = edges.iter().filter(|e| e.src.starts_with(&format!("{from_file}#"))).collect();
-    assert!(out.iter().any(|e| e.dst.starts_with(&format!("{to_file}#")) && e.reason == "receiver-type"), "{out:#?}");
-    assert!(!out.iter().any(|e| e.dst.starts_with(&format!("{wrong_file}#"))), "{out:#?}");
+    let out: Vec<&GEdge> = edges
+        .iter()
+        .filter(|e| e.src.starts_with(&format!("{from_file}#")))
+        .collect();
+    assert!(
+        out.iter()
+            .any(|e| e.dst.starts_with(&format!("{to_file}#")) && e.reason == "receiver-type"),
+        "{out:#?}"
+    );
+    assert!(
+        !out.iter()
+            .any(|e| e.dst.starts_with(&format!("{wrong_file}#"))),
+        "{out:#?}"
+    );
 }
 
 #[test]
@@ -262,7 +299,12 @@ fn a_go_type_written_with_its_package_goes_to_that_package_not_the_same_name_bes
         ("billing/service.go", "package billing\ntype Service struct{}\nfunc (s *Service) Save(id int) {}"),
         ("shipping/service.go", "package shipping\ntype Service struct{}\nfunc (s *Service) Save(id int) {}"),
     ];
-    assert_qualified(&sources, "api/handler.go", "billing/service.go", "api/service.go");
+    assert_qualified(
+        &sources,
+        "api/handler.go",
+        "billing/service.go",
+        "api/service.go",
+    );
 }
 
 #[test]
@@ -273,14 +315,22 @@ fn a_rust_type_written_with_its_module_path_goes_to_that_module() {
         ("src/billing/service.rs", "pub struct Service;\nimpl Service { pub fn save(&self, id: u32) {} }"),
         ("src/shipping/service.rs", "pub struct Service;\nimpl Service { pub fn save(&self, id: u32) {} }"),
     ];
-    assert_qualified(&sources, "src/api/handler.rs", "src/billing/service.rs", "src/api/service.rs");
+    assert_qualified(
+        &sources,
+        "src/api/handler.rs",
+        "src/billing/service.rs",
+        "src/api/service.rs",
+    );
 }
 
 fn edges_with_headers(sources: &[(&str, &str)]) -> Vec<GEdge> {
     let mut files = ParsedFiles::default();
     for (path, text) in sources {
         let spec = lang::for_source(path, text.as_bytes()).unwrap();
-        files.generic.push((path.to_string(), tags::extract(spec, path, text.as_bytes()).unwrap()));
+        files.generic.push((
+            path.to_string(),
+            tags::extract(spec, path, text.as_bytes()).unwrap(),
+        ));
     }
     resolve(&files).0
 }
@@ -297,14 +347,82 @@ fn cpp_classes_in_h_headers_with_methods_defined_in_cpp_files_get_their_calls() 
             "#include \"CartStore.h\"\nclass CartLogic {\n  CartStore store;\npublic:\n  void put(int id) { store.save(id); CartStore* p = new CartStore(); p->find(id); CartStore local; local.find(id); }\n};",
         ),
     ];
-    assert_eq!(lang::for_source("src/cart/CartStore.h", sources[0].1.as_bytes()).unwrap().id, "cpp");
-    assert_eq!(lang::for_source("src/c/util.h", b"int add(int a, int b);").unwrap().id, "c");
+    assert_eq!(
+        lang::for_source("src/cart/CartStore.h", sources[0].1.as_bytes())
+            .unwrap()
+            .id,
+        "cpp"
+    );
+    assert_eq!(
+        lang::for_source("src/c/util.h", b"int add(int a, int b);")
+            .unwrap()
+            .id,
+        "c"
+    );
     let edges = edges_with_headers(&sources);
     let out: Vec<&GEdge> = edges
         .iter()
-        .filter(|e| e.src.starts_with("src/cart/CartLogic.cpp#") && !e.dst.starts_with("src/cart/CartLogic.cpp#"))
+        .filter(|e| {
+            e.src.starts_with("src/cart/CartLogic.cpp#")
+                && !e.dst.starts_with("src/cart/CartLogic.cpp#")
+        })
         .collect();
     assert!(!out.is_empty(), "{edges:#?}");
-    assert!(out.iter().all(|e| e.dst.starts_with("src/cart/CartStore")), "{out:#?}");
+    assert!(
+        out.iter().all(|e| e.dst.starts_with("src/cart/CartStore")),
+        "{out:#?}"
+    );
     assert!(out.iter().any(|e| e.reason == "receiver-type"), "{out:#?}");
+}
+
+fn edge_between<'e>(edges: &'e [GEdge], from_file: &str, to_file: &str) -> Option<&'e GEdge> {
+    edges.iter().find(|e| {
+        e.src.starts_with(&format!("{from_file}#")) && e.dst.starts_with(&format!("{to_file}#"))
+    })
+}
+
+#[test]
+fn a_path_call_to_an_outside_type_or_crate_is_no_guess_at_the_one_repo_symbol_of_that_name() {
+    let edges = edges_of(&[
+        (
+            "src/parser/ast.rs",
+            "pub struct Node { kids: Vec<Node> }\nimpl Node { pub fn leaf() -> Node { let s = serde_json::from_str(\"1\"); std::thread::sleep(d); Node { kids: Vec::new() } } }\n",
+        ),
+        (
+            "src/parser/lex.rs",
+            "pub fn run() { let t = crate::parser::tokens::tokenize(\"x\"); tokens::tokenize(\"y\"); }\n",
+        ),
+        ("src/parser/tokens.rs", "pub fn tokenize(s: &str) -> u32 { 1 }\n"),
+        (
+            "src/eval/env.rs",
+            "pub struct Env {}\nimpl Env { pub fn new() -> Env { Env {} } pub fn from_str(s: &str) -> Env { Env {} } }\npub fn sleep(d: u32) {}\n",
+        ),
+    ]);
+    assert!(
+        edge_between(&edges, "src/parser/ast.rs", "src/eval/env.rs").is_none(),
+        "{edges:#?}"
+    );
+    // a path through a module of the repo still finds the one function of that name
+    assert!(
+        edge_between(&edges, "src/parser/lex.rs", "src/parser/tokens.rs").is_some(),
+        "{edges:#?}"
+    );
+}
+
+#[test]
+fn a_call_by_name_alone_is_never_linked_to_a_symbol_of_another_language() {
+    let edges = edges_of(&[
+        ("bench/compare.ts", "import { join } from 'node:path';\nexport function main() { join('a', 'b'); expect(1); }\n"),
+        ("src/route_path.rs", "pub fn join(a: &str, b: &str) -> String { String::new() }\npub fn expect(x: u32) {}\n"),
+        ("src/watch.rs", "pub fn tick() { wait_for(3); }\n"),
+        ("bench/wait.ts", "export function wait_for(n: number) {}\n"),
+    ]);
+    assert!(
+        edge_between(&edges, "bench/compare.ts", "src/route_path.rs").is_none(),
+        "{edges:#?}"
+    );
+    assert!(
+        edge_between(&edges, "src/watch.rs", "bench/wait.ts").is_none(),
+        "{edges:#?}"
+    );
 }

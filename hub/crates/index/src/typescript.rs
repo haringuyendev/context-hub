@@ -226,6 +226,8 @@ impl<'s> Walker<'s> {
                 self.visit_children(node, &inner);
                 return;
             }
+            // a component rendered as `<CartList />` is a use of that function, as a call is
+            "jsx_opening_element" | "jsx_self_closing_element" => self.record_call(node, ctx),
             "call_expression" | "new_expression" => {
                 self.record_call(node, ctx);
                 let in_module = ctx.from.is_some() && ctx.from == *ctx.module.borrow();
@@ -562,6 +564,11 @@ impl<'s> Walker<'s> {
 
     /// `a.b.send(` -> `send`; `fetch(` -> `fetch`; `new A.B(` -> `A.B`.
     fn callee_of(&self, node: Node) -> Option<String> {
+        if matches!(node.kind(), "jsx_opening_element" | "jsx_self_closing_element") {
+            let tag = field(node, "name").filter(|n| n.kind() == "identifier")?;
+            let name = self.text(tag);
+            return name.starts_with(|c: char| c.is_ascii_uppercase()).then(|| name.to_string());
+        }
         if node.kind() == "new_expression" {
             let ctor = field(node, "constructor")?;
             return matches!(ctor.kind(), "identifier" | "member_expression")
@@ -718,8 +725,14 @@ impl<'s> Walker<'s> {
 
     /// `this.x = new X()` statements in a constructor body.
     fn constructor_assignments(&self, body: Node, types: &mut HashMap<String, String>) {
-        for st in named_kids(body).into_iter().filter(|n| n.kind() == "expression_statement") {
-            let Some(a) = st.named_child(0).filter(|a| a.kind() == "assignment_expression") else {
+        for st in named_kids(body)
+            .into_iter()
+            .filter(|n| n.kind() == "expression_statement")
+        {
+            let Some(a) = st
+                .named_child(0)
+                .filter(|a| a.kind() == "assignment_expression")
+            else {
                 continue;
             };
             let left = field(a, "left").filter(|l| l.kind() == "member_expression");

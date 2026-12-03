@@ -67,6 +67,26 @@ fn last_segment(name: &str) -> &str {
     name.rsplit('.').next().unwrap_or(name)
 }
 
+/// A call path (`crate::parser::tokens`, `Self`, `Env`) goes through the repo when it is relative to the crate or one of
+/// its parts names a type or module of the repo; `Vec`, `std::thread` and `serde_json` do not.
+fn path_in_repo(path: &str, types: &HashSet<&str>, modules: &HashSet<&str>) -> bool {
+    let path = path.find('<').map_or(path, |i| &path[..i]);
+    path.split("::").any(|s| {
+        matches!(s, "crate" | "self" | "super" | "Self") || types.contains(s) || modules.contains(s)
+    })
+}
+
+/// Languages that can call each other's code by name: a guess never links two files of different ones.
+fn language_of(file: &str) -> &str {
+    let ext = file.rsplit_once('.').map_or("", |(_, e)| e);
+    match ext {
+        "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "cts" | "vue" | "svelte" => "js",
+        "java" | "kt" | "kts" | "scala" => "jvm",
+        "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" => "c",
+        other => other,
+    }
+}
+
 fn file_of(id: &str) -> &str {
     id.find('#').map_or(id, |i| &id[..i])
 }
@@ -123,17 +143,26 @@ pub fn package_matches<'a>(types: Vec<&'a GSymbol>, type_name: &str) -> Option<V
     // the longest tail of the qualifier some type's path carries: `App\Models\User` in `src/Models/User.php`
     for start in 0..segs.len() {
         let want = &segs[start..];
-        let ends = |parts: &[String]| parts.len() >= want.len() && parts[parts.len() - want.len()..] == *want;
+        let ends = |parts: &[String]| {
+            parts.len() >= want.len() && parts[parts.len() - want.len()..] == *want
+        };
         let hits: Vec<&GSymbol> = types
             .iter()
             .copied()
             .filter(|t| {
-                let mut parts: Vec<String> = t.file.to_lowercase().split('/').map(str::to_string).collect();
+                let mut parts: Vec<String> = t
+                    .file
+                    .to_lowercase()
+                    .split('/')
+                    .map(str::to_string)
+                    .collect();
                 let name = parts.pop().unwrap_or_default();
                 let mut with_stem = parts.clone();
                 with_stem.push(name.split('.').next().unwrap_or("").to_string());
                 let owner = t.qualified.rsplit_once('.').map(|(o, _)| o.to_lowercase());
-                ends(&parts) || ends(&with_stem) || owner.is_some_and(|o| o.ends_with(&want.join(".")))
+                ends(&parts)
+                    || ends(&with_stem)
+                    || owner.is_some_and(|o| o.ends_with(&want.join(".")))
             })
             .collect();
         if !hits.is_empty() {
@@ -292,6 +321,18 @@ fn input_of(files: &ParsedFiles) -> ResolveInput {
         .filter(|s| is_type(&s.kind))
         .map(|s| s.name.as_str())
         .collect();
+    // file stems and folder names of the repo: the modules a path call (`tokens::tokenize`) can go through
+    let repo_modules: HashSet<&str> = files
+        .generic
+        .iter()
+        .flat_map(|(p, _)| {
+            let (dirs, name) = p.rsplit_once('/').unwrap_or(("", p.as_str()));
+            let stem = name.split('.').next().unwrap_or(name);
+            dirs.split('/')
+                .filter(|d| !d.is_empty())
+                .chain(std::iter::once(stem))
+        })
+        .collect();
     for (path, facts) in &files.generic {
         input.generic_files.insert(path.clone());
         for s in &facts.symbols {
@@ -310,7 +351,15 @@ fn input_of(files: &ParsedFiles) -> ResolveInput {
             let receiver = c
                 .receiver
                 .as_deref()
-                .map(|r| crate::bindings::normalize_receiver(r).unwrap_or_else(|| r.to_string()));
+                .map(|r| crate::bindings::normalize_receiver(r).unwrap_or_else(|| r.to_string()))
+                // a path that names no type or module of the repo (`Vec::new`, `serde_json::from_str`) is a call out of
+                // the repo: kept as its receiver, so no guess by name alone links it to the one repo symbol of that name
+                .or_else(|| {
+                    c.path
+                        .as_deref()
+                        .filter(|p| !path_in_repo(p, &repo_types, &repo_modules))
+                        .map(|p| p.replace("::", "."))
+                });
             input.raw_calls.push(RawCall {
                 from: c.from.clone(),
                 callee: c.callee.clone(),
@@ -580,7 +629,11 @@ impl<'a> Index<'a> {
             .copied()
             .filter(|s| s.qualified == qualified && self.input.generic_files.contains(&s.file))
             .collect();
-        let near: Vec<&'a GSymbol> = all.iter().copied().filter(|s| s.module == owner.module).collect();
+        let near: Vec<&'a GSymbol> = all
+            .iter()
+            .copied()
+            .filter(|s| s.module == owner.module)
+            .collect();
         match (near.as_slice(), all.as_slice()) {
             ([one], _) | ([], [one]) => Some(one),
             _ => None,
@@ -789,7 +842,9 @@ impl<'a> Index<'a> {
             let typed = self.by_receiver_type(ty, name, from, file);
             // a type the index does not hold as such (a Go struct field, a Java interface): one method of that name
             return match typed {
-                Err("unknown-receiver") => self.unique_guess(name, &call.from, file).ok_or("unknown-receiver"),
+                Err("unknown-receiver") => self
+                    .unique_guess(name, &call.from, file)
+                    .ok_or("unknown-receiver"),
                 other => other,
             };
         }
@@ -822,7 +877,8 @@ impl<'a> Index<'a> {
             // a receiver whose type is unknown (`h.svc.ProcessOrder`, `svc.processOrder`, a Go package
             // `logic.CheckRules`): when one symbol of the repo has the name, that is the callee (a guess, marked so)
             return if members.is_empty() {
-                self.unique_guess(name, &call.from, file).ok_or("unknown-receiver")
+                self.unique_guess(name, &call.from, file)
+                    .ok_or("unknown-receiver")
             } else {
                 Ok(Rc::new(members))
             };
@@ -834,6 +890,7 @@ impl<'a> Index<'a> {
                 .iter()
                 .copied()
                 .filter(|s| s.id != call.from)
+                .filter(|s| language_of(&s.file) == language_of(file))
                 .collect();
             match all.as_slice() {
                 [one] => return Ok(Rc::new(vec![(one.id.as_str(), "name-unique-guess")])),
@@ -847,12 +904,22 @@ impl<'a> Index<'a> {
     /// The one symbol named `name` other than the caller, as a guess, for a call through a receiver in a language
     /// whose parser keeps no receiver type (Go, Java, Scala, Python): there a call across files has no other link.
     /// Languages with receiver types (C#, TS, Kotlin, ...) keep an unknown receiver unresolved.
-    fn unique_guess(&self, name: &str, caller: &str, file: &str) -> Option<Rc<Vec<(&'a str, &'static str)>>> {
+    fn unique_guess(
+        &self,
+        name: &str,
+        caller: &str,
+        file: &str,
+    ) -> Option<Rc<Vec<(&'a str, &'static str)>>> {
         const UNTYPED: &[&str] = &[".go", ".java", ".scala", ".py"];
         if !UNTYPED.iter().any(|e| file.ends_with(e)) {
             return None;
         }
-        let all: Vec<&'a GSymbol> = self.named(name).iter().copied().filter(|s| s.id != caller).collect();
+        let all: Vec<&'a GSymbol> = self
+            .named(name)
+            .iter()
+            .copied()
+            .filter(|s| s.id != caller && language_of(&s.file) == language_of(file))
+            .collect();
         match all.as_slice() {
             [one] => Some(Rc::new(vec![(one.id.as_str(), "name-unique-guess")])),
             _ => None,

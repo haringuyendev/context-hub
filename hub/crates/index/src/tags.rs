@@ -7,9 +7,9 @@
 
 use crate::bindings::{self, normalize_receiver, Place, Scope, TypeSrc};
 use crate::lang::LangSpec;
-use std::collections::BTreeMap;
 use ctxhub_core::format::{Loc, Symbol};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{Parser, QueryCursor};
 
@@ -43,6 +43,9 @@ pub struct RawCall {
     /// The receiver is field `.1` of type `.0`, whose type another file may declare (a Go struct in its own file).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receiver_via: Option<(String, String)>,
+    /// The path a call is written through (`Vec` of `Vec::new()`, `serde_json` of `serde_json::from_str`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +81,7 @@ struct PendingCall {
     at: usize,
     callee: String,
     receiver: Option<String>,
+    path: Option<String>,
     line: u32,
 }
 
@@ -123,6 +127,7 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
     while let Some(m) = matches.next() {
         let mut name = None;
         let mut receiver = None;
+        let mut call_path = None;
         let mut import = None;
         let mut import_names: Vec<String> = Vec::new();
         let mut def = None;
@@ -138,6 +143,7 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
                     ref_line = c.node.start_position().row as u32 + 1;
                 }
                 "receiver" => receiver = Some(text_of()),
+                "path" => call_path = Some(text_of()),
                 "container" => container = Some(text_of()),
                 "import" => {
                     import = Some((
@@ -192,6 +198,7 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
                 at: node.start_byte(),
                 callee,
                 receiver,
+                path: call_path,
                 line: node.start_position().row as u32 + 1,
             });
         } else if let (true, Some(name)) = (other_ref, name) {
@@ -223,7 +230,9 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
         .map(|(d, c)| {
             // a C++ method defined outside its class (`void CartStore::save(int id)`) belongs to that class
             let (owner, name) = match d.name.rsplit_once("::") {
-                Some((o, n)) if !n.is_empty() => (o.rsplit("::").next().map(str::to_string), n.to_string()),
+                Some((o, n)) if !n.is_empty() => {
+                    (o.rsplit("::").next().map(str::to_string), n.to_string())
+                }
                 _ => (None, d.name.clone()),
             };
             let container = d
@@ -279,7 +288,10 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
                     let at = match b.place {
                         Place::At(at) | Place::SelfField(at) => at,
                     };
-                    match callable_at(at).and_then(|ci| locals.get(&ci)).and_then(|l| l.get(name)) {
+                    match callable_at(at)
+                        .and_then(|ci| locals.get(&ci))
+                        .and_then(|l| l.get(name))
+                    {
                         Some(t) => t.to_string(),
                         None => continue,
                     }
@@ -289,7 +301,10 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
             match b.place {
                 Place::At(at) => match (callable_at(at), type_at(at)) {
                     (Some(ci), _) => locals.entry(ci).or_default().add(&b.name, &ty),
-                    (None, Some(ti)) => fields.entry(defs[ti].name.clone()).or_default().add(&b.name, &ty),
+                    (None, Some(ti)) => fields
+                        .entry(defs[ti].name.clone())
+                        .or_default()
+                        .add(&b.name, &ty),
                     (None, None) => file_scope.add(&b.name, &ty),
                 },
                 Place::SelfField(at) => {
@@ -308,19 +323,24 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
         .into_iter()
         .map(|p| {
             let ci = callable_at(p.at);
-            let from = ci.map(|i| all[i].id.clone()).unwrap_or_else(|| path.to_string());
+            let from = ci
+                .map(|i| all[i].id.clone())
+                .unwrap_or_else(|| path.to_string());
             let local = ci.and_then(|i| locals.get(&i)).unwrap_or(&empty);
             let owner = ci.and_then(owner_of);
             let (receiver_type, receiver_via) = p
                 .receiver
                 .as_deref()
                 .and_then(normalize_receiver)
-                .map_or((None, None), |r| receiver_of(&r, local, &file_scope, owner.as_deref(), &fields));
+                .map_or((None, None), |r| {
+                    receiver_of(&r, local, &file_scope, owner.as_deref(), &fields)
+                });
             RawCall {
                 from,
                 callee: p.callee,
                 receiver: p.receiver,
                 line: p.line,
+                path: p.path,
                 receiver_type,
                 receiver_via,
             }
@@ -328,7 +348,11 @@ pub fn extract(lang: &LangSpec, path: &str, src: &[u8]) -> Result<FileFacts, Ski
         .collect();
     let fields = fields
         .iter()
-        .flat_map(|(owner, scope)| scope.iter().map(move |(f, t)| (owner.clone(), f.to_string(), t.to_string())))
+        .flat_map(|(owner, scope)| {
+            scope
+                .iter()
+                .map(move |(f, t)| (owner.clone(), f.to_string(), t.to_string()))
+        })
         .collect();
 
     // an `impl` block only names the container of its methods
@@ -357,7 +381,8 @@ fn receiver_of(
     fields: &BTreeMap<String, Scope>,
 ) -> (Option<String>, Option<(String, String)>) {
     let segs: Vec<&str> = receiver.split('.').collect();
-    let field_of = |ty: &str, name: &str| fields.get(ty).and_then(|f| f.get(name)).map(str::to_string);
+    let field_of =
+        |ty: &str, name: &str| fields.get(ty).and_then(|f| f.get(name)).map(str::to_string);
     let first = segs[0];
     let mut cur = if bindings::is_self(first) {
         match owner {
