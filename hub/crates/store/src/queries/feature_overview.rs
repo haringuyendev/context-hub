@@ -226,8 +226,10 @@ pub fn feature_view(
         }
     }
     if let Answer::Empty(_) = found {
+        // no text match is not the end: the file-word and code-part tiers below may still lead somewhere
         let listed = match list_features(c, project, None, Some(term), branch)? {
             Answer::Found(l) => l,
+            Answer::Empty(e) if e.reason == "no_match" => Vec::new(),
             Answer::Empty(e) => return Ok(FeatureViewResult::Empty(e)),
         };
         // where the word leads, best first: a code or name that is the word; codes that start with it (`plugin` ->

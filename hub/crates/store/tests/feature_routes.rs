@@ -54,3 +54,17 @@ fn a_feature_asked_in_a_repo_that_does_not_have_it_names_the_repos_that_do() {
     let r = s.read(|c| feature_view(c, "p", "orders", None, Some(&idx.repo))).unwrap();
     assert!(matches!(r, FeatureViewResult::View(_)));
 }
+
+#[test]
+fn a_word_only_a_camel_case_file_name_carries_leads_to_its_feature() {
+    use ctxhub_store::queries::feature_overview::{feature_view, FeatureViewResult};
+    let mut idx = mini_ts();
+    // a file whose name is the only place the word appears: no code, name, symbol or text holds `basketlogic` parts
+    let orders = idx.features.iter_mut().find(|f| f.code == "orders").expect("feature orders");
+    orders.files.push("src/orders/QuxzBasketLogic.ts".into());
+    let s = store_with_projects(&[(1, "p")]);
+    ingest(&s, 1, &idx);
+    let r = s.read(|c| feature_view(c, "p", "quxz", None, None)).unwrap();
+    let FeatureViewResult::View(v) = r else { panic!("feature view, got {r:?}") };
+    assert_eq!(v.code, "orders");
+}
