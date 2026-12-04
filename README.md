@@ -1,5 +1,9 @@
 <p align="right"><b>English</b> · <a href="README.vi.md">Tiếng Việt</a></p>
 
+<p align="center">
+  [![M8ven Score](https://m8ven.ai/badge/mcp/haringuyendev-context-hub-tt2x6s?v=0a58af48baf556daabf376199a71256a)](https://m8ven.ai/mcp/haringuyendev-context-hub-tt2x6s?s=readme)
+</p>
+
 <h1 align="center">Context Hub</h1>
 
 <p align="center">
