@@ -18,7 +18,7 @@ use std::time::Instant;
 const USAGE: &str = "usage: ctxhub index run [--full] [--out <path>] [--repo <path>] [--graph-json <path>]
        ctxhub index submit [--summary <file>] [--repo <path>]
        ctxhub index features [--code <code>] [--repo <path>] [--index <path>]
-       ctxhub index graph export [--out <path>] [--repo <path>] [--index <path>]
+       ctxhub index graph export [--out <path>] [--force] [--repo <path>] [--index <path>]
        ctxhub index graph path --from <symbol> --to <symbol> [--undirected] [--repo <path>] [--index <path>]
        ctxhub index graph explain --symbol <symbol> [--repo <path>] [--index <path>]
        ctxhub index graph report [--repo <path>] [--index <path>]
@@ -361,7 +361,7 @@ fn graph_command(args: &[String]) -> Result<i32> {
         return usage();
     };
     let (bools, values): (&[&str], &[&str]) = match action.as_str() {
-        "export" => (&[], &["repo", "index", "out"]),
+        "export" => (&["force"], &["repo", "index", "out"]),
         "path" => (&["undirected"], &["repo", "index", "from", "to"]),
         "explain" => (&[], &["repo", "index", "symbol"]),
         "report" => (&[], &["repo", "index"]),
@@ -372,7 +372,10 @@ fn graph_command(args: &[String]) -> Result<i32> {
     };
     let value = |k: &str| flags.get(k).and_then(|v| v.as_deref());
     let render: View<'_> = match action.as_str() {
-        "export" => View::Export(value("out").map(PathBuf::from)),
+        "export" => View::Export {
+            out: value("out").map(PathBuf::from),
+            force: flags.contains_key("force"),
+        },
         "path" => {
             let (Some(from), Some(to)) = (value("from"), value("to")) else {
                 return usage();

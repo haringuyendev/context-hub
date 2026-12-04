@@ -242,7 +242,7 @@ ctxhub index graph path --from '<entry symbol>' --to '<destination symbol>'
 
 `path` finds the fewest hops following edge direction. Add `--undirected` to allow walking an edge in reverse. When a label is shared, use a listed ID. These commands accept `--repo <path>` or `--index <index.json.gz>` and use the discovery graph recorded in that snapshot, including a Graphify graph imported by `index run --graph-json`.
 
-The HTML file contains the snapshot's symbol names, relationships, and source paths and works without a server. Use `export --out <path>` to choose the output file. Export refuses to overwrite an existing file.
+The HTML file contains the snapshot's symbol names, relationships, and source paths and works without a server. Use `export --out <path>` to choose the output file. Export refuses to overwrite an existing file; add `--force` to replace an earlier export. It never writes over the index itself.
 
 ## Development
 

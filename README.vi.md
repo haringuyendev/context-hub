@@ -231,7 +231,7 @@ ctxhub index graph path --from '<symbol đầu>' --to '<symbol đích>'
 
 `path` tìm đường ít chặng nhất theo chiều cạnh. Thêm `--undirected` để cho phép đi ngược cạnh. Nếu trùng tên, dùng một ID được liệt kê. Các lệnh nhận `--repo <path>` hoặc `--index <index.json.gz>`, dùng đồ thị trong snapshot đó, kể cả dữ liệu Graphify nhập qua `index run --graph-json`.
 
-File HTML chứa tên symbol, quan hệ và đường dẫn nguồn của snapshot, mở được khi không chạy server. Dùng `export --out <path>` để chọn file đầu ra. Lệnh xuất từ chối ghi đè file có sẵn.
+File HTML chứa tên symbol, quan hệ và đường dẫn nguồn của snapshot, mở được khi không chạy server. Dùng `export --out <path>` để chọn file đầu ra. Lệnh xuất từ chối ghi đè file có sẵn; thêm `--force` để thay bản xuất cũ. Lệnh không bao giờ ghi đè chính file index.
 
 ## Phát triển
 

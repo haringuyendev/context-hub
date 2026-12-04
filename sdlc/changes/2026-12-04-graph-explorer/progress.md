@@ -1,6 +1,16 @@
 ---
+change: 2026-12-04-graph-explorer
+title: Duyệt đồ thị code offline kiểu Graphify
+owner: Hai
 stage: review
-next: Hai xem bản đồ demo và review nhánh local
+next: Hai review và merge PR (gộp chung agent-search-routing)
+blocked_by:
+test_lock: false
+approvals:
+  intent: { by: Hai, at: 2026-12-04 }
+  spec: { by: "Codex (100x, Hai giao chạy tự động)", at: 2026-12-04 }
+  plan: { by: "Codex (100x, Hai giao chạy tự động)", at: 2026-12-04 }
+links: { base: 5fc2ff8 }
 ---
 
 ## Log
@@ -14,3 +24,7 @@ Build release, clippy và năm test CLI mới đã qua. Đã so đường đi v�
 Kiểm tra cuối: Cargo workspace 1.797 test qua, 6 bỏ qua, 0 lỗi. Bun 124 test qua trên lần chạy riêng. Lần chạy Bun đồng thời với các kiểm tra khác đo p95 SessionStart khi compact là 530 ms. Lần chạy riêng đo 84 ms, dưới ngưỡng 300 ms.
 
 `100x verify gaps --base 5fc2ff8` và `100x verify status` đạt. Lệnh `100x finish` mặc định so với master nên tính thêm 45 file từ nhánh nền. Báo cáo run đã xuất bằng `100x report`.
+
+### 2026-12-04 — Hai + Claude
+
+Review lần 2: thêm `export --force`, báo cáo dùng code span, cạnh liên cụm xếp theo cặp cụm. Ba test CLI mới viết trước và đỏ trước khi sửa. Hai quyết gộp `agent-search-routing` vào nhánh này thành một PR.

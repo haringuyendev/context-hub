@@ -166,3 +166,69 @@ fn graphify_import_preserves_original_direction_for_path_queries() {
     assert_eq!(result.code, 0, "{}", result.stderr);
     assert!(result.stdout.contains("calls · EXTRACTED"));
 }
+
+#[test]
+fn export_force_replaces_an_earlier_export_but_never_the_index() {
+    let tmp = tempfile::tempdir().unwrap();
+    let index = tmp.path().join("index.json.gz");
+    let html = tmp.path().join("graph.html");
+    fixture(&index);
+    let original = fs::read(&index).unwrap();
+    fs::write(&html, "old export").unwrap();
+
+    let forced = graph(&index, &["export", "--force"]);
+    assert_eq!(forced.code, 0, "{}", forced.stderr);
+    assert!(fs::read_to_string(&html)
+        .unwrap()
+        .contains(r#"id="graph-data""#));
+
+    let onto_index = graph(
+        &index,
+        &["export", "--force", "--out", index.to_str().unwrap()],
+    );
+    assert_eq!(onto_index.code, 1);
+    assert!(onto_index.stderr.contains("index"), "{}", onto_index.stderr);
+    assert_eq!(fs::read(&index).unwrap(), original);
+}
+
+#[test]
+fn report_keeps_names_readable_and_ranks_links_between_communities() {
+    let tmp = tempfile::tempdir().unwrap();
+    let index = tmp.path().join("index.json.gz");
+    fixture(&index);
+
+    let report = graph(&index, &["report"]);
+    assert_eq!(report.code, 0, "{}", report.stderr);
+    let out = report.stdout;
+    assert!(out.contains("src/store.rs:20"), "{out}");
+    assert!(!out.contains(r"\."), "{out}");
+    assert!(
+        out.contains("`API` → `Persistence` · 2 relationships"),
+        "{out}"
+    );
+}
+
+#[test]
+fn report_code_spans_survive_backticks_in_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    let index = tmp.path().join("index.json.gz");
+    write_index(
+        &index,
+        json!({
+            "version": 1, "producer": "graphify-v1", "hub_threshold": 20,
+            "nodes": [
+                {"id":"x","label":"run `cmd`","community":0},
+                {"id":"y","label":"y","community":0}
+            ],
+            "edges": [{"src":"x","dst":"y","relation":"calls"}],
+            "communities": [{"id":0,"label":"A","cohesion":1,"node_count":2}]
+        }),
+    );
+    let report = graph(&index, &["report"]);
+    assert_eq!(report.code, 0, "{}", report.stderr);
+    assert!(
+        report.stdout.contains("`` run `cmd` [id: x] ``"),
+        "{}",
+        report.stdout
+    );
+}

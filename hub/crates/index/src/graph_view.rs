@@ -10,7 +10,10 @@ use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 
 pub enum View<'a> {
-    Export(Option<PathBuf>),
+    Export {
+        out: Option<PathBuf>,
+        force: bool,
+    },
     Path {
         from: &'a str,
         to: &'a str,
@@ -48,9 +51,11 @@ impl Snapshot {
             .context("index has no discovery graph; run ctxhub index run again")?;
         let graph = Graph::new(graph)?;
         match view {
-            View::Export(out) => {
-                self.export(out.unwrap_or_else(|| index.with_file_name("graph.html")))
-            }
+            View::Export { out, force } => self.export(
+                out.unwrap_or_else(|| index.with_file_name("graph.html")),
+                index,
+                force,
+            ),
             View::Path {
                 from,
                 to,
@@ -61,7 +66,17 @@ impl Snapshot {
         }
     }
 
-    fn export(&self, out: PathBuf) -> Result<String> {
+    fn export(&self, out: PathBuf, index: &Path, force: bool) -> Result<String> {
+        let same_file = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        if same_file(&out, index) {
+            bail!(
+                "{} is the index itself; choose another output path",
+                out.display()
+            );
+        }
         const TEMPLATE: &str = include_str!("../assets/graph.html");
         const DATA: &str = "<!-- GRAPH_DATA -->";
         let (before, after) = TEMPLATE
@@ -78,8 +93,17 @@ impl Snapshot {
         for part in [before, &json, after] {
             tmp.write_all(part.as_bytes())?;
         }
-        tmp.persist_noclobber(&out)
-            .with_context(|| format!("cannot write {}; choose a new output path", out.display()))?;
+        if force {
+            tmp.persist(&out)
+                .with_context(|| format!("cannot write {}", out.display()))?;
+        } else {
+            tmp.persist_noclobber(&out).with_context(|| {
+                format!(
+                    "cannot write {}; it may already exist, add --force to replace it",
+                    out.display()
+                )
+            })?;
+        }
         Ok(format!("wrote {}\n", out.display()))
     }
 }
@@ -291,14 +315,14 @@ impl<'a> Graph<'a> {
         const LIMIT: usize = 20;
         let mut out = format!(
             "# Code graph · {}\n\nSnapshot: {} · {}\n\n{} nodes · {} relationships · {} communities\n",
-            markdown(&snapshot.repo), markdown(&snapshot.branch), markdown(&snapshot.commit),
+            code(&snapshot.repo), code(&snapshot.branch), code(&snapshot.commit),
             self.data.nodes.len(), self.data.edges.len(), self.data.communities.len()
         );
         let mut communities: Vec<_> = self.data.communities.iter().collect();
         communities.sort_by_key(|c| (std::cmp::Reverse(c.node_count), c.id));
         out.push_str("\n## Largest communities\n\n");
         for c in communities.iter().take(LIMIT) {
-            let _ = writeln!(out, "- {} · {} nodes", markdown(&c.label), c.node_count);
+            let _ = writeln!(out, "- {} · {} nodes", code(&c.label), c.node_count);
         }
         let mut central: Vec<_> = (0..self.data.nodes.len())
             .filter(|&i| !self.neighbors[i].is_empty())
@@ -314,22 +338,40 @@ impl<'a> Graph<'a> {
             let _ = writeln!(
                 out,
                 "- {} · {} relationships",
-                markdown(&self.node(i)),
+                code(&self.node(i)),
                 self.neighbors[i].len()
             );
         }
         out.push_str("\n## Cross-community relationships\n\n");
-        let node = |id: &str| self.ids[id];
-        let cross = self.data.edges.iter().filter(|e| {
-            self.data.nodes[node(&e.src)].community != self.data.nodes[node(&e.dst)].community
-        });
-        for e in cross.take(LIMIT) {
+        // Count edges per ordered (source community, target community) pair.
+        let mut pairs: HashMap<(u32, u32), usize> = HashMap::new();
+        for e in &self.data.edges {
+            let from = self.data.nodes[self.ids[e.src.as_str()]].community;
+            let to = self.data.nodes[self.ids[e.dst.as_str()]].community;
+            if from != to {
+                *pairs.entry((from, to)).or_default() += 1;
+            }
+        }
+        let mut pairs: Vec<_> = pairs.into_iter().collect();
+        pairs.sort_by_key(|&(pair, count)| (std::cmp::Reverse(count), pair));
+        let community = |id: u32| {
+            self.data
+                .communities
+                .iter()
+                .find(|c| c.id == id)
+                .map_or_else(|| id.to_string(), |c| c.label.clone())
+        };
+        for ((from, to), count) in pairs.into_iter().take(LIMIT) {
             let _ = writeln!(
                 out,
-                "- {} → {} ({})",
-                markdown(&self.node(node(&e.src))),
-                markdown(&self.node(node(&e.dst))),
-                markdown(&edge_label(e))
+                "- {} → {} · {count} {}",
+                code(&community(from)),
+                code(&community(to)),
+                if count == 1 {
+                    "relationship"
+                } else {
+                    "relationships"
+                }
             );
         }
         out.push_str(
@@ -366,15 +408,21 @@ fn plain(value: &str) -> String {
     out
 }
 
-fn markdown(value: &str) -> String {
-    let mut out = String::new();
-    for c in plain(value).chars() {
-        if c.is_ascii_punctuation() {
-            out.push('\\');
-        }
-        out.push(c);
+/// A Markdown code span: the text stays literal, fenced by one more backtick
+/// than its longest backtick run, and padded when it touches a backtick.
+fn code(value: &str) -> String {
+    let text = plain(value);
+    let (mut longest, mut run) = (0, 0);
+    for c in text.chars() {
+        run = if c == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
     }
-    out
+    let fence = "`".repeat(longest + 1);
+    if longest == 0 {
+        format!("{fence}{text}{fence}")
+    } else {
+        format!("{fence} {text} {fence}")
+    }
 }
 
 #[cfg(test)]
