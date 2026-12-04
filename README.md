@@ -107,6 +107,10 @@ In an 8-question benchmark of real tasks, the hub alone cost the same as or less
 
 Repos that declare the `his-server` preset (C# server projects) get the deepest treatment (endpoint → handler → entity flows); every other repo is indexed the `generic` way. A community graph (Louvain) is built for broad exploration; a Graphify `graph.json` (v1) can be loaded instead with `--graph-json`.
 
+## See it in action
+
+A reproducible 90-second demo storyboard and recording checklist are in [docs/demo-script.md](docs/demo-script.md). The community launch kit is in [docs/launch-kit.md](docs/launch-kit.md).
+
 ## Quick start: a hub on your own machine
 
 Needs Rust 1.90+ and git. Prebuilt binaries will be attached to tagged GitHub releases; until the first release is published, build from source.
