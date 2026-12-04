@@ -5,7 +5,7 @@ Tổng quan và bắt đầu nhanh: [README.vi.md](../README.vi.md) ([English](.
 ## Chạy thử trên máy
 
 ```bash
-# build binary (Rust 1.89 trở lên): hub/target/release/ctxhub; ví dụ cho vào PATH bằng `ctxhub install plugin`
+# build binary (Rust 1.90 trở lên): hub/target/release/ctxhub; ví dụ cho vào PATH bằng `ctxhub install plugin`
 (cd hub && cargo build --release)
 export PATH="$PWD/hub/target/release:$PATH"
 
