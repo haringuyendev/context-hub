@@ -49,10 +49,11 @@ jobs:
           cp "hub/target/${{ matrix.target }}/release/ctxhub" dist/context-hub/
           cp README.md LICENSE dist/context-hub/
           tar -czf "dist/ctxhub-${{ matrix.target }}.tar.gz" -C dist/context-hub .
+          cd dist
           if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "dist/ctxhub-${{ matrix.target }}.tar.gz" > "dist/ctxhub-${{ matrix.target }}.tar.gz.sha256"
+            sha256sum "ctxhub-${{ matrix.target }}.tar.gz" > "ctxhub-${{ matrix.target }}.tar.gz.sha256"
           else
-            shasum -a 256 "dist/ctxhub-${{ matrix.target }}.tar.gz" > "dist/ctxhub-${{ matrix.target }}.tar.gz.sha256"
+            shasum -a 256 "ctxhub-${{ matrix.target }}.tar.gz" > "ctxhub-${{ matrix.target }}.tar.gz.sha256"
           fi
 
       - name: Upload release asset
