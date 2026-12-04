@@ -10,7 +10,7 @@ approvals:
   intent: { by: Hai, at: 2026-12-04 }
   spec: { by: "Codex (100x, Hai giao chạy tự động)", at: 2026-12-04 }
   plan: { by: "Codex (100x, Hai giao chạy tự động)", at: 2026-12-04 }
-links: { base: 5fc2ff8 }
+links: { base: 5fc2ff8, pr: "https://github.com/haringuyendev/context-hub/pull/4" }
 ---
 
 ## Log
