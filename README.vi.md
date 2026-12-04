@@ -8,6 +8,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/haringuyendev/context-hub/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/haringuyendev/context-hub?style=social"></a>
+  <a href="https://github.com/haringuyendev/context-hub/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/haringuyendev/context-hub/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
   <img alt="Rust" src="https://img.shields.io/badge/built%20with-Rust-orange">
   <img alt="MCP" src="https://img.shields.io/badge/protocol-MCP-6a4ce2">
@@ -103,7 +105,7 @@ Repo khai báo preset `his-server` (dự án server C#) được phân tích sâ
 
 ## Bắt đầu nhanh: hub trên chính máy mình
 
-Cần Rust 1.89 trở lên và git. Chưa có binary build sẵn.
+Cần Rust 1.90 trở lên và git. Binary build sẵn sẽ được đính kèm trong GitHub Releases khi phát hành tag; trước bản release đầu tiên, hãy build từ source.
 
 ```bash
 git clone https://github.com/haringuyendev/context-hub.git && cd context-hub
