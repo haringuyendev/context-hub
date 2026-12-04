@@ -110,13 +110,13 @@ async fn initialize_instructions_carry_the_product_rules_and_the_callers_role() 
         let instructions = init["instructions"].as_str().unwrap();
         assert_eq!(
             instructions,
-            format!("{INSTRUCTIONS}\nNgười đang hỏi có vai: {role}.")
+            format!("{INSTRUCTIONS}\nThe current user's role is: {role}.")
         );
         for phrase in [
-            "hub chưa có thông tin này",
-            "Gợi ý task cho dev",
-            "resolution: by-name",
-            "có thể",
+            "the hub has no information on this yet",
+            "Suggested tasks for developers",
+            "by-name resolution",
+            "possible",
             "hub_features",
         ] {
             assert!(instructions.contains(phrase), "{role}: {phrase}");
