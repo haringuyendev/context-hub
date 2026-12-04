@@ -132,7 +132,7 @@ pub(crate) fn ingest_discovery_tx(
     validate(dg)?;
     assert_no_secrets(dg)?;
     clear_discovery(tx, rsk)?;
-    run(tx, 
+    run(tx,
         "INSERT INTO summary(rsk, scope_kind, scope_key, body) VALUES (?1, 'discovery', 'meta', ?2)",
         params![rsk, json!({ "producer": dg.producer, "hub_threshold": dg.hub_threshold, "nodes": dg.nodes.len(), "edges": dg.edges.len(), "communities": dg.communities.len() }).to_string()],
     )?;
@@ -152,7 +152,7 @@ pub(crate) fn ingest_discovery_tx(
         let file = n.file.as_deref().unwrap_or("");
         let attrs = json!({ "origin": "discovery", "community": community_ids.get(&n.community), "degree": n.degree.unwrap_or(0) });
         let key = format!("{DISCOVERY_KEY_PREFIX}{}", n.id);
-        let inserted = run(tx, 
+        let inserted = run(tx,
             "INSERT OR IGNORE INTO node(rsk, kind, key, name, file, line, attrs) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![rsk, kind, key, n.label, file, n.line.unwrap_or(1), attrs.to_string()],
         )?;
