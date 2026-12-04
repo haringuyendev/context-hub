@@ -1,0 +1,6 @@
+FAIL Graphify import lost the original direction before the normalizer fix.
+assertion `left == right` failed: ctxhub index: no path from caller [id: caller] to callee [id: callee]; use --undirected to allow reverse edges
+
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

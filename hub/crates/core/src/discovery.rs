@@ -938,10 +938,17 @@ pub fn normalize_graphify_json(raw: &Value) -> Result<DiscoveryGraph> {
     let mut edges = Vec::new();
     for e in raw_links.iter().filter(|e| e.is_object()) {
         let first = |keys: [&str; 3]| keys.iter().find_map(|k| e.get(*k).filter(|v| !v.is_null()));
-        let (src, dst) = (
-            id_of(first(["source", "src", "_src"])),
-            id_of(first(["target", "dst", "_tgt"])),
-        );
+        // Graphify's undirected storage can reverse source/target during serialization.
+        // When present as a pair, these attributes preserve the original direction.
+        let (original_src, original_dst) = (id_of(e.get("_src")), id_of(e.get("_tgt")));
+        let (src, dst) = if !original_src.is_empty() && !original_dst.is_empty() {
+            (original_src, original_dst)
+        } else {
+            (
+                id_of(first(["source", "src", "_src"])),
+                id_of(first(["target", "dst", "_tgt"])),
+            )
+        };
         if src.is_empty() || dst.is_empty() {
             continue;
         }

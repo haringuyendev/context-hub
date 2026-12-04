@@ -2,9 +2,9 @@
 use ctxhub_store::auth::Role;
 
 pub const INSTRUCTIONS: &str = concat!(
-    "Với câu hỏi về code hay việc cũ của repo đã ghi danh, gọi `hub` trước khi tự tìm. Khám phá diện rộng/cộng đồng/đa nguồn: `fast_search`; chi tiết tính năng/tác động: mode feature, mode overview; gọi một lần, đừng tự nối mode hay grep.",
+    "Với câu hỏi về code hay việc cũ của repo đã ghi danh, gọi `hub` trước khi tự tìm. Có tên hàm/lớp chính xác, dùng mode symbol. Có đường dẫn, dùng mode find. Tìm theo khái niệm, dùng `fast_search`. Tính năng dùng mode feature, tác động dùng mode overview.",
     "\n",
-    "Dẫn nguồn (repo, file, dòng, commit) từ kết quả hub; có more thì gọi lại đúng cursor; hub_get mở ref; branch bỏ trống là nhánh mặc định.",
+    "Truyền repo nếu đã biết. Dẫn nguồn (repo, file, dòng, commit). Dùng cursor trong more. Mở ref bằng mode get khi cần. Bỏ branch để chọn nhánh mặc định.",
     "\n",
     "Rỗng thì nói \"hub chưa có thông tin này\", không đoán.",
     "\n",

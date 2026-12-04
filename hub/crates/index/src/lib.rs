@@ -15,6 +15,7 @@ pub mod folder;
 pub mod frameworks;
 pub mod generic;
 pub mod git;
+mod graph_view;
 pub mod http;
 pub mod lang;
 pub mod resolve;

@@ -212,6 +212,27 @@ Báo lỗ hổng bảo mật riêng (security advisory của GitHub trên repo n
 - [docs/hook-contract.md](docs/hook-contract.md): hợp đồng hook đã kiểm chứng của Claude Code, Codex và Antigravity
 - [AGENTS.md](AGENTS.md): kiến trúc và quy ước cho người đóng góp và agent
 
+## Duyệt đồ thị code offline
+
+Tạo index local, rồi xuất bản đồ HTML và báo cáo Markdown:
+
+```bash
+ctxhub index run
+ctxhub index graph export
+ctxhub index graph report > GRAPH_REPORT.md
+```
+
+Mở `.ctxhub/graph.html` trong trình duyệt. Chọn một cụm hoặc tìm theo tên symbol, ID hay file nguồn trong toàn bộ snapshot. Khung chi tiết hiện file, dòng, chiều quan hệ và mức tin cậy nếu có. Bản đồ giới hạn số nút vẽ cùng lúc, còn thanh bên cho phép duyệt hết các nút.
+
+```bash
+ctxhub index graph explain --symbol '<tên hoặc ID symbol>'
+ctxhub index graph path --from '<symbol đầu>' --to '<symbol đích>'
+```
+
+`path` tìm đường ít chặng nhất theo chiều cạnh. Thêm `--undirected` để cho phép đi ngược cạnh. Nếu trùng tên, dùng một ID được liệt kê. Các lệnh nhận `--repo <path>` hoặc `--index <index.json.gz>`, dùng đồ thị trong snapshot đó, kể cả dữ liệu Graphify nhập qua `index run --graph-json`.
+
+File HTML chứa tên symbol, quan hệ và đường dẫn nguồn của snapshot, mở được khi không chạy server. Dùng `export --out <path>` để chọn file đầu ra. Lệnh xuất từ chối ghi đè file có sẵn; thêm `--force` để thay bản xuất cũ. Lệnh không bao giờ ghi đè chính file index.
+
 ## Phát triển
 
 ```bash

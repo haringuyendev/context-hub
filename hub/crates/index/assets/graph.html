@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Code graph · Context Hub</title>
+  <style>
+    :root{color-scheme:dark;--base:#101513;--surface:#171f1b;--raised:#202a24;--ink:#eef2e9;--muted:#a7b5a8;--line:#36443a;--accent:#f1ba77;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+    *{box-sizing:border-box}
+    [hidden]{display:none!important}
+    body{margin:0;background:var(--base);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+    h1,h2,p{margin:0}
+    button,input{font:inherit;color:inherit}
+    button{cursor:pointer}
+    button:focus-visible,input:focus-visible,section:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+    button:disabled{cursor:default;opacity:.5}
+    header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:20px 28px;border-bottom:1px solid var(--line);background:var(--surface)}
+    header div{min-width:0}
+    header h1{font-size:23px;font-weight:650;letter-spacing:-.045em;overflow-wrap:anywhere}
+    .brand,.eyeline{font:12px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--accent)}
+    .meta,.count,#scope{font:12px/1.5 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+    #meta{text-align:right}
+    main{display:grid;grid-template-columns:minmax(230px,270px) minmax(330px,1fr) minmax(245px,300px);min-height:calc(100vh - 92px)}
+    aside{padding:20px 16px;background:var(--surface);min-width:0}
+    #browse{border-right:1px solid var(--line)}
+    #details{border-left:1px solid var(--line);overflow-wrap:anywhere}
+    #map{min-width:0;padding:20px 22px}
+    .bar,.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+    h2{font-size:16px;font-weight:650}
+    .chip{border:1px solid var(--line);background:var(--raised);border-radius:5px;padding:5px 10px;min-height:44px}
+    .chip:hover:not(:disabled),.row:hover{background:#2b3a31}
+    label{display:block;color:var(--muted);font-size:13px;margin-bottom:6px}
+    input{background:var(--base);border:1px solid var(--line);border-radius:6px;padding:9px 10px;width:100%;min-height:44px;margin-bottom:16px}
+    input::placeholder{color:var(--muted)}
+    .row{width:100%;min-height:44px;text-align:left;display:grid;align-content:center;grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;padding:8px 9px;margin:0 0 3px;border:1px solid transparent;border-radius:5px;background:transparent;overflow-wrap:anywhere}
+    .row[aria-current="true"]{background:#2b3428;border-color:#6d674e}
+    .row small{grid-column:1/-1;font:12px/1.45 var(--mono);color:var(--muted)}
+    .pager{margin:12px 0 0}
+    .pager .chip{font-size:12px}
+    #graph-frame{border:1px solid var(--line);border-radius:9px;overflow:hidden;
+      background:radial-gradient(ellipse at center,#243229 0%,var(--base) 75%),
+        var(--base)}
+    canvas{display:block;width:100%;height:clamp(330px,65vh,720px)}
+    .legend{display:flex;gap:10px 18px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:12px}
+    .legend span::before{content:"";width:7px;height:7px;display:inline-block;margin-right:7px;background:#9ed1a1;border-radius:50%;vertical-align:1px}
+    .legend span+span::before{width:12px;height:1px;background:#91aa9c;vertical-align:3px}
+    #inspector{margin-top:13px}
+    #inspector h2{font-size:22px;letter-spacing:-.03em;line-height:1.2;margin:4px 0 9px}
+    #inspector p{margin:6px 0}
+    #inspector .bar{margin:17px 0 7px}
+    #inspector code{font:12px/1.5 var(--mono);color:var(--muted)}
+    #inspector .chip{margin-top:7px}
+    @media(max-width:1050px){main{grid-template-columns:230px minmax(0,1fr)}#details{grid-column:2;border-left:0;border-top:1px solid var(--line)}#browse{grid-row:span 2}}
+    @media(max-width:680px){header{padding:14px 16px;align-items:flex-start}header h1{font-size:19px}#meta{max-width:56%}main{display:flex;flex-direction:column}aside,#map{padding:14px 16px}#browse{border-right:0;border-bottom:1px solid var(--line)}canvas{height:360px}}
+  </style>
+</head>
+<body>
+  <header>
+    <div><p class="brand">Context Hub</p><h1 id="title">Code graph</h1></div>
+    <p id="meta" class="meta"></p>
+  </header>
+  <main>
+    <aside id="browse" aria-label="Graph navigation">
+      <label for="search">Find a symbol</label>
+      <input id="search" type="search" placeholder="Name, ID or source file" autocomplete="off">
+      <div class="bar"><h2 id="list-title">Communities</h2><span id="count" class="count" aria-live="polite"></span></div>
+      <div id="results"></div>
+      <div class="pager" id="pager" hidden>
+        <button class="chip" id="previous" type="button">Previous</button>
+        <button class="chip" id="next" type="button">Next</button>
+      </div>
+    </aside>
+    <section id="map" aria-labelledby="map-title">
+      <div class="bar"><div><h2 id="map-title">Community map</h2><p id="scope"></p></div><button class="chip" type="button" id="overview" hidden>All communities</button></div>
+      <div id="graph-frame"><canvas id="canvas" aria-hidden="true"></canvas></div>
+      <div class="legend" aria-hidden="true"><span id="node-key">Community</span><span id="edge-key">Strongest links between displayed communities</span></div>
+    </section>
+    <aside id="details" aria-label="Selection">
+      <p class="eyeline">Inspector</p>
+      <div id="inspector"></div>
+    </aside>
+  </main>
+  <script id="graph-data" type="application/json"><!-- GRAPH_DATA --></script>
+  <script type="module">
+    "use strict";
+    const byId = id => document.getElementById(id);
+    const snapshot = JSON.parse(byId("graph-data").textContent);
+    const graph = snapshot.discovery_graph;
+    const nodes = new Map(graph.nodes.map(node => [node.id, node]));
+    const groups = new Map(graph.communities.map(group => [group.id, {...group, members: [], links: new Map()}]));
+    const neighbors = new Map();
+    const searchTerms = new Map();
+    const palette = ["#a4ce98","#f1ba77","#8dbad5","#c1aee4","#e7a19c","#80c8bf"];
+    const mobile = matchMedia("(max-width: 680px)");
+    const pageSize = () => mobile.matches ? 3 : 12;
+    for (const node of nodes.values()) {
+      if (!groups.has(node.community)) {
+        groups.set(node.community, {id: node.community, label: "Community " + node.community, members: [], links: new Map()});
+      }
+      groups.get(node.community).members.push(node);
+      neighbors.set(node.id, []);
+      searchTerms.set(node.id, [node.label, node.id, node.file ?? ""].join("\n").toLowerCase());
+    }
+    for (const edge of graph.edges) {
+      const source = nodes.get(edge.src);
+      const target = nodes.get(edge.dst);
+      neighbors.get(source.id).push({edge, node: target, reverse: false});
+      if (source !== target) neighbors.get(target.id).push({edge, node: source, reverse: true});
+      if (source.community !== target.community) {
+        const links = groups.get(source.community).links;
+        links.set(target.community, (links.get(target.community) ?? 0) + 1);
+      }
+    }
+    const rank = (a, b) => neighbors.get(b.id).length - neighbors.get(a.id).length || a.label.localeCompare(b.label);
+    for (const group of groups.values()) group.members.sort(rank);
+    const orderedGroups = [...groups.values()].sort((a,b) => b.members.length - a.members.length || a.id - b.id);
+    let community = null;
+    let selected = null;
+    let query = "";
+    let page = 0;
+    let relationshipLimit = 12;
+    let hitAreas = [];
+
+    const number = value => value.toLocaleString();
+    const communityColor = id => palette[id % palette.length];
+    const location = node => node.file ? node.file + (node.line == null ? "" : ":" + node.line) : "";
+    byId("title").textContent = snapshot.repo || "Code graph";
+    byId("meta").textContent = [snapshot.branch, snapshot.commit.slice(0, 12)].filter(Boolean).join(" · ");
+
+    function add(parent, tag, label, className) {
+      const element = document.createElement(tag);
+      element.textContent = label;
+      if (className) element.className = className;
+      parent.append(element);
+      return element;
+    }
+
+    function row(parent, label, subline, annotation, active, onClick) {
+      const button = add(parent, "button", "", "row");
+      button.type = "button";
+      if (active) button.setAttribute("aria-current", "true");
+      add(button, "span", label);
+      add(button, "span", annotation, "count");
+      if (subline) add(button, "small", subline);
+      button.addEventListener("click", onClick);
+      return button;
+    }
+
+    function goToGroup(id) {
+      community = id;
+      selected = null;
+      byId("search").value = query = "";
+      page = 0;
+      render();
+      (byId("results").querySelector("button") ?? byId("search")).focus();
+    }
+
+    function goToNode(node, revealInList = false) {
+      const changedGroup = community !== node.community;
+      community = node.community;
+      selected = node;
+      if (revealInList || (changedGroup && !query)) {
+        byId("search").value = query = "";
+        page = Math.floor(groups.get(community).members.indexOf(node) / pageSize());
+      }
+      relationshipLimit = 12;
+      render();
+      byId("inspector").querySelector("h2").focus();
+    }
+
+    function renderList() {
+      const list = byId("results");
+      list.replaceChildren();
+      const group = groups.get(community);
+      const showingGroups = !query && !group;
+      let items = orderedGroups;
+      if (query) {
+        items = [...nodes.values()].filter(node => searchTerms.get(node.id).includes(query));
+        items.sort((a,b) => Number(b.label.toLowerCase() === query) - Number(a.label.toLowerCase() === query) || rank(a,b));
+      } else if (group) {
+        items = group.members;
+      }
+      byId("list-title").textContent = query ? "Search results" : showingGroups ? "Communities" : "Community symbols";
+      const size = pageSize();
+      const first = page * size;
+      const last = Math.min(first + size, items.length);
+      byId("count").textContent = items.length > size
+        ? (first+1) + "–" + last + " / " + number(items.length)
+        : number(items.length);
+      for (const item of items.slice(first, last)) {
+        if (showingGroups) row(list,item.label,"",number(item.members.length),false,() => goToGroup(item.id));
+        else row(list,item.label,location(item),item.kind ?? "",selected === item,() => goToNode(item));
+      }
+      if (!items.length) add(list,"p",query ? "No matching symbols." : "No symbols in this snapshot.","meta");
+      byId("pager").hidden = items.length <= size;
+      byId("previous").disabled = page === 0;
+      byId("next").disabled = last >= items.length;
+    }
+
+    function renderInspector() {
+      const panel = byId("inspector");
+      panel.replaceChildren();
+      const group = groups.get(community);
+      if (!selected) {
+        add(panel,"h2",group ? group.label : "Explore the snapshot");
+        add(panel,"p",group ? number(group.members.length) + " symbols. Select one to see its source and relationships."
+          : nodes.size ? "Choose a community on the map or search for a symbol across the snapshot."
+          : "This snapshot contains no graph nodes.","meta");
+        return;
+      }
+      const heading = add(panel,"h2",selected.label);
+      heading.tabIndex = -1;
+      if (location(selected)) add(panel,"p",location(selected),"meta");
+      add(panel,"p",[group.label,selected.kind].filter(Boolean).join(" · "),"meta");
+      add(panel,"code","ID: " + selected.id);
+      const adjacent = neighbors.get(selected.id);
+      add(panel,"h2",number(adjacent.length) + " relationships","bar");
+      for (const hop of adjacent.slice(0,relationshipLimit)) {
+        const description = (hop.reverse ? "Incoming" : "Outgoing") + " · " + hop.edge.relation
+          + (hop.edge.confidence ? " · " + hop.edge.confidence : "");
+        row(panel,hop.node.label,description + (location(hop.node) ? " · " + location(hop.node) : ""),
+          hop.reverse ? "←" : "→",false,() => goToNode(hop.node,true));
+      }
+      if (relationshipLimit < adjacent.length) {
+        const more = add(panel,"button","Show more relationships","chip");
+        more.type = "button";
+        more.addEventListener("click",() => {
+          const previousLimit = relationshipLimit;
+          relationshipLimit += 12;
+          renderInspector();
+          panel.querySelectorAll(".row")[previousLimit].focus();
+        });
+      }
+    }
+
+    const canvas = byId("canvas");
+    const ctx = canvas.getContext("2d");
+    function pointGrid(items, width, height) {
+      const columns = Math.min(items.length, Math.max(1, Math.ceil(Math.sqrt(items.length * width / height))));
+      const rows = Math.ceil(items.length / columns);
+      return items.map((item,i) => ({
+        item,
+        x: (i % columns + 0.5) * width / columns,
+        y: (Math.floor(i / columns) + 0.5) * height / rows,
+        labelWidth: width / columns - 12
+      }));
+    }
+
+    function neighborhood(items, width, height) {
+      const [center, ...surrounding] = items;
+      const labelWidth = width < 470 ? 86 : 120;
+      const xRadius = width / 2 - labelWidth / 2 - 8;
+      const yRadius = height / 2 - 48;
+      const points = [{item: center, x: width / 2, y: height / 2, labelWidth}];
+      surrounding.forEach((item, i) => {
+        const angle = i * 2 * Math.PI / surrounding.length - Math.PI / 2;
+        points.push({
+          item,
+          x: width / 2 + xRadius * Math.cos(angle),
+          y: height / 2 + yRadius * Math.sin(angle),
+          labelWidth
+        });
+      });
+      return points;
+    }
+
+    function line(source, target, color, weight, arrow = false) {
+      if (!source || !target || source === target) return;
+      const dx = target.x - source.x;
+      const dy = target.y - source.y;
+      const length = Math.hypot(dx,dy);
+      const x = target.x - dx / length * (target.radius + 2);
+      const y = target.y - dy / length * (target.radius + 2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = weight;
+      ctx.beginPath();
+      ctx.moveTo(source.x,source.y);
+      ctx.lineTo(x,y);
+      if (arrow) {
+        const angle = Math.atan2(dy,dx);
+        ctx.lineTo(x - 7*Math.cos(angle-.5),y - 7*Math.sin(angle-.5));
+        ctx.moveTo(x,y);
+        ctx.lineTo(x - 7*Math.cos(angle+.5),y - 7*Math.sin(angle+.5));
+      }
+      ctx.stroke();
+    }
+
+    function draw() {
+      if (!ctx) return;
+      const {width,height} = canvas.getBoundingClientRect();
+      if (!width || !height) return;
+      const scale = window.devicePixelRatio || 1;
+      canvas.width = Math.round(width*scale);
+      canvas.height = Math.round(height*scale);
+      ctx.scale(scale,scale);
+      ctx.fillStyle = "#354239";
+      for (let x=16;x<width;x+=22) for (let y=16;y<height;y+=22) ctx.fillRect(x,y,1,1);
+      const limit = width < 470 ? 12 : 24;
+      const group = groups.get(community);
+      const links = selected ? neighbors.get(selected.id).slice(0, width < 470 ? 8 : 12) : [];
+      const items = selected ? [...new Set([selected, ...links.map(({node}) => node)])]
+        : (group ? group.members : orderedGroups).slice(0, limit);
+      const points = selected ? neighborhood(items, width, height) : pointGrid(items, width, height);
+      const positions = new Map(points.map(p => [p.item.id,p]));
+      for (const p of points) {
+        const count = group ? neighbors.get(p.item.id).length : p.item.members.length;
+        p.radius = Math.min(22,7 + Math.log2(count + 1)*1.25);
+      }
+      if (!group) {
+        for (const source of points) {
+          const strongest = [...source.item.links].filter(([id]) => positions.has(id))
+            .sort((a, b) => b[1] - a[1]).slice(0, 3);
+          for (const [id, count] of strongest) {
+            line(source, positions.get(id), "#647e70", Math.min(3, 1 + Math.log2(count) * .25));
+          }
+        }
+      } else if (selected) {
+        for (const h of links) {
+          const a = positions.get(selected.id), b = positions.get(h.node.id);
+          line(h.reverse ? b : a,h.reverse ? a : b,"#a0b8a9",1.5,true);
+        }
+      } else {
+        for (const source of points) {
+          for (const h of neighbors.get(source.item.id)) {
+            if (!h.reverse) line(source,positions.get(h.node.id),"#647e70",1,true);
+          }
+        }
+      }
+      hitAreas = points;
+      ctx.textAlign = "center";
+      ctx.font = "12px system-ui";
+      for (const p of points) {
+        ctx.beginPath();
+        ctx.arc(p.x,p.y,p.radius,0,Math.PI*2);
+        ctx.fillStyle = selected === p.item ? "#f1ba77" : communityColor(group ? p.item.community : p.item.id);
+        ctx.fill();
+        if (selected === p.item) {
+          ctx.strokeStyle = "#fff0d4";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+        let label = p.item.label.length > 72 ? p.item.label.slice(0,71) + "…" : p.item.label;
+        while (label.length > 1 && ctx.measureText(label).width > p.labelWidth) label = label.slice(0,-2) + "…";
+        const y = p.y + p.radius + 17;
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "#141c17";
+        ctx.strokeText(label,p.x,y);
+        ctx.fillStyle = "#eef2e9";
+        ctx.fillText(label,p.x,y);
+      }
+      if (!points.length) {
+        ctx.fillStyle = "#a7b5a8";
+        ctx.fillText("No nodes to display",width/2,height/2);
+      }
+      byId("scope").textContent = group
+        ? selected ? number(Math.max(0,points.length-1)) + " linked symbols displayed"
+          : number(points.length) + " of " + number(group.members.length) + " symbols displayed"
+        : number(points.length) + " of " + number(orderedGroups.length) + " communities · "
+          + number(nodes.size) + " symbols · " + number(graph.edges.length) + " relationships";
+    }
+
+    function hit(event) {
+      const {left,top} = canvas.getBoundingClientRect();
+      return hitAreas.find(p => Math.hypot(p.x-(event.clientX-left),p.y-(event.clientY-top)) <= p.radius+5);
+    }
+
+    function render() {
+      const group = groups.get(community);
+      byId("map-title").textContent = selected ? selected.label + " · neighbors" : group ? group.label : "Community map";
+      byId("overview").hidden = !group;
+      byId("node-key").textContent = group ? "Symbol" : "Community";
+      byId("edge-key").textContent = group ? "Arrow follows relationship direction" : "Strongest links between displayed communities";
+      renderList();
+      renderInspector();
+      draw();
+    }
+
+    byId("search").addEventListener("input",event => {
+      query = event.target.value.trim().toLowerCase();
+      page = 0;
+      renderList();
+    });
+    byId("overview").addEventListener("click",() => goToGroup(null));
+    for (const [id,offset] of [["previous",-1],["next",1]]) {
+      byId(id).addEventListener("click",() => {
+        page += offset;
+        renderList();
+        byId("results").querySelector("button")?.focus();
+      });
+    }
+    canvas.addEventListener("pointermove",event => canvas.style.cursor = hit(event) ? "pointer" : "default");
+    canvas.addEventListener("click",event => {
+      const point = hit(event);
+      if (!point) return;
+      if (community === null) goToGroup(point.item.id);
+      else goToNode(point.item,true);
+    });
+    mobile.addEventListener("change", () => {
+      page = selected && !query ? Math.floor(groups.get(community).members.indexOf(selected) / pageSize()) : 0;
+      renderList();
+    });
+    new ResizeObserver(draw).observe(byId("graph-frame"));
+    render();
+  </script>
+</body>
+</html>
