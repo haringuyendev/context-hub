@@ -377,7 +377,12 @@ fn build_nodes(idx: &IndexJson) -> (Nodes, Vec<EdgeSpec>, usize) {
 }
 
 /// Routes, flows, contracts and the unresolved counts of the graph (after its symbols and entities are nodes).
-fn graph_extras(n: &mut Nodes, edges: &mut Vec<EdgeSpec>, g: &Graph, feature_of_file: &HashMap<&str, &str>) {
+fn graph_extras(
+    n: &mut Nodes,
+    edges: &mut Vec<EdgeSpec>,
+    g: &Graph,
+    feature_of_file: &HashMap<&str, &str>,
+) {
     let by_id = |n: &Nodes, id: &str| n.get("symbol", id).or_else(|| n.get("entity", id));
     for r in &g.routes {
         let name = format!("{} {}", r.verb, r.path);

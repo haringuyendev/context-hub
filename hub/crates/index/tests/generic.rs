@@ -108,5 +108,3 @@ fn walk_honours_double_star_and_star_excludes() {
     assert!(!files.iter().any(|f| f.ends_with(".sql")));
     assert!(files.contains(&"HIS.Server/Service/M02/M02F00720Service.cs".to_string()));
 }
-
-

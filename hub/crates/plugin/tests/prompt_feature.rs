@@ -24,7 +24,11 @@ fn hub_with_features() -> TestHub {
             format!("import {{ {b} }} from './{b}';\nexport function {a}(q: string) {{ return {b}(q); }}\n"),
         )
         .unwrap();
-        std::fs::write(repo.join(format!("src/{dir}/{b}.ts")), format!("export function {b}(q: string) {{ return q.length; }}\n")).unwrap();
+        std::fs::write(
+            repo.join(format!("src/{dir}/{b}.ts")),
+            format!("export function {b}(q: string) {{ return q.length; }}\n"),
+        )
+        .unwrap();
     }
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["config", "user.email", "t@example.com"]);
@@ -37,13 +41,25 @@ fn hub_with_features() -> TestHub {
         graph_json: None,
     })
     .unwrap();
-    assert!(index.features.iter().any(|f| f.code == "queries"), "{:?}", index.features);
+    assert!(
+        index.features.iter().any(|f| f.code == "queries"),
+        "{:?}",
+        index.features
+    );
     let mut index: Value = serde_json::to_value(index).unwrap();
     index["repo"] = json!("search-app");
     let res = ctxhub_index::http::post_form(
         &format!("{}/api/submit", h.url()),
-        &[("kind", "code-index"), ("project", "example"), ("summary", "Tóm tắt")],
-        ("index", "index.json.gz", &gzip(index.to_string().as_bytes())),
+        &[
+            ("kind", "code-index"),
+            ("project", "example"),
+            ("summary", "Tóm tắt"),
+        ],
+        (
+            "index",
+            "index.json.gz",
+            &gzip(index.to_string().as_bytes()),
+        ),
         &h.token,
         Duration::from_secs(30),
     )
@@ -56,7 +72,9 @@ fn hub_with_features() -> TestHub {
 fn a_feature_named_by_a_plain_word_reaches_the_prompt_block() {
     let mut h = hub_with_features();
     let root = h.make_repo(Some(common::ORIGIN));
-    let out = h.run_hook(&prompt(&root, "sửa phần queries cho nhanh hơn", "sess-a")).stdout;
+    let out = h
+        .run_hook(&prompt(&root, "sửa phần queries cho nhanh hơn", "sess-a"))
+        .stdout;
     let block = context_of(&out).unwrap_or_default();
     assert!(block.contains("[feature] queries"), "{block}");
 }
@@ -65,7 +83,12 @@ fn a_feature_named_by_a_plain_word_reaches_the_prompt_block() {
 fn a_prompt_that_names_two_features_by_plain_words_gets_both() {
     let mut h = hub_with_features();
     let root = h.make_repo(Some(common::ORIGIN));
-    let out = h.run_hook(&prompt(&root, "how do orders and queries relate", "sess-b")).stdout;
+    let out = h
+        .run_hook(&prompt(&root, "how do orders and queries relate", "sess-b"))
+        .stdout;
     let block = context_of(&out).unwrap_or_default();
-    assert!(block.contains("[feature] queries") && block.contains("[feature] orders"), "{block}");
+    assert!(
+        block.contains("[feature] queries") && block.contains("[feature] orders"),
+        "{block}"
+    );
 }

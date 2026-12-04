@@ -27,9 +27,7 @@ use ctxhub_store::queries::common::{find_project, Answer};
 use ctxhub_store::queries::memory::{
     file_history, recall as recall_query, repo_state, RecallQuery,
 };
-use ctxhub_store::repos::{
-    enroll_repo, find_repo_by_origin, find_repo_by_path, RepoConfig,
-};
+use ctxhub_store::repos::{enroll_repo, find_repo_by_origin, find_repo_by_path, RepoConfig};
 use ctxhub_store::sessions::{get_session, ingest_records, now_ms};
 use ctxhub_store::submit::{ingest_code_index, CodeIndexSubmission, IngestStatus};
 use ctxhub_store::usage::{record_usage, UsageRecord};
@@ -266,10 +264,7 @@ pub async fn repos(
     };
     // an old client may still send `feature_regex`: features come from the code graph, so the key is ignored
     let move_ = body.get("move") == Some(&Value::Bool(true));
-    let (id, created) = blocking(&st, move |s, _| {
-        enroll_repo(s, &user, &cfg, move_)
-    })
-    .await?;
+    let (id, created) = blocking(&st, move |s, _| enroll_repo(s, &user, &cfg, move_)).await?;
     Ok(Json(json!({ "id": id, "created": created })))
 }
 

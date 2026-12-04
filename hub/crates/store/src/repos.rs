@@ -116,7 +116,8 @@ fn to_config(r: RepoRow) -> Result<RepoConfig> {
     })
 }
 
-const SELECT: &str = "SELECT p.slug, r.name, r.origin, r.conventions, r.default_branch, r.exclude_json
+const SELECT: &str =
+    "SELECT p.slug, r.name, r.origin, r.conventions, r.default_branch, r.exclude_json
   FROM repos r JOIN projects p ON p.id = r.project_id";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<RepoRow> {

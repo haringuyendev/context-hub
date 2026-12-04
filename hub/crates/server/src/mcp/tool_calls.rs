@@ -445,12 +445,17 @@ fn read_tool(c: &rusqlite::Connection, name: &str, args: &Value) -> Result<Reply
                         // a code the hub does not hold resolves as feature mode resolves a word (`payment` ->
                         // `payments`, `sandbox` -> the feature of `sandbox_*.rs`), or offers the same candidates
                         Answer::Empty(e) if e.reason == "feature_not_found" => {
-                            use ctxhub_store::queries::feature_overview::{feature_view, FeatureViewResult};
+                            use ctxhub_store::queries::feature_overview::{
+                                feature_view, FeatureViewResult,
+                            };
                             match feature_view(c, &project, &code, branch.as_deref(), None)? {
                                 FeatureViewResult::View(v) => {
-                                    match feature_summary(c, &project, &v.code, branch.as_deref())? {
+                                    match feature_summary(c, &project, &v.code, branch.as_deref())?
+                                    {
                                         Answer::Found(s) => s,
-                                        Answer::Empty(e) => return Ok(plain(serde_json::to_value(e)?)),
+                                        Answer::Empty(e) => {
+                                            return Ok(plain(serde_json::to_value(e)?))
+                                        }
                                     }
                                 }
                                 FeatureViewResult::Ambiguous(list) => {
@@ -488,7 +493,10 @@ fn read_tool(c: &rusqlite::Connection, name: &str, args: &Value) -> Result<Reply
                         .unwrap_or_default();
                     Ok(page_object_sourced(
                         &Value::Object(rest),
-                        &[("files".to_string(), files), ("endpoints".to_string(), endpoints)],
+                        &[
+                            ("files".to_string(), files),
+                            ("endpoints".to_string(), endpoints),
+                        ],
                         &cl,
                         start,
                         cap,

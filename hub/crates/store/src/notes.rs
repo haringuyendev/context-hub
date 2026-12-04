@@ -204,12 +204,25 @@ pub struct IngestedNote {
 /// and a file extension, without a scheme.
 fn paths_in(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for raw in text.split(|c: char| c.is_whitespace() || matches!(c, '`' | '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>' | ',')) {
-        let t = raw.trim_end_matches(['.', ':', ';']).trim_start_matches("./");
+    for raw in text.split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '`' | '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>' | ','
+            )
+    }) {
+        let t = raw
+            .trim_end_matches(['.', ':', ';'])
+            .trim_start_matches("./");
         // `file.rs:42` names the file
         let t = t.split(':').next().unwrap_or(t);
         let name = t.rsplit('/').next().unwrap_or(t);
-        if t.contains('/') && !raw.contains("://") && name.contains('.') && !name.starts_with('.') && !out.iter().any(|x| x == t) {
+        if t.contains('/')
+            && !raw.contains("://")
+            && name.contains('.')
+            && !name.starts_with('.')
+            && !out.iter().any(|x| x == t)
+        {
             out.push(t.to_string());
         }
     }
@@ -311,11 +324,16 @@ pub fn ingest_work_note(
     // the features of the files the note lists and of the files its text names
     let mut named_files = note.refs.files.clone();
     named_files.extend(paths_in(&text));
-    let file_features = store.read(|c| features_of_files(c, project_id, repo_scope, &named_files))?;
+    let file_features =
+        store.read(|c| features_of_files(c, project_id, repo_scope, &named_files))?;
     let unknown_features: Vec<String> = refs
         .features
         .iter()
-        .filter(|f| !vocab.iter().any(|(w, code)| w.eq_ignore_ascii_case(f) || code.eq_ignore_ascii_case(f)))
+        .filter(|f| {
+            !vocab
+                .iter()
+                .any(|(w, code)| w.eq_ignore_ascii_case(f) || code.eq_ignore_ascii_case(f))
+        })
         .cloned()
         .collect();
     let mut features: Vec<String> = Vec::new();
@@ -373,7 +391,11 @@ pub fn ingest_work_note(
         }
         Ok(())
     })?;
-    Ok(IngestedNote { id, redacted, unknown_features })
+    Ok(IngestedNote {
+        id,
+        redacted,
+        unknown_features,
+    })
 }
 
 /// The features the indexes of the repo (or, without one, of the project) put the given files in, in order of the files.

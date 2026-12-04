@@ -8,7 +8,6 @@ use ctxhub_plugin::types::RepoConfig;
 use ctxhub_plugin::work::{note_refs, session_work, unnoted, SessionWork};
 use std::path::Path;
 
-
 fn commit(root: &Path, rel: &str, message: &str, email: &str) {
     put(root, rel, message);
     git(root, &["add", "--", rel]);

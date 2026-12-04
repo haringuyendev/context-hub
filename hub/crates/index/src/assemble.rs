@@ -231,7 +231,10 @@ fn apply_features(c: &mut Collected, commits: &mut [Commit], cl: &Clustered) {
         }
         let mut ranked: Vec<(&str, usize)> = count.into_iter().collect();
         ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-        cm.features = ranked.into_iter().map(|(code, _)| code.to_string()).collect();
+        cm.features = ranked
+            .into_iter()
+            .map(|(code, _)| code.to_string())
+            .collect();
     }
 
     // what a document can name: a file by any path ending of 2+ parts or a unique base name, a symbol by a code-like name
@@ -551,9 +554,15 @@ fn table_cells(line: &str) -> Option<Vec<&str>> {
     let cells: Vec<&str> = line
         .trim_matches('|')
         .split('|')
-        .map(|c| c.trim().trim_matches(|ch| ch == '*' || ch == '`' || ch == '_').trim())
+        .map(|c| {
+            c.trim()
+                .trim_matches(|ch| ch == '*' || ch == '`' || ch == '_')
+                .trim()
+        })
         .collect();
-    let separator = cells.iter().all(|c| c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')));
+    let separator = cells
+        .iter()
+        .all(|c| c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')));
     (!separator).then_some(cells)
 }
 
@@ -564,13 +573,18 @@ fn table_cells(line: &str) -> Option<Vec<&str>> {
 /// with the code (`/// <summary>Quản lý người dùng</summary>` above `IAMF40030Controller`).
 fn name_from_summaries(features: &mut [Feature], summaries: &BTreeMap<String, String>) {
     for f in features.iter_mut() {
-        if f.name.as_deref().is_some_and(|n| !n.eq_ignore_ascii_case(&f.code)) || !f.code.chars().any(|c| c.is_ascii_uppercase()) {
+        if f.name
+            .as_deref()
+            .is_some_and(|n| !n.eq_ignore_ascii_case(&f.code))
+            || !f.code.chars().any(|c| c.is_ascii_uppercase())
+        {
             continue;
         }
         let named = f.files.iter().find_map(|file| {
             let name = file.rsplit('/').next().unwrap_or(file);
             let text = summaries.get(file)?.trim();
-            (name.starts_with(&f.code) && !text.is_empty() && text.chars().count() <= NAME_MAX).then(|| text.to_string())
+            (name.starts_with(&f.code) && !text.is_empty() && text.chars().count() <= NAME_MAX)
+                .then(|| text.to_string())
         });
         if named.is_some() {
             f.name = named;
@@ -585,8 +599,13 @@ fn name_from_tables(features: &mut [Feature], docs: &[DocChunk]) {
     let mut by_code: HashMap<String, usize> = HashMap::new();
     for (i, f) in features.iter().enumerate() {
         // only a code-like code (`M02F00720`): a word like `store` is in tables about anything
-        let code_like = ctxhub_core::features::distinctive(&f.code) && f.code.chars().any(|c| c.is_ascii_uppercase());
-        if code_like && f.name.as_deref().is_none_or(|n| n.eq_ignore_ascii_case(&f.code)) {
+        let code_like = ctxhub_core::features::distinctive(&f.code)
+            && f.code.chars().any(|c| c.is_ascii_uppercase());
+        if code_like
+            && f.name
+                .as_deref()
+                .is_none_or(|n| n.eq_ignore_ascii_case(&f.code))
+        {
             by_code.insert(f.code.to_lowercase(), i);
         }
     }
@@ -600,7 +619,11 @@ fn name_from_tables(features: &mut [Feature], docs: &[DocChunk]) {
             };
             let name = cells
                 .iter()
-                .filter(|c| c.contains(' ') && c.chars().any(char::is_alphabetic) && c.chars().count() <= NAME_MAX)
+                .filter(|c| {
+                    c.contains(' ')
+                        && c.chars().any(char::is_alphabetic)
+                        && c.chars().count() <= NAME_MAX
+                })
                 .max_by_key(|c| c.chars().count());
             if let Some(name) = name {
                 features[i].name = Some(name.to_string());

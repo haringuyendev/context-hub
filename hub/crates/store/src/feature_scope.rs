@@ -9,7 +9,11 @@ use rusqlite::{params, Connection, OptionalExtension};
 /// differs and reads as a code (`M02F00720` for `m02-m02f00720`), so text written with an older code still finds the
 /// feature. Project and repo -> the features of that repo's indexes (every branch); project only -> every feature of the
 /// project; no project -> every feature code the hub knows.
-pub fn feature_vocab(c: &Connection, project: Option<i64>, repo: Option<&str>) -> Result<Vec<(String, String)>> {
+pub fn feature_vocab(
+    c: &Connection,
+    project: Option<i64>,
+    repo: Option<&str>,
+) -> Result<Vec<(String, String)>> {
     let rows: Vec<(String, Option<String>)> = match (project, repo) {
         (Some(pid), repo) => {
             // rsk = "<project>|<repo>|<branch>": a range on the rsk prefix uses the node index
@@ -73,10 +77,13 @@ pub fn previous_features(
             |r| r.get(0),
         )
         .optional()?;
-    let mut q = c.prepare_cached("SELECT key, attrs FROM node WHERE rsk = ?1 AND kind = 'feature'")?;
+    let mut q =
+        c.prepare_cached("SELECT key, attrs FROM node WHERE rsk = ?1 AND kind = 'feature'")?;
     for b in std::iter::once(branch).chain(default.as_deref()) {
         let rows: Vec<(String, Option<String>)> = q
-            .query_map([format!("{project}|{repo}|{b}")], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .query_map([format!("{project}|{repo}|{b}")], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         if rows.is_empty() {
             continue;

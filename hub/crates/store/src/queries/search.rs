@@ -2,11 +2,11 @@
 //! Bun hub). Ranking: `-bm25` (+10 for a feature code of the query), then the number of incoming edges of the node as a
 //! tie-breaker only (a more central node never outranks a better text match).
 use super::common::{
-    all_projects, code_source, find_project, json_list, select_states, Answer, Project,
-    RepoState, Source, SourceKind, INDEX_NODE, INDEX_SYMBOL,
+    all_projects, code_source, find_project, json_list, select_states, Answer, Project, RepoState,
+    Source, SourceKind, INDEX_NODE, INDEX_SYMBOL,
 };
-use anyhow::Result;
 use crate::feature_scope::feature_vocab;
+use anyhow::Result;
 use ctxhub_core::features::codes_in;
 use ctxhub_core::text::fold_text;
 use rusqlite::{params, Connection};

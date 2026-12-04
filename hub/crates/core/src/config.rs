@@ -169,10 +169,7 @@ pub fn load_repo_config(root: &Path) -> Result<CtxhubConfig> {
         .unwrap_or_default();
     let user = read_fields(&root.join("ctxhub.json"), "ctxhub.json", true)?;
     let cached = read_fields(&workdir_of(root).join("repo.json"), "repo.json", false)?;
-    let conventions = user
-        .conventions
-        .or(cached.conventions)
-        .unwrap_or_default();
+    let conventions = user.conventions.or(cached.conventions).unwrap_or_default();
     Ok(CtxhubConfig {
         project: user
             .project

@@ -40,9 +40,35 @@ fn hub_threshold(degrees: &[usize]) -> usize {
 
 /// Folder names that say nothing about what the code does; the label looks past them to the folder above.
 const GENERIC_DIRS: &[&str] = &[
-    "src", "lib", "libs", "utils", "util", "common", "shared", "helpers", "helper", "pkg", "app", "main",
-    "java", "kotlin", "scala", "com", "org", "net", "io", "crates", "packages", "source", "sources", "test", "tests",
-    "__tests__", "spec", "specs", "testing",
+    "src",
+    "lib",
+    "libs",
+    "utils",
+    "util",
+    "common",
+    "shared",
+    "helpers",
+    "helper",
+    "pkg",
+    "app",
+    "main",
+    "java",
+    "kotlin",
+    "scala",
+    "com",
+    "org",
+    "net",
+    "io",
+    "crates",
+    "packages",
+    "source",
+    "sources",
+    "test",
+    "tests",
+    "__tests__",
+    "spec",
+    "specs",
+    "testing",
 ];
 
 fn generic(dir: &str) -> bool {
@@ -106,7 +132,11 @@ pub fn name_words(path: &str) -> Vec<String> {
         prev_lower = ch.is_lowercase() || ch.is_ascii_digit();
         spaced.push(ch);
     }
-    slug(&spaced).split('-').filter(|w| !w.is_empty()).map(str::to_string).collect()
+    slug(&spaced)
+        .split('-')
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 fn dirs_of(path: &str) -> Vec<&str> {
@@ -129,15 +159,25 @@ fn label_and_area(path: &str) -> Option<(String, Option<String>)> {
     let dirs = dirs_of(path);
     // `com`, `org`, `net`, `io` are package prefixes only under `java`, `kotlin` or `scala`; elsewhere (`net` in Go
     // or Rust) they name an area
-    let jvm = dirs.iter().position(|d| matches!(d.to_ascii_lowercase().as_str(), "java" | "kotlin" | "scala"));
-    let mut named = dirs.iter().enumerate().rev().filter(|(i, d)| {
-        let prefix = matches!(d.to_ascii_lowercase().as_str(), "com" | "org" | "net" | "io");
-        if prefix {
-            jvm.is_none_or(|j| *i < j)
-        } else {
-            !generic(d)
-        }
-    }).map(|(_, d)| d);
+    let jvm = dirs
+        .iter()
+        .position(|d| matches!(d.to_ascii_lowercase().as_str(), "java" | "kotlin" | "scala"));
+    let mut named = dirs
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(i, d)| {
+            let prefix = matches!(
+                d.to_ascii_lowercase().as_str(),
+                "com" | "org" | "net" | "io"
+            );
+            if prefix {
+                jvm.is_none_or(|j| *i < j)
+            } else {
+                !generic(d)
+            }
+        })
+        .map(|(_, d)| d);
     let label = named.next()?.to_string();
     Some((label, named.next().map(|d| d.to_string())))
 }
@@ -168,9 +208,15 @@ fn common_prefix(names: &[&str]) -> String {
         .to_string();
     // not inside a number: `mod1` of `mod10`..`mod13` is no name
     let cut_number = prefix.ends_with(|c: char| c.is_ascii_digit())
-        && names.iter().any(|n| n.as_bytes().get(prefix.len()).is_some_and(u8::is_ascii_digit));
+        && names.iter().any(|n| {
+            n.as_bytes()
+                .get(prefix.len())
+                .is_some_and(u8::is_ascii_digit)
+        });
     if cut_number {
-        prefix.trim_end_matches(|c: char| c.is_ascii_digit()).to_string()
+        prefix
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .to_string()
     } else {
         prefix
     }
@@ -198,7 +244,11 @@ fn majority_prefix(stems: &[&str]) -> Option<String> {
     }
     let mut best: Option<&str> = None;
     for s in stems {
-        for (end, _) in s.char_indices().skip(4).chain(std::iter::once((s.len(), ' '))) {
+        for (end, _) in s
+            .char_indices()
+            .skip(4)
+            .chain(std::iter::once((s.len(), ' ')))
+        {
             let p = &s[..end];
             if best.is_some_and(|b| b.len() >= p.len()) {
                 continue;
@@ -214,7 +264,9 @@ fn majority_prefix(stems: &[&str]) -> Option<String> {
     let mid_word = |end: usize| {
         let b = best.unwrap().as_bytes();
         let next_is = |test: fn(&u8) -> bool| {
-            stems.iter().any(|t| t.starts_with(&best.unwrap()[..end]) && t.as_bytes().get(end).is_some_and(test))
+            stems.iter().any(|t| {
+                t.starts_with(&best.unwrap()[..end]) && t.as_bytes().get(end).is_some_and(test)
+            })
         };
         end > 0
             && ((b[end - 1].is_ascii_alphabetic() && next_is(u8::is_ascii_lowercase))
@@ -223,8 +275,12 @@ fn majority_prefix(stems: &[&str]) -> Option<String> {
     while mid_word(end) {
         end -= 1;
     }
-    Some(best?[..end].trim_end_matches(|c: char| !c.is_ascii_alphanumeric()).to_string())
-        .filter(|b| b.len() >= 4)
+    Some(
+        best?[..end]
+            .trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
+            .to_string(),
+    )
+    .filter(|b| b.len() >= 4)
 }
 
 /// `links`: the code links of the repo by file pair, as written (no folder links, no hub cut), so the anchor is the
@@ -246,7 +302,13 @@ fn cluster_of(files: Vec<String>, links: &BTreeMap<(&str, &str), f64>) -> Cluste
     // else the code most file names start with (a single `IAMF40030Controller` is `IAMF40030`)
     let shared_name = majority_prefix(&stems).or_else(|| {
         let code = most_common(stems.iter().filter_map(|s| name_code(s)))?;
-        (stems.iter().filter(|s| name_code(s) == Some(code.as_str())).count() * 2 > stems.len()).then_some(code)
+        (stems
+            .iter()
+            .filter(|s| name_code(s) == Some(code.as_str()))
+            .count()
+            * 2
+            > stems.len())
+        .then_some(code)
     });
     let labelled: Vec<(String, Option<String>)> =
         files.iter().filter_map(|f| label_and_area(f)).collect();
@@ -282,7 +344,12 @@ fn cluster_of(files: Vec<String>, links: &BTreeMap<(&str, &str), f64>) -> Cluste
     // no telling folder (a flat repo): the work code most file names start with (`TK12A_report` beside `ISO8601`), else
     // the common start of the file names, else the one folder all files sit in even when it says little (`utils`), else
     // the most linked file's name
-    let work = most_common(stems.iter().filter_map(|s| name_code(s)).filter(|c| work_code(c)));
+    let work = most_common(
+        stems
+            .iter()
+            .filter_map(|s| name_code(s))
+            .filter(|c| work_code(c)),
+    );
     let prefix = common_prefix(&stems);
     let one_dir = {
         let dirs: BTreeSet<String> = files.iter().map(|f| dir_of(f)).collect();
@@ -311,8 +378,9 @@ fn cluster_of(files: Vec<String>, links: &BTreeMap<(&str, &str), f64>) -> Cluste
 
 /// File-name words that say nothing about what a file does.
 const PLAIN_WORDS: &[&str] = &[
-    "mod", "lib", "main", "index", "init", "test", "tests", "spec", "common", "util", "utils", "helper", "helpers", "base",
-    "impl", "types", "type", "config", "src", "rs", "ts", "py", "go", "java", "cs", "the", "and", "of", "to",
+    "mod", "lib", "main", "index", "init", "test", "tests", "spec", "common", "util", "utils",
+    "helper", "helpers", "base", "impl", "types", "type", "config", "src", "rs", "ts", "py", "go",
+    "java", "cs", "the", "and", "of", "to",
 ];
 
 /// The word most of a cluster's source file names carry, when at least two carry it and it is not the label
@@ -322,7 +390,11 @@ fn shared_word(c: &Cluster, label: &str) -> Option<String> {
     for f in c.files.iter().filter(|f| !is_test_path(f)) {
         let words: BTreeSet<String> = name_words(f).into_iter().collect();
         for w in words {
-            if w.chars().count() >= 3 && w != label && !PLAIN_WORDS.contains(&w.as_str()) && !w.chars().all(|ch| ch.is_ascii_digit()) {
+            if w.chars().count() >= 3
+                && w != label
+                && !PLAIN_WORDS.contains(&w.as_str())
+                && !w.chars().all(|ch| ch.is_ascii_digit())
+            {
                 *count.entry(w).or_default() += 1;
             }
         }
@@ -360,7 +432,8 @@ fn code_name(c: &Cluster) -> Option<&str> {
         distinctive(n)
             && n.chars().any(|ch| ch.is_ascii_alphabetic())
             && n.chars().any(|ch| ch.is_ascii_digit())
-            && n.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+            && n.chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
     })
 }
 
@@ -378,7 +451,13 @@ fn assign_codes(clusters: &[Cluster]) -> Vec<String> {
     for f in clusters.iter().flat_map(|c| &c.files) {
         *tree_size.entry(top(f)).or_default() += 1;
     }
-    let tree_of = |c: &Cluster| c.files.iter().map(|f| tree_size[&top(f)]).max().unwrap_or(0);
+    let tree_of = |c: &Cluster| {
+        c.files
+            .iter()
+            .map(|f| tree_size[&top(f)])
+            .max()
+            .unwrap_or(0)
+    };
     let tops = |c: &Cluster| -> HashSet<String> { c.files.iter().map(|f| top(f)).collect() };
     let words = |c: &Cluster, not_in: &HashSet<String>| -> HashSet<String> {
         c.files
@@ -393,9 +472,11 @@ fn assign_codes(clusters: &[Cluster]) -> Vec<String> {
             let label = slug(&c.label);
             code_name(c).is_none()
                 && c.area.as_deref().map(slug).is_some_and(|a| a != label)
-                && clusters
-                    .iter()
-                    .any(|o| tree_of(o) > tree_of(c) && slug(&o.label) != label && words(o, &tops(c)).contains(&label))
+                && clusters.iter().any(|o| {
+                    tree_of(o) > tree_of(c)
+                        && slug(&o.label) != label
+                        && words(o, &tops(c)).contains(&label)
+                })
         })
         .collect();
     let base = |i: usize, level: usize| -> String {
@@ -494,7 +575,8 @@ const NAME_WEIGHT: f64 = 2.0;
 /// digits. A technical name (`ISO8601`, `SHA256`, `HTTP2`) is neither, so it alone makes no feature.
 fn work_code(code: &str) -> bool {
     let b = code.as_bytes();
-    b.windows(2).any(|w| w[0].is_ascii_digit() && w[1].is_ascii_alphabetic())
+    b.windows(2)
+        .any(|w| w[0].is_ascii_digit() && w[1].is_ascii_alphabetic())
         || b.iter().filter(|c| c.is_ascii_digit()).count() >= 5
 }
 
@@ -512,8 +594,10 @@ pub fn name_code(stem: &str) -> Option<&str> {
         end -= 1;
     }
     let code = &stem[..end];
-    (code.len() >= 5 && code.bytes().any(|c| c.is_ascii_digit()) && code.bytes().any(|c| c.is_ascii_uppercase()))
-        .then_some(code)
+    (code.len() >= 5
+        && code.bytes().any(|c| c.is_ascii_digit())
+        && code.bytes().any(|c| c.is_ascii_uppercase()))
+    .then_some(code)
 }
 
 /// Links between source files whose names start with the same code, wherever they sit: a chain in path order.
@@ -574,8 +658,20 @@ pub fn cluster_features(code_files: &[String], links: &[(String, String, f64)]) 
 
 /// The files that mark the root of a package: a feature never spans two (`core` cannot hold `store` files).
 const PACKAGE_MANIFESTS: &[&str] = &[
-    "Cargo.toml", "package.json", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "build.sbt",
-    "pyproject.toml", "setup.py", "composer.json", "Gemfile", "mix.exs", "pubspec.yaml", "Package.swift",
+    "Cargo.toml",
+    "package.json",
+    "go.mod",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "build.sbt",
+    "pyproject.toml",
+    "setup.py",
+    "composer.json",
+    "Gemfile",
+    "mix.exs",
+    "pubspec.yaml",
+    "Package.swift",
 ];
 
 /// The folders of `all_files` (every file of the repo) that hold a package manifest. A C# project (`*.csproj`) is no
@@ -594,7 +690,10 @@ pub fn package_roots(all_files: &[String]) -> Vec<String> {
 /// A file in a test data tree (`fixtures`, `testdata`, `__fixtures__`): sample code, no test of the repo's features.
 fn is_fixture_path(path: &str) -> bool {
     path.split('/').rev().skip(1).any(|d| {
-        matches!(d.to_ascii_lowercase().as_str(), "fixtures" | "fixture" | "testdata" | "__fixtures__" | "test-data" | "test_data")
+        matches!(
+            d.to_ascii_lowercase().as_str(),
+            "fixtures" | "fixture" | "testdata" | "__fixtures__" | "test-data" | "test_data"
+        )
     })
 }
 
@@ -609,7 +708,11 @@ fn package_of<'a>(file: &str, roots: &'a [String]) -> &'a str {
 
 /// `cluster_features` where no feature spans two of the package `roots` (from `package_roots`): a cluster that
 /// links files of several packages splits by package, and a file left alone joins a feature of its own package first.
-pub fn cluster_features_in(code_files: &[String], links: &[(String, String, f64)], roots: &[String]) -> Clustered {
+pub fn cluster_features_in(
+    code_files: &[String],
+    links: &[(String, String, f64)],
+    roots: &[String],
+) -> Clustered {
     let files: BTreeSet<&str> = code_files.iter().map(String::as_str).collect();
     let (tests, sources): (Vec<&str>, Vec<&str>) = files.iter().partition(|f| is_test_path(f));
     let source_set: HashSet<&str> = sources.iter().copied().collect();
@@ -642,7 +745,10 @@ pub fn cluster_features_in(code_files: &[String], links: &[(String, String, f64)
             *graph.entry((a, b)).or_default() += 1.0 + w.ln_1p();
         }
     }
-    for (a, b, w) in folder_links(&sources).into_iter().chain(name_links(&sources)) {
+    for (a, b, w) in folder_links(&sources)
+        .into_iter()
+        .chain(name_links(&sources))
+    {
         *graph.entry((a.min(b), a.max(b))).or_default() += w;
     }
     let edges: Vec<WeightedEdge> = graph
@@ -671,17 +777,18 @@ pub fn cluster_features_in(code_files: &[String], links: &[(String, String, f64)
             by_package.into_values()
         })
         // a file named by a code (`IAMF40030Controller`) is that feature even alone: the team named the work by it
-        .filter(|m| m.len() >= MIN_FILES || m.iter().any(|f| !is_test_path(f) && name_code(stem(f)).is_some_and(work_code)))
+        .filter(|m| {
+            m.len() >= MIN_FILES
+                || m.iter()
+                    .any(|f| !is_test_path(f) && name_code(stem(f)).is_some_and(work_code))
+        })
         .collect();
     for g in groups.iter_mut() {
         g.sort();
     }
     // stable order: by first file
     groups.sort();
-    let clusters: Vec<Cluster> = groups
-        .into_iter()
-        .map(|g| cluster_of(g, &pairs))
-        .collect();
+    let clusters: Vec<Cluster> = groups.into_iter().map(|g| cluster_of(g, &pairs)).collect();
     let codes = assign_codes(&clusters);
 
     let mut of_file: BTreeMap<String, String> = BTreeMap::new();
@@ -736,9 +843,16 @@ pub fn cluster_features_in(code_files: &[String], links: &[(String, String, f64)
         let near = nearest_features(t, &sources_only);
         let code = match near {
             Some(near) => linked_feature_among(t, &pairs, &sources_only, &near).or_else(|| {
-                most_common(sources_only.values().filter(|c| near.contains(*c)).map(String::as_str))
+                most_common(
+                    sources_only
+                        .values()
+                        .filter(|c| near.contains(*c))
+                        .map(String::as_str),
+                )
             }),
-            None => linked_feature(t, &pairs, &sources_only).or_else(|| labelled_feature(t, &label_of)),
+            None => {
+                linked_feature(t, &pairs, &sources_only).or_else(|| labelled_feature(t, &label_of))
+            }
         };
         // a test stays among the features of its own package (the tests of a binary crate do not go to the library
         // crate they call), and outside every feature when its package has none
@@ -812,18 +926,23 @@ fn merge_loose(
                 *between.entry((*kb, *ka)).or_default() += w;
             }
         }
-        let mut order: Vec<(usize, &String, u32)> =
-            members.iter().map(|(k, fs)| (fs.len(), fs.iter().min().unwrap(), *k)).collect();
+        let mut order: Vec<(usize, &String, u32)> = members
+            .iter()
+            .map(|(k, fs)| (fs.len(), fs.iter().min().unwrap(), *k))
+            .collect();
         order.sort();
-        let merge = order.iter().filter(|(n, _, _)| *n <= LOOSE_MAX).find_map(|(_, _, k)| {
-            let own = inside.get(k).copied().unwrap_or(0.0);
-            between
-                .range((*k, 0)..=(*k, u32::MAX))
-                .map(|((_, other), w)| (*other, *w))
-                .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
-                .filter(|(_, w)| *w > own)
-                .map(|(other, _)| (*k, other))
-        });
+        let merge = order
+            .iter()
+            .filter(|(n, _, _)| *n <= LOOSE_MAX)
+            .find_map(|(_, _, k)| {
+                let own = inside.get(k).copied().unwrap_or(0.0);
+                between
+                    .range((*k, 0)..=(*k, u32::MAX))
+                    .map(|((_, other), w)| (*other, *w))
+                    .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+                    .filter(|(_, w)| *w > own)
+                    .map(|(other, _)| (*k, other))
+            });
         let Some((from, into)) = merge else {
             return members;
         };
@@ -914,7 +1033,8 @@ fn folder_feature(file: &str, of_file: &BTreeMap<String, String>) -> Option<Stri
 /// True when a word can be told apart from an ordinary word in free text: it holds a digit, `-` or `_` (`store-queries`,
 /// `M02F00720`). A one-word code (`queries`) counts only when the text writes it as `` `queries` `` or `feature:queries`.
 pub fn distinctive(word: &str) -> bool {
-    word.chars().any(|c| c.is_ascii_digit() || c == '-' || c == '_')
+    word.chars()
+        .any(|c| c.is_ascii_digit() || c == '-' || c == '_')
 }
 
 /// The words that name a feature, each with its code: the code itself, and its name when that differs (`M02F00720` for
@@ -985,7 +1105,10 @@ fn codes_matched(text: &str, vocab: &Vocab, plain_words: bool) -> Vec<String> {
 /// those files are most of the new feature or most of the old one, and the old code's first part names no folder of the repo or a folder the new feature has files
 /// in; largest overlaps first, a feature's own code first on a tie, each old code to one feature. A feature that takes none keeps its new code, numbered when that is now taken.
 /// Ties break by code, so the answer depends only on its inputs. Returns new code -> kept code, for the features that change.
-pub fn carried_codes(features: &[Feature], previous: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+pub fn carried_codes(
+    features: &[Feature],
+    previous: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
     let mut old_size: BTreeMap<&str, usize> = BTreeMap::new();
     for code in previous.values() {
         *old_size.entry(code.as_str()).or_default() += 1;
@@ -1009,8 +1132,14 @@ pub fn carried_codes(features: &[Feature], previous: &BTreeMap<String, String>) 
         // `hook-probe-sandbox`): the index gave up the bare word for the main code
         let fits = |old: &str| {
             let head = slug(old.split('-').next().unwrap_or(old));
-            (!folders.contains(&head) || f.files.iter().any(|file| dirs_of(file).iter().any(|d| slug(d) == head)))
-                && !f.code.to_lowercase().ends_with(&format!("-{}", old.to_lowercase()))
+            (!folders.contains(&head)
+                || f.files
+                    .iter()
+                    .any(|file| dirs_of(file).iter().any(|d| slug(d) == head)))
+                && !f
+                    .code
+                    .to_lowercase()
+                    .ends_with(&format!("-{}", old.to_lowercase()))
         };
         for (old, n) in shared {
             if (n * 2 > f.files.len() || n * 2 > old_size[old]) && fits(old) {
@@ -1018,7 +1147,12 @@ pub fn carried_codes(features: &[Feature], previous: &BTreeMap<String, String>) 
             }
         }
     }
-    overlaps.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then_with(|| a.2.cmp(b.2)).then_with(|| a.3.cmp(b.3)));
+    overlaps.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then(a.1.cmp(&b.1))
+            .then_with(|| a.2.cmp(b.2))
+            .then_with(|| a.3.cmp(b.3))
+    });
     let mut kept: BTreeMap<&str, &str> = BTreeMap::new();
     let mut used: HashSet<String> = HashSet::new();
     for (_, _, new, old) in overlaps {
@@ -1077,7 +1211,10 @@ pub fn rename_codes(index: &mut crate::format::IndexJson, renamed: &BTreeMap<Str
     index.endpoints.iter_mut().for_each(|e| one(&mut e.feature));
     index.handlers.iter_mut().for_each(|h| one(&mut h.feature));
     index.services.iter_mut().for_each(|s| opt(&mut s.feature));
-    index.migrations.iter_mut().for_each(|m| opt(&mut m.feature));
+    index
+        .migrations
+        .iter_mut()
+        .for_each(|m| opt(&mut m.feature));
     index.tests.iter_mut().for_each(|t| opt(&mut t.feature));
     index.symbols.iter_mut().for_each(|s| opt(&mut s.feature));
     for c in index.commits.iter_mut() {
@@ -1102,7 +1239,12 @@ pub fn file_links(graph: &crate::format::Graph) -> (Vec<String>, Vec<(String, St
         .symbols
         .iter()
         .map(|s| (s.id.as_str(), s.file.as_str()))
-        .chain(graph.entities.iter().map(|e| (e.id.as_str(), e.file.as_str())))
+        .chain(
+            graph
+                .entities
+                .iter()
+                .map(|e| (e.id.as_str(), e.file.as_str())),
+        )
         .collect();
     let files: BTreeSet<String> = graph.symbols.iter().map(|s| s.file.clone()).collect();
     let mut links = Vec::new();
@@ -1160,10 +1302,18 @@ pub fn sticky_files(
     let mut back = BTreeMap::new();
     let mut files: Vec<(&&str, &&str)> = now.iter().collect();
     files.sort();
-    let mut left: HashMap<&str, usize> = features.iter().map(|f| (f.code.as_str(), f.files.len())).collect();
+    let mut left: HashMap<&str, usize> = features
+        .iter()
+        .map(|f| (f.code.as_str(), f.files.len()))
+        .collect();
     for (file, code) in files {
-        let Some(old) = previous.get(*file) else { continue };
-        if old == code || !codes.contains(old.as_str()) || !folders.contains(&(dir_of(file), old.as_str())) {
+        let Some(old) = previous.get(*file) else {
+            continue;
+        };
+        if old == code
+            || !codes.contains(old.as_str())
+            || !folders.contains(&(dir_of(file), old.as_str()))
+        {
             continue;
         }
         let to_new = weight.get(&(*file, *code)).copied().unwrap_or(0.0);
@@ -1183,7 +1333,8 @@ pub fn move_files(index: &mut crate::format::IndexJson, moves: &BTreeMap<String,
         return;
     }
     for f in index.features.iter_mut() {
-        f.files.retain(|file| moves.get(file).is_none_or(|to| *to == f.code));
+        f.files
+            .retain(|file| moves.get(file).is_none_or(|to| *to == f.code));
     }
     for (file, to) in moves {
         if let Some(f) = index.features.iter_mut().find(|f| f.code == *to) {
@@ -1193,19 +1344,50 @@ pub fn move_files(index: &mut crate::format::IndexJson, moves: &BTreeMap<String,
             }
         }
     }
-    let module: HashMap<String, String> = index.features.iter().map(|f| (f.code.clone(), f.module.clone())).collect();
+    let module: HashMap<String, String> = index
+        .features
+        .iter()
+        .map(|f| (f.code.clone(), f.module.clone()))
+        .collect();
     let of: HashMap<&str, &str> = index
         .features
         .iter()
-        .flat_map(|f| f.files.iter().map(move |file| (file.as_str(), f.code.as_str())))
+        .flat_map(|f| {
+            f.files
+                .iter()
+                .map(move |file| (file.as_str(), f.code.as_str()))
+        })
         .collect();
-    let of: HashMap<String, String> = of.into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    let of: HashMap<String, String> = of
+        .into_iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect();
     let moved = |file: &str| moves.get(file).cloned();
-    index.endpoints.iter_mut().for_each(|e| if let Some(c) = moved(&e.loc.file) { e.feature = c });
-    index.handlers.iter_mut().for_each(|h| if let Some(c) = moved(&h.loc.file) { h.feature = c });
-    index.services.iter_mut().for_each(|s| if let Some(c) = moved(&s.loc.file) { s.feature = Some(c) });
-    index.migrations.iter_mut().for_each(|m| if let Some(c) = moved(&m.loc.file) { m.feature = Some(c) });
-    index.tests.iter_mut().for_each(|t| if let Some(c) = moved(&t.file) { t.feature = Some(c) });
+    index.endpoints.iter_mut().for_each(|e| {
+        if let Some(c) = moved(&e.loc.file) {
+            e.feature = c
+        }
+    });
+    index.handlers.iter_mut().for_each(|h| {
+        if let Some(c) = moved(&h.loc.file) {
+            h.feature = c
+        }
+    });
+    index.services.iter_mut().for_each(|s| {
+        if let Some(c) = moved(&s.loc.file) {
+            s.feature = Some(c)
+        }
+    });
+    index.migrations.iter_mut().for_each(|m| {
+        if let Some(c) = moved(&m.loc.file) {
+            m.feature = Some(c)
+        }
+    });
+    index.tests.iter_mut().for_each(|t| {
+        if let Some(c) = moved(&t.file) {
+            t.feature = Some(c)
+        }
+    });
     for s in index.symbols.iter_mut() {
         if let Some(c) = moved(&s.loc.file) {
             s.module = module.get(&c).cloned().filter(|m| !m.is_empty());
@@ -1224,7 +1406,10 @@ pub fn move_files(index: &mut crate::format::IndexJson, moves: &BTreeMap<String,
         }
         let mut ranked: Vec<(&str, usize)> = count.into_iter().collect();
         ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-        cm.features = ranked.into_iter().map(|(code, _)| code.to_string()).collect();
+        cm.features = ranked
+            .into_iter()
+            .map(|(code, _)| code.to_string())
+            .collect();
     }
 }
 

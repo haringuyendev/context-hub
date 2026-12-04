@@ -5,8 +5,8 @@ use super::common::{empty, Answer, Empty, Source};
 use super::flows::{find_flows, FlowOptions};
 use super::r#ref::{at_of, encode_ref};
 use super::symbols::{callees_of_named, NamedTarget};
-use anyhow::Result;
 use crate::feature_scope::feature_vocab;
+use anyhow::Result;
 use ctxhub_core::features::codes_named;
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
@@ -87,7 +87,13 @@ pub fn feature_summary_overview(
         return Ok(None);
     };
     // the code as stored: codes are matched without case
-    let rsks = serde_json::to_string(&scope.states.iter().map(|s| s.rsk.as_str()).collect::<Vec<_>>())?;
+    let rsks = serde_json::to_string(
+        &scope
+            .states
+            .iter()
+            .map(|s| s.rsk.as_str())
+            .collect::<Vec<_>>(),
+    )?;
     let code: String = c
         .query_row(
             "SELECT key FROM node WHERE kind = 'feature' AND key = ?1 COLLATE NOCASE AND rsk IN (SELECT value FROM json_each(?2)) LIMIT 1",
@@ -237,7 +243,11 @@ pub fn feature_view(
         // files first; codes whose parts are the words (`store main` -> `store-main`); then at most CANDIDATE_TEXT text
         // matches. Only the best tier is offered, and a tier of one is the answer.
         let t = term.to_lowercase();
-        let words: Vec<String> = t.split(|ch: char| ch.is_whitespace() || ch == '-').filter(|w| !w.is_empty()).map(str::to_string).collect();
+        let words: Vec<String> = t
+            .split(|ch: char| ch.is_whitespace() || ch == '-')
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect();
         let by_word = super::code::features_by_file_word(c, project, &t, branch)?;
         let text: Vec<String> = listed.iter().map(|f| f.code.clone()).collect();
         let all = match list_features(c, project, None, None, branch)? {
@@ -245,8 +255,9 @@ pub fn feature_view(
             Answer::Empty(e) => return Ok(FeatureViewResult::Empty(e)),
         };
         let rank = |f: &super::code::FeatureSummaryRow| -> Option<(u8, usize)> {
-            let names: Vec<String> =
-                std::iter::once(f.code.to_lowercase()).chain(f.name.iter().map(|n| n.to_lowercase())).collect();
+            let names: Vec<String> = std::iter::once(f.code.to_lowercase())
+                .chain(f.name.iter().map(|n| n.to_lowercase()))
+                .collect();
             let parts: Vec<&str> = f.code.split('-').collect();
             if names.contains(&t) {
                 Some((0, 0))
@@ -254,14 +265,20 @@ pub fn feature_view(
                 Some((1, 0))
             } else if let Some(n) = by_word.get(&f.code) {
                 Some((2, usize::MAX - n))
-            } else if !words.is_empty() && words.iter().all(|w| parts.iter().any(|p| p.eq_ignore_ascii_case(w))) {
+            } else if !words.is_empty()
+                && words
+                    .iter()
+                    .all(|w| parts.iter().any(|p| p.eq_ignore_ascii_case(w)))
+            {
                 Some((3, 0))
             } else {
                 text.iter().position(|x| *x == f.code).map(|at| (4, at))
             }
         };
-        let mut listed: Vec<((u8, usize), super::code::FeatureSummaryRow)> =
-            all.into_iter().filter_map(|f| rank(&f).map(|r| (r, f))).collect();
+        let mut listed: Vec<((u8, usize), super::code::FeatureSummaryRow)> = all
+            .into_iter()
+            .filter_map(|f| rank(&f).map(|r| (r, f)))
+            .collect();
         listed.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.code.cmp(&b.1.code)));
         let Some(best) = listed.first().map(|(r, _)| r.0) else {
             return Ok(FeatureViewResult::Empty(empty("no_match")));
@@ -274,7 +291,11 @@ pub fn feature_view(
                 listed.truncate(1);
             }
         }
-        listed.truncate(if best == 4 { CANDIDATE_TEXT } else { usize::MAX });
+        listed.truncate(if best == 4 {
+            CANDIDATE_TEXT
+        } else {
+            usize::MAX
+        });
         if listed.len() > 1 {
             return Ok(FeatureViewResult::Ambiguous(
                 listed
@@ -282,7 +303,9 @@ pub fn feature_view(
                     .map(|(_, f)| FeatureCandidate {
                         files: f.counts.files,
                         // a name that only repeats the code says nothing
-                        name: f.name.filter(|n| !f.code.to_lowercase().contains(&n.to_lowercase())),
+                        name: f
+                            .name
+                            .filter(|n| !f.code.to_lowercase().contains(&n.to_lowercase())),
                         code: f.code,
                     })
                     .collect(),
@@ -422,7 +445,11 @@ pub fn feature_view(
     let flows: Vec<Value> = flows
         .into_iter()
         .filter(|f| {
-            let steps = f.get("steps").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+            let steps = f
+                .get("steps")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
             let inside = steps
                 .iter()
                 .filter_map(|st| st.get("at").and_then(Value::as_str).and_then(file_of_at))
@@ -443,7 +470,10 @@ pub fn feature_view(
             .to_string()
     };
     let mut seen: HashSet<String> = HashSet::new();
-    let mut flows: Vec<Value> = flows.into_iter().filter(|f| seen.insert(entry(f))).collect();
+    let mut flows: Vec<Value> = flows
+        .into_iter()
+        .filter(|f| seen.insert(entry(f)))
+        .collect();
     flows.sort_by_key(|f| file_of_at(&entry(f)).is_some_and(ctxhub_core::features::is_test_path));
     flows.truncate(FLOW_LIMIT);
 
@@ -483,7 +513,11 @@ pub(crate) fn feature_files(
     // about when one is; source files first
     let mut files: Vec<(String, String)> = Vec::new();
     if let Some(p) = super::common::find_project(c, project)? {
-        for at in feature.repos.iter().filter(|x| repo.is_none_or(|r| x.repo == r)) {
+        for at in feature
+            .repos
+            .iter()
+            .filter(|x| repo.is_none_or(|r| x.repo == r))
+        {
             let attrs: Option<String> = c
                 .query_row(
                     "SELECT attrs FROM node WHERE rsk = ?1 AND kind = 'feature' AND key = ?2",
@@ -510,7 +544,13 @@ pub(crate) fn feature_files(
     let files_total = files.len();
     let files: Vec<Value> = files
         .into_iter()
-        .map(|(r, f)| if many { json!({"repo": r, "path": f}) } else { json!(f) })
+        .map(|(r, f)| {
+            if many {
+                json!({"repo": r, "path": f})
+            } else {
+                json!(f)
+            }
+        })
         .collect();
     Ok((files_total, files))
 }

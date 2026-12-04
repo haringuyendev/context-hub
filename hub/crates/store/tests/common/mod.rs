@@ -438,7 +438,9 @@ pub fn merge(mut base: serde_json::Value, over: serde_json::Value) -> serde_json
 /// project's feature search row): text that names the code is then tagged with it.
 pub fn know_feature(s: &Store, project: &str, repo: &str, code: &str) {
     s.write(|c| {
-        let pid: i64 = c.query_row("SELECT id FROM projects WHERE slug = ?1", [project], |r| r.get(0))?;
+        let pid: i64 = c.query_row("SELECT id FROM projects WHERE slug = ?1", [project], |r| {
+            r.get(0)
+        })?;
         c.execute(
             "INSERT INTO node(rsk, kind, key, name, feature) VALUES (?1, 'feature', ?2, ?2, ?2)",
             rusqlite::params![format!("{pid}|{repo}|main"), code],

@@ -261,9 +261,10 @@ fn previous_feature_map(
     path: &std::path::Path,
     index: &ctxhub_core::format::IndexJson,
 ) -> std::collections::BTreeMap<String, String> {
-    let old: Option<ctxhub_core::format::IndexJson> = std::fs::File::open(path)
-        .ok()
-        .and_then(|f| serde_json::from_reader(flate2::read::GzDecoder::new(std::io::BufReader::new(f))).ok());
+    let old: Option<ctxhub_core::format::IndexJson> =
+        std::fs::File::open(path).ok().and_then(|f| {
+            serde_json::from_reader(flate2::read::GzDecoder::new(std::io::BufReader::new(f))).ok()
+        });
     old.filter(|o| o.repo == index.repo && o.branch == index.branch)
         .map(|o| {
             o.features

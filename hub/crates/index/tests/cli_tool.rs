@@ -535,11 +535,19 @@ fn run_keeps_the_feature_names_of_the_last_local_index_of_the_repo() {
         .unwrap()
         .success());
     let out = tmp.dir().join("i").join("index.json.gz");
-    let run = || hub.index(&["run", "--full", "--repo", &s(&repo), "--out", &s(&out)], &[]);
+    let run = || {
+        hub.index(
+            &["run", "--full", "--repo", &s(&repo), "--out", &s(&out)],
+            &[],
+        )
+    };
     assert_eq!(run().code, 0);
     // the last index named the IAM feature otherwise (an earlier cut of the clusters)
     let read = || -> serde_json::Value {
-        serde_json::from_reader(flate2::read::GzDecoder::new(std::fs::File::open(&out).unwrap())).unwrap()
+        serde_json::from_reader(flate2::read::GzDecoder::new(
+            std::fs::File::open(&out).unwrap(),
+        ))
+        .unwrap()
     };
     let mut index = read();
     for f in index["features"].as_array_mut().unwrap() {
@@ -553,9 +561,21 @@ fn run_keeps_the_feature_names_of_the_last_local_index_of_the_repo() {
 
     let r = run();
     assert_eq!(r.code, 0, "{}", r.stderr);
-    let line = r.stdout.lines().find(|l| l.contains(" features over ")).unwrap_or_else(|| panic!("{}", r.stdout));
-    assert!(line.contains("user-admin ") && line.contains("M02F00720 "), "{line}");
-    let mut codes: Vec<String> = read()["features"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap().to_string()).collect();
+    let line = r
+        .stdout
+        .lines()
+        .find(|l| l.contains(" features over "))
+        .unwrap_or_else(|| panic!("{}", r.stdout));
+    assert!(
+        line.contains("user-admin ") && line.contains("M02F00720 "),
+        "{line}"
+    );
+    let mut codes: Vec<String> = read()["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["code"].as_str().unwrap().to_string())
+        .collect();
     codes.sort();
     assert_eq!(codes, ["M02F00720", "user-admin"], "{codes:?}");
 }

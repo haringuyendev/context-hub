@@ -262,7 +262,9 @@ fn a_700_kb_file_is_scanned_for_http_calls_in_seconds() {
             0 => format!("  const {a} = await this.{b}.{c}({a}, {{ {b}: {c} }});\n"),
             1 => format!("  // Tính năng {a} – xử lý “{b}” {c}\n"),
             2 => format!("  if ({a}.length === 0) return {{ error: `{b} ${{{c}}} not found` }};\n"),
-            3 => format!("  const {a} = {b}.map((c: any) => ({{ id: c.id || c[0], label: c.{c} }}));\n"),
+            3 => format!(
+                "  const {a} = {b}.map((c: any) => ({{ id: c.id || c[0], label: c.{c} }}));\n"
+            ),
             4 => format!("  RETURN c.{a} AS {b}, c.{c} AS {a}\n"),
             _ => format!("export async function {a}({b}: string): Promise<{c}> {{\n"),
         };
@@ -275,6 +277,13 @@ fn a_700_kb_file_is_scanned_for_http_calls_in_seconds() {
         files.sources.insert("src/big.ts".into(), text);
         let _ = tx.send(ctxhub_index::contracts::contracts(&files, &[]));
     });
-    let found = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the scan took over 10 s");
-    assert!(found.iter().any(|c| c.role == "consumer" && c.path == "/api/orders"), "{found:?}");
+    let found = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the scan took over 10 s");
+    assert!(
+        found
+            .iter()
+            .any(|c| c.role == "consumer" && c.path == "/api/orders"),
+        "{found:?}"
+    );
 }

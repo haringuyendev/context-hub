@@ -147,12 +147,22 @@ pub fn submit(opts: SubmitOptions) -> Result<i32> {
                 .and_then(|i| i.as_i64())
             {
                 Some(id) => {
-                    println!("submitted #{id} ({})", res.text("status").unwrap_or("undefined"));
+                    println!(
+                        "submitted #{id} ({})",
+                        res.text("status").unwrap_or("undefined")
+                    );
                     // the hub keeps the codes it already held: say which names differ from what `index run` printed
-                    if let Some(kept) = res.body.as_ref().and_then(|b| b.get("kept_codes")).and_then(|k| k.as_object()) {
+                    if let Some(kept) = res
+                        .body
+                        .as_ref()
+                        .and_then(|b| b.get("kept_codes"))
+                        .and_then(|k| k.as_object())
+                    {
                         let pairs: Vec<String> = kept
                             .iter()
-                            .map(|(new, old)| format!("{new} is {} on the hub", old.as_str().unwrap_or("")))
+                            .map(|(new, old)| {
+                                format!("{new} is {} on the hub", old.as_str().unwrap_or(""))
+                            })
                             .collect();
                         println!("the hub keeps the names it had: {}", pairs.join(", "));
                     }

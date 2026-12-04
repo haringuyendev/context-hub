@@ -1,8 +1,8 @@
 //! Projects with their current submissions, the timeline of a project, and the tool-call log (src/queries/history.ts).
 use super::common::{empty, find_project, Answer, Source, SourceKind, INDEX_NODE};
 use crate::auth::HttpError;
-use anyhow::Result;
 use crate::feature_scope::feature_vocab;
+use anyhow::Result;
 use ctxhub_core::features::codes_in;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -297,7 +297,11 @@ pub fn timeline(
                 .any(|t| names_whole(t, code));
             // a note or document counts by the tags the hub stored (what its row shows); only a code index, which
             // carries no tags of its own, counts by naming the code in its summary
-            let counts = if kind == "code-index" { tagged || named } else { tagged };
+            let counts = if kind == "code-index" {
+                tagged || named
+            } else {
+                tagged
+            };
             if !counts {
                 continue;
             }
@@ -515,5 +519,6 @@ pub fn log_tool(c: &Connection, user_id: i64, tool: &str, args: &Value, count: i
 /// True when `text` holds `code` (upper case) as a whole word: not inside a longer word (`store` in `restore`).
 fn names_whole(text: &str, code: &str) -> bool {
     let word = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
-    text.split(|c: char| !word(c)).any(|w| w.to_uppercase() == code)
+    text.split(|c: char| !word(c))
+        .any(|w| w.to_uppercase() == code)
 }

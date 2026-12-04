@@ -156,7 +156,10 @@ fn fake_hub() -> (String, Seen) {
 
 /// The body of the one POST /api/repos the hub was sent.
 fn posted(seen: &[(String, String)]) -> serde_json::Value {
-    let posts: Vec<_> = seen.iter().filter(|(l, _)| l.starts_with("POST /api/repos")).collect();
+    let posts: Vec<_> = seen
+        .iter()
+        .filter(|(l, _)| l.starts_with("POST /api/repos"))
+        .collect();
     assert_eq!(posts.len(), 1, "{seen:?}");
     serde_json::from_str(&posts[0].1).unwrap()
 }
@@ -759,14 +762,19 @@ fn a_fresh_clone_sends_the_convention_the_hub_stores_and_caches_it() {
     assert!(seen[0].0.starts_with("GET /api/repo?"), "{seen:?}");
     let sent = posted(&seen);
     assert_eq!(sent["conventions"], "his-server", "{sent}");
-    assert_eq!(sent["exclude"], serde_json::json!(["bin/**", "Deploy/Data/**"]));
+    assert_eq!(
+        sent["exclude"],
+        serde_json::json!(["bin/**", "Deploy/Data/**"])
+    );
     assert!(sent.get("feature_regex").is_none(), "{sent}");
     let cached = read_json(&root.join(".ctxhub").join("repo.json"));
     assert_eq!(cached["conventions"], "his-server", "{cached}");
     // a pattern an older hub still returns is not kept
     assert!(cached.get("feature_regex").is_none(), "{cached}");
     assert_eq!(
-        ctxhub_core::config::load_repo_config(&root).unwrap().conventions,
+        ctxhub_core::config::load_repo_config(&root)
+            .unwrap()
+            .conventions,
         Conventions::HisServer
     );
 }
@@ -788,14 +796,24 @@ fn a_failing_lookup_aborts_the_enrolment_and_sends_no_default() {
 fn re_enrolling_a_fresh_clone_of_a_his_server_repo_keeps_his_server_on_the_hub_and_in_its_cache() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let a = make_repo(&tmp.dir(), Some(HIS), true);
-    let first = hub.enroll(&["--project", "example", "--repo", &s(&a), "--conventions", "his-server"]);
+    let first = hub.enroll(&[
+        "--project",
+        "example",
+        "--repo",
+        &s(&a),
+        "--conventions",
+        "his-server",
+    ]);
     assert_eq!(first.code, 0, "{}", first.both());
     let fresh = make_repo(&tmp.dir(), Some(HIS), true);
     let again = hub.enroll(&["--project", "example", "--repo", &s(&fresh)]);
     assert_eq!(again.code, 0, "{}", again.both());
     let repos = hub.repos();
     assert_eq!(repos.len(), 1);
-    assert_eq!(serde_json::to_value(repos[0].conventions).unwrap(), "his-server");
+    assert_eq!(
+        serde_json::to_value(repos[0].conventions).unwrap(),
+        "his-server"
+    );
     assert_eq!(
         repos[0].exclude,
         ctxhub_core::config::default_exclude(ctxhub_core::config::Conventions::HisServer)

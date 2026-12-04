@@ -66,10 +66,17 @@ fn a_feature_name_that_reads_as_a_code_names_the_feature() {
     let pair = |w: &str, c: &str| (w.to_string(), c.to_string());
     assert_eq!(
         words,
-        vec![pair("M02F00720", "m02-m02f00720"), pair("m02-m02f00720", "m02-m02f00720"), pair("orders-api", "orders-api")]
+        vec![
+            pair("M02F00720", "m02-m02f00720"),
+            pair("m02-m02f00720", "m02-m02f00720"),
+            pair("orders-api", "orders-api")
+        ]
     );
     let dir = tempfile::tempdir().unwrap();
-    assert_eq!(note_features(&s, dir.path(), "b", &[]), vec!["m02-m02f00720".to_string()]);
+    assert_eq!(
+        note_features(&s, dir.path(), "b", &[]),
+        vec!["m02-m02f00720".to_string()]
+    );
 }
 
 #[test]
@@ -77,10 +84,16 @@ fn vocab_follows_the_scope() {
     let s = hub();
     let strs = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     assert_eq!(vocab(&s, Some(1), Some("b")), Vec::<String>::new());
-    assert_eq!(vocab(&s, Some(1), Some("a")), strs(&["M02F00720", "orders"]));
+    assert_eq!(
+        vocab(&s, Some(1), Some("a")),
+        strs(&["M02F00720", "orders"])
+    );
     assert_eq!(vocab(&s, Some(1), None), strs(&["M02F00720", "orders"]));
     assert_eq!(vocab(&s, Some(2), None), strs(&["TK-12"]));
-    assert_eq!(vocab(&s, None, None), strs(&["M02F00720", "TK-12", "orders"]));
+    assert_eq!(
+        vocab(&s, None, None),
+        strs(&["M02F00720", "TK-12", "orders"])
+    );
 }
 
 fn note_features(s: &Store, dir: &std::path::Path, repo: &str, files: &[&str]) -> Vec<String> {
@@ -93,7 +106,11 @@ fn note_features(s: &Store, dir: &std::path::Path, repo: &str, files: &[&str]) -
     let id = ingest_work_note(s, dir, &dev, &input).unwrap().id;
     let features: String = s
         .read(|c| {
-            Ok(c.query_row("SELECT features FROM chunk WHERE submission_id = ?1", [id], |r| r.get(0))?)
+            Ok(c.query_row(
+                "SELECT features FROM chunk WHERE submission_id = ?1",
+                [id],
+                |r| r.get(0),
+            )?)
         })
         .unwrap();
     serde_json::from_str(&features).unwrap()
@@ -104,8 +121,14 @@ fn a_note_takes_the_codes_its_repo_knows_and_the_features_of_its_files() {
     let s = hub();
     let dir = tempfile::tempdir().unwrap();
     // repo b has no feature: the same text names none
-    assert_eq!(note_features(&s, dir.path(), "b", &["x"]), Vec::<String>::new());
-    assert_eq!(note_features(&s, dir.path(), "a", &[]), vec!["M02F00720".to_string()]);
+    assert_eq!(
+        note_features(&s, dir.path(), "b", &["x"]),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        note_features(&s, dir.path(), "a", &[]),
+        vec!["M02F00720".to_string()]
+    );
     // a file the index put in `orders` gives the note that feature, ahead of the codes in its text
     assert_eq!(
         note_features(&s, dir.path(), "a", &["src/orders/api.ts"]),
@@ -118,14 +141,24 @@ fn submit_doc(s: &Store, dir: &std::path::Path, project: &str, user_id: i64) {
     ingest_document(
         s,
         dir,
-        &DocumentSubmission { user_id, project, filename: "spec.md", bytes: text.as_bytes(), note: None },
+        &DocumentSubmission {
+            user_id,
+            project,
+            filename: "spec.md",
+            bytes: text.as_bytes(),
+            note: None,
+        },
     )
     .unwrap();
 }
 
 /// Score of the one doc hit for "TK-12" in `project`.
 fn doc_score(s: &Store, project: &str) -> f64 {
-    let opts = SearchOptions { project: Some(project), kinds: vec![SearchKind::Doc], ..Default::default() };
+    let opts = SearchOptions {
+        project: Some(project),
+        kinds: vec![SearchKind::Doc],
+        ..Default::default()
+    };
     match s.read(|c| search(c, "TK-12", &opts)).unwrap() {
         Answer::Found(hits) => {
             assert_eq!(hits.len(), 1, "{hits:?}");
@@ -150,7 +183,10 @@ fn search_codes_use_the_project_vocab() {
 
 /// The codes the hub holds for repo his-server on main.
 fn held_codes(s: &Store) -> Vec<String> {
-    common::strings(s, "SELECT key FROM node WHERE rsk = '1|his-server|main' AND kind = 'feature' ORDER BY key")
+    common::strings(
+        s,
+        "SELECT key FROM node WHERE rsk = '1|his-server|main' AND kind = 'feature' ORDER BY key",
+    )
 }
 
 #[test]
@@ -161,7 +197,10 @@ fn a_new_index_keeps_the_feature_codes_the_hub_already_holds_for_the_repo() {
     let mut first = common::make_index("a1");
     first.features[0].code = "core".into();
     first.features[0].files = vec!["a.cs".into(), "b.cs".into()];
-    first.endpoints.iter_mut().for_each(|e| e.feature = "core".into());
+    first
+        .endpoints
+        .iter_mut()
+        .for_each(|e| e.feature = "core".into());
     common::submit(&s, dir.path(), &user, "his", &first, "").unwrap();
     assert_eq!(held_codes(&s), ["core"]);
 
@@ -170,25 +209,41 @@ fn a_new_index_keeps_the_feature_codes_the_hub_already_holds_for_the_repo() {
     next.ancestors = vec!["a1".into()];
     next.features[0].code = "index".into();
     next.features[0].files = vec!["a.cs".into(), "b.cs".into(), "c.cs".into()];
-    next.endpoints.iter_mut().for_each(|e| e.feature = "index".into());
+    next.endpoints
+        .iter_mut()
+        .for_each(|e| e.feature = "index".into());
     common::submit(&s, dir.path(), &user, "his", &next, "").unwrap();
     assert_eq!(held_codes(&s), ["core"]);
     // records follow the kept code
-    assert!(common::strings(&s, "SELECT DISTINCT coalesce(feature, '') FROM node WHERE kind = 'endpoint'")
-        .iter()
-        .all(|f| f == "core"));
+    assert!(common::strings(
+        &s,
+        "SELECT DISTINCT coalesce(feature, '') FROM node WHERE kind = 'endpoint'"
+    )
+    .iter()
+    .all(|f| f == "core"));
 }
 
 #[test]
 fn the_vocabulary_of_a_large_project_reads_features_without_visiting_every_node() {
     let s = store_with_projects(&[(1, "big")]);
     s.write(|c| {
-        let mut q = c.prepare("INSERT INTO node(rsk, kind, key, name, file) VALUES (?1, ?2, ?3, ?3, ?4)")?;
+        let mut q =
+            c.prepare("INSERT INTO node(rsk, kind, key, name, file) VALUES (?1, ?2, ?3, ?3, ?4)")?;
         for r in 0..35 {
             let rsk = format!("1|repo{r}|main");
-            q.execute(rusqlite::params![rsk, "feature", format!("feat{r}"), "f.rs"])?;
+            q.execute(rusqlite::params![
+                rsk,
+                "feature",
+                format!("feat{r}"),
+                "f.rs"
+            ])?;
             for n in 0..6000 {
-                q.execute(rusqlite::params![rsk, "symbol", format!("s{n}"), format!("src/f{n}.rs")])?;
+                q.execute(rusqlite::params![
+                    rsk,
+                    "symbol",
+                    format!("s{n}"),
+                    format!("src/f{n}.rs")
+                ])?;
             }
         }
         Ok(())
@@ -198,7 +253,9 @@ fn the_vocabulary_of_a_large_project_reads_features_without_visiting_every_node(
     let vocab = s.read(|c| feature_vocab(c, Some(1), None)).unwrap();
     let ms = t.elapsed().as_millis();
     assert_eq!(vocab.len(), 35);
-    let one = s.read(|c| feature_vocab(c, Some(1), Some("repo7"))).unwrap();
+    let one = s
+        .read(|c| feature_vocab(c, Some(1), Some("repo7")))
+        .unwrap();
     assert_eq!(one, [("feat7".to_string(), "feat7".to_string())]);
     eprintln!("vocab of 35 repos, 210k nodes: {ms} ms");
     // 210k nodes: a scan takes tens of milliseconds; the index steps take well under one
@@ -215,7 +272,10 @@ fn a_repo_or_branch_name_with_a_bar_is_refused() {
         idx.repo = repo.into();
         idx.branch = branch.into();
         let e = common::submit(&s, dir.path(), &user, "his", &idx, "").unwrap_err();
-        assert_eq!(common::http_error(&e), (422, "invalid_repo_or_branch".to_string()));
+        assert_eq!(
+            common::http_error(&e),
+            (422, "invalid_repo_or_branch".to_string())
+        );
     }
 }
 
@@ -234,7 +294,9 @@ fn a_code_two_repos_have_lists_both_repos_and_the_files_of_both() {
     let rows = s
         .read(|c| ctxhub_store::queries::code::list_features(c, "multi", None, None, None))
         .unwrap();
-    let Answer::Found(rows) = rows else { panic!("{rows:?}") };
+    let Answer::Found(rows) = rows else {
+        panic!("{rows:?}")
+    };
     let auth = rows.iter().find(|r| r.code == "auth").unwrap();
     assert_eq!(auth.repos, ["pyrepo", "tsrepo"]);
     assert_eq!(auth.counts.files, 4);
@@ -277,7 +339,10 @@ fn the_timeline_finds_the_commits_of_a_lower_case_feature() {
     }];
     common::submit(&s, dir.path(), &user, "his", &idx, "").unwrap();
     for asked in ["orders", "ORDERS"] {
-        let f = TimelineFilter { feature: Some(asked.into()), ..Default::default() };
+        let f = TimelineFilter {
+            feature: Some(asked.into()),
+            ..Default::default()
+        };
         let t = match s.read(|c| timeline(c, "his", &f)).unwrap() {
             Answer::Found(t) => t,
             Answer::Empty(e) => panic!("{e:?}"),
@@ -299,7 +364,13 @@ fn a_note_takes_the_feature_of_a_file_its_text_names_and_reports_codes_no_index_
     let note = ingest_work_note(&s, dir.path(), &dev, &input).unwrap();
     assert_eq!(note.unknown_features, vec!["nope-feature".to_string()]);
     let features: String = s
-        .read(|c| Ok(c.query_row("SELECT features FROM chunk WHERE submission_id = ?1", [note.id], |r| r.get(0))?))
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT features FROM chunk WHERE submission_id = ?1",
+                [note.id],
+                |r| r.get(0),
+            )?)
+        })
         .unwrap();
     let features: Vec<String> = serde_json::from_str(&features).unwrap();
     assert!(features.contains(&"orders".to_string()), "{features:?}");

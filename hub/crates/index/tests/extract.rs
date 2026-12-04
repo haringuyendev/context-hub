@@ -107,7 +107,10 @@ fn endpoint_controller_without_a_feature_code_in_its_file_name_is_extracted_too(
     let f = parse_csharp(file, src);
     // no file name pattern gates extraction any more
     let eps = extract_endpoints(file, &f.symbols, &f.raw_calls, &cfg());
-    assert_eq!(eps.iter().map(|e| e.route.as_str()).collect::<Vec<_>>(), ["api/x"]);
+    assert_eq!(
+        eps.iter().map(|e| e.route.as_str()).collect::<Vec<_>>(),
+        ["api/x"]
+    );
 }
 
 #[test]
@@ -224,7 +227,7 @@ fn migration_module_statements_200_char_cut() {
         &cfg(),
     );
     assert_eq!(m.feature, None); // the feature comes from the cluster of the file, set when the index is assembled (tests/features.rs)
-    // the module is the short token after the date (`M02` of `20260617_M02_...`), not cut out of a feature code
+                                 // the module is the short token after the date (`M02` of `20260617_M02_...`), not cut out of a feature code
     assert_eq!(m.module, None);
     assert_eq!(m.statements.len(), 2);
     assert_eq!(m.statements[0], "create table T (id int);");
@@ -245,5 +248,8 @@ fn report_and_test_file() {
         ("HIS.Tests/M02/PrescriptionTests.cs", "M02", None)
     );
     // a test file joins the feature it links to when the index is assembled, not by its name
-    assert_eq!(extract_test("HIS.Tests/M02/M02F00720Tests.cs", &cfg).feature, None);
+    assert_eq!(
+        extract_test("HIS.Tests/M02/M02F00720Tests.cs", &cfg).feature,
+        None
+    );
 }

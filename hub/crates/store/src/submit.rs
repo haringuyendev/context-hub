@@ -3,19 +3,21 @@
 //! Mirrors ingestCodeIndex, ingestDocument and ingestSessionNote of src/ingest.ts. Failures are `HttpError`s (the status a
 //! server answers with; mapping them is the server's job): 404 project_not_found, 422 invalid_index | engine_version_mismatch |
 //! secret_found | unsupported | invalid_document.
-use std::collections::BTreeMap;
 use crate::auth::HttpError;
 use crate::documents::{extract, Reason};
-use crate::ingest::{add_chunk, ingest_tx, rsk_of, run, IngestOptions, NewChunk};
 use crate::feature_scope::{feature_vocab, previous_features};
+use crate::ingest::{add_chunk, ingest_tx, rsk_of, run, IngestOptions, NewChunk};
 use crate::Store;
 use anyhow::{Context, Result};
 use ctxhub_core::docs::chunk_markdown_in;
-use ctxhub_core::features::{carried_codes, codes_in, file_links, move_files, rename_codes, sticky_files};
+use ctxhub_core::features::{
+    carried_codes, codes_in, file_links, move_files, rename_codes, sticky_files,
+};
 use ctxhub_core::format::{is_valid_index, IndexJson};
 use ctxhub_core::secrets::contains_secret;
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 

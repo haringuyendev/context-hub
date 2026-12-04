@@ -1,7 +1,9 @@
 //! Port of tests/server-memory-queries.test.ts (repoState, fileHistory, recall, getSymbol notes, knowledge staleness).
 mod common;
 
-use common::{enroll, enroll_his, know_feature, merge, new_user, store_with_projects, submit, synthetic_index};
+use common::{
+    enroll, enroll_his, know_feature, merge, new_user, store_with_projects, submit, synthetic_index,
+};
 use ctxhub_core::format::{Commit, Feature, IndexJson, Loc, Symbol};
 use ctxhub_store::auth::{Role, User};
 use ctxhub_store::knowledge::put_knowledge;

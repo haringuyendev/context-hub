@@ -158,8 +158,18 @@ fn stored_repo(origin: &str, local_path: Option<&str>, hub: &Hub) -> Result<Opti
         Some(p) if origin.is_empty() => ("path", p),
         _ => ("origin", origin),
     };
-    let res = http::get(&format!("{}/api/repo", hub.url), &[query], &hub.token, TIMEOUT)
-        .map_err(|e| anyhow!("không hỏi được hub {} cấu hình đã lưu của repo: {e}", hub.url))?;
+    let res = http::get(
+        &format!("{}/api/repo", hub.url),
+        &[query],
+        &hub.token,
+        TIMEOUT,
+    )
+    .map_err(|e| {
+        anyhow!(
+            "không hỏi được hub {} cấu hình đã lưu của repo: {e}",
+            hub.url
+        )
+    })?;
     if res.status == 404 {
         return Ok(None);
     }

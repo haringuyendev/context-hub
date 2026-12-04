@@ -46,9 +46,28 @@ fn may_declare(kind: &str) -> bool {
         "assignment",
     ];
     const NO: &[&str] = &[
-        "function", "method", "class", "struct", "interface", "trait", "enum", "type_", "import", "package",
-        "namespace", "impl", "module", "protocol", "object_declaration", "parameters", "parameter_list",
-        "variable_name", "constructor_declaration", "init_declaration", "use_declaration", "operator",
+        "function",
+        "method",
+        "class",
+        "struct",
+        "interface",
+        "trait",
+        "enum",
+        "type_",
+        "import",
+        "package",
+        "namespace",
+        "impl",
+        "module",
+        "protocol",
+        "object_declaration",
+        "parameters",
+        "parameter_list",
+        "variable_name",
+        "constructor_declaration",
+        "init_declaration",
+        "use_declaration",
+        "operator",
     ];
     // `class_parameter` (Kotlin, Scala) is a parameter, `type_parameter` a generic one
     (kind.ends_with("parameter") && !kind.contains("type_parameter"))
@@ -76,7 +95,8 @@ fn fields<'t>(n: Node<'t>, name: &str) -> Vec<Node<'t>> {
 /// A plain identifier: letters, digits, `_`, not starting with a digit.
 fn plain(s: &str) -> bool {
     let mut cs = s.chars();
-    cs.next().is_some_and(|c| c.is_alphabetic() || c == '_') && cs.all(|c| c.is_alphanumeric() || c == '_')
+    cs.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && cs.all(|c| c.is_alphanumeric() || c == '_')
 }
 
 /// The base name of a written type: `*OrderStore`, `&mut Repo`, `List<Item>` -> `List`, `pkg.Store` -> `pkg.Store`,
@@ -85,11 +105,20 @@ pub fn base_type(raw: &str) -> Option<String> {
     let s = raw.trim().trim_start_matches(':').trim();
     let s = s.trim_start_matches(['*', '&', '?', '^']).trim();
     let s = s.strip_prefix("mut ").unwrap_or(s);
-    let s = s.strip_prefix("const ").unwrap_or(s).trim().trim_start_matches(['*', '&']);
-    let end = s.find(['<', '[', '(', '{', ' ', '\n', '|']).unwrap_or(s.len());
+    let s = s
+        .strip_prefix("const ")
+        .unwrap_or(s)
+        .trim()
+        .trim_start_matches(['*', '&']);
+    let end = s
+        .find(['<', '[', '(', '{', ' ', '\n', '|'])
+        .unwrap_or(s.len());
     let s = s[..end].trim_end_matches(['*', '&', '?', '!']);
     let last = s.rsplit(['.', '\\', ':']).next().unwrap_or(s);
-    let placeholder = matches!(last, "var" | "val" | "let" | "auto" | "dynamic" | "Self" | "self" | "any" | "object");
+    let placeholder = matches!(
+        last,
+        "var" | "val" | "let" | "auto" | "dynamic" | "Self" | "self" | "any" | "object"
+    );
     if !plain(last) || placeholder {
         return None;
     }
@@ -99,7 +128,11 @@ pub fn base_type(raw: &str) -> Option<String> {
         .split(['.', '\\', ':'])
         .filter(|p| !p.is_empty() && !matches!(*p, "crate" | "self" | "super"))
         .collect();
-    Some(if segs.len() > 1 && segs.iter().all(|p| plain(p)) { segs.join(".") } else { last.to_string() })
+    Some(if segs.len() > 1 && segs.iter().all(|p| plain(p)) {
+        segs.join(".")
+    } else {
+        last.to_string()
+    })
 }
 
 /// `this.x`, `self.x`, `@x`, `$this->x` -> `x` with true; a plain name -> it with false; else None.
@@ -120,13 +153,21 @@ pub fn is_self(s: &str) -> bool {
 /// A receiver as dotted names: `$this->repo` -> `this.repo`, `@store` -> `this.store`, `a::b` -> `a.b`,
 /// `(*s).x` stays as is (None when anything is left that is no name).
 pub fn normalize_receiver(raw: &str) -> Option<String> {
-    let s = raw.trim().replace("->", ".").replace("::", ".").replace("?.", ".").replace("!!", "");
+    let s = raw
+        .trim()
+        .replace("->", ".")
+        .replace("::", ".")
+        .replace("?.", ".")
+        .replace("!!", "");
     let s = if let Some(rest) = s.strip_prefix('@').filter(|r| !r.starts_with('@')) {
         format!("this.{rest}")
     } else {
         s
     };
-    let out: Vec<&str> = s.split('.').map(|seg| seg.trim().trim_start_matches('$')).collect();
+    let out: Vec<&str> = s
+        .split('.')
+        .map(|seg| seg.trim().trim_start_matches('$'))
+        .collect();
     out.iter().all(|seg| plain(seg)).then(|| out.join("."))
 }
 
@@ -135,12 +176,18 @@ fn value_of<'t>(n: Node<'t>) -> Option<Node<'t>> {
     for f in ["value", "right", "result", "default_value"] {
         if let Some(v) = n.child_by_field_name(f) {
             // Go `x := a` keeps its values in an expression list
-            return Some(if v.kind() == "expression_list" { v.named_child(0)? } else { v });
+            return Some(if v.kind() == "expression_list" {
+                v.named_child(0)?
+            } else {
+                v
+            });
         }
     }
     // Kotlin `val x = X()`: the value is the child after the variable
     let kids = named_children(n);
-    let at = kids.iter().position(|k| k.kind() == "variable_declaration")?;
+    let at = kids
+        .iter()
+        .position(|k| k.kind() == "variable_declaration")?;
     kids.get(at + 1).copied()
 }
 
@@ -152,7 +199,11 @@ fn value_type(v: Node, src: &[u8]) -> Option<TypeSrc> {
         let ty = v
             .child_by_field_name("type")
             .or_else(|| v.child_by_field_name("constructor"))
-            .or_else(|| named_children(v).into_iter().find(|c| is_ident(c.kind()) || c.kind().contains("type")))?;
+            .or_else(|| {
+                named_children(v)
+                    .into_iter()
+                    .find(|c| is_ident(c.kind()) || c.kind().contains("type"))
+            })?;
         return named(text(ty, src));
     }
     if kind == "unary_expression" {
@@ -163,25 +214,40 @@ fn value_type(v: Node, src: &[u8]) -> Option<TypeSrc> {
     }
     if kind == "call" || kind == "call_expression" {
         // Ruby `X.new`
-        if let (Some(r), Some(m)) = (v.child_by_field_name("receiver"), v.child_by_field_name("method")) {
-            return (text(m, src) == "new" && r.kind() == "constant").then(|| named(text(r, src))).flatten();
+        if let (Some(r), Some(m)) = (
+            v.child_by_field_name("receiver"),
+            v.child_by_field_name("method"),
+        ) {
+            return (text(m, src) == "new" && r.kind() == "constant")
+                .then(|| named(text(r, src)))
+                .flatten();
         }
-        let f = v.child_by_field_name("function").or_else(|| v.named_child(0))?;
+        let f = v
+            .child_by_field_name("function")
+            .or_else(|| v.named_child(0))?;
         let f_text = text(f, src);
         if f.kind() == "scoped_identifier" {
             // Rust `X::new()`, `X::with_capacity()`: a constructor-like function on a type
             let name = f.child_by_field_name("name").map(|n| text(n, src))?;
             let path = f.child_by_field_name("path").map(|p| text(p, src))?;
-            return (name == "new" || name.starts_with("new_") || name == "default").then(|| named(path)).flatten();
+            return (name == "new" || name.starts_with("new_") || name == "default")
+                .then(|| named(path))
+                .flatten();
         }
         if !is_ident(f.kind()) {
             return None;
         }
         // Go `NewOrderStore()`
-        if let Some(rest) = f_text.strip_prefix("New").filter(|r| r.starts_with(char::is_uppercase)) {
+        if let Some(rest) = f_text
+            .strip_prefix("New")
+            .filter(|r| r.starts_with(char::is_uppercase))
+        {
             return named(rest);
         }
-        return f_text.starts_with(char::is_uppercase).then(|| named(f_text)).flatten();
+        return f_text
+            .starts_with(char::is_uppercase)
+            .then(|| named(f_text))
+            .flatten();
     }
     if is_ident(kind) && plain(text(v, src)) {
         return Some(TypeSrc::Local(text(v, src).to_string()));
@@ -200,8 +266,16 @@ fn written_type(n: Node, src: &[u8]) -> Option<String> {
         return base_type(text(*t, src));
     }
     // Swift parameters name the type with a second `name` field; Kotlin keeps it inside the variable
-    for c in fields(n, "name").into_iter().chain(kids.iter().copied().filter(|c| c.kind() == "variable_declaration")) {
-        if let Some(t) = named_children(c).into_iter().find(typed).or_else(|| typed(&c).then_some(c)) {
+    for c in fields(n, "name").into_iter().chain(
+        kids.iter()
+            .copied()
+            .filter(|c| c.kind() == "variable_declaration"),
+    ) {
+        if let Some(t) = named_children(c)
+            .into_iter()
+            .find(typed)
+            .or_else(|| typed(&c).then_some(c))
+        {
             return base_type(text(t, src));
         }
     }
@@ -219,7 +293,9 @@ fn declarator_name<'t>(d: Node<'t>) -> Option<Node<'t>> {
     if let Some(n) = d.child_by_field_name("name").filter(|n| is_ident(n.kind())) {
         return Some(n);
     }
-    let inner = d.child_by_field_name("declarator").or_else(|| d.named_child(0))?;
+    let inner = d
+        .child_by_field_name("declarator")
+        .or_else(|| d.named_child(0))?;
     declarator_name(inner)
 }
 
@@ -251,7 +327,10 @@ fn declared<'t>(n: Node<'t>, src: &[u8]) -> Vec<((String, bool), Option<Node<'t>
                 out.push((t, own_value));
             }
         }
-    } else if let Some(lhs) = ["pattern", "left", "target"].iter().find_map(|f| n.child_by_field_name(f)) {
+    } else if let Some(lhs) = ["pattern", "left", "target"]
+        .iter()
+        .find_map(|f| n.child_by_field_name(f))
+    {
         let lhs = if lhs.kind() == "expression_list" {
             lhs.named_child(0).unwrap_or(lhs)
         } else {
@@ -264,14 +343,24 @@ fn declared<'t>(n: Node<'t>, src: &[u8]) -> Vec<((String, bool), Option<Node<'t>
         let kids = named_children(n);
         // PHP `private Repo $repo;`
         for el in kids.iter().filter(|c| c.kind() == "property_element") {
-            if let Some(t) = el.child_by_field_name("name").and_then(|x| target_name(x, src)) {
+            if let Some(t) = el
+                .child_by_field_name("name")
+                .and_then(|x| target_name(x, src))
+            {
                 out.push((t, el.child_by_field_name("default_value").or(own_value)));
             }
         }
         if out.is_empty() {
             // Kotlin `val x = ...` and `x: T` parameters, Python `x: T` parameters
-            let holder = kids.iter().find(|c| c.kind() == "variable_declaration").copied().unwrap_or(n);
-            if let Some(id) = named_children(holder).into_iter().find(|c| is_ident(c.kind())) {
+            let holder = kids
+                .iter()
+                .find(|c| c.kind() == "variable_declaration")
+                .copied()
+                .unwrap_or(n);
+            if let Some(id) = named_children(holder)
+                .into_iter()
+                .find(|c| is_ident(c.kind()))
+            {
                 out.push(((text(id, src).to_string(), false), own_value));
             }
         }
@@ -300,7 +389,11 @@ pub fn collect(root: Node, src: &[u8]) -> Vec<RawBinding> {
                 },
             };
             let at = n.start_byte();
-            let place = if on_self || promoted { Place::SelfField(at) } else { Place::At(at) };
+            let place = if on_self || promoted {
+                Place::SelfField(at)
+            } else {
+                Place::At(at)
+            };
             out.push(RawBinding { place, name, ty });
         }
     }
@@ -335,6 +428,8 @@ impl Scope {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.0.iter().filter_map(|(k, v)| v.as_deref().map(|v| (k.as_str(), v)))
+        self.0
+            .iter()
+            .filter_map(|(k, v)| v.as_deref().map(|v| (k.as_str(), v)))
     }
 }

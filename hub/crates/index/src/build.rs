@@ -334,18 +334,17 @@ pub fn build_with_cache(
         let tests: Vec<String> = c
             .files
             .iter()
-            .filter(|f| crate::lang::for_path(f).is_some() && ctxhub_core::features::is_test_path(f))
+            .filter(|f| {
+                crate::lang::for_path(f).is_some() && ctxhub_core::features::is_test_path(f)
+            })
             .cloned()
             .collect();
-        c.tests.extend(
-            tests
-                .iter()
-                .map(|f| ctxhub_core::format::TestFile {
-                    file: f.clone(),
-                    module: f.split('/').next().unwrap_or_default().to_string(),
-                    feature: None,
-                }),
-        );
+        c.tests
+            .extend(tests.iter().map(|f| ctxhub_core::format::TestFile {
+                file: f.clone(),
+                module: f.split('/').next().unwrap_or_default().to_string(),
+                feature: None,
+            }));
     }
 
     // every convention lists its symbols with signatures; the store's symbol queries need them

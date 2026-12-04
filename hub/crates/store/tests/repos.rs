@@ -2,8 +2,7 @@
 use ctxhub_core::config::Conventions;
 use ctxhub_store::auth::{create_user, user_by_token, HttpError, Role, User};
 use ctxhub_store::repos::{
-    enroll_repo, find_repo_by_origin, find_repo_by_path, list_repos,
-    normalize_origin, RepoConfig,
+    enroll_repo, find_repo_by_origin, find_repo_by_path, list_repos, normalize_origin, RepoConfig,
 };
 use ctxhub_store::Store;
 
@@ -136,17 +135,15 @@ fn a_repo_without_remote_is_found_by_path_and_the_path_key_cannot_be_claimed() {
     );
 }
 
-
-
-
-
-
 #[test]
 fn enrolling_stores_no_feature_regex_for_any_convention() {
     // features come from the code graph: the old column is written empty and never read
     let s = Store::open_memory().unwrap();
     let admin = user(&s, "root", Role::Admin);
-    for (repo, conventions) in [("his-api", Conventions::HisServer), ("shop-api", Conventions::Generic)] {
+    for (repo, conventions) in [
+        ("his-api", Conventions::HisServer),
+        ("shop-api", Conventions::Generic),
+    ] {
         let mut c = cfg("shop", repo, &format!("git@h.io:g/{repo}.git"));
         c.conventions = conventions;
         enroll_repo(&s, &admin, &c, false).unwrap();

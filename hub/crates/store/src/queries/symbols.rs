@@ -2,8 +2,8 @@
 //! edges that `calls` hides (src/queries/symbols.ts). Reads the index symbols (nodes that carry a signature) and the
 //! `calls` edges between them; the graph-based answer is `graph_impact`.
 use super::common::{
-    at, code_scope, empty, empty_with_hint, qualified_of, sym_row, to_symbol, Answer,
-    Empty, RepoState, Scope, Source, SourceKind, SymRow, SymbolInfo, INDEX_NODE, INDEX_SYMBOL,
+    at, code_scope, empty, empty_with_hint, qualified_of, sym_row, to_symbol, Answer, Empty,
+    RepoState, Scope, Source, SourceKind, SymRow, SymbolInfo, INDEX_NODE, INDEX_SYMBOL,
     SYM_COLUMNS,
 };
 use super::memory::{notes_for_symbol, NoteView};
@@ -115,14 +115,20 @@ pub fn linked(c: &Connection, rsk: &str, sym_id: &str, dir: Dir) -> Result<Vec<S
 }
 
 /// The symbol's feature: the indexed one, else the feature another node of the same file carries in that index.
-pub fn feature_of(c: &Connection, _project_id: i64, _repo: &str, row: &SymRow) -> Result<Option<String>> {
+pub fn feature_of(
+    c: &Connection,
+    _project_id: i64,
+    _repo: &str,
+    row: &SymRow,
+) -> Result<Option<String>> {
     if row.feature.is_some() {
         return Ok(row.feature.clone());
     }
     let mut q = c.prepare_cached(
         "SELECT feature FROM node WHERE rsk = ?1 AND file = ?2 AND feature IS NOT NULL AND feature <> '' LIMIT 1",
     )?;
-    Ok(q.query_row(params![row.rsk, row.file], |r| r.get(0)).optional()?)
+    Ok(q.query_row(params![row.rsk, row.file], |r| r.get(0))
+        .optional()?)
 }
 
 fn sym_key(row: &SymRow) -> (String, String) {

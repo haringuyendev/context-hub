@@ -1,7 +1,8 @@
 //! Features from the code graph: clusters of linked files named by their folder, and codes found in text by the codes the
 //! hub knows. No pattern is configured.
-use ctxhub_core::features::{cluster_features_in, package_roots, 
-    carried_codes, cluster_features, codes_in, codes_named, is_test_path, rename_codes, slug, Clustered,
+use ctxhub_core::features::{
+    carried_codes, cluster_features, cluster_features_in, codes_in, codes_named, is_test_path,
+    package_roots, rename_codes, slug, Clustered,
 };
 use ctxhub_core::format::Feature;
 use std::collections::BTreeMap;
@@ -28,12 +29,32 @@ fn shop() -> (Vec<String>, Vec<(String, String, f64)>) {
         "tests/orders.test.ts",
     ]);
     let mut links = vec![
-        link("src/orders/order_routes.ts", "src/orders/order_service.ts", 3.0),
-        link("src/orders/order_service.ts", "src/orders/order_repo.ts", 4.0),
-        link("src/orders/order_routes.ts", "src/orders/order_repo.ts", 1.0),
-        link("src/billing/billing_routes.ts", "src/billing/invoice.ts", 3.0),
+        link(
+            "src/orders/order_routes.ts",
+            "src/orders/order_service.ts",
+            3.0,
+        ),
+        link(
+            "src/orders/order_service.ts",
+            "src/orders/order_repo.ts",
+            4.0,
+        ),
+        link(
+            "src/orders/order_routes.ts",
+            "src/orders/order_repo.ts",
+            1.0,
+        ),
+        link(
+            "src/billing/billing_routes.ts",
+            "src/billing/invoice.ts",
+            3.0,
+        ),
         link("src/billing/invoice.ts", "src/billing/payment.ts", 4.0),
-        link("src/billing/billing_routes.ts", "src/billing/payment.ts", 1.0),
+        link(
+            "src/billing/billing_routes.ts",
+            "src/billing/payment.ts",
+            1.0,
+        ),
         link("src/orders/order_service.ts", "src/billing/invoice.ts", 1.0),
         link("tests/orders.test.ts", "src/orders/order_service.ts", 2.0),
     ];
@@ -73,7 +94,10 @@ fn the_same_input_in_any_order_gives_the_same_features() {
     let a = cluster_features(&files, &links);
     let mut files2 = files.clone();
     files2.reverse();
-    let mut links2: Vec<_> = links.iter().map(|(x, y, w)| (y.clone(), x.clone(), *w)).collect();
+    let mut links2: Vec<_> = links
+        .iter()
+        .map(|(x, y, w)| (y.clone(), x.clone(), *w))
+        .collect();
     links2.reverse();
     let b = cluster_features(&files2, &links2);
     assert_eq!(a, b);
@@ -129,7 +153,12 @@ fn two_clusters_with_one_folder_name_get_distinct_codes() {
 
 #[test]
 fn a_repo_with_no_links_still_groups_files_by_folder() {
-    let files = s(&["lib/geo/point.rb", "lib/geo/line.rb", "lib/money/amount.rb", "lib/money/currency.rb"]);
+    let files = s(&[
+        "lib/geo/point.rb",
+        "lib/geo/line.rb",
+        "lib/money/amount.rb",
+        "lib/money/currency.rb",
+    ]);
     let c = cluster_features(&files, &[]);
     assert_eq!(codes(&c), vec!["geo", "money"], "{c:?}");
 }
@@ -143,7 +172,10 @@ fn nothing_to_cluster_gives_no_features() {
 fn codes_in_finds_known_codes_as_whole_words_in_order() {
     let vocab = words(&["orders", "store-queries", "M02F00720"]);
     assert_eq!(
-        codes_in("fix m02f00720 then Store-Queries; M02F007201 is not one", &vocab),
+        codes_in(
+            "fix m02f00720 then Store-Queries; M02F007201 is not one",
+            &vocab
+        ),
         vec!["M02F00720", "store-queries"]
     );
 }
@@ -163,7 +195,10 @@ fn codes_in_with_no_vocab_finds_nothing() {
 
 /// Each code names itself.
 fn words(codes: &[&str]) -> Vec<(String, String)> {
-    codes.iter().map(|c| (c.to_string(), c.to_string())).collect()
+    codes
+        .iter()
+        .map(|c| (c.to_string(), c.to_string()))
+        .collect()
 }
 
 #[test]
@@ -172,7 +207,10 @@ fn a_name_in_the_vocab_gives_its_feature_code() {
         ("TK-12".to_string(), "kho-tk-12".to_string()),
         ("kho-tk-12".to_string(), "kho-tk-12".to_string()),
     ];
-    assert_eq!(codes_in("lập phiếu tk-12 rồi sửa kho-tk-12", &vocab), vec!["kho-tk-12"]);
+    assert_eq!(
+        codes_in("lập phiếu tk-12 rồi sửa kho-tk-12", &vocab),
+        vec!["kho-tk-12"]
+    );
 }
 
 #[test]
@@ -188,7 +226,11 @@ fn files_that_share_a_code_like_name_take_it_as_their_code() {
         (files[0].clone(), files[1].clone(), 3.0),
         (files[2].clone(), files[3].clone(), 3.0),
     ];
-    let codes: Vec<String> = cluster_features(&files, &links).features.into_iter().map(|f| f.code).collect();
+    let codes: Vec<String> = cluster_features(&files, &links)
+        .features
+        .into_iter()
+        .map(|f| f.code)
+        .collect();
     assert_eq!(codes, vec!["M02F00720", "orders"]);
 }
 
@@ -200,7 +242,11 @@ fn a_shared_name_without_a_letter_is_not_a_code() {
         "api/migrations/versions/2026_11_27_1_assets.py",
     ]);
     let links = vec![(files[0].clone(), files[1].clone(), 3.0)];
-    let codes: Vec<String> = cluster_features(&files, &links).features.into_iter().map(|f| f.code).collect();
+    let codes: Vec<String> = cluster_features(&files, &links)
+        .features
+        .into_iter()
+        .map(|f| f.code)
+        .collect();
     assert_eq!(codes, vec!["versions"]);
 }
 
@@ -214,27 +260,52 @@ fn feature(code: &str, files: &[&str]) -> Feature {
 }
 
 fn before(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-    pairs.iter().map(|(f, c)| (f.to_string(), c.to_string())).collect()
+    pairs
+        .iter()
+        .map(|(f, c)| (f.to_string(), c.to_string()))
+        .collect()
 }
 
 #[test]
 fn a_new_cluster_keeps_the_code_of_the_old_feature_it_mostly_is() {
-    let previous = before(&[("a/x.rs", "core"), ("a/y.rs", "core"), ("a/z.rs", "core"), ("b/q.rs", "server-api")]);
+    let previous = before(&[
+        ("a/x.rs", "core"),
+        ("a/y.rs", "core"),
+        ("a/z.rs", "core"),
+        ("b/q.rs", "server-api"),
+    ]);
     // the clustering now calls the same files `index` and the server part `server`
-    let now = [feature("index", &["a/x.rs", "a/y.rs", "a/w.rs"]), feature("server", &["b/q.rs", "b/r.rs"])];
+    let now = [
+        feature("index", &["a/x.rs", "a/y.rs", "a/w.rs"]),
+        feature("server", &["b/q.rs", "b/r.rs"]),
+    ];
     let renamed = carried_codes(&now, &previous);
     assert_eq!(renamed.get("index").map(String::as_str), Some("core"));
-    assert_eq!(renamed.get("server").map(String::as_str), Some("server-api"));
+    assert_eq!(
+        renamed.get("server").map(String::as_str),
+        Some("server-api")
+    );
 }
 
 #[test]
 fn a_code_that_still_exists_stays_and_an_old_code_goes_to_one_cluster_only() {
-    let previous = before(&[("a/x.rs", "core"), ("a/y.rs", "core"), ("a/z.rs", "core"), ("a/v.rs", "core")]);
+    let previous = before(&[
+        ("a/x.rs", "core"),
+        ("a/y.rs", "core"),
+        ("a/z.rs", "core"),
+        ("a/v.rs", "core"),
+    ]);
     // `core` still exists; `parts` took two of its files but the code is not moved off a feature that has it
-    let now = [feature("core", &["a/x.rs", "a/y.rs"]), feature("parts", &["a/z.rs", "a/v.rs"])];
+    let now = [
+        feature("core", &["a/x.rs", "a/y.rs"]),
+        feature("parts", &["a/z.rs", "a/v.rs"]),
+    ];
     assert!(carried_codes(&now, &previous).is_empty());
     // a cluster split in two: the larger half keeps the code, the other keeps its new code
-    let now = [feature("one", &["a/x.rs", "a/y.rs", "a/z.rs"]), feature("two", &["a/v.rs", "n/new.rs"])];
+    let now = [
+        feature("one", &["a/x.rs", "a/y.rs", "a/z.rs"]),
+        feature("two", &["a/v.rs", "n/new.rs"]),
+    ];
     let renamed = carried_codes(&now, &previous);
     assert_eq!(renamed.get("one").map(String::as_str), Some("core"));
     assert!(!renamed.contains_key("two"));
@@ -243,7 +314,10 @@ fn a_code_that_still_exists_stays_and_an_old_code_goes_to_one_cluster_only() {
 #[test]
 fn a_new_code_equal_to_a_kept_one_gets_a_number() {
     let previous = before(&[("a/x.rs", "store"), ("a/y.rs", "store")]);
-    let now = [feature("queries", &["a/x.rs", "a/y.rs"]), feature("store", &["s/p.rs", "s/q.rs"])];
+    let now = [
+        feature("queries", &["a/x.rs", "a/y.rs"]),
+        feature("store", &["s/p.rs", "s/q.rs"]),
+    ];
     let renamed = carried_codes(&now, &previous);
     assert_eq!(renamed.get("queries").map(String::as_str), Some("store"));
     assert_eq!(renamed.get("store").map(String::as_str), Some("store-2"));
@@ -259,7 +333,10 @@ fn renaming_reaches_every_record_of_the_index() {
         "docs": [], "warnings": [], "calls": []
     }))
     .unwrap();
-    rename_codes(&mut index, &BTreeMap::from([("index".to_string(), "core".to_string())]));
+    rename_codes(
+        &mut index,
+        &BTreeMap::from([("index".to_string(), "core".to_string())]),
+    );
     assert_eq!(index.features[0].code, "core");
     assert_eq!(index.commits[0].features, ["core"]);
 }
@@ -267,7 +344,10 @@ fn renaming_reaches_every_record_of_the_index() {
 #[test]
 fn a_plain_word_names_a_known_code_in_a_note_but_not_in_a_document() {
     let vocab = words(&["queries", "core", "M02F00720"]);
-    assert_eq!(codes_named("đang sửa core, phần queries chậm", &vocab), ["core", "queries"]);
+    assert_eq!(
+        codes_named("đang sửa core, phần queries chậm", &vocab),
+        ["core", "queries"]
+    );
     assert!(codes_in("đang sửa core, phần queries chậm", &vocab).is_empty());
     // a short word is too likely to be an ordinary word
     assert!(codes_named("the api is down", &words(&["api"])).is_empty());
@@ -283,12 +363,18 @@ fn folder_names_with_diacritics_or_other_scripts_give_readable_codes() {
 #[test]
 fn a_number_in_file_names_is_not_cut_into_a_name_and_a_technical_name_alone_is_no_feature() {
     // mod10..mod19 share `mod1`, which is no name: the folder names the cluster
-    let files: Vec<String> = (10..20).map(|n| format!("src/inventory/mod{n}.ts")).collect();
-    let links: Vec<(String, String, f64)> = files.windows(2).map(|w| link(&w[0], &w[1], 2.0)).collect();
+    let files: Vec<String> = (10..20)
+        .map(|n| format!("src/inventory/mod{n}.ts"))
+        .collect();
+    let links: Vec<(String, String, f64)> =
+        files.windows(2).map(|w| link(&w[0], &w[1], 2.0)).collect();
     let c = cluster_features(&files, &links);
     assert_eq!(codes(&c), ["inventory"]);
     // a lone file named like a standard is not a work item; one named by a work code is
-    let files = s(&["src/time/ISO8601Parser.ts", "src/iam/IAMF40030Controller.ts"]);
+    let files = s(&[
+        "src/time/ISO8601Parser.ts",
+        "src/iam/IAMF40030Controller.ts",
+    ]);
     let c = cluster_features(&files, &[]);
     assert_eq!(codes(&c), ["IAMF40030"]);
 }
@@ -296,7 +382,10 @@ fn a_number_in_file_names_is_not_cut_into_a_name_and_a_technical_name_alone_is_n
 #[test]
 fn net_and_io_name_an_area_outside_a_java_package_path() {
     let files = s(&["src/net/socket.ts", "src/net/retry.ts", "src/net/pool.ts"]);
-    let links = vec![link(&files[0], &files[1], 2.0), link(&files[1], &files[2], 2.0)];
+    let links = vec![
+        link(&files[0], &files[1], 2.0),
+        link(&files[1], &files[2], 2.0),
+    ];
     assert_eq!(codes(&cluster_features(&files, &links)), ["net"]);
     let files = s(&[
         "src/main/java/net/acme/billing/Invoice.java",
@@ -322,25 +411,49 @@ fn tests_are_placed_by_the_source_features_not_by_a_shared_test_helper() {
         link("crates/a/src/beta.rs", "crates/a/src/beta_more.rs", 6.0),
         // the helper calls alpha a lot; every test calls the helper
         link("crates/a/tests/common/mod.rs", "crates/a/src/alpha.rs", 9.0),
-        link("crates/a/tests/x_alpha.rs", "crates/a/tests/common/mod.rs", 9.0),
-        link("crates/a/tests/x_beta.rs", "crates/a/tests/common/mod.rs", 9.0),
+        link(
+            "crates/a/tests/x_alpha.rs",
+            "crates/a/tests/common/mod.rs",
+            9.0,
+        ),
+        link(
+            "crates/a/tests/x_beta.rs",
+            "crates/a/tests/common/mod.rs",
+            9.0,
+        ),
         link("crates/a/tests/x_alpha.rs", "crates/a/src/alpha.rs", 1.0),
         link("crates/a/tests/x_beta.rs", "crates/a/src/beta.rs", 1.0),
     ];
     let c = cluster_features(&files, &links);
     let of = |f: &str| c.of_file.get(f).cloned().unwrap_or_default();
-    assert_ne!(of("crates/a/tests/x_beta.rs"), of("crates/a/tests/x_alpha.rs"), "{:?}", c.of_file);
+    assert_ne!(
+        of("crates/a/tests/x_beta.rs"),
+        of("crates/a/tests/x_alpha.rs"),
+        "{:?}",
+        c.of_file
+    );
     assert_eq!(of("crates/a/tests/x_beta.rs"), of("crates/a/src/beta.rs"));
 }
 
 #[test]
 fn a_file_stays_in_its_old_feature_unless_its_links_now_clearly_point_elsewhere() {
-    let previous = before(&[("a/x.rs", "core"), ("a/y.rs", "core"), ("b/p.rs", "store"), ("b/q.rs", "store")]);
+    let previous = before(&[
+        ("a/x.rs", "core"),
+        ("a/y.rs", "core"),
+        ("b/p.rs", "store"),
+        ("b/q.rs", "store"),
+    ]);
     // the new run put y.rs in store; its links to core and store weigh the same: it goes back
-    let now = [feature("core", &["a/x.rs"]), feature("store", &["a/y.rs", "b/p.rs", "b/q.rs"])];
+    let now = [
+        feature("core", &["a/x.rs"]),
+        feature("store", &["a/y.rs", "b/p.rs", "b/q.rs"]),
+    ];
     let links = vec![link("a/y.rs", "a/x.rs", 2.0), link("a/y.rs", "b/p.rs", 2.0)];
     let back = carried_back(&now, &previous, &links);
-    assert_eq!(back, BTreeMap::from([("a/y.rs".to_string(), "core".to_string())]));
+    assert_eq!(
+        back,
+        BTreeMap::from([("a/y.rs".to_string(), "core".to_string())])
+    );
     // most of its links now go to store: it moves
     let links = vec![link("a/y.rs", "a/x.rs", 1.0), link("a/y.rs", "b/p.rs", 4.0)];
     assert!(carried_back(&now, &previous, &links).is_empty());
@@ -364,7 +477,10 @@ fn moving_a_file_updates_the_feature_lists_and_its_records() {
         "docs": [], "warnings": [], "calls": []
     }))
     .unwrap();
-    ctxhub_core::features::move_files(&mut index, &BTreeMap::from([("y.rs".to_string(), "core".to_string())]));
+    ctxhub_core::features::move_files(
+        &mut index,
+        &BTreeMap::from([("y.rs".to_string(), "core".to_string())]),
+    );
     assert_eq!(index.features[0].files, ["a.rs", "y.rs"]);
     assert_eq!(index.features[1].files, ["b.rs"]);
     assert_eq!(index.commits[0].features, ["core"]);
@@ -408,7 +524,12 @@ fn a_feature_never_spans_two_packages() {
     ];
     // without package roots the strong cross links make one feature
     assert_eq!(cluster_features(&files, &links).features.len(), 1);
-    let roots = package_roots(&s(&["Cargo.toml", "crates/core/Cargo.toml", "crates/store/Cargo.toml", "README.md"]));
+    let roots = package_roots(&s(&[
+        "Cargo.toml",
+        "crates/core/Cargo.toml",
+        "crates/store/Cargo.toml",
+        "README.md",
+    ]));
     assert_eq!(roots, ["", "crates/core", "crates/store"]);
     let c = cluster_features_in(&files, &links, &roots);
     assert_eq!(codes(&c), ["core", "store"], "{:?}", c.features);
@@ -424,9 +545,21 @@ fn a_folder_of_a_small_tree_does_not_take_a_word_the_main_code_names_files_by() 
         "app/src/tools/output.rs",
     ]);
     let links = vec![
-        link("scripts/probe/sandbox/echo.ts", "scripts/probe/sandbox/run.ts", 5.0),
-        link("app/src/tools/sandbox_policy.rs", "app/src/tools/sandbox_run.rs", 5.0),
-        link("app/src/tools/sandbox_run.rs", "app/src/tools/output.rs", 5.0),
+        link(
+            "scripts/probe/sandbox/echo.ts",
+            "scripts/probe/sandbox/run.ts",
+            5.0,
+        ),
+        link(
+            "app/src/tools/sandbox_policy.rs",
+            "app/src/tools/sandbox_run.rs",
+            5.0,
+        ),
+        link(
+            "app/src/tools/sandbox_run.rs",
+            "app/src/tools/output.rs",
+            5.0,
+        ),
     ];
     let c = cluster_features(&files, &links);
     assert_eq!(codes(&c), ["probe-sandbox", "tools"], "{:?}", c.features);
@@ -443,12 +576,19 @@ fn a_code_that_names_a_folder_does_not_go_on_to_files_outside_it() {
         ("store/src/e.rs", "core"),
     ]);
     let now = [
-        feature("store-scope", &["store/src/c.rs", "store/src/d.rs", "store/src/e.rs"]),
+        feature(
+            "store-scope",
+            &["store/src/c.rs", "store/src/d.rs", "store/src/e.rs"],
+        ),
         feature("core-docs", &["core/src/a.rs", "core/src/b.rs"]),
     ];
     let renamed = carried_codes(&now, &previous);
     assert_eq!(renamed.get("store-scope"), None, "{renamed:?}");
-    assert_eq!(renamed.get("core-docs").map(String::as_str), Some("core"), "{renamed:?}");
+    assert_eq!(
+        renamed.get("core-docs").map(String::as_str),
+        Some("core"),
+        "{renamed:?}"
+    );
 }
 
 #[test]
@@ -477,12 +617,20 @@ fn a_flat_repo_of_numbered_files_is_not_named_by_a_cut_number() {
 }
 
 fn codes_of(files: &[&str], links: &[(String, String, f64)]) -> Vec<String> {
-    cluster_features(&s(files), links).features.into_iter().map(|f| f.code).collect()
+    cluster_features(&s(files), links)
+        .features
+        .into_iter()
+        .map(|f| f.code)
+        .collect()
 }
 
 #[test]
 fn a_numbered_series_of_files_is_named_by_its_folder_not_by_the_words_before_the_number() {
-    let files = ["src/billing/billing_part0.py", "src/billing/billing_part1.py", "src/billing/billing_part2.py"];
+    let files = [
+        "src/billing/billing_part0.py",
+        "src/billing/billing_part1.py",
+        "src/billing/billing_part2.py",
+    ];
     let links = vec![link(files[0], files[1], 1.0), link(files[1], files[2], 1.0)];
     assert_eq!(codes_of(&files, &links), ["billing"]);
 }
@@ -496,7 +644,12 @@ fn a_work_code_names_a_flat_cluster_beside_a_technical_name() {
 
 #[test]
 fn a_generic_folder_names_its_files_not_its_first_file() {
-    let files = ["src/utils/alpha.ts", "src/utils/beta.ts", "src/utils/gamma.ts", "src/utils/delta.ts"];
+    let files = [
+        "src/utils/alpha.ts",
+        "src/utils/beta.ts",
+        "src/utils/gamma.ts",
+        "src/utils/delta.ts",
+    ];
     assert_eq!(codes_of(&files, &[]), ["utils"]);
 }
 
@@ -521,11 +674,23 @@ fn a_new_file_at_the_edge_of_a_cluster_does_not_rename_it() {
     files.push("src/store/aaa_audit.rs".into());
     links.push(link("src/store/aaa_audit.rs", "src/store/tokens.rs", 1.0));
     let after = cluster_features(&files, &links);
-    assert_eq!(after.feature_of("src/store/aaa_audit.rs"), after.feature_of("src/store/db.rs"), "{after:?}");
+    assert_eq!(
+        after.feature_of("src/store/aaa_audit.rs"),
+        after.feature_of("src/store/db.rs"),
+        "{after:?}"
+    );
     for (file, code) in &before.of_file {
-        assert_eq!(after.feature_of(file), Some(code.as_str()), "{file}: {after:?}");
+        assert_eq!(
+            after.feature_of(file),
+            Some(code.as_str()),
+            "{file}: {after:?}"
+        );
     }
-    assert!(!codes(&after).iter().any(|c| c.contains("aaa")), "{:?}", codes(&after));
+    assert!(
+        !codes(&after).iter().any(|c| c.contains("aaa")),
+        "{:?}",
+        codes(&after)
+    );
 }
 
 #[test]
@@ -542,7 +707,11 @@ fn a_test_of_a_package_with_no_feature_does_not_join_a_feature_of_the_package_it
         link("crates/cli/tests/run.rs", "crates/tools/src/a.rs", 10.0),
         link("crates/cli/src/main.rs", "crates/tools/src/a.rs", 3.0),
     ];
-    let roots = package_roots(&s(&["Cargo.toml", "crates/tools/Cargo.toml", "crates/cli/Cargo.toml"]));
+    let roots = package_roots(&s(&[
+        "Cargo.toml",
+        "crates/tools/Cargo.toml",
+        "crates/cli/Cargo.toml",
+    ]));
     let c = cluster_features_in(&files, &links, &roots);
     assert_eq!(c.feature_of("crates/cli/tests/run.rs"), None, "{c:?}");
     assert!(c.feature_of("crates/tools/src/a.rs").is_some(), "{c:?}");
@@ -567,13 +736,31 @@ fn root_package_tests_with_no_link_into_its_feature_and_fixture_trees_join_no_fe
         link("bench/collect.ts", "bench/report.ts", 3.0),
         link("hub/src/a.rs", "hub/src/b.rs", 5.0),
         link("tests/bench-collect.test.ts", "bench/collect.ts", 4.0),
-        link("tests/fixtures/langs/java/ItemController.java", "bench/report.ts", 1.0),
+        link(
+            "tests/fixtures/langs/java/ItemController.java",
+            "bench/report.ts",
+            1.0,
+        ),
     ];
     let roots = package_roots(&s(&["package.json", "hub/Cargo.toml"]));
     let c = cluster_features_in(&files, &links, &roots);
-    let bench = c.feature_of("bench/collect.ts").expect("bench is a feature");
-    assert_eq!(c.feature_of("tests/bench-collect.test.ts"), Some(bench), "{c:?}");
+    let bench = c
+        .feature_of("bench/collect.ts")
+        .expect("bench is a feature");
+    assert_eq!(
+        c.feature_of("tests/bench-collect.test.ts"),
+        Some(bench),
+        "{c:?}"
+    );
     assert_eq!(c.feature_of("tests/plugin-hook.test.ts"), None, "{c:?}");
-    assert_eq!(c.feature_of("tests/fixtures/langs/c/sample.c"), None, "{c:?}");
-    assert_eq!(c.feature_of("tests/fixtures/langs/java/ItemController.java"), None, "{c:?}");
+    assert_eq!(
+        c.feature_of("tests/fixtures/langs/c/sample.c"),
+        None,
+        "{c:?}"
+    );
+    assert_eq!(
+        c.feature_of("tests/fixtures/langs/java/ItemController.java"),
+        None,
+        "{c:?}"
+    );
 }

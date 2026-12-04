@@ -73,9 +73,17 @@ pub fn for_source(path: &str, bytes: &[u8]) -> Option<&'static LangSpec> {
     let text = String::from_utf8_lossy(bytes);
     let cpp = text.lines().any(|line| {
         let t = line.trim_start();
-        ["class ", "namespace ", "template<", "template <", "public:", "private:", "protected:"]
-            .iter()
-            .any(|w| t.starts_with(w))
+        [
+            "class ",
+            "namespace ",
+            "template<",
+            "template <",
+            "public:",
+            "private:",
+            "protected:",
+        ]
+        .iter()
+        .any(|w| t.starts_with(w))
             || t.contains("std::")
     });
     if cpp {

@@ -132,7 +132,6 @@ fn ctxhub_token_env_overrides_the_token_file_and_is_trimmed() {
     );
 }
 
-
 // Port of the loadConfig cases of tests/engine-generic.test.ts
 
 #[test]
@@ -268,13 +267,6 @@ fn a_declared_convention_wins() {
     );
 }
 
-
-
-
-
-
-
-
 #[test]
 fn ctxhub_json_other_empty_strings_stay_rejected() {
     pin_workdir();
@@ -282,7 +274,6 @@ fn ctxhub_json_other_empty_strings_stay_rejected() {
     fs::write(tmp.path().join("ctxhub.json"), r#"{"project":""}"#).unwrap();
     assert!(load_repo_config(tmp.path()).is_err());
 }
-
 
 #[test]
 fn ctxhub_json_with_an_old_feature_regex_still_loads() {

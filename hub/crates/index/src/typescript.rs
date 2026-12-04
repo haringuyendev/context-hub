@@ -564,10 +564,15 @@ impl<'s> Walker<'s> {
 
     /// `a.b.send(` -> `send`; `fetch(` -> `fetch`; `new A.B(` -> `A.B`.
     fn callee_of(&self, node: Node) -> Option<String> {
-        if matches!(node.kind(), "jsx_opening_element" | "jsx_self_closing_element") {
+        if matches!(
+            node.kind(),
+            "jsx_opening_element" | "jsx_self_closing_element"
+        ) {
             let tag = field(node, "name").filter(|n| n.kind() == "identifier")?;
             let name = self.text(tag);
-            return name.starts_with(|c: char| c.is_ascii_uppercase()).then(|| name.to_string());
+            return name
+                .starts_with(|c: char| c.is_ascii_uppercase())
+                .then(|| name.to_string());
         }
         if node.kind() == "new_expression" {
             let ctor = field(node, "constructor")?;

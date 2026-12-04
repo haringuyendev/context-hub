@@ -16,7 +16,9 @@ fn known() -> Vec<(String, String)> {
 #[test]
 fn chunk_markdown_without_a_vocabulary_tags_no_feature() {
     let file = "docs/specs/M02F00720-spec.md";
-    assert!(chunk_markdown(file, &read(file)).iter().all(|c| c.features.is_empty()));
+    assert!(chunk_markdown(file, &read(file))
+        .iter()
+        .all(|c| c.features.is_empty()));
 }
 
 fn read(rel: &str) -> String {
@@ -52,8 +54,6 @@ fn class_at(line: u32) -> Vec<Symbol> {
         },
     }]
 }
-
-
 
 #[test]
 fn chunk_markdown_on_the_spec_fixture_heading_chunks_features_1_based_loc() {

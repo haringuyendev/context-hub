@@ -407,21 +407,22 @@ fn feature_in(c: &Connection, scope: &Scope, raw_code: &str) -> Result<Answer<Fe
             })
             .collect(),
     };
-    let mut endpoints: Vec<EndpointRow> = nodes_of(c, scope, "endpoint", "n.feature = ?3", &[&code])?
-        .iter()
-        .map(|n| {
-            located(scope, n, |repo, branch, source| EndpointRow {
-                verb: n.str_attr("verb").unwrap_or_default(),
-                route: n.str_attr("route").unwrap_or_default(),
-                controller: n.str_attr("controller").unwrap_or_default(),
-                method: n.str_attr("method").unwrap_or_default(),
-                sends: n.str_attr("sends"),
-                repo,
-                branch,
-                source,
+    let mut endpoints: Vec<EndpointRow> =
+        nodes_of(c, scope, "endpoint", "n.feature = ?3", &[&code])?
+            .iter()
+            .map(|n| {
+                located(scope, n, |repo, branch, source| EndpointRow {
+                    verb: n.str_attr("verb").unwrap_or_default(),
+                    route: n.str_attr("route").unwrap_or_default(),
+                    controller: n.str_attr("controller").unwrap_or_default(),
+                    method: n.str_attr("method").unwrap_or_default(),
+                    sends: n.str_attr("sends"),
+                    repo,
+                    branch,
+                    source,
+                })
             })
-        })
-        .collect();
+            .collect();
     if endpoints.is_empty() {
         // a repo without the his-server endpoint list: the routes of the code graph whose handler is in the feature
         endpoints = nodes_of(c, scope, "route", "n.feature = ?3", &[&code])?

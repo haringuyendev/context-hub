@@ -2,17 +2,17 @@
 //! known about one file, the notes that name a symbol, and the items that clearly match a user prompt (recall). Commits, features,
 //! files and symbols of the code index are read from the unified graph (`node` rows).
 use super::common::{
-    code_source, find_project, qualified_of, select_states, sym_row, Answer, Project,
-    RepoState, Source, SourceKind, Stale, INDEX_NODE, INDEX_SYMBOL, SYM_COLUMNS,
+    code_source, find_project, qualified_of, select_states, sym_row, Answer, Project, RepoState,
+    Source, SourceKind, Stale, INDEX_NODE, INDEX_SYMBOL, SYM_COLUMNS,
 };
 use super::search::SearchKind;
+use crate::feature_scope::feature_vocab;
 use crate::knowledge::{
     knowledge_by_submission, knowledge_for_file, knowledge_lines, knowledge_rejected_for_file,
     KnowledgeFileLine, KnowledgeLine, RecalledKnowledge,
 };
 use crate::notes::{NoteRefs, NoteSections};
 use anyhow::Result;
-use crate::feature_scope::feature_vocab;
 use ctxhub_core::features::{codes_in, codes_named};
 use ctxhub_core::text::fold_text;
 use regex::Regex;
@@ -882,7 +882,11 @@ fn by_identifier(
     // a sentence that names more is ordinary text that happens to hold folder names, so only marked codes count there
     let vocab = feature_vocab(c, Some(p.id), None)?;
     let plain = codes_named(prompt, &vocab);
-    let codes = if (1..=PROMPT_FEATURES).contains(&plain.len()) { plain } else { codes_in(prompt, &vocab) };
+    let codes = if (1..=PROMPT_FEATURES).contains(&plain.len()) {
+        plain
+    } else {
+        codes_in(prompt, &vocab)
+    };
     for code in &codes {
         let ids = referencing("feature", code, None)?; // a code the hub knows nothing about is no identifier
         let before = hits.len();

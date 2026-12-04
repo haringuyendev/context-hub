@@ -376,7 +376,10 @@ fn a_react_app_of_pages_and_components_gets_one_feature_per_screen() {
             format!("src/components/{s}List.tsx"),
             format!("import {{ {s}Row }} from './{s}Row';\nexport function {s}List() {{ return <ul><{s}Row /></ul>; }}\n"),
         ));
-        files.push((format!("src/components/{s}Row.tsx"), format!("export function {s}Row() {{ return <li>{s}</li>; }}\n")));
+        files.push((
+            format!("src/components/{s}Row.tsx"),
+            format!("export function {s}Row() {{ return <li>{s}</li>; }}\n"),
+        ));
         files.push((
             format!("src/components/{s}Summary.tsx"),
             format!("export function {s}Summary(p: {{ total: number }}) {{ return <p>{{p.total}}</p>; }}\n"),
@@ -394,7 +397,12 @@ fn a_react_app_of_pages_and_components_gets_one_feature_per_screen() {
         };
         let page = feature_of(&format!("src/pages/{s}Page.tsx"));
         for c in ["List", "Row", "Summary"] {
-            assert_eq!(feature_of(&format!("src/components/{s}{c}.tsx")), page, "{:?}", index.features);
+            assert_eq!(
+                feature_of(&format!("src/components/{s}{c}.tsx")),
+                page,
+                "{:?}",
+                index.features
+            );
         }
     }
 }
