@@ -50,17 +50,17 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --manifest-path hub/Cargo.toml --workspace --all-targets -- -D warnings
 
-      - name: Run Rust tests
-        run: cargo test --manifest-path hub/Cargo.toml --workspace
-
-      - name: Build release binary
-        run: cargo build --manifest-path hub/Cargo.toml --release -p ctxhub
-
       - name: Install Bun
         uses: oven-sh/setup-bun@v2
 
       - name: Install JavaScript test dependencies
         run: bun install --frozen-lockfile
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path hub/Cargo.toml --workspace
+
+      - name: Build release binary
+        run: cargo build --manifest-path hub/Cargo.toml --release -p ctxhub
 
       - name: Run integration tests
         env:
