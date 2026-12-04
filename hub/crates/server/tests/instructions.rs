@@ -12,15 +12,15 @@ fn root() -> PathBuf {
 fn instructions_is_under_1280_bytes_and_says_to_call_hub_first() {
     assert!(INSTRUCTIONS.len() < 1280, "{}", INSTRUCTIONS.len()); // raised from 1024 for the feature/overview rule in change 2026-11-21-hub-fewer-turns
     assert!(INSTRUCTIONS.contains(
-        "Với câu hỏi về code hay việc cũ của repo đã ghi danh, gọi `hub` trước khi tự tìm."
+        "For questions about code or prior work in an enrolled repository, call `hub` before searching manually."
     ));
 }
 
 #[test]
 fn instructions_keeps_the_role_and_hub_state_clauses() {
-    assert!(INSTRUCTIONS.contains("Trả lời tiếng Việt"));
-    assert!(INSTRUCTIONS.contains("dev được nêu trực tiếp"));
-    assert!(INSTRUCTIONS.contains("(ghi chú làm dở, tri thức đang hiệu lực)"));
+    assert!(INSTRUCTIONS.contains("Reply in English"));
+    assert!(INSTRUCTIONS.contains("Developers may see them directly"));
+    assert!(INSTRUCTIONS.contains("in-progress notes and active knowledge"));
 }
 
 fn files(dir: &Path) -> Vec<PathBuf> {
