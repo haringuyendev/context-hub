@@ -920,7 +920,7 @@ pub(crate) fn ingest_tx(
         }
     }
     // Every edge of the index nodes is rebuilt: a kept node may point at a node that was just replaced or removed.
-    run(tx, 
+    run(tx,
         "DELETE FROM edge WHERE src IN (SELECT id FROM node WHERE rsk = ?1 AND substr(key, 1, ?2) <> ?3)
             OR dst IN (SELECT id FROM node WHERE rsk = ?1 AND substr(key, 1, ?2) <> ?3)",
         params![rsk, DISCOVERY_KEY_PREFIX.len() as i64, DISCOVERY_KEY_PREFIX],
@@ -932,7 +932,7 @@ pub(crate) fn ingest_tx(
         match existing.remove(&(s.kind.to_string(), s.key.clone())) {
             Some(e) if e.hash.as_deref() == Some(hash) => ids.push(e.id),
             Some(e) => {
-                run(tx, 
+                run(tx,
                     "UPDATE node SET name=?2, qualified=?3, file=?4, line=?5, end_line=?6, lang=?7, feature=?8, module=?9, attrs=?10, file_hash=?11 WHERE id=?1",
                     params![e.id, s.name, s.qualified, s.file, s.line, s.end_line, s.lang, s.feature, s.module, attrs, hash],
                 )?;
@@ -942,7 +942,7 @@ pub(crate) fn ingest_tx(
                 ids.push(e.id);
             }
             None => {
-                run(tx, 
+                run(tx,
                     "INSERT INTO node(rsk, kind, key, name, qualified, file, line, end_line, lang, feature, module, attrs, file_hash)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                     params![rsk, s.kind, s.key, s.name, s.qualified, s.file, s.line, s.end_line, s.lang, s.feature, s.module, attrs, hash],
