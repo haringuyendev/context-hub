@@ -57,7 +57,8 @@ fn three_commits_on_a_feature_branch_with_no_default_branch() {
     assert_eq!(info.commits[0].jira, vec!["PROJ-2498"]);
     assert_eq!(info.commits[0].author, "Tester");
     let date = &info.commits[0].date;
-    let shape = regex::Regex::new(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$").unwrap();
+    let shape =
+        regex::Regex::new(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$").unwrap();
     assert!(shape.is_match(date), "{date}");
     assert_eq!(info.commits[0].files, vec!["c.txt"]);
     assert_eq!(
