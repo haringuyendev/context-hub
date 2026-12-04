@@ -12,6 +12,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/haringuyendev/context-hub/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/haringuyendev/context-hub?style=social"></a>
+  <a href="https://github.com/haringuyendev/context-hub/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/haringuyendev/context-hub/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
   <img alt="Rust" src="https://img.shields.io/badge/built%20with-Rust-orange">
   <img alt="MCP" src="https://img.shields.io/badge/protocol-MCP-6a4ce2">
@@ -107,7 +109,7 @@ Repos that declare the `his-server` preset (C# server projects) get the deepest 
 
 ## Quick start: a hub on your own machine
 
-Needs Rust 1.89+ and git. There are no prebuilt binaries yet.
+Needs Rust 1.90+ and git. Prebuilt binaries will be attached to tagged GitHub releases; until the first release is published, build from source.
 
 ```bash
 git clone https://github.com/haringuyendev/context-hub.git && cd context-hub
