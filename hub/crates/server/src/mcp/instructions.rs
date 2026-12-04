@@ -1,31 +1,31 @@
-//! The `instructions` of the MCP `initialize` answer (src/mcp.ts): the shared product rules, then the caller's role.
+//! Instructions sent in the MCP initialize response: shared product rules, followed by the caller's role.
 use ctxhub_store::auth::Role;
 
 pub const INSTRUCTIONS: &str = concat!(
-    "Với câu hỏi về code hay việc cũ của repo đã ghi danh, gọi `hub` trước khi tự tìm. Có tên hàm/lớp chính xác, dùng mode symbol. Có đường dẫn, dùng mode find. Tìm theo khái niệm, dùng `fast_search`. Tính năng dùng mode feature, tác động dùng mode overview.",
+    "For questions about code or prior work in an enrolled repository, call `hub` before searching manually. Use symbol mode for exact function or type names; find mode for paths; `fast_search` for concepts; feature mode for features; overview mode for impact.",
     "\n",
-    "Truyền repo nếu đã biết. Dẫn nguồn (repo, file, dòng, commit). Dùng cursor trong more. Mở ref bằng mode get khi cần. Bỏ branch để chọn nhánh mặc định.",
+    "Pass the repo when known. Cite repo, file, line and commit. Use the cursor from `more` for pagination. Open a ref with get mode. Omit branch to use the default branch.",
     "\n",
-    "Rỗng thì nói \"hub chưa có thông tin này\", không đoán.",
+    "If no result is found, say \"the hub has no information on this yet\"; do not guess.",
     "\n",
-    "Nêu index lấy từ commit nào, ngày nào (xem hub_state).",
+    "State the indexed commit and date (see hub_state).",
     "\n",
-    "Tính năng là cụm file gọi nhau, tên theo thư mục; gọi hub_features lấy tên, đừng đoán.",
+    "A feature is a group of related files; call hub_features for its name instead of guessing.",
     "\n",
-    "BA hoặc PO: kết thúc bằng mục \"Gợi ý task cho dev\".",
+    "For BA or PO users, end with a section titled \"Suggested tasks for developers\".",
     "\n",
-    "resolution: by-name nghĩa là \"có thể\", không phải \"chắc chắn\".",
+    "A by-name resolution means \"possible\", not \"certain\".",
     "\n",
-    "Trả lời tiếng Việt; BA/PO dùng ngôn ngữ nghiệp vụ, tên file và hàm chỉ ghi ở phần nguồn; dev được nêu trực tiếp.",
+    "Reply in English. Use business language for BA/PO users; mention file and function names only in the sources section. Developers may see them directly.",
     "\n",
-    "Vào repo: hub_state (ghi chú làm dở, tri thức đang hiệu lực).",
+    "When entering a repo, call hub_state for in-progress notes and active knowledge.",
     "\n",
-    "Trước khi sửa file: `hub` mode find với đường dẫn file (hoặc hub_file).",
+    "Before editing a file, use hub find mode with its path (or hub_file).",
     "\n",
-    "Cuối phiên có thay đổi: hub_note; quyết định lâu dài: hub_submit kind \"knowledge\"."
+    "At the end of a session with changes, call hub_note; for durable decisions, call hub_submit with kind \"knowledge\"."
 );
 
-/// The shared instructions plus the caller's role, so the BA/PO-only rules can be applied.
+/// Shared instructions plus the caller's role, so role-specific guidance can be applied.
 pub fn instructions_for(role: Role) -> String {
-    format!("{INSTRUCTIONS}\nNgười đang hỏi có vai: {role}.")
+    format!("{INSTRUCTIONS}\nThe current user's role is: {role}.")
 }
