@@ -224,7 +224,7 @@ ctxhub index graph export
 ctxhub index graph report > GRAPH_REPORT.md
 ```
 
-Mở `.ctxhub/graph.html` trong trình duyệt. Chọn một cụm hoặc tìm theo tên symbol, ID hay file nguồn trong toàn bộ snapshot. Khung chi tiết hiện file, dòng, chiều quan hệ và mức tin cậy nếu có. Bản đồ giới hạn số nút vẽ cùng lúc, còn thanh bên cho phép duyệt hết các nút.
+Mở `.ctxhub/graph.html` trong trình duyệt. Chọn một cụm hoặc tìm theo tên symbol, ID hay file nguồn\n\nXem [CONTRIBUTING.md](CONTRIBUTING.md) để biết cách chuẩn bị môi trường và chạy kiểm thử. trong toàn bộ snapshot. Khung chi tiết hiện file, dòng, chiều quan hệ và mức tin cậy nếu có. Bản đồ giới hạn số nút vẽ cùng lúc, còn thanh bên cho phép duyệt hết các nút.
 
 ```bash
 ctxhub index graph explain --symbol '<tên hoặc ID symbol>'
