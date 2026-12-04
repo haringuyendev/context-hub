@@ -247,7 +247,7 @@ CTXHUB_BIN=hub/target/release/ctxhub bun test     # ở thư mục gốc repo
 ```
 
 Workspace có sáu crate: `core` (kiểu chung, cấu hình, che secret, định dạng index), `index` (parse, dựng index), `store` (SQLite, truy vấn), `server` (axum, REST và MCP), `plugin` (hook, cầu nối MCP, hộp output, bộ cài) và `ctxhub` (binary).
-Rất hoan nghênh issue và pull request, kể cả bản dịch thông báo và tài liệu sang ngôn ngữ khác.
+Rất hoan nghênh issue và pull request, kể cả bản dịch thông báo và tài liệu sang ngôn ngữ khác. Xem [CONTRIBUTING.md](CONTRIBUTING.md) để biết cách chuẩn bị môi trường và chạy kiểm thử.
 
 ## Giấy phép
 
