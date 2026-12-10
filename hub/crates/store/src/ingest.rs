@@ -101,6 +101,12 @@ pub(crate) fn rsk_of(project_id: i64, repo: &str, branch: &str) -> String {
     format!("{project_id}|{repo}|{branch}")
 }
 
+/// Bounds of every rsk of a project, for `rsk >= ?lo AND rsk < ?hi` (`}` follows `|`). `rsk LIKE 'p|%'` reads the same rows, but
+/// SQLite's LIKE ignores case, so it never uses an index on rsk and walked the whole table.
+pub(crate) fn project_rsk_bounds(project_id: i64) -> (String, String) {
+    (format!("{project_id}|"), format!("{project_id}}}"))
+}
+
 #[derive(Default)]
 struct Spec {
     kind: &'static str,
@@ -1098,11 +1104,11 @@ fn replace_chunks(
     Ok(())
 }
 
-fn segments_match(a: &str, b: &str) -> bool {
-    let (x, y): (Vec<_>, Vec<_>) = (a.split('/').collect(), b.split('/').collect());
+/// Two paths split at `/` match when they have as many segments and each pair is equal or one side is `{}`.
+fn segments_match(x: &[&str], y: &[&str]) -> bool {
     x.len() == y.len()
         && x.iter()
-            .zip(&y)
+            .zip(y)
             .all(|(s, t)| s == t || *s == "{}" || *t == "{}")
 }
 
@@ -1110,14 +1116,14 @@ fn segments_match(a: &str, b: &str) -> bool {
 /// with the same verb and path (reason "exact", confidence "high"); only when none matches exactly does it link by "{}"
 /// segments (reason "param", confidence "low"). A repo never links to itself and nothing links across projects.
 pub fn relink_contracts(c: &Connection, project_id: i64) -> Result<()> {
-    let pattern = format!("{project_id}|%");
-    c.execute("DELETE FROM edge WHERE kind = 'contract_link' AND src IN (SELECT id FROM node WHERE kind = 'contract' AND rsk LIKE ?1)", [&pattern])?;
+    let (lo, hi) = project_rsk_bounds(project_id);
+    c.execute("DELETE FROM edge WHERE kind = 'contract_link' AND src IN (SELECT id FROM node WHERE kind = 'contract' AND rsk >= ?1 AND rsk < ?2)", [&lo, &hi])?;
     type Contract = (i64, String, String, String, String); // id, role, verb, path, repo
     let mut rows: Vec<Contract> = Vec::new();
     let mut q = c.prepare(
-        "SELECT id, rsk, attrs FROM node WHERE kind = 'contract' AND rsk LIKE ?1 ORDER BY id",
+        "SELECT id, rsk, attrs FROM node WHERE kind = 'contract' AND rsk >= ?1 AND rsk < ?2 ORDER BY id",
     )?;
-    let mut r = q.query([&pattern])?;
+    let mut r = q.query([&lo, &hi])?;
     while let Some(row) = r.next()? {
         let attrs: Value = serde_json::from_str(&row.get::<_, String>(2)?).unwrap_or(Value::Null);
         let field = |k: &str| {
@@ -1137,17 +1143,39 @@ pub fn relink_contracts(c: &Connection, project_id: i64) -> Result<()> {
             repo,
         ));
     }
-    let providers: Vec<&Contract> = rows.iter().filter(|r| r.1 == "provider").collect();
+    // Providers by verb, then by exact path and by segment count: a consumer reads only the providers it can link to. Comparing every
+    // consumer with every provider of the project (a Vec and two path splits per pair) took 8 s on a project with 13k contracts.
+    let mut exact_of: HashMap<(&str, &str), Vec<&Contract>> = HashMap::new();
+    type Shaped<'a> = Vec<(&'a Contract, Vec<&'a str>)>; // a provider and its path segments
+    let mut by_shape: HashMap<(&str, usize), Shaped> = HashMap::new();
+    for p in rows.iter().filter(|r| r.1 == "provider") {
+        exact_of.entry((&p.2, &p.3)).or_default().push(p);
+        let segs: Vec<&str> = p.3.split('/').collect();
+        by_shape
+            .entry((&p.2, segs.len()))
+            .or_default()
+            .push((p, segs));
+    }
     let mut ins = c.prepare("INSERT OR IGNORE INTO edge(src, dst, kind, confidence, reason, weight) VALUES (?1, ?2, 'contract_link', ?3, ?4, 1.0)")?;
     for consumer in rows.iter().filter(|r| r.1 == "consumer") {
-        let other: Vec<&&Contract> = providers
-            .iter()
-            .filter(|p| p.4 != consumer.4 && p.2 == consumer.2)
+        let other_repo = |p: &Contract| p.4 != consumer.4;
+        let exact: Vec<&Contract> = exact_of
+            .get(&(consumer.2.as_str(), consumer.3.as_str()))
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|p| other_repo(p))
             .collect();
-        let exact: Vec<_> = other.iter().filter(|p| p.3 == consumer.3).collect();
         if exact.is_empty() {
-            for p in other.iter().filter(|p| segments_match(&p.3, &consumer.3)) {
-                ins.execute(params![consumer.0, p.0, "low", "param"])?;
+            let segs: Vec<&str> = consumer.3.split('/').collect();
+            for (p, p_segs) in by_shape
+                .get(&(consumer.2.as_str(), segs.len()))
+                .into_iter()
+                .flatten()
+            {
+                if other_repo(p) && segments_match(p_segs, &segs) {
+                    ins.execute(params![consumer.0, p.0, "low", "param"])?;
+                }
             }
         } else {
             for p in exact {
