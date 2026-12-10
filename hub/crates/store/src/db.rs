@@ -198,6 +198,8 @@ fn init_schema(c: &Connection) -> Result<()> {
     c.execute_batch("CREATE INDEX IF NOT EXISTS idx_chunk_submission ON chunk(submission_id)")?;
     // Only knowledge chunks are indexed, so the index stays small; see knowledge::KNOWLEDGE_GAP_SQL.
     c.execute_batch("CREATE INDEX IF NOT EXISTS idx_chunk_knowledge ON chunk(rsk, file) WHERE origin = 'knowledge'")?;
+    // Every ingest replaces and reads the chunks of one repo-branch: without this each did a full scan of chunk (45 s on a 208k-chunk hub).
+    c.execute_batch("CREATE INDEX IF NOT EXISTS idx_chunk_rsk ON chunk(rsk)")?;
     add_column_if_missing(c, "community", "attrs", "TEXT")?;
     if fresh {
         c.pragma_update(None, "user_version", SCHEMA_VERSION)?;
