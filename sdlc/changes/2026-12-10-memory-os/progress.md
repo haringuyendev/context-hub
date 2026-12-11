@@ -4,7 +4,7 @@ title: Memory OS thay cho Context Hub (repo mới, Rust)
 owner: Hai
 stage: build
 risk: critical
-next: ai-native-sdlc:worktree → build (Native, ai-native-sdlc:run; code ở ~/Workspace/memory-os)
+next: ai-native-sdlc:review (toàn nhánh memory-os b1f5734..HEAD) → fix-review một lượt → build log → finish; làm trên window-woker
 blocked_by:
 test_lock: false
 approvals:
@@ -28,3 +28,20 @@ links: {}
 
 ### 2026-12-10 — Hai + Claude (plan)
 - Viết plan.md cho M1 Core (11 task); M2–M4 có plan riêng sau. Hai duyệt, đồng ý để change folder ở context_hub tới hết M1, code ở `~/Workspace/memory-os`, build chạy thẳng trên repo mới. Cách làm: Native (Claude làm trong phiên).
+- Workspace: repo mới `~/Workspace/memory-os` (git init, nhánh `main`, chưa có commit). Không dùng worktree: repo mới đã tách biệt, Hai đồng ý. Baseline: chưa có test (repo rỗng). Toolchain: rustc 1.94.1.
+
+### 2026-12-11 — Hai + Claude (build M1, bàn giao)
+- M1 Core xong cả 11 task ở repo memory-os (nhánh `main`, commit b1f5734..3247152): `cargo build --release`, `cargo test --workspace` (21 bộ test, đều pass), `cargo clippy --workspace --all-targets -- -D warnings` sạch. Test nghiệm thu lộ và đã sửa lỗi: dòng audit "denied" bị rollback (nay commit qua `Result<Result<_>>`, test `denied_write_keeps_its_audit_line`).
+- Chưa xong: review cuối toàn nhánh (reviewer bị dừng khi phiên tắt, chưa có review.md), một lượt fix, build log, finish.
+- Bàn giao cho agent trên máy window-woker (Hai yêu cầu 2026-12-11). Code memory-os đẩy lên GitHub riêng (private) để clone. Ledger (`.ai-sdlc/`, bị gitignore) không đi theo; các dòng Ruling chép nguyên dưới đây.
+- Rulings trong ledger (Task: quyết định — lý do — giá nếu sai):
+  - Ruling: commit rỗng làm BASE cho Task 1 — task-start cần HEAD — không tốn gì nếu sai
+  - Task 3: Ruling: brief nói cả 'open áp migration' lẫn 'open chỉ mở DB, migrate riêng' — theo dòng sau (thứ tự khởi động S7) — nếu sai chỉ đổi nơi gọi migrate. Thêm Db::connect() trả connection ghi có pragma cho writer và test — plan không nêu tên — đổi tên rẻ
+  - Task 4: Ruling: các hàm nhận &Connection thay vì &Db/&Tx (Transaction deref sang Connection) để chạy được trong job của Writer — đúng ý plan 'chạy qua Writer' — đổi chữ ký rẻ. Thêm bootstrap() cho đường admin init; namespaces/policy re-export qua identity. Thêm store::Error {Mos, Db} có code(); lỗi DB ra ngoài là 'storage error' không lộ SQL
+  - Task 5: Ruling: capacity đếm job đang chờ, không tính job đang chạy; test capacity 1: job 2 vào hàng đợi, job 3 bị Overloaded (plan ghi job 2 và 3 đều bị) — sync_channel(1) cho đúng nghĩa 'hàng đợi 256' — chỉ khác số lượng. submit trả store::Error (có code()) thay vì MosError; Writer::spawn nhận &Db — đổi rẻ. submit sau shutdown trả Overloaded
+  - Task 6: Ruling: retract() làm ngay ở Task 6 vì test duplicate_of_retracted cần (quy tắc của retract vẫn được test ở Task 7). MemoryView/VersionView/ProposalView đặt ở mos-core::model; WriteOutcome thêm biến thể Updated cho update/retract; to_json() = {outcome, memory|proposal}. Retract xóa dòng FTS (memory không còn tìm thấy). Secret kiểm mọi trường văn bản kể cả keywords/aliases/locator — chặt hơn 'content' trong message nhưng đúng BR8
+  - Task 7: Ruling: denied() trả Forbidden khi actor có bất kỳ capability read/propose/write/curate trên namespace, NotFound khi không có gì — trước chỉ xét read nên người chỉ có propose nhận 404 khi duyệt candidate của mình; BR1 vẫn giữ (không quyền gì → 404) — sai thì lộ sự tồn tại namespace cho người có propose
+  - Task 8: Ruling: unicode61 không gập đ (test single_token_folding đỏ) → thêm cột FTS 'folded' = fold() của mọi trường, sửa thẳng 0001_core.sql vì chưa có DB nào phát hành. namespace_ids lọc cả namespace con. as_of mặc định = now; valid_from/valid_until/as_of chuẩn hóa về UTC có mili giây để so chuỗi đúng thứ tự thời gian, sai định dạng → 400. request_id do server gắn, không ở store. Query rỗng hoặc chỉ dấu câu → trả rỗng
+  - Task 9: Ruling: test log tách sang tests/logs.rs với subscriber toàn cục — subscriber theo luồng bị cache interest của tracing khi các test chạy song song nên không bắt được dòng nào. GET /v1/memories/{id} trả view trực tiếp; POST/PATCH/DELETE trả {outcome, memory|proposal} với 201/202/200, replay giữ status gốc. Thêm list_pending + resolve_principal (grant theo tên hoặc id). Route không tồn tại → 404 JSON
+  - Task 10: Ruling: admin dùng reqwest blocking (không TLS) để gọi REST; init từ chối nếu server đang trả /health/live; admin khi server tắt báo 'mos serve chưa chạy'. Thêm test admin_without_server_says_so. Log server ra stderr, mức qua MOS_LOG
+  - Task 11: Ruling: acceptance_m1 lộ bug thật — dòng audit 'denied' bị rollback cùng transaction lỗi. Sửa: remember_tx/update_tx/retract_tx trả Result<Result<_>> (lỗi trong = từ chối, vẫn commit dòng audit), giống approve; thêm test store denied_write_keeps_its_audit_line (RED khi stash fix, GREEN sau). Dùng lệnh 'kill' của hệ thống để gửi TERM/KILL trong test.
