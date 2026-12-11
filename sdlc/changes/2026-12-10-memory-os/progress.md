@@ -2,9 +2,9 @@
 change: 2026-12-10-memory-os
 title: Memory OS thay cho Context Hub (repo mới, Rust)
 owner: Hai
-stage: build
+stage: review
 risk: critical
-next: triển khai M2 Retrieval theo plan-m2.md đã duyệt, bắt đầu với migration và entity
+next: duyệt plan-m3.md cho REST, MCP và adapter Claude Code
 blocked_by:
 test_lock: false
 approvals:
@@ -17,6 +17,12 @@ links: {}
 ## Log
 
 ### 2026-12-11 — Hai + Codex
+- M2 Retrieval đã triển khai tại `b5d805d` trên `main` của Memory OS. Migration sao lưu DB M1 trước khi chuyển entity và cạnh supersedes. Search dùng FTS, entity và graph qua RRF. Browse, summary, traverse và context dùng chung `MemoryService`.
+- Review M2 ở `review-m2.md`. Sửa thứ tự ưu tiên context trước khi giới hạn kết quả và race writer khi không có chỗ chờ. Giữ các revision và metadata supersede của M1, đồng thời ghi cạnh từ memory thay thế đến memory cũ.
+- Trên WSL, `cargo test --workspace` có 99 test pass. `cargo clippy --workspace --all-targets -- -D warnings` sạch. `cargo build --release` pass. `mos eval` có 50 câu, Recall@10 1,000, nDCG@10 0,984, Stale-hit@10 0 và Leakage@10 0.
+- Soạn `plan-m3.md` cho giao diện và adapter. M3 chờ Hai duyệt plan.
+
+### 2026-12-11 — Hai + Codex (bàn giao M1)
 - Review M1 và sửa các phát hiện tại commit `ed1d15b` trên `main` của Memory OS. Giữ code trên checkout hiện tại. Kết quả review ở `review.md`.
 - Kiểm tra M1 trong WSL `kiri` trên máy Windows. Dùng Alpine Rust 1.96.1. Native Windows đang thiếu linker MSVC và CLI M1 dùng quyền file/tín hiệu POSIX.
 - Hai duyệt `plan-m2.md`. Triển khai M2 từ cùng checkout. M2 chuyển metadata `superseded_by` sang bảng link, giữ API search M1 và kiểm tra quyền trước khi xếp hạng.
