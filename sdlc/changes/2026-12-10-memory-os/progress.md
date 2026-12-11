@@ -2,10 +2,10 @@
 change: 2026-12-10-memory-os
 title: Memory OS thay cho Context Hub (repo mới, Rust)
 owner: Hai
-stage: build
+stage: review
 risk: critical
-next: triển khai Task 1 REST trên nhánh change/memory-os-m3
-blocked_by:
+next: nghiệm thu J1–J3 với hai cấu hình Claude Code và hai token riêng
+blocked_by: Hai cần đăng nhập Claude Code trong môi trường nghiệm thu
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-12-10 }
@@ -16,6 +16,13 @@ approvals:
 links: {}
 ---
 ## Log
+
+### 2026-12-11 — Hai + Codex (M3)
+- Triển khai REST M2, MCP Streamable HTTP và stdio, hook và installer Claude Code tại `9ee0cec` trên nhánh `change/memory-os-m3` của Memory OS.
+- REST và MCP dùng chung MemoryService. Bridge có thể bật server lúc khởi tạo, giới hạn chờ 2 giây. Hook dùng thời hạn HTTP 160 ms.
+- Review độc lập ở `review-m3.md`. Installer phát hiện mục MCP trùng tên do người dùng quản lý và đọc lại cấu hình sau khi cấp principal.
+- WSL `kiri`: release build và Clippy exit 0, cả 114 test pass. Test tạm xác nhận J7, S4, S5 và S12. Bản release đo p95 33,6 ms cho SessionStart và 40,4 ms cho UserPromptSubmit, mỗi sự kiện 30 lần.
+- Còn mở Task 4 bước 1. Fixture tự động đã kiểm tra hai token, đọc sau restart và các payload hook. `claude auth status` trả `loggedIn: false`, nên J1–J3 với hai phiên Claude Code thật vẫn đang chờ.
 
 ### 2026-12-11 — Hai + Codex
 - Hai duyệt kế hoạch M3 và yêu cầu dùng subagent. Triển khai tại E:/Workspace/memory-os trên nhánh change/memory-os-m3, bắt đầu từ b5d805d. Baseline cargo test --workspace qua WSL kiri pass.
