@@ -2,9 +2,9 @@
 change: 2026-12-10-memory-os
 title: Memory OS thay cho Context Hub (repo mới, Rust)
 owner: Hai
-stage: review
+stage: build
 risk: critical
-next: duyệt plan-m3.md cho REST, MCP và adapter Claude Code
+next: triển khai Task 1 REST trên nhánh change/memory-os-m3
 blocked_by:
 test_lock: false
 approvals:
@@ -12,9 +12,14 @@ approvals:
   spec: { by: Hai, at: 2026-12-10 }
   plan: { by: Hai, at: 2026-12-10 }
   plan_m2: { by: Hai, at: 2026-12-11 }
+  plan_m3: { by: Hai, at: 2026-12-11 }
 links: {}
 ---
 ## Log
+
+### 2026-12-11 — Hai + Codex
+- Hai duyệt kế hoạch M3 và yêu cầu dùng subagent. Triển khai tại E:/Workspace/memory-os trên nhánh change/memory-os-m3, bắt đầu từ b5d805d. Baseline cargo test --workspace qua WSL kiri pass.
+- Claude Code 2.1.302 trên máy hiện chưa đăng nhập. Kiểm tra tự động dùng MOS_HOME tạm.
 
 ### 2026-12-11 — Hai + Codex
 - M2 Retrieval đã triển khai tại `b5d805d` trên `main` của Memory OS. Migration sao lưu DB M1 trước khi chuyển entity và cạnh supersedes. Search dùng FTS, entity và graph qua RRF. Browse, summary, traverse và context dùng chung `MemoryService`.

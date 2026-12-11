@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use ai-native-sdlc:build (recommended) or ai-native-sdlc:run to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Tick each step's checkbox in this file as it completes; log each session in progress.md.
 
-**Trạng thái** — Bản dự thảo theo [spec](spec.md), chờ duyệt.
+**Trạng thái** — Hai duyệt ngày 2026-12-11. Đang triển khai trên nhánh `change/memory-os-m3`.
 
 **Mục tiêu** — Dùng Memory OS qua REST và MCP. Claude Code tự nạp ngữ cảnh vào đầu phiên và mỗi prompt, rồi nhắc lưu episode khi kết thúc phiên có sửa file.
 
