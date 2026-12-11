@@ -2,9 +2,9 @@
 change: 2026-12-10-memory-os
 title: Memory OS thay cho Context Hub (repo mới, Rust)
 owner: Hai
-stage: review
+stage: build
 risk: critical
-next: Hai duyệt plan-m4.md và chọn cách làm (Subagent-driven hay Native) → ai-native-sdlc:build/run trên memory-os main
+next: ai-native-sdlc:worktree → build (Subagent-driven) plan-m4.md trên memory-os
 blocked_by:
 test_lock: false
 approvals:
@@ -13,6 +13,7 @@ approvals:
   plan: { by: Hai, at: 2026-12-10 }
   plan_m2: { by: Hai, at: 2026-12-11 }
   plan_m3: { by: Hai, at: 2026-12-11 }
+  plan_m4: { by: Hai, at: 2026-12-11 }
 links: {}
 ---
 ## Log
