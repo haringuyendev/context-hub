@@ -31,7 +31,7 @@ Ngày 2026-12-11, macOS (Darwin 24.6.0), Claude Code 2.1.345 đã đăng nhập.
 
 ## Nhận xét
 
-- J3 bước 2 trong spec nêu "summary namespace". Context đầu phiên chỉ có các memory (decision, episode), không có dòng tóm tắt namespace riêng. Không chặn nghiệm thu; Hai quyết có cần bổ sung không.
+- J3 bước 2 trong spec nêu "summary namespace". Context đầu phiên chỉ có các memory (decision, episode), không có dòng tóm tắt namespace riêng. Không chặn nghiệm thu. Kết luận sau khi đọc code: `context()` đã đặt summary namespace lên đầu khi đã có; summary do agent ghi (R7) và trong lần thử chưa ai ghi. Test `context_starts_with_the_namespace_summary_once_an_agent_writes_one` giữ hành vi này (dcbd835).
 - Lần chạy J3 đầu bị hỏng do bài thử chặn cả Read nên Edit không chạy được; lỗi của cách dựng, đã chạy lại với Read được phép (README chỉ có `# x`, không chứa thông tin database).
 
 ## Verdict

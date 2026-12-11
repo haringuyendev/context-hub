@@ -4,7 +4,7 @@ title: Memory OS thay cho Context Hub (repo mới, Rust)
 owner: Hai
 stage: review
 risk: critical
-next: Hai quyết merge change/memory-os-m3 vào main của memory-os (gồm ed1d15b, b5d805d, 9ee0cec, chưa có trên origin/main); xử lý Nit #3 review-m3 và nhận xét summary namespace (acceptance-m3.md) hay để M4; rồi plan M4
+next: Hai duyệt plan-m4.md và chọn cách làm (Subagent-driven hay Native) → ai-native-sdlc:build/run trên memory-os main
 blocked_by:
 test_lock: false
 approvals:
@@ -16,6 +16,11 @@ approvals:
 links: {}
 ---
 ## Log
+
+### 2026-12-11 — Hai + Claude (đóng M3, soạn M4)
+- Hai đồng ý: push nhánh sdlc này; fast-forward `main` memory-os lên 9ee0cec và push; xử lý hai điểm mở.
+- Nit #3 review-m3 sửa ở memory-os dcbd835: installer ghi file tạm, fsync, rồi chỉ thay khi file vẫn đúng bản đã đọc, thử lại tối đa 5 lần. Thêm test summary namespace đứng đầu context (hành vi đã có, chỉ thiếu test). macOS: build release exit 0, test 117 pass 0 fail, Clippy exit 0.
+- Soạn `plan-m4.md` (7 task) cho M4 Reliability, chờ Hai duyệt.
 
 ### 2026-12-11 — Hai + Claude (nghiệm thu M3)
 - Push từ window-woker theo yêu cầu Hai: memory-os `change/memory-os-m3` = 9ee0cec (nhánh mới trên origin); context_hub `master` 9231bad (fast-forward, chỉ tài liệu sdlc memory-os).

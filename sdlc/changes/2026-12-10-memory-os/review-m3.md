@@ -6,7 +6,7 @@ Range `b5d805d..9ee0cec`. Reviewer độc lập GPT-6.2 Astra, 2026-12-11. Repo 
 | --- | --- | --- | --- | --- | --- |
 | 1 | Bugs | Important | `crates/mos/src/install.rs` | Installer ghi đè mục MCP trùng tên do người dùng quản lý. | fixed 9ee0cec |
 | 2 | Bugs | Important | `crates/mos/src/install.rs` | Installer có thể ghi lại bản cấu hình đã cũ sau khi chờ cấp principal. | fixed 9ee0cec |
-| 3 | Bugs | Nit | `crates/mos/src/install.rs` | Một tiến trình Claude ghi ngay giữa lần đọc lại và lần thay tệp vẫn có thể gây xung đột. | open |
+| 3 | Bugs | Nit | `crates/mos/src/install.rs` | Một tiến trình Claude ghi ngay giữa lần đọc lại và lần thay tệp vẫn có thể gây xung đột. | fixed dcbd835 |
 
 ## Proof
 
