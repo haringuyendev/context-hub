@@ -4,16 +4,22 @@ title: Memory OS thay cho Context Hub (repo mới, Rust)
 owner: Hai
 stage: build
 risk: critical
-next: ai-native-sdlc:review (toàn nhánh memory-os b1f5734..HEAD) → fix-review một lượt → build log → finish; làm trên window-woker
+next: triển khai M2 Retrieval theo plan-m2.md đã duyệt, bắt đầu với migration và entity
 blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-12-10 }
   spec: { by: Hai, at: 2026-12-10 }
   plan: { by: Hai, at: 2026-12-10 }
+  plan_m2: { by: Hai, at: 2026-12-11 }
 links: {}
 ---
 ## Log
+
+### 2026-12-11 — Hai + Codex
+- Review M1 và sửa các phát hiện tại commit `ed1d15b` trên `main` của Memory OS. Giữ code trên checkout hiện tại. Kết quả review ở `review.md`.
+- Kiểm tra M1 trong WSL `kiri` trên máy Windows. Dùng Alpine Rust 1.96.1. Native Windows đang thiếu linker MSVC và CLI M1 dùng quyền file/tín hiệu POSIX.
+- Hai duyệt `plan-m2.md`. Triển khai M2 từ cùng checkout. M2 chuyển metadata `superseded_by` sang bảng link, giữ API search M1 và kiểm tra quyền trước khi xếp hạng.
 
 ### 2026-12-10 — Hai + Claude
 - Đã làm: đọc đặc tả Memory OS v1.0 và đề xuất v1.1 embedding-free, đối chiếu với `hub/crates/store`, viết intent.md. Hai duyệt intent.
