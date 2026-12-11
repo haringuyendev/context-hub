@@ -4,8 +4,8 @@ title: Memory OS thay cho Context Hub (repo mới, Rust)
 owner: Hai
 stage: review
 risk: critical
-next: nghiệm thu J1–J3 với hai cấu hình Claude Code và hai token riêng
-blocked_by: Hai cần đăng nhập Claude Code trong môi trường nghiệm thu
+next: Hai quyết merge change/memory-os-m3 vào main của memory-os (gồm ed1d15b, b5d805d, 9ee0cec, chưa có trên origin/main); xử lý Nit #3 review-m3 và nhận xét summary namespace (acceptance-m3.md) hay để M4; rồi plan M4
+blocked_by:
 test_lock: false
 approvals:
   intent: { by: Hai, at: 2026-12-10 }
@@ -16,6 +16,13 @@ approvals:
 links: {}
 ---
 ## Log
+
+### 2026-12-11 — Hai + Claude (nghiệm thu M3)
+- Push từ window-woker theo yêu cầu Hai: memory-os `change/memory-os-m3` = 9ee0cec (nhánh mới trên origin); context_hub `master` 9231bad (fast-forward, chỉ tài liệu sdlc memory-os).
+- Trên macOS: `cargo build --release` exit 0, `cargo test --workspace` 114 pass 0 fail, Clippy `-D warnings` exit 0 ở 9ee0cec.
+- Chạy J1–J3 với Claude Code 2.1.345 thật, hai profile installer (agent-A, agent-B, token và principal riêng), MOS_HOME và CLAUDE_CONFIG_DIR tạm; cấu hình Claude thật không bị đổi. Cả ba đạt, chi tiết ở `acceptance-m3.md`. Tick Task 4 Step 1 plan-m3; M3 xong cả 9 bước.
+- Nhận xét mở: context đầu phiên chưa có dòng summary namespace như J3 bước 2 của spec. Nit #3 review-m3 vẫn open.
+- Chưa làm: merge vào main memory-os, M4. Rủi ro: main trên origin vẫn ở 3247152, các commit ed1d15b..9ee0cec chỉ nằm trên nhánh m3.
 
 ### 2026-12-11 — Hai + Codex (M3)
 - Triển khai REST M2, MCP Streamable HTTP và stdio, hook và installer Claude Code tại `9ee0cec` trên nhánh `change/memory-os-m3` của Memory OS.
