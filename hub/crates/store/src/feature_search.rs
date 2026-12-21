@@ -2,6 +2,7 @@
 //! code, not by repo-branch, so it keeps a table of its own here: `feature_text` (+ `feature_text_fts`). The text of a feature is its
 //! code, module, the words of its endpoints (controller, method, route), handlers (handler, request), the tables its symbols touch,
 //! the headings of the documents that name it and the titles of the active knowledge items that reference it.
+use crate::ingest::project_rsk_bounds;
 use crate::queries::common::{scope_of, Project, RepoState, INDEX_NODE};
 use crate::queries::links::table_links;
 use anyhow::Result;
@@ -57,9 +58,16 @@ fn add_words(words: &mut Words, code: Option<&str>, identifiers: &[Option<&str>]
 
 /// Every repo-branch the project holds nodes for, as the scope the table links read through.
 fn project_states(c: &Connection, project_id: i64) -> Result<Vec<RepoState>> {
-    let mut q = c.prepare("SELECT DISTINCT rsk FROM node WHERE rsk LIKE ?1 ORDER BY rsk")?;
+    // One index seek per repo-branch (each step jumps to the next rsk), not a walk over every node of the project.
+    let mut q = c.prepare(
+        "WITH RECURSIVE r(rsk) AS (
+           SELECT min(rsk) FROM node WHERE rsk >= ?1 AND rsk < ?2
+           UNION ALL SELECT (SELECT min(rsk) FROM node WHERE rsk > r.rsk AND rsk < ?2) FROM r WHERE r.rsk IS NOT NULL
+         ) SELECT rsk FROM r WHERE rsk IS NOT NULL ORDER BY rsk",
+    )?;
+    let (lo, hi) = project_rsk_bounds(project_id);
     let rsks = q
-        .query_map([format!("{project_id}|%")], |r| r.get::<_, String>(0))?
+        .query_map([&lo, &hi], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rsks
         .into_iter()
@@ -187,12 +195,14 @@ fn rebuild(c: &Connection, project_id: i64, codes: Option<&[String]>) -> Result<
 
     let mut heading_of: BTreeMap<String, Vec<String>> = BTreeMap::new();
     {
+        // `+ch.id`: ordering by the bare rowid made SQLite walk every chunk in id order instead of the project's rows through idx_chunk_rsk.
         let mut q = c.prepare(
             "SELECT DISTINCT j.value, ch.heading, ch.id FROM chunk ch, json_each(ch.features) j
-             WHERE ch.rsk LIKE ?1 AND ch.origin IN ('document', 'repo-doc') AND ch.heading != ''
-               AND (?2 IS NULL OR upper(j.value) IN (SELECT upper(value) FROM json_each(?2))) ORDER BY ch.id",
+             WHERE ch.rsk >= ?1 AND ch.rsk < ?2 AND ch.origin IN ('document', 'repo-doc') AND ch.heading != ''
+               AND (?3 IS NULL OR upper(j.value) IN (SELECT upper(value) FROM json_each(?3))) ORDER BY +ch.id",
         )?;
-        let rows = q.query_map(params![format!("{project_id}|%"), only], |r| {
+        let (lo, hi) = project_rsk_bounds(project_id);
+        let rows = q.query_map(params![lo, hi, only], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
         })?;
         for row in rows {

@@ -155,6 +155,8 @@ CREATE INDEX IF NOT EXISTS idx_edge_dst ON edge(dst, kind);
 CREATE INDEX IF NOT EXISTS idx_node_name ON node(rsk, kind, name);
 CREATE INDEX IF NOT EXISTS idx_node_qualified ON node(rsk, kind, qualified);
 CREATE INDEX IF NOT EXISTS idx_node_file ON node(rsk, file);
+-- contracts of one project, read by every ingest to relink them (a full scan of node before: 50 s on a 1.9M-node hub)
+CREATE INDEX IF NOT EXISTS idx_node_contract ON node(rsk) WHERE kind = 'contract';
 CREATE TABLE IF NOT EXISTS community (id INTEGER PRIMARY KEY, rsk TEXT, level INTEGER, label TEXT, size INTEGER, attrs TEXT);
 CREATE TABLE IF NOT EXISTS summary (
   rsk TEXT, scope_kind TEXT, scope_key TEXT, body TEXT,
