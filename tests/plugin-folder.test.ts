@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { contextOf, hubCommand, startHarness, type Harness } from "./plugin-hook-harness";
+import { contextOf, hubCommand, startHarness, workdirOf, type Harness } from "./plugin-hook-harness";
 
 const TITLES = ["Đang làm dở", "Đã xong", "Quyết định và lý do", "Đã thử rồi bỏ", "Chỗ cần biết", "Bước tiếp theo"];
 const NAME = "tài liệu";
@@ -18,7 +18,7 @@ beforeEach(async () => {
 });
 afterEach(() => h.stop());
 
-/** The folder keeps its own `.ctxhub/` (no CTXHUB_WORKDIR), as on a user's machine. */
+/** The folder keeps its own directory under CTXHUB_HOME (no CTXHUB_WORKDIR), as on a user's machine. */
 const env = () => ({ CTXHUB_WORKDIR: "", PATH: `${bin}:${process.env.PATH}` });
 const noGitCalls = () => expect(existsSync(gitCalls) ? readFileSync(gitCalls, "utf8") : "").toBe("");
 
@@ -44,7 +44,7 @@ async function makeFolder(indexing = false): Promise<string> {
     utimesSync(join(root, f), old, old);
   }
   await enrolFolder(root);
-  if (!indexing) writeFileSync(join(root, ".ctxhub", "indexing.json"), JSON.stringify({ head: "", at: Date.now() }));
+  if (!indexing) writeFileSync(join(workdirOf(root), "indexing.json"), JSON.stringify({ head: "", at: Date.now() }));
   return root;
 }
 
@@ -70,8 +70,8 @@ async function stop(cwd: string, sessionId = "sess-a") {
 const noteText = (over: Record<string, string>) =>
   TITLES.map((t) => `## ${t}\n${over[t] ?? ""}\n`).join("\n");
 const writePending = (root: string, text: string, sessionId = "sess-a") => {
-  mkdirSync(join(root, ".ctxhub", "notes"), { recursive: true });
-  writeFileSync(join(root, ".ctxhub", "notes", `${sessionId}.md`), text);
+  mkdirSync(join(workdirOf(root), "notes"), { recursive: true });
+  writeFileSync(join(workdirOf(root), "notes", `${sessionId}.md`), text);
 };
 type State = { index: { commit: string } | null; notes: any[]; unwritten: { session_id: string; files: string[] }[] };
 const state = () => h.call<State>("GET", `/api/state?project=example&repo=${encodeURIComponent(NAME)}`);
@@ -105,7 +105,7 @@ describe("a folder that is not a git repo", () => {
     // R31: the real path stays out of what the agent reads, except the pending note file's line
     expect(text.split("\n").filter((l) => !l.includes("ghi chú làm việc của phiên này")).join("\n")).not.toContain(root);
 
-    const last = join(root, ".ctxhub", "last-index.json");
+    const last = join(workdirOf(root), "last-index.json");
     await until(async () => existsSync(last), (v) => v);
     expect(JSON.parse(readFileSync(last, "utf8"))).toMatchObject({ ok: true });
     const after = await state();
@@ -170,7 +170,7 @@ describe("a folder that is not a git repo", () => {
   test("the journal of a folder has no head and no dirty files", async () => {
     const root = await makeFolder();
     await start(root);
-    const j = JSON.parse(readFileSync(join(root, ".ctxhub", "sessions", "sess-a.json"), "utf8"));
+    const j = JSON.parse(readFileSync(join(workdirOf(root), "sessions", "sess-a.json"), "utf8"));
     expect(j).toMatchObject({ start_head: "", start_dirty: [], edited: [] });
   });
 
@@ -179,7 +179,7 @@ describe("a folder that is not a git repo", () => {
     await start(root);
     await edit(root, ".ctxhub/notes/x.md");
     await edit(root, "../elsewhere.txt");
-    expect(JSON.parse(readFileSync(join(root, ".ctxhub", "sessions", "sess-a.json"), "utf8")).edited).toEqual([]);
+    expect(JSON.parse(readFileSync(join(workdirOf(root), "sessions", "sess-a.json"), "utf8")).edited).toEqual([]);
   });
 
   test("a file in a nested git repo is not the folder's work: not journaled, not hinted, not in any note", async () => {
@@ -190,7 +190,7 @@ describe("a folder that is not a git repo", () => {
     // the hub knows a note about that path, so a hint would show if the hook looked it up
     await h.postNote(h.noteInput(1, { repo: NAME, branch: "", commit: "", refs: { files: ["inner/src/x.cs"], symbols: [], features: [], tickets: [] } }));
     await start(root);
-    const journal = () => JSON.parse(readFileSync(join(root, ".ctxhub", "sessions", "sess-a.json"), "utf8"));
+    const journal = () => JSON.parse(readFileSync(join(workdirOf(root), "sessions", "sess-a.json"), "utf8"));
 
     expect((await edit(root, "inner/src/x.cs")).stdout).toBe("");
     expect((await read(root, "inner/src/x.cs", "sess-a")).stdout).toBe("");
@@ -238,6 +238,6 @@ describe("a folder that is not a git repo", () => {
     const text = contextOf((await start(swapped)).stdout);
     expect(text).toContain(`example/${NAME}`);
     await edit(swapped, "a.txt");
-    expect(JSON.parse(readFileSync(join(root, ".ctxhub", "sessions", "sess-a.json"), "utf8")).edited).toEqual(["a.txt"]);
+    expect(JSON.parse(readFileSync(join(workdirOf(root), "sessions", "sess-a.json"), "utf8")).edited).toEqual(["a.txt"]);
   });
 });

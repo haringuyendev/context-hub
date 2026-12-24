@@ -9,7 +9,8 @@ use crate::setup::{
 use crate::submit::{hub_url, read_token};
 use anyhow::{anyhow, bail, Result};
 use ctxhub_core::config::{
-    config_dir, declared_conventions, declared_exclude, default_exclude, workdir_of, Conventions,
+    config_dir, declared_conventions, declared_exclude, default_exclude, make_workdir, workdir_of,
+    workdir_overridden, Conventions,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -218,7 +219,7 @@ fn post_repo(body: &EnrolBody, opts: &EnrollOptions, hub: &Hub) -> Result<bool> 
 /// The hub holds the configuration; this file is only the cache the plugin reads, so no ctxhub.json is written. Returns the workdir.
 fn write_cache(root: &Path, body: &EnrolBody, hub: &Hub) -> Result<PathBuf> {
     let workdir = workdir_of(root);
-    std::fs::create_dir_all(&workdir)?;
+    make_workdir(&workdir)?;
     let cached = Cached {
         project: &body.project,
         repo: &body.repo,
@@ -344,8 +345,8 @@ fn enroll_one(path: &Path, opts: &EnrollOptions, hub: &Hub) -> Result<String> {
     };
     let created = post_repo(&body, opts, hub)?;
     let workdir = write_cache(&root, &body, hub)?;
-    if workdir.strip_prefix(&root).is_ok() {
-        exclude_workdir(&root)?; // a workdir outside the repo needs no exclude
+    if !workdir_overridden() || workdir.strip_prefix(&root).is_ok() {
+        exclude_workdir(&root)?; // CTXHUB_WORKDIR outside the repo needs no exclude
     }
 
     let conv = serde_json::to_value(conventions)?;

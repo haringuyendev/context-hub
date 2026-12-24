@@ -39,7 +39,7 @@ const DEFAULT_EXCLUDE: [&str; 10] = [
 ];
 const GENERIC_EXTRA: [&str; 4] = ["dist/**", "build/**", ".next/**", "coverage/**"];
 
-/// A folder has no .gitignore to lean on, so this list is its only filter; `.ctxhub/` is the plugin's own workdir.
+/// A folder has no .gitignore to lean on, so this list is its only filter; `.ctxhub/` is the workdir of earlier versions.
 pub fn default_exclude(conventions: Conventions) -> Vec<String> {
     let mut v: Vec<String> = DEFAULT_EXCLUDE.iter().map(|s| s.to_string()).collect();
     if conventions != Conventions::HisServer {
@@ -124,12 +124,157 @@ fn read_fields(file: &Path, label: &str, strict: bool) -> Result<Fields> {
     Ok(f)
 }
 
-/// All engine state lives here: `CTXHUB_WORKDIR`, default `<repo_root>/.ctxhub`.
-pub fn workdir_of(repo_root: &Path) -> PathBuf {
-    match std::env::var_os("CTXHUB_WORKDIR") {
+fn workdir_override() -> Option<PathBuf> {
+    std::env::var_os("CTXHUB_WORKDIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// `CTXHUB_WORKDIR` is set: every root shares that one directory.
+pub fn workdir_overridden() -> bool {
+    workdir_override().is_some()
+}
+
+/// `CTXHUB_HOME`, default `~/.ctxhub`: the user's folder for the state of every project.
+pub fn state_home() -> PathBuf {
+    match std::env::var_os("CTXHUB_HOME") {
         Some(v) if !v.is_empty() => PathBuf::from(v),
-        _ => repo_root.join(".ctxhub"),
+        _ => std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join(".ctxhub"),
     }
+}
+
+/// `<state_home>/projects/<16 hex digits>` for a root given by its real path; touches no disk.
+pub fn project_dir_of(real_root: &Path) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::ffi::OsStrExt;
+    let hash = Sha256::digest(real_root.as_os_str().as_bytes());
+    let name: String = hash.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    state_home().join("projects").join(name)
+}
+
+/// All state of one root lives here: `CTXHUB_WORKDIR`, default `project_dir_of` its real path, so each worktree has its own. A root that
+/// still has the `.ctxhub/` of an earlier version, and no directory here yet, has its data copied first (`adopt_legacy`).
+pub fn workdir_of(repo_root: &Path) -> PathBuf {
+    if let Some(dir) = workdir_override() {
+        return dir;
+    }
+    let abs = std::path::absolute(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let real = abs.canonicalize().unwrap_or(abs);
+    let dir = project_dir_of(&real);
+    let legacy = real.join(".ctxhub");
+    if dir.exists() || !has_legacy_data(&legacy) || adopt_legacy(&legacy, &dir).is_ok() {
+        return dir;
+    }
+    // another process may have finished the same copy; otherwise nothing could be copied and the old place still holds the data
+    if dir.exists() {
+        dir
+    } else {
+        legacy
+    }
+}
+
+/// Creates a workdir; `projects/` is private to the user, as it holds what was asked in any folder.
+pub fn make_workdir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    if let Some(parent) = dir
+        .parent()
+        .filter(|p| **p == state_home().join("projects"))
+    {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)?;
+    }
+    std::fs::create_dir_all(dir)
+}
+
+/// What an in-repo `.ctxhub/` held that cannot be made again. The parse cache is left out: the next index run rebuilds it.
+const LEGACY_FILES: [&str; 8] = [
+    "repo.json",
+    "index.json.gz",
+    "index.meta.json",
+    "last-index.json",
+    "last-note",
+    "session-outbox.jsonl",
+    "summary.md",
+    "ctxhub.log",
+];
+const LEGACY_DIRS: [&str; 3] = ["sessions", "outbox", "notes"];
+
+/// `~/.ctxhub` is the state home, not the old workdir of the home folder.
+fn has_legacy_data(legacy: &Path) -> bool {
+    let is_home = || match (legacy.canonicalize(), state_home().canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    std::fs::symlink_metadata(legacy).is_ok_and(|m| m.is_dir())
+        && LEGACY_FILES
+            .iter()
+            .chain(&LEGACY_DIRS)
+            .any(|n| legacy.join(n).exists())
+        && !is_home()
+}
+
+/// A regular file with its modification time (the newest journal is picked by it); anything else, a symlink too, is skipped.
+fn copy_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    let meta = match std::fs::symlink_metadata(from) {
+        Ok(m) if m.is_file() => m,
+        Ok(_) => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    std::fs::copy(from, to)?;
+    if let Ok(at) = meta.modified() {
+        let _ = std::fs::File::options()
+            .append(true)
+            .open(to)
+            .and_then(|f| f.set_modified(at));
+    }
+    Ok(())
+}
+
+/// Copies the data of `legacy` to `dir`: into a directory beside it, then renamed, so a reader never sees half a copy and of two
+/// processes one wins. The old directory is only read.
+fn adopt_legacy(legacy: &Path, dir: &Path) -> std::io::Result<()> {
+    static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let partial = dir.with_extension(format!("{}-{n}.tmp", std::process::id()));
+    make_workdir(&partial)?;
+    let copied = (|| {
+        for name in LEGACY_FILES {
+            copy_file(&legacy.join(name), &partial.join(name))?;
+        }
+        for name in LEGACY_DIRS {
+            let from = legacy.join(name);
+            if !std::fs::symlink_metadata(&from).is_ok_and(|m| m.is_dir()) {
+                continue;
+            }
+            std::fs::create_dir(partial.join(name))?;
+            for entry in std::fs::read_dir(&from)? {
+                let file = entry?.file_name();
+                let text = file.to_string_lossy();
+                if !text.ends_with(".lock") && !text.ends_with(".tmp") {
+                    copy_file(&from.join(&file), &partial.join(name).join(&file))?;
+                }
+            }
+        }
+        std::fs::rename(&partial, dir)
+    })();
+    if copied.is_err() {
+        let _ = std::fs::remove_dir_all(&partial);
+    }
+    copied
+}
+
+/// The enrolment cache of a directory given by its real path, when it has one: in its workdir, else in the `.ctxhub/` of an earlier version.
+pub fn repo_cache_of(real_dir: &Path) -> Option<PathBuf> {
+    [project_dir_of(real_dir), real_dir.join(".ctxhub")]
+        .into_iter()
+        .map(|d| d.join("repo.json"))
+        .find(|f| f.exists())
 }
 
 /// The repo name the user or the enrollment chose: `ctxhub.json` first, then `<workdir>/repo.json`.
@@ -356,12 +501,12 @@ fn context_mode_on(file: &Path) -> bool {
         })
 }
 
-/// The nearest directory at or above `dir` with a `.git` entry or a `.ctxhub/repo.json`.
+/// The nearest directory at or above `dir` with a `.git` entry or an enrolment cache (`repo_cache_of`).
 pub fn root_of_dir(dir: &Path) -> Option<PathBuf> {
     let start = std::path::absolute(dir).ok()?;
     let mut d = start.canonicalize().unwrap_or(start);
     loop {
-        if d.join(".git").exists() || d.join(".ctxhub").join("repo.json").exists() {
+        if d.join(".git").exists() || repo_cache_of(&d).is_some() {
             return Some(d);
         }
         if !d.pop() {

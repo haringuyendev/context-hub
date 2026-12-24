@@ -907,7 +907,7 @@ fn run_in_package(h: &TestHub, dest: &Path, args: &[&str], input: &Value) -> com
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     for (k, _) in std::env::vars_os().filter_map(|(k, v)| k.to_str().map(|k| (k.to_string(), v))) {
-        if k.starts_with("CTXHUB_") || k == "CLAUDE_PLUGIN_ROOT" {
+        if (k.starts_with("CTXHUB_") && k != "CTXHUB_HOME") || k == "CLAUDE_PLUGIN_ROOT" {
             cmd.env_remove(k);
         }
     }

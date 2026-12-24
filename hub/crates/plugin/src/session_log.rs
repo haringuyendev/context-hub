@@ -3,7 +3,8 @@
 //! <workdir>/session-outbox.jsonl and sent to the hub in batches. Nothing here prints, and a log line carries counts only, never text.
 use crate::hub_client::{HubClient, Method};
 use crate::journal::{now_iso, rand_base36, safe_session_id, update_journal, with_lock, Journal};
-use crate::repo::{cached_context, real_path, root_of_dir, RepoContext};
+use crate::local::session_context;
+use crate::repo::RepoContext;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -465,15 +466,14 @@ fn merge_all_pending(ctx: &RepoContext) {
     }
 }
 
-/// Records for the enrolled repo that holds cwd, appended to the journal the session already has there. Cheap by design, it runs on every
-/// shell command: the repo comes from the cache file alone (no git, no hub call), and a folder without a cache, or a session without a
-/// journal, gets nothing.
+/// Records for the enrolled repo that holds cwd, else for the session's local folder, appended to the journal the session already has
+/// there. Cheap by design, it runs on every shell command: the folder comes from files alone (no git, no hub call), and a session without
+/// a journal gets nothing.
 pub fn record_at_cwd(cwd: &str, session_id: &str, recs: Vec<SessionRecord>) {
     if recs.is_empty() || cwd.is_empty() {
         return;
     }
-    let ctx = root_of_dir(&real_path(Path::new(cwd))).and_then(|root| cached_context(&root));
-    if let Some(ctx) = ctx {
+    if let Some(ctx) = session_context(Path::new(cwd), session_id) {
         append_records(&ctx, session_id, recs);
     }
 }
@@ -530,7 +530,7 @@ fn agent_id() -> String {
         .unwrap_or_else(|| "claude-code".to_string())
 }
 
-/// Appends one line per record (seq = base + 1 + index). Never panics.
+/// Appends one line per record (seq = base + 1 + index); nothing for a folder the hub does not know. Never panics.
 fn enqueue_records(
     ctx: &RepoContext,
     session_id: &str,
@@ -538,6 +538,9 @@ fn enqueue_records(
     base: u64,
     recs: &[SessionRecord],
 ) {
+    if ctx.is_local() {
+        return;
+    }
     let agent = agent_id();
     let lines: String = recs
         .iter()

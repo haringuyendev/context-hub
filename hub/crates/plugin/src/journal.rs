@@ -8,6 +8,7 @@ use crate::hub_client::{hub, Method};
 use crate::repo::{git, write_atomic, RepoContext};
 use crate::session_log::{commit_staged, flush_records, merge_pending, new_epoch, StagedBatch};
 use crate::types::WorkNoteInput;
+use ctxhub_core::config::make_workdir;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::io::Write;
@@ -97,6 +98,10 @@ pub(crate) fn rand_base36(n: usize) -> String {
         .collect()
 }
 
+pub fn journal_exists(ctx: &RepoContext, session_id: &str) -> bool {
+    journal_file(ctx, session_id).is_file()
+}
+
 pub fn load_journal(ctx: &RepoContext, session_id: &str) -> Option<Journal> {
     serde_json::from_str(&std::fs::read_to_string(journal_file(ctx, session_id)).ok()?).ok()
 }
@@ -140,6 +145,7 @@ pub fn update_journal(
     session_id: &str,
     change: impl FnOnce(&mut Journal),
 ) -> Option<Journal> {
+    let _ = make_workdir(&ctx.workdir);
     let lock = PathBuf::from(format!("{}.lock", journal_file(ctx, session_id).display()));
     with_lock(&lock, || {
         let mut j = load_journal(ctx, session_id)?;
@@ -222,11 +228,23 @@ fn reap_stale(lock: &Path) {
     let _ = std::fs::remove_file(&aside);
 }
 
-/// The session's journal; an existing one is returned untouched (a resumed session or a hook that runs twice).
+/// The session's journal; an existing one is returned untouched (a resumed session or a hook that runs twice), except that one started
+/// before the hub knew the repo (`crate::local`, no commit) gets the commit and the dirty files its work is measured from.
 pub fn start_journal(ctx: &RepoContext, session_id: &str) -> Journal {
     if let Some(existing) = load_journal(ctx, session_id) {
-        return existing;
+        if !existing.start_head.is_empty() || ctx.head.is_empty() {
+            return existing;
+        }
+        let dirty = dirty_files(&ctx.root);
+        return update_journal(ctx, session_id, |j| {
+            if j.start_head.is_empty() {
+                j.start_head = ctx.head.clone();
+                j.start_dirty = dirty;
+            }
+        })
+        .unwrap_or(existing);
     }
+    let _ = make_workdir(&ctx.workdir);
     let j = Journal {
         session_id: session_id.to_string(),
         started_at: now_iso(),
@@ -247,6 +265,9 @@ pub fn start_journal(ctx: &RepoContext, session_id: &str) -> Journal {
 }
 
 pub fn outbox_add(ctx: &RepoContext, note: &WorkNoteInput) {
+    if ctx.is_local() {
+        return;
+    }
     // a lost note must not break a hook
     if let Ok(text) = serde_json::to_string(note) {
         let _ = write_atomic(

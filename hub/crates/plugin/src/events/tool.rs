@@ -6,15 +6,18 @@ use crate::events::hub_get;
 use crate::events::search::on_search;
 use crate::events::session_start::{repo_state_block, NO_SESSION};
 use crate::journal::{load_journal, start_journal, update_journal, Journal};
+use crate::local::local_session;
 use crate::render::render_file_hint;
 use crate::repo::{
-    real_path, relative, repo_root_of, resolve, resolve_repo_answer, root_of_dir, RepoContext,
+    cached_context, real_path, relative, repo_root_of, resolve, resolve_repo_answer, root_of_dir,
+    RepoContext,
 };
 use crate::session_index::{
     claim_state_attempt, mark_state_shown, mark_unknown, recently_unknown, touch_repo,
 };
 use crate::session_log::{stage_records, to_record, RawRecord, RecordKind};
 use crate::types::FileView;
+use ctxhub_core::config::state_home;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -64,7 +67,13 @@ pub fn on_tool(a: &AgentAdapter, input: &Value) -> Option<String> {
                                                                              // first every path is journaled, then the hub is asked for context: a slow hint never costs a later file's edit
     let recorded: Vec<Recorded> = touches
         .iter()
-        .filter_map(|t| record(t, &cwd, &session_id, now, &mut answers))
+        .filter_map(|t| {
+            let found = record(t, &cwd, &session_id, now, &mut answers);
+            if found.is_none() {
+                record_local(t, &cwd, &session_id);
+            }
+            found
+        })
         .collect();
     if !a.tool_context() {
         return None; // no way to hand context to the model from here: the edit and the touch are all this event does
@@ -117,42 +126,69 @@ fn record(
     }
     let ctx = answers.get(&root)?.clone()?;
     let rel = inside(&ctx.root, &real)?;
-    if inside(&real_path(&ctx.workdir), &real).is_some() {
-        return None;
+    if inside(&real_path(&ctx.workdir), &real).is_some() || rel.starts_with(".ctxhub/") {
+        return None; // the plugin's own files, there or where earlier versions kept them
     }
     touch_repo(session_id, &ctx.root.to_string_lossy(), now);
     if load_journal(&ctx, session_id).is_none() {
         start_journal(&ctx, session_id);
     }
     // before any hub call: an edit counts even when the hub is down
-    let journal = update_journal(&ctx, session_id, |j| {
-        let edit = touched.kind == TouchKind::Edit;
-        if edit && !j.edited.contains(&rel) {
-            j.edited.push(rel.clone());
-        }
-        let rec = if edit {
-            to_record(
-                RecordKind::Edit,
-                RawRecord {
-                    file: Some(rel.clone()),
-                    line: touched.line,
-                    end_line: touched.end_line,
-                    ..Default::default()
-                },
-            )
-        } else {
-            None
-        };
-        if let Some(rec) = rec {
-            stage_records(j, vec![rec]); // the file and line range only, never what changed
-        }
-    })?;
+    let journal = journal_touch(&ctx, session_id, touched, &rel)?;
     Some(Recorded {
         ctx,
         root,
         rel,
         journal,
     })
+}
+
+fn journal_touch(
+    ctx: &RepoContext,
+    session_id: &str,
+    touched: &ToolTouch,
+    rel: &str,
+) -> Option<Journal> {
+    update_journal(ctx, session_id, |j| {
+        if touched.kind != TouchKind::Edit {
+            return;
+        }
+        if !j.edited.iter().any(|f| f == rel) {
+            j.edited.push(rel.to_string());
+        }
+        let rec = to_record(
+            RecordKind::Edit,
+            RawRecord {
+                file: Some(rel.to_string()),
+                line: touched.line,
+                end_line: touched.end_line,
+                ..Default::default()
+            },
+        );
+        if let Some(rec) = rec {
+            stage_records(j, vec![rec]); // the file and line range only, never what changed
+        }
+    })
+}
+
+/// An edit no enrolled repo holds goes to the journal of the session's own local folder, when that folder holds the file.
+fn record_local(touched: &ToolTouch, cwd: &str, session_id: &str) {
+    if touched.kind != TouchKind::Edit {
+        return;
+    }
+    let cwd = Path::new(cwd);
+    let real = real_path(&resolve(cwd, Path::new(&touched.path)));
+    if repo_root_of(&real).is_some_and(|root| cached_context(&root).is_some()) {
+        return; // an enrolled repo's file that its own journal refused
+    }
+    if inside(&real_path(&state_home()), &real).is_some() {
+        return; // the plugin's own files, when the session runs in the home folder
+    }
+    if let Some(ctx) = local_session(cwd, session_id) {
+        if let Some(rel) = inside(&ctx.root, &real) {
+            journal_touch(&ctx, session_id, touched, &rel);
+        }
+    }
 }
 
 /// The state block of a repo the session reaches for the first time from another folder.

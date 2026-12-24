@@ -1,0 +1,3 @@
+# Tests and `cargo run` keep project state here, never in the real ~/.ctxhub. A CTXHUB_HOME that is already set wins.
+[env]
+CTXHUB_HOME = { value = "target/test-home", relative = true }

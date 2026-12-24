@@ -352,7 +352,7 @@ fn run_local(p: &Parsed, data_dir: &Path) -> Done {
                 restored.owner,
                 local::token_file(&cfg).display()
             );
-            println!("token cũ không còn dùng được; token, .ctxhub/ của từng repo và hook git không nằm trong file sao lưu");
+            println!("token cũ không còn dùng được; token, ~/.ctxhub/projects/ của từng repo và hook git không nằm trong file sao lưu");
             Ok(())
         }
         _ => fail(USAGE),

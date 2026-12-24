@@ -30,6 +30,9 @@ fn repo_relative(ctx: &RepoContext, path: &str) -> Option<String> {
     if rel.is_empty() || rel.starts_with("..") || Path::new(&rel).is_absolute() {
         return None;
     }
+    if rel.starts_with(".ctxhub/") {
+        return None; // where earlier versions kept the workdir
+    }
     let work = relative(&ctx.root, &ctx.workdir);
     if !work.is_empty()
         && !work.starts_with("..")

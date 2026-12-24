@@ -243,7 +243,7 @@ pub fn setup(opts: SetupOptions) -> Result<i32> {
     Ok(0)
 }
 
-/// Puts `.ctxhub/` into the repo's private exclude file (worktree-safe), once.
+/// Puts `.ctxhub/` into the repo's private exclude file (worktree-safe), once: a repo may still hold that folder from an earlier version.
 pub fn exclude_workdir(root: &Path) -> Result<()> {
     let exclude = git_path(root, "info/exclude")?;
     let current = std::fs::read_to_string(&exclude).unwrap_or_default();

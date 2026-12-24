@@ -1,7 +1,7 @@
 //! Port of tests/engine-folder.test.ts
 mod hubtest;
 
-use ctxhub_core::config::{default_exclude, Conventions};
+use ctxhub_core::config::{default_exclude, workdir_of, Conventions};
 use ctxhub_core::format::is_valid_index;
 use ctxhub_index::folder::{list_folder_files, FOLDER_MAX_FILES};
 use hubtest::{ctxhub, git, put, read_json, real, Hub, Tmp};
@@ -135,7 +135,7 @@ fn a_folder_index_has_files_and_markdown_docs_and_no_commits() {
 
     let mut gz = String::new();
     flate2::read::GzDecoder::new(
-        std::fs::File::open(root.join(".ctxhub").join("index.json.gz")).unwrap(),
+        std::fs::File::open(workdir_of(&root).join("index.json.gz")).unwrap(),
     )
     .read_to_string(&mut gz)
     .unwrap();
@@ -206,7 +206,7 @@ fn enroll_registers_a_non_git_folder_with_the_folder_convention() {
     assert_eq!(found.local_path, Some(s(&real)));
     assert_eq!(found.conventions, Conventions::Folder);
     assert_eq!(found.exclude, folder_exclude());
-    let cached = read_json(&root.join(".ctxhub").join("repo.json"));
+    let cached = read_json(&workdir_of(&root).join("repo.json"));
     assert_eq!(
         (
             cached["repo"].as_str(),
@@ -249,8 +249,8 @@ fn a_folder_inside_a_git_repo_is_refused_and_nothing_is_written() {
     assert!(r.stderr.contains("thư mục nằm trong repo git"));
     assert!(r.stderr.contains(&s(&real(&top))));
     assert_eq!(hub.repos().len(), 0);
-    assert!(!top.join("sub").join(".ctxhub").exists());
-    assert!(!top.join(".ctxhub").exists());
+    assert!(!workdir_of(&top.join("sub")).exists());
+    assert!(!workdir_of(&top).exists());
 }
 
 #[test]

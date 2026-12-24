@@ -1,6 +1,7 @@
 //! Port of tests/engine-enroll.test.ts
 mod hubtest;
 
+use ctxhub_core::config::workdir_of;
 use hubtest::{git, make_repo, read_json, real, Hub, Tmp};
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -143,7 +144,7 @@ fn after_enroll_git_status_does_not_show_ctxhub() {
     let root = make_repo(&tmp.dir(), Some(HIS), true);
     let r = hub.enroll(&["--project", "example", "--repo", &s(&root)]);
     assert_eq!(r.code, 0);
-    assert!(root.join(".ctxhub").join("repo.json").exists());
+    assert!(workdir_of(&root).join("repo.json").exists());
     assert_eq!(git(&root, &["status", "--porcelain", "-uall"]), "");
 }
 
@@ -243,7 +244,7 @@ fn credentials_in_the_origin_url_are_not_sent_to_the_hub_written_or_printed() {
     let sent = posted(&seen);
     assert_eq!(sent["origin"], "https://example.test/group/repo.git");
     assert!(
-        !std::fs::read_to_string(root.join(".ctxhub").join("repo.json"))
+        !std::fs::read_to_string(workdir_of(&root).join("repo.json"))
             .unwrap()
             .contains("made-up-secret")
     );
@@ -373,7 +374,7 @@ fn enroll_registers_a_git_repo_that_has_no_remote_under_its_folder_name() {
         ("example", "Tên thư mục", "")
     );
     assert_eq!(found.local_path, Some(s(&real)));
-    let cached = read_json(&root.join(".ctxhub").join("repo.json"));
+    let cached = read_json(&workdir_of(&root).join("repo.json"));
     assert_eq!(cached["repo"], "Tên thư mục");
     assert_eq!(cached["local_path"], s(&real));
     assert_eq!(git(&root, &["status", "--porcelain", "-uall"]), "");
@@ -471,7 +472,7 @@ fn move_rebinds_a_path_repo_that_gained_a_remote_to_its_origin_and_back_rewritin
             None
         )]
     );
-    let cached = read_json(&root.join(".ctxhub").join("repo.json"));
+    let cached = read_json(&workdir_of(&root).join("repo.json"));
     assert_eq!(cached["repo"], "billing");
     assert!(cached.get("local_path").is_none());
 
@@ -496,7 +497,7 @@ fn move_rebinds_a_path_repo_that_gained_a_remote_to_its_origin_and_back_rewritin
         .collect();
     assert_eq!(rows, vec![("billing".to_string(), Some(s(&real(&root))))]);
     assert_eq!(
-        read_json(&root.join(".ctxhub").join("repo.json"))["local_path"],
+        read_json(&workdir_of(&root).join("repo.json"))["local_path"],
         s(&real(&root))
     );
 }
@@ -592,7 +593,7 @@ fn a_linked_worktree_of_a_remoteless_repo_enrols_as_the_same_repo() {
         .map(|r| (r.repo, r.local_path))
         .collect();
     assert_eq!(rows, vec![("billing".to_string(), Some(s(&real(&root))))]);
-    let cached = read_json(&wt.join(".ctxhub").join("repo.json"));
+    let cached = read_json(&workdir_of(&wt).join("repo.json"));
     assert_eq!(cached["repo"], "billing");
     assert_eq!(cached["local_path"], s(&real(&root)));
     assert_eq!(git(&wt, &["status", "--porcelain", "-uall"]), "");
@@ -728,7 +729,7 @@ fn a_repo_that_declares_no_feature_regex_sends_none_and_caches_none() {
     let sent = posted(&seen.lock().unwrap());
     assert_eq!(sent["conventions"], "generic");
     assert!(sent.get("feature_regex").is_none(), "{sent}");
-    let cached = read_json(&root.join(".ctxhub").join("repo.json"));
+    let cached = read_json(&workdir_of(&root).join("repo.json"));
     assert!(cached.get("feature_regex").is_none(), "{cached}");
 }
 
@@ -767,7 +768,7 @@ fn a_fresh_clone_sends_the_convention_the_hub_stores_and_caches_it() {
         serde_json::json!(["bin/**", "Deploy/Data/**"])
     );
     assert!(sent.get("feature_regex").is_none(), "{sent}");
-    let cached = read_json(&root.join(".ctxhub").join("repo.json"));
+    let cached = read_json(&workdir_of(&root).join("repo.json"));
     assert_eq!(cached["conventions"], "his-server", "{cached}");
     // a pattern an older hub still returns is not kept
     assert!(cached.get("feature_regex").is_none(), "{cached}");
@@ -789,7 +790,7 @@ fn a_failing_lookup_aborts_the_enrolment_and_sends_no_default() {
     assert!(r.stderr.contains("500"), "{}", r.stderr);
     let seen = seen.lock().unwrap();
     assert!(!seen.iter().any(|(l, _)| l.starts_with("POST")), "{seen:?}");
-    assert!(!root.join(".ctxhub").join("repo.json").exists());
+    assert!(!workdir_of(&root).join("repo.json").exists());
 }
 
 #[test]
@@ -818,7 +819,7 @@ fn re_enrolling_a_fresh_clone_of_a_his_server_repo_keeps_his_server_on_the_hub_a
         repos[0].exclude,
         ctxhub_core::config::default_exclude(ctxhub_core::config::Conventions::HisServer)
     );
-    let cached = read_json(&fresh.join(".ctxhub").join("repo.json"));
+    let cached = read_json(&workdir_of(&fresh).join("repo.json"));
     assert_eq!(cached["conventions"], "his-server", "{cached}");
     assert!(again.stdout.contains("his-server"), "{}", again.stdout);
 }

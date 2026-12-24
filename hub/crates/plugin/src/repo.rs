@@ -3,7 +3,9 @@
 use crate::config::read_config;
 use crate::hub_client::{encode_component, hub_call, Method};
 use crate::types::RepoConfig;
-use ctxhub_core::config::{default_exclude, Conventions};
+use ctxhub_core::config::{
+    default_exclude, make_workdir, repo_cache_of, workdir_of, workdir_overridden, Conventions,
+};
 use serde_json::{json, Map, Value};
 use std::cell::Cell;
 use std::io::Read;
@@ -20,6 +22,13 @@ pub struct RepoContext {
     pub branch: String,
     pub head: String,
     pub cfg: RepoConfig,
+}
+
+impl RepoContext {
+    /// A folder the hub does not know (`crate::local`): what is journaled there stays on this machine.
+    pub fn is_local(&self) -> bool {
+        self.cfg.project.is_empty() || self.cfg.repo.is_empty()
+    }
 }
 
 const FRESH_MS: i64 = 24 * 60 * 60 * 1000;
@@ -215,10 +224,11 @@ pub fn main_worktree_root(root: &Path) -> PathBuf {
     std::fs::canonicalize(main).unwrap_or_else(|_| root.to_path_buf()) // the main repo moved away: this folder stands alone
 }
 
-/// Puts `.ctxhub/` into the repo's private exclude file (worktree-safe); skipped for a workdir outside the repo.
+/// Puts `.ctxhub/` into the repo's private exclude file (worktree-safe): a repo may still hold that folder from an earlier version.
+/// Skipped when `CTXHUB_WORKDIR` names a directory outside the repo.
 fn ensure_git_excluded(root: &Path, workdir: &Path) {
     let rel = relative(root, workdir);
-    if rel.starts_with("..") || Path::new(&rel).is_absolute() {
+    if workdir_overridden() && (rel.starts_with("..") || Path::new(&rel).is_absolute()) {
         return;
     }
     let path = match common_git_dir(root) {
@@ -248,13 +258,6 @@ fn ensure_git_excluded(root: &Path, workdir: &Path) {
     })();
 }
 
-fn workdir_of(root: &Path) -> PathBuf {
-    match std::env::var_os("CTXHUB_WORKDIR") {
-        Some(w) if !w.is_empty() => PathBuf::from(w),
-        _ => root.join(".ctxhub"),
-    }
-}
-
 /// The real path with the case the disk has: two spellings of one folder must give one identity.
 fn identity_path(p: &Path) -> std::io::Result<PathBuf> {
     std::fs::canonicalize(p)
@@ -268,11 +271,12 @@ pub fn folder_root(cwd: &Path) -> Option<PathBuf> {
         if dir.join(".git").exists() {
             return None;
         }
-        let cache_dir = match std::env::var_os("CTXHUB_WORKDIR") {
-            Some(w) if !w.is_empty() => PathBuf::from(w),
-            _ => dir.join(".ctxhub"),
+        let cache_file = if workdir_overridden() {
+            Some(workdir_of(&dir).join("repo.json"))
+        } else {
+            repo_cache_of(&real_path(&dir))
         };
-        if let Some(cache) = read_json(&cache_dir.join("repo.json")) {
+        if let Some(cache) = cache_file.and_then(|f| read_json(&f)) {
             if cache.get("conventions").and_then(Value::as_str) == Some("folder") {
                 if let Some(lp) = nonempty(cache.get("local_path")) {
                     if let Ok(real) = identity_path(&dir) {
@@ -300,11 +304,11 @@ pub fn real_path(p: &Path) -> PathBuf {
     }
 }
 
-/// The nearest directory at or above `dir` with a `.git` entry or a `.ctxhub/repo.json`; None at the top of the disk. No process.
+/// The nearest directory at or above `dir` with a `.git` entry or an enrolment cache; None at the top of the disk. No process.
 pub fn root_of_dir(dir: &Path) -> Option<PathBuf> {
     let mut d = real_path(&resolve(&std::env::current_dir().unwrap_or_default(), dir));
     loop {
-        if d.join(".git").exists() || d.join(".ctxhub").join("repo.json").exists() {
+        if d.join(".git").exists() || repo_cache_of(&d).is_some() {
             return Some(d);
         }
         if !d.pop() {
@@ -460,6 +464,7 @@ fn resolve_in(cwd: &Path, unknown: &mut bool) -> Option<RepoContext> {
             "fetched_at".into(),
             json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
         );
+        let _ = make_workdir(&workdir);
         let _ = write_atomic(
             &cache_file,
             &serde_json::to_string_pretty(&Value::Object(c)).ok()?,

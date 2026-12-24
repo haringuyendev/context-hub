@@ -15,15 +15,15 @@ Lệnh `ctxhub` là binary Rust, có sẵn ở `${CLAUDE_PLUGIN_ROOT}/bin/ctxhub
    ```bash
    ctxhub index run
    ```
-   Kết quả: `.ctxhub/index.json.gz` và `.ctxhub/index.meta.json`. Thêm `--full` nếu nghi cache sai.
+   Kết quả: `index.json.gz` và `index.meta.json` trong `~/.ctxhub/projects/<hash>/`, `submit` tự tìm thấy. Thêm `--full` nếu nghi cache sai.
 
-2. **Viết tóm tắt** theo mẫu `templates/summary.md` của plugin (6 mục: Mã chức năng, Làm gì, Làm tới đâu, Còn gì, Theo đặc tả, Ticket), bằng ngôn ngữ nghiệp vụ, dựa trên `git log` của nhánh. Lưu vào `.ctxhub/summary.md`. Chỉ dựa trên commit/diff và việc đã làm; không trích nguyên văn hội thoại; không chép token, mật khẩu hay dữ liệu bệnh nhân. `submit` từ chối (thoát 2, in `quy-tắc:dòng`) nếu tóm tắt còn secret.
+2. **Viết tóm tắt** theo mẫu `templates/summary.md` của plugin (6 mục: Mã chức năng, Làm gì, Làm tới đâu, Còn gì, Theo đặc tả, Ticket), bằng ngôn ngữ nghiệp vụ, dựa trên `git log` của nhánh. Lưu vào một file tạm ngoài git, ví dụ `/tmp/ctxhub-summary.md`. Chỉ dựa trên commit/diff và việc đã làm; không trích nguyên văn hội thoại; không chép token, mật khẩu hay dữ liệu bệnh nhân. `submit` từ chối (thoát 2, in `quy-tắc:dòng`) nếu tóm tắt còn secret.
 
 3. **Quét secret là việc của engine**: `run` tự che secret trong index; nếu còn secret thì thoát mã 2 và in `file:dòng quy-tắc`. Khi đó sửa code (bỏ secret khỏi repo hoặc thêm vào `exclude` trong `ctxhub.json`), không tự sửa file index.
 
 4. **Nộp**:
    ```bash
-   ctxhub index submit --summary .ctxhub/summary.md
+   ctxhub index submit --summary /tmp/ctxhub-summary.md
    ```
    Không có `--summary` thì tóm tắt là tiêu đề commit HEAD kèm mã chức năng. Kết quả:
    - `submitted #<id> (replaced|divergent)`: xong.

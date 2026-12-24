@@ -4,6 +4,7 @@
 mod common;
 
 use common::{session_start, TestHub, ORIGIN};
+use ctxhub_core::config::workdir_of;
 use ctxhub_plugin::adapters::{adapter, CommandRun};
 use ctxhub_plugin::local_tools::{call, LocalCtx, TOOLS};
 use ctxhub_plugin::output_store::Store;
@@ -23,9 +24,9 @@ struct Fix {
 fn fix() -> Fix {
     let mut h = TestHub::new();
     let work = h.tmp();
-    std::fs::create_dir_all(work.join(".ctxhub")).unwrap();
+    std::fs::create_dir_all(workdir_of(&work)).unwrap();
     std::fs::write(
-        work.join(".ctxhub").join("repo.json"),
+        workdir_of(&work).join("repo.json"),
         json!({"project": "example", "repo": "his", "conventions": "generic"}).to_string(),
     )
     .unwrap();
@@ -60,7 +61,7 @@ impl Fix {
     }
 
     fn write_journal(&self, session: &str, records: Vec<Rec>, extra: Value) {
-        let dir = self.work.join(".ctxhub").join("sessions");
+        let dir = workdir_of(&self.work).join("sessions");
         std::fs::create_dir_all(&dir).unwrap();
         let n = records.len();
         let mut j = json!({
@@ -333,7 +334,7 @@ fn the_session_comes_from_current_session_else_the_repos_newest_journal() {
     let f = fix();
     f.write_journal("old", vec![user("việc của phiên cũ")], json!({}));
     f.write_journal("new", vec![user("việc của phiên mới")], json!({}));
-    let old = f.work.join(".ctxhub").join("sessions").join("old.json");
+    let old = workdir_of(&f.work).join("sessions").join("old.json");
     let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(5 * 365 * 86400);
     std::fs::File::options()
         .write(true)

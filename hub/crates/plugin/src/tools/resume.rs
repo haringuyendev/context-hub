@@ -2,8 +2,9 @@
 //! 2048 bytes (what is being done, files edited, latest commands, open errors, saved results), or one whole record (paged by cursor).
 use super::{fail, ok, ToolCtx, ToolResult};
 use crate::journal::{load_journal, update_journal, Journal};
+use crate::local::resume_context;
 use crate::output_store::NamedRow;
-use crate::repo::{cached_context, root_of_dir, RepoContext};
+use crate::repo::RepoContext;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -354,12 +355,10 @@ fn record_view(n: &Numbered, cursor: usize) -> String {
 }
 
 pub fn resume_tool(args: &Value, ctx: &ToolCtx) -> ToolResult {
-    let root = root_of_dir(&ctx.project_dir);
-    let repo = root.as_deref().and_then(cached_context);
-    let (Some(root), Some(repo)) = (root, repo) else {
-        return ok("Thư mục này chưa ghi danh với hub (không có .ctxhub/repo.json), nên chưa có sổ phiên để đọc lại.");
+    let Some(repo) = resume_context(&ctx.project_dir) else {
+        return ok("Thư mục này chưa ghi danh với hub và chưa có phiên nào chạy hook ở đây, nên chưa có sổ phiên để đọc lại.");
     };
-    let Some(j) = pick_journal(&repo, &root, ctx) else {
+    let Some(j) = pick_journal(&repo, &repo.root, ctx) else {
         return ok("Repo này chưa có sổ phiên nào (chưa có phiên nào chạy hook ở đây).");
     };
     let items = numbered(&j);

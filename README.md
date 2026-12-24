@@ -243,7 +243,7 @@ ctxhub index graph export
 ctxhub index graph report > GRAPH_REPORT.md
 ```
 
-Open `.ctxhub/graph.html` in a browser. Select a community, or search across the entire snapshot by symbol name, ID, or source file. The inspector shows file and line, relationship direction, and confidence when available. The map shows a limited number of nodes at once and the sidebar lets you browse the rest.
+Open the `graph.html` that `export` prints in a browser. Select a community, or search across the entire snapshot by symbol name, ID, or source file. The inspector shows file and line, relationship direction, and confidence when available. The map shows a limited number of nodes at once and the sidebar lets you browse the rest.
 
 ```bash
 ctxhub index graph explain --symbol '<symbol label or ID>'

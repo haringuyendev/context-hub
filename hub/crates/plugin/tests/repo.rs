@@ -4,6 +4,7 @@ mod common;
 use common::{
     context_of, enrol_by_path, git, note_input, prompt, put, session_start, Silent, TestHub,
 };
+use ctxhub_core::config::{project_dir_of, workdir_of};
 use ctxhub_plugin::hub_client::{hub, Method};
 use ctxhub_plugin::journal::{
     load_journal, outbox_add, outbox_flush, save_journal, start_journal, Journal,
@@ -251,7 +252,7 @@ fn recognises_a_repo_by_origin_without_ctxhub_json() {
         (ctx.cfg.project.as_str(), ctx.cfg.repo.as_str()),
         ("example", "his")
     );
-    let cached = read_json(&root.join(".ctxhub").join("repo.json"));
+    let cached = read_json(&workdir_of(&root).join("repo.json"));
     assert_eq!(cached["project"], "example");
     assert_eq!(cached["server_url"], h.url());
     let at = chrono::DateTime::parse_from_rfc3339(cached["fetched_at"].as_str().unwrap()).unwrap();
@@ -295,7 +296,7 @@ fn unknown_repo_resolves_to_null_and_writes_nothing() {
     let mut h = TestHub::new();
     let root = h.make_repo(Some("https://example.com/org/unknown.git"));
     assert!(resolve_repo(&root).is_none());
-    assert!(!root.join(".ctxhub").exists());
+    assert!(!workdir_of(&root).exists());
     assert!(!exclude_text(&root).contains(".ctxhub"));
 }
 
@@ -312,7 +313,7 @@ fn uses_the_cached_repo_json_when_the_hub_is_down() {
     let root = h.make_repo(Some(ORIGIN_HIS));
     assert_eq!(resolve_repo(&root).unwrap().cfg.project, "example");
     // Stale cache + hub down: still served from the cache.
-    age_cache(&root.join(".ctxhub").join("repo.json"), 48);
+    age_cache(&workdir_of(&root).join("repo.json"), 48);
     h.server.stop();
     assert_eq!(resolve_repo(&root).unwrap().cfg.project, "example");
 }
@@ -394,7 +395,7 @@ fn credentials_in_the_origin_url_are_not_sent_to_the_hub_or_kept() {
     assert!(!seen.contains("made-up-secret"));
     assert_eq!(ctx.cfg.origin, ORIGIN_HIS);
     assert!(
-        !std::fs::read_to_string(root.join(".ctxhub").join("repo.json"))
+        !std::fs::read_to_string(workdir_of(&root).join("repo.json"))
             .unwrap()
             .contains("made-up-secret")
     );
@@ -415,7 +416,7 @@ fn ctxhub_workdir_outside_the_repo_leaves_git_info_exclude_alone() {
     std::env::set_var("CTXHUB_WORKDIR", &workdir);
     assert_eq!(resolve_repo(&root).unwrap().workdir, workdir);
     assert!(workdir.join("repo.json").exists());
-    assert!(!root.join(".ctxhub").exists());
+    assert!(!project_dir_of(&root.canonicalize().unwrap()).exists());
     assert!(!exclude_text(&root).contains(".ctxhub"));
 }
 
@@ -678,7 +679,7 @@ fn a_repo_without_an_origin_is_recognised_by_its_real_path_and_the_cache_keeps_t
         ctx.cfg.local_path.as_deref(),
         Some(root.to_string_lossy().as_ref())
     );
-    let cached = read_json(&root.join(".ctxhub").join("repo.json"));
+    let cached = read_json(&workdir_of(&root).join("repo.json"));
     assert_eq!(
         (cached["repo"].as_str(), cached["local_path"].as_str()),
         (Some("nogit"), Some(root.to_string_lossy().as_ref()))
@@ -706,10 +707,10 @@ fn a_cache_copied_to_another_folder_is_not_trusted_for_that_folder() {
     enrol_by_path("nogit", &root);
     resolve_repo(&root);
     let copy = h.make_repo(None);
-    std::fs::create_dir_all(copy.join(".ctxhub")).unwrap();
+    std::fs::create_dir_all(workdir_of(&copy)).unwrap();
     std::fs::copy(
-        root.join(".ctxhub").join("repo.json"),
-        copy.join(".ctxhub").join("repo.json"),
+        workdir_of(&root).join("repo.json"),
+        workdir_of(&copy).join("repo.json"),
     )
     .unwrap();
     assert!(resolve_repo(&copy).is_none());
@@ -730,7 +731,7 @@ fn a_repo_enrolled_by_path_that_later_gains_a_remote_is_still_found() {
             "https://example.com/org/new-remote.git",
         ],
     );
-    age_cache(&root.join(".ctxhub").join("repo.json"), 48); // stale: the hub is asked again
+    age_cache(&workdir_of(&root).join("repo.json"), 48); // stale: the hub is asked again
     assert_eq!(resolve_repo(&root).unwrap().cfg.repo, "nogit");
 }
 
@@ -753,7 +754,7 @@ fn a_linked_worktree_resolves_to_the_main_repo_and_its_cache_names_the_main_path
         ctx.cfg.local_path.as_deref(),
         Some(root.to_string_lossy().as_ref())
     );
-    let cached = read_json(&wt.join(".ctxhub").join("repo.json"));
+    let cached = read_json(&workdir_of(&wt).join("repo.json"));
     assert_eq!(
         (cached["repo"].as_str(), cached["local_path"].as_str()),
         (Some("nogit"), Some(root.to_string_lossy().as_ref()))
@@ -768,7 +769,7 @@ fn a_worktree_whose_main_repo_is_not_enrolled_stays_silent() {
     let root = h.make_repo(None);
     let wt = worktree_of(&mut h, &root, "side");
     assert!(resolve_repo(&wt).is_none());
-    assert!(!wt.join(".ctxhub").join("repo.json").exists());
+    assert!(!workdir_of(&wt).join("repo.json").exists());
 }
 
 #[test]
@@ -886,11 +887,7 @@ fn a_session_in_a_linked_worktree_of_a_remoteless_repo_gets_the_main_repos_notes
     let branches: Vec<String> = re.captures_iter(&text).map(|c| c[1].to_string()).collect();
     assert_eq!(branches, vec!["side", "main"], "{text}");
     // the pending-note file line names a file under the worktree's .ctxhub/ and is the one allowed path
-    let notes_dir = wt
-        .join(".ctxhub")
-        .join("notes")
-        .to_string_lossy()
-        .into_owned();
+    let notes_dir = workdir_of(&wt).join("notes").to_string_lossy().into_owned();
     let rest = text
         .split('\n')
         .filter(|l| !l.contains(&notes_dir))

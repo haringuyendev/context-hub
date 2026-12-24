@@ -296,7 +296,7 @@ ctxhub index setup --project his-server --server http://<máy hub>:<port> --toke
 Lệnh này thay đổi:
 - **`ctxhub.json`** ở gốc repo: tạo mới, với `project: his-server`, `repo: his-server`, `conventions: his-server`, `default_branch: stable/main` (lấy từ `origin/HEAD`), `server_url`. File này **không** được thêm vào exclude, nên `git status` sẽ thấy nó là file chưa track. Hãy commit để cả team dùng chung, hoặc tự thêm vào `.git/info/exclude`.
 - **`.git/hooks/post-commit`**: tạo mới (hiện his-server chưa có hook nào). Hook chạy nền `run` rồi `submit`, ghi log vào `.git/ctxhub.log`. Nếu đã có hook, lệnh không ghi đè mà chỉ in dòng cần thêm.
-- **`.git/info/exclude`**: thêm dòng `.ctxhub/` (thư mục chứa `index.json.gz` và cache).
+- **`.git/info/exclude`**: thêm dòng `.ctxhub/` (chỗ bản cũ để `index.json.gz` và cache; giờ nằm ở `~/.ctxhub/projects/<hash>/`).
 - **`~/.config/ctxhub/token`**: lưu token, quyền 0600, không ghi vào repo.
 
 Sau đó chạy `run --full` và `submit` một lần, như bước 3. Khi tạo project trên server thật, nên đặt `--default-branch stable/main` cho khớp với his-server.
@@ -338,7 +338,7 @@ git clone <repo>                                  # plugin nhận ra repo qua or
 # trên máy mới, chạy enroll --repo <đường dẫn mới> --name <tên cũ> --move cho từng repo loại này.
 ```
 
-File sao lưu chứa `hub.sqlite` (bản `VACUUM INTO`, nhất quán dù server đang ghi) và `submissions/`. **Không nằm trong file**: token (hub chỉ lưu hash, `restore` cấp token mới và token cũ hết hiệu lực), `.ctxhub/` của từng repo (index, cache, `repo.json`; tạo lại khi dùng), hook git (cài lại bằng `enroll --git-hooks`), `config.json` (do `restore` ghi lại) và chính các checkout. `restore` từ chối thư mục dữ liệu không trống và không ghi gì; file sao lưu hỏng hoặc bị cắt cũng không để lại gì.
+File sao lưu chứa `hub.sqlite` (bản `VACUUM INTO`, nhất quán dù server đang ghi) và `submissions/`. **Không nằm trong file**: token (hub chỉ lưu hash, `restore` cấp token mới và token cũ hết hiệu lực), `~/.ctxhub/projects/` (index, cache, `repo.json` tạo lại khi dùng; nhật ký phiên thì không), hook git (cài lại bằng `enroll --git-hooks`), `config.json` (do `restore` ghi lại) và chính các checkout. `restore` từ chối thư mục dữ liệu không trống và không ghi gì; file sao lưu hỏng hoặc bị cắt cũng không để lại gì.
 
 ## e. Giới hạn và điểm bất thường đã thấy
 

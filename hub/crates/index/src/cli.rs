@@ -7,7 +7,7 @@ use crate::enroll::{enroll, EnrollOptions};
 use crate::setup::{setup, SetupOptions};
 use crate::submit::{submit, SubmitOptions};
 use anyhow::Result;
-use ctxhub_core::config::{workdir_of, Conventions};
+use ctxhub_core::config::{make_workdir, workdir_of, Conventions};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::Write;
@@ -318,7 +318,7 @@ pub fn run_index(opts: &RunOptions) -> Result<i32> {
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::create_dir_all(&workdir)?;
+    make_workdir(&workdir)?;
     std::fs::write(&out, &gz)?;
     let ms = started.elapsed().as_millis();
     let meta = Meta {
