@@ -4,7 +4,7 @@ title: Thư mục dữ liệu ở cấp người dùng, dùng được từ mọ
 owner: Hai
 stage: review
 risk: medium
-next: ai-native-sdlc:fix-review, bốn finding Important trong review.md
+next: Hai review và merge PR, quyết bốn Nit trong review.md
 blocked_by:
 test_lock: false
 approvals:
@@ -32,3 +32,4 @@ Viết lại sau khi làm; code đã có trước khi spec được duyệt.
 
 ### 2026-12-24 — Hai + Claude
 - Hai duyệt spec. Commit e4ba917 (spec) và f6067e9 (code). Review độc lập: 4 Important, 4 Nit, chưa merge được. Chưa push, chưa mở PR.
+- Sửa 4 finding Important ở 3c9f17c. Test Rust: 1811 xanh, 2 đỏ sẵn (`hub_tool`, `mcp_transport`); `bun test` 124/124; p95 cao nhất 195 ms; clippy và fmt sạch. Còn 4 Nit chờ quyết định.
