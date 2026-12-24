@@ -15,7 +15,7 @@ Show the Quick Start commands from the README. Use a clean test machine and a di
 ```bash
 (cd hub && cargo build --release)
 hub/target/release/ctxhub install plugin
-export CTXHUB_DATA="$HOME/.ctxhub"
+export CTXHUB_DATA="$HOME/.ctxhub/data"
 ctxhub admin init --owner demo
 HOST=127.0.0.1 PORT=7777 ctxhub serve
 ```

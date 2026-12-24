@@ -78,11 +78,11 @@ pub fn on_prompt(a: &AgentAdapter, input: &Value) -> Option<String> {
         .unwrap_or_else(|| NO_SESSION.to_string());
     let cwd = a.cwd(input);
     let said = to_record(RecordKind::User, RawRecord::text(&prompt));
-    // appended before the hub is asked who this folder is; merged below, by the context that knows whether the hub gets it
+    // kept on this machine before the hub is asked who this folder is
     let local = start_unknown(Path::new(&cwd), &session_id);
-    if let Some(local) = &local {
-        append_records(local, &session_id, said.clone().into_iter().collect());
-    }
+    let kept = local
+        .as_ref()
+        .and_then(|l| append_records(l, &session_id, said.clone().into_iter().collect()));
     let Some(ctx) = resolve_repo(Path::new(&cwd)) else {
         if let Some(local) = &local {
             update_journal(local, &session_id, |_| {});
@@ -90,10 +90,13 @@ pub fn on_prompt(a: &AgentAdapter, input: &Value) -> Option<String> {
         let text = recall_touched(&session_id, &prompt)?;
         return Some(a.context(CanonicalEvent::Prompt, &text, None));
     };
+    // the hub knows the repo: this prompt is taken back before the journal is settled, and recorded for the hub below; not when another
+    // hook merged it as local already
+    let for_hub = kept.is_none_or(|f| std::fs::remove_file(f).is_ok());
     let journal = start_journal(&ctx, &session_id);
     if let Some(said) = said {
         // before the recall: a silent hub still leaves the prompt in the log
-        if local.is_none_or(|l| l.workdir != ctx.workdir) {
+        if for_hub {
             append_records(&ctx, &session_id, vec![said]);
         }
         update_journal(&ctx, &session_id, |_| {}); // the prompt is the natural point to merge what shell hooks appended since the last one

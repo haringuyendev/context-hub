@@ -56,6 +56,7 @@ pub fn start_local(dir: &Path, session_id: &str) -> Option<RepoContext> {
         return None;
     }
     if let Some(found) = local_session(dir, session_id) {
+        start_journal(&found, session_id); // marks one that was begun while the repo was enrolled
         return Some(found);
     }
     let real = real_dir(dir);

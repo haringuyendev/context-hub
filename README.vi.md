@@ -115,7 +115,7 @@ git clone https://github.com/haringuyendev/context-hub.git && cd context-hub
 export PATH="$HOME/.local/bin:$PATH"
 
 # 2. tạo hub local: database, user admin, ~/.config/ctxhub/{config.json,token}
-export CTXHUB_DATA="$HOME/.ctxhub"   # nơi hub giữ dữ liệu (mặc định ./data); lệnh admin cũng đọc biến này
+export CTXHUB_DATA="$HOME/.ctxhub/data"   # nơi hub giữ dữ liệu (mặc định ./data); lệnh admin cũng đọc biến này
 ctxhub admin init --owner <tên-bạn>
 
 # 3. chạy server ở terminal khác (cùng CTXHUB_DATA), rồi ghi danh các repo;

@@ -123,7 +123,7 @@ git clone https://github.com/haringuyendev/context-hub.git && cd context-hub
 export PATH="$HOME/.local/bin:$PATH"
 
 # 2. create the local hub: database, an admin user, ~/.config/ctxhub/{config.json,token}
-export CTXHUB_DATA="$HOME/.ctxhub"   # where the hub keeps its data (default ./data); admin commands read it too
+export CTXHUB_DATA="$HOME/.ctxhub/data"   # where the hub keeps its data (default ./data); admin commands read it too
 ctxhub admin init --owner <your-name>
 
 # 3. start the server in another terminal (same CTXHUB_DATA), then enroll your repos;

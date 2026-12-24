@@ -174,11 +174,43 @@ pub struct Restored {
     pub token: String,
 }
 
-/// Brings a hub back from a backup file into an empty (or missing) directory. Nothing is written unless the whole backup checks out.
+/// Where the plugin keeps the state of this machine's repos when CTXHUB_DATA is its home (`~/.ctxhub`); no part of the hub's data.
+const PLUGIN_STATE: &str = "projects";
+
+/// Moves the restored hub into `data`, which holds at most PLUGIN_STATE; the database goes last, so a hub is there only when it is whole.
+/// On an error what was moved is removed again.
+fn move_in(staged: &Path, data: &Path) -> Result<()> {
+    std::fs::create_dir_all(data)?;
+    std::fs::set_permissions(data, std::fs::Permissions::from_mode(0o700))?;
+    let mut names: Vec<_> = std::fs::read_dir(staged)?
+        .map(|e| e.map(|e| e.file_name()))
+        .collect::<std::io::Result<_>>()?;
+    names.sort_by_key(|n| n == DB_FILE);
+    for (i, name) in names.iter().enumerate() {
+        if let Err(e) = std::fs::rename(staged.join(name), data.join(name)) {
+            for moved in &names[..i] {
+                let _ = std::fs::rename(data.join(moved), staged.join(moved));
+            }
+            return Err(e.into());
+        }
+    }
+    Ok(())
+}
+
+/// Brings a hub back from a backup file into an empty (or missing) directory; the plugin's `projects/` may be there and is
+/// kept. Nothing is written unless the whole backup checks out.
 /// The backup holds only token hashes, so the owner (the first active admin unless named) gets a new token.
 pub fn restore(file: &Path, data_dir: &Path, owner: Option<&str>) -> Result<Restored> {
     let data = resolve(data_dir);
-    if data.exists() && (!data.is_dir() || std::fs::read_dir(&data)?.next().is_some()) {
+    let taken = |dir: &Path| -> Result<bool> {
+        for e in std::fs::read_dir(dir)? {
+            if e?.file_name() != PLUGIN_STATE {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    if data.exists() && (!data.is_dir() || taken(&data)?) {
         bail!(
             "thư mục dữ liệu {} không trống; không ghi gì",
             data.display()
@@ -217,13 +249,6 @@ pub fn restore(file: &Path, data_dir: &Path, owner: Option<&str>) -> Result<Rest
         Restored { owner, token }
     };
     std::fs::create_dir_all(stage.path().join(PAYLOADS))?;
-    if data.exists() {
-        std::fs::remove_dir(&data)?;
-    }
-    let staged = stage.keep();
-    if let Err(e) = std::fs::rename(&staged, &data) {
-        let _ = std::fs::remove_dir_all(&staged);
-        return Err(e.into());
-    }
+    move_in(stage.path(), &data)?;
     Ok(result)
 }

@@ -1,0 +1,4 @@
+# Tests and `cargo run` keep project state here, never in the real ~/.ctxhub. A CTXHUB_HOME that is already set wins.
+# At the repo root, not in hub/: cargo looks from the current directory up, and CI runs `cargo test --manifest-path hub/Cargo.toml` here.
+[env]
+CTXHUB_HOME = { value = "hub/target/test-home", relative = true }

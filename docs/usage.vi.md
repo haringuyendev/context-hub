@@ -204,7 +204,7 @@ Ra một file `.tar.gz` quyền 0600: bản chụp nhất quán của `hub.sqlit
 
 ```bash
 git clone <context_hub> && cd context_hub && (cd hub && cargo build --release)
-ctxhub admin restore <file.tar.gz>   # CTXHUB_DATA phải trống hoặc chưa có; lệnh không ghi gì nếu thư mục không trống
+ctxhub admin restore <file.tar.gz>   # CTXHUB_DATA phải trống hoặc chưa có (không tính projects/ của plugin); nếu không, lệnh không ghi gì
 # cài plugin (xem mục "Cài plugin cho dev"), rồi clone lại repo như bình thường
 ```
 

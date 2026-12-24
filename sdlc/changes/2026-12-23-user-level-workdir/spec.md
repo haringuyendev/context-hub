@@ -1,5 +1,5 @@
 # Spec: Thư mục dữ liệu ở cấp người dùng
-Status: Hai duyệt 2026-12-24. Hai mới chốt bốn quyết định ở intent.md; các yêu cầu dưới đây do Claude viết. Không có plan.md. Risk: medium.
+Status: Hai duyệt 2026-12-24. Các yêu cầu do Claude viết từ bốn quyết định của Hai ở intent.md. Không có plan.md. Risk: medium.
 
 ## Requirements
 - R1. Workdir của một gốc: `CTXHUB_WORKDIR` nếu đặt, không thì `<home>/projects/<hash>`. `<home>` là `CTXHUB_HOME`, mặc định `~/.ctxhub`. `<hash>` là 16 ký tự hex đầu của SHA-256 đường dẫn thật. Mỗi worktree có thư mục riêng.
@@ -23,6 +23,8 @@ Status: Hai duyệt 2026-12-24. Hai mới chốt bốn quyết định ở inten
 - `ctxhub-core::config`: `state_home`, `project_dir_of`, `workdir_of` (kèm chép dữ liệu cũ), `make_workdir` (0700), `repo_cache_of`.
 - `ctxhub-plugin::local`: thư mục hub không biết có `project.json` làm dấu. Nhật ký được mở trước khi hỏi hub, để hub treo không làm mất nhật ký. Khi có `repo.json` thì thư mục không còn là cục bộ.
 - `RepoContext::is_local` chặn hàng đợi bản ghi và ghi chú.
+
+- Thêm sau review: `journal::settle_local` là bước duy nhất chuyển nhật ký từ cục bộ sang repo đã ghi danh. Bản ghi và file sửa trước đó ở lại máy, mốc git chụp tại lúc chuyển. Hệ quả: khi hub chưa kịp trả lời ở lần đầu dùng một repo đã ghi danh, phần ghi trong lúc chờ cũng chỉ ở trên máy.
 
 ## Business rules
 - Dữ liệu của thư mục chưa ghi danh không rời máy.

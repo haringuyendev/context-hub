@@ -186,7 +186,7 @@ fn state_block(items: &[Numbered], j: &Journal, shape: &Shape, saved: &[NamedRow
             }
         }
     }
-    for f in j.edited.iter().rev() {
+    for f in j.edited.iter().rev().chain(j.local_edited.iter().rev()) {
         if !files.contains(&f.as_str()) {
             files.push(f);
         }

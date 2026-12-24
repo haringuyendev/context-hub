@@ -9,7 +9,8 @@ use crate::events::record::record_signals;
 use crate::events::session_start::NO_SESSION;
 use crate::hook::HookOutput;
 use crate::journal::{
-    load_journal, outbox_add, outbox_flush, safe_session_id, update_journal, Journal,
+    enrolled_journal, load_journal, outbox_add, outbox_flush, safe_session_id, update_journal,
+    Journal,
 };
 use crate::repo::{folder_root, git, real_path, resolve, resolve_repo, RepoContext};
 use crate::session_index::session_roots;
@@ -420,7 +421,7 @@ pub fn stop_work(
             continue;
         }
         let Some(ctx) = context_of(t) else { continue };
-        if let Some(j) = load_journal(&ctx, session_id) {
+        if let Some(j) = enrolled_journal(&ctx, session_id) {
             if collect_pending_note(&ctx, &j, false, agent) {
                 collected.push(ctx);
             }
@@ -461,7 +462,7 @@ pub fn stop_work(
                 .iter()
                 .map(|ctx| {
                     s.spawn(move || {
-                        load_journal(ctx, session_id).and_then(|j| due_note(ctx, &j, now))
+                        enrolled_journal(ctx, session_id).and_then(|j| due_note(ctx, &j, now))
                     })
                 })
                 .collect();

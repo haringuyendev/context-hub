@@ -46,6 +46,13 @@ pub struct Journal {
     /// Records refused by the pending-file caps of session-log.ts since the journal began.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub records_dropped: Option<u64>,
+    /// The session runs in a folder the hub does not know (`crate::local`). The first update under the enrolled repo ends that, see
+    /// `settle_local`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
+    /// Files edited while `local`: for hub_resume only, never in a note.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_edited: Vec<String>,
     /// Records a change staged in this process (`stage_records`); queued for sending once the journal that holds their seq is saved.
     #[serde(skip)]
     pub staged: Vec<StagedBatch>,
@@ -137,6 +144,39 @@ pub fn dirty_files(root: &Path) -> Vec<String> {
     paths
 }
 
+/// The commit and the dirty files a session's work is measured from.
+fn git_base(ctx: &RepoContext) -> (String, Vec<String>) {
+    if !ctx.git {
+        return (ctx.head.clone(), vec![]);
+    }
+    let head = if ctx.head.is_empty() {
+        git(&ctx.root, &["rev-parse", "HEAD"])
+            .map(|h| h.trim().to_string())
+            .unwrap_or_default()
+    } else {
+        ctx.head.clone()
+    };
+    (head, dirty_files(&ctx.root))
+}
+
+/// The one step from a folder the hub did not know to an enrolled repo. What the session did before stays on this machine: its records are
+/// in the journal but in no queue, its edits count for no note, and its later work is measured from the repo as it is now.
+fn settle_local(j: &mut Journal, base: (String, Vec<String>)) {
+    j.staged.clear(); // the records merged just now were appended before this step
+    j.local = false;
+    j.local_edited.append(&mut j.edited);
+    (j.start_head, j.start_dirty) = base;
+}
+
+/// The journal as an enrolled repo may read it for the hub: a local one is settled first, and not returned when that fails.
+pub fn enrolled_journal(ctx: &RepoContext, session_id: &str) -> Option<Journal> {
+    let j = load_journal(ctx, session_id)?;
+    if j.local && !ctx.is_local() {
+        return update_journal(ctx, session_id, |_| {});
+    }
+    Some(j)
+}
+
 /// Reloads the journal, applies a small change and writes it back, all synchronously: no network wait sits between the read and the write,
 /// and a concurrent hook's entries are kept, not overwritten. Hooks are separate processes, so the read-modify-write runs under a lock
 /// file (see `with_lock`); when the lock cannot be taken within ~200 ms the change is skipped, never waited for.
@@ -147,9 +187,17 @@ pub fn update_journal(
 ) -> Option<Journal> {
     let _ = make_workdir(&ctx.workdir);
     let lock = PathBuf::from(format!("{}.lock", journal_file(ctx, session_id).display()));
+    let settles = |j: &Journal| j.local && !ctx.is_local();
+    // git runs before the lock is taken: other hooks wait for it only ~200 ms
+    let base = load_journal(ctx, session_id)
+        .filter(settles)
+        .map(|_| git_base(ctx));
     with_lock(&lock, || {
         let mut j = load_journal(ctx, session_id)?;
         let finish_merge = merge_pending(ctx, &mut j); // records hooks appended without the lock join the journal here
+        if settles(&j) {
+            settle_local(&mut j, base.unwrap_or_else(|| git_base(ctx)));
+        }
         change(&mut j);
         if save_journal(ctx, &j) {
             // the appended files go, and the records are queued, only once the journal that holds their seq is saved
@@ -228,21 +276,14 @@ fn reap_stale(lock: &Path) {
     let _ = std::fs::remove_file(&aside);
 }
 
-/// The session's journal; an existing one is returned untouched (a resumed session or a hook that runs twice), except that one started
-/// before the hub knew the repo (`crate::local`, no commit) gets the commit and the dirty files its work is measured from.
+/// The session's journal; an existing one is returned untouched (a resumed session or a hook that runs twice), except that it follows the
+/// folder: local while the hub does not know it, settled once it does.
 pub fn start_journal(ctx: &RepoContext, session_id: &str) -> Journal {
     if let Some(existing) = load_journal(ctx, session_id) {
-        if !existing.start_head.is_empty() || ctx.head.is_empty() {
+        if existing.local == ctx.is_local() {
             return existing;
         }
-        let dirty = dirty_files(&ctx.root);
-        return update_journal(ctx, session_id, |j| {
-            if j.start_head.is_empty() {
-                j.start_head = ctx.head.clone();
-                j.start_dirty = dirty;
-            }
-        })
-        .unwrap_or(existing);
+        return update_journal(ctx, session_id, |j| j.local = ctx.is_local()).unwrap_or(existing);
     }
     let _ = make_workdir(&ctx.workdir);
     let j = Journal {
@@ -250,6 +291,7 @@ pub fn start_journal(ctx: &RepoContext, session_id: &str) -> Journal {
         started_at: now_iso(),
         start_head: ctx.head.clone(),
         epoch: Some(new_epoch()),
+        local: ctx.is_local(),
         start_dirty: if ctx.git {
             dirty_files(&ctx.root)
         } else {

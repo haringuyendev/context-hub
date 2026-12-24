@@ -203,3 +203,115 @@ fn an_enrolled_repo_seen_before_its_cache_does_not_take_the_files_of_a_nested_re
         json!([])
     );
 }
+
+fn stop_input(root: &Path, session: &str) -> Value {
+    json!({"session_id": session, "cwd": root, "hook_event_name": "Stop", "stop_hook_active": false, "last_assistant_message": format!("kết luận của {session}")})
+}
+
+/// What the hub holds of the sessions: record texts, edited files, and the text and files of the notes.
+fn on_the_hub(h: &TestHub) -> String {
+    h.store
+        .read(|c| {
+            let mut out = vec![];
+            for sql in [
+                "SELECT coalesce(text, '') || ' ' || coalesce(file, '') FROM session_record",
+                "SELECT coalesce(sections_json, '') || ' ' || refs_json FROM work_notes",
+            ] {
+                let mut q = c.prepare(sql)?;
+                let rows = q.query_map([], |r| r.get::<_, String>(0))?;
+                for r in rows {
+                    out.push(r?);
+                }
+            }
+            Ok(out.join("\n"))
+        })
+        .unwrap()
+}
+
+/// The hub gets to know the repo between two hooks.
+fn enrol(root: &Path) {
+    git(root, &["remote", "add", "origin", ORIGIN]);
+}
+
+#[test]
+fn enrolling_a_folder_sends_nothing_of_what_was_recorded_before() {
+    let mut h = TestHub::new();
+    let root = h.tmp();
+    init_repo(&root, None);
+    for s in ["old", "open"] {
+        run(&h, &session_start(&root, s, "startup"));
+        run(&h, &prompt(&root, &format!("prompt riêng {s}"), s));
+        let file = root.join(format!("rieng-{s}.txt"));
+        std::fs::write(&file, "x").unwrap();
+        run(&h, &tool(&root, "Edit", &file.to_string_lossy(), s));
+        run(&h, &bash(&root, &format!("echo rieng-{s}"), s));
+    }
+    h.run_stop_env(&stop_input(&root, "old"), &ENV); // its conclusion is pending when the session ends
+
+    enrol(&root);
+    run(&h, &session_start(&root, "new", "startup")); // flushes what every session of the repo left
+    run(&h, &session_start(&root, "open", "resume")); // and an open one goes on under the enrolled repo
+    run(&h, &prompt(&root, "prompt chung", "open"));
+    let shared = root.join("chung.txt");
+    std::fs::write(&shared, "x").unwrap();
+    run(&h, &tool(&root, "Edit", &shared.to_string_lossy(), "open"));
+    h.run_stop_env(&stop_input(&root, "open"), &ENV);
+    ctxhub_plugin::events::session_end::run_session_end_job(
+        &root.to_string_lossy(),
+        "open",
+        Some("claude-code"),
+    );
+    run(&h, &session_start(&root, "last", "startup"));
+
+    let sent = on_the_hub(&h);
+    assert!(sent.contains("prompt chung"), "{sent}");
+    assert!(sent.contains("chung.txt"), "{sent}");
+    assert!(sent.contains("kết luận của open"), "{sent}");
+    assert!(!sent.contains("rieng"), "{sent}");
+    assert!(!sent.contains("riêng"), "{sent}");
+    assert!(!sent.contains("kết luận của old"), "{sent}");
+    let queued = std::fs::read_to_string(dir_of(&root).join("session-outbox.jsonl"));
+    assert!(!queued.unwrap_or_default().contains("ri"));
+
+    // still there on this machine
+    let journal = std::fs::read_to_string(dir_of(&root).join("sessions/open.json")).unwrap();
+    assert!(journal.contains("prompt riêng open") && journal.contains("rieng-open.txt"));
+}
+
+#[test]
+fn files_changed_before_a_repo_was_enrolled_are_not_the_work_of_the_session() {
+    let mut h = TestHub::new();
+    // the first hook after the enrolment is the stop, a tool or the session end
+    for first in ["stop", "tool", "end"] {
+        let root = h.tmp();
+        init_repo(&root, None);
+        for f in ["user1.txt", "user2.txt"] {
+            std::fs::write(root.join(f), "của người dùng").unwrap();
+        }
+        run(&h, &session_start(&root, first, "startup"));
+        enrol(&root);
+        if first == "tool" {
+            let mine = root.join("mine.txt");
+            std::fs::write(&mine, "x").unwrap();
+            run(&h, &tool(&root, "Edit", &mine.to_string_lossy(), first));
+        }
+        if first != "end" {
+            let r = h.run_stop_env(&stop_input(&root, first), &ENV);
+            assert_eq!(
+                r.stdout.contains("(1 file"),
+                first == "tool",
+                "{}",
+                r.stdout
+            );
+            assert_eq!(r.stdout.is_empty(), first == "stop", "{}", r.stdout);
+        }
+        ctxhub_plugin::events::session_end::run_session_end_job(
+            &root.to_string_lossy(),
+            first,
+            Some("claude-code"),
+        );
+    }
+    let sent = on_the_hub(&h);
+    assert!(sent.contains("mine.txt"), "{sent}");
+    assert!(!sent.contains("user1.txt"), "{sent}");
+}
