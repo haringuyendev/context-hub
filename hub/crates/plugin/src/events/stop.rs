@@ -9,14 +9,15 @@ use crate::events::record::record_signals;
 use crate::events::session_start::NO_SESSION;
 use crate::hook::HookOutput;
 use crate::journal::{
-    load_journal, outbox_add, outbox_flush, safe_session_id, update_journal, Journal,
+    enrolled_journal, load_journal, outbox_add, outbox_flush, safe_session_id, update_journal,
+    Journal,
 };
 use crate::repo::{folder_root, git, real_path, resolve, resolve_repo, RepoContext};
 use crate::session_index::session_roots;
 use crate::session_log::set_agent;
 use crate::types::{NoteRefs, NoteSections, RepoConfig, WorkNoteInput};
 use crate::work::{note_refs, session_work, unnoted, SessionWork};
-use ctxhub_core::config::workdir_of;
+use ctxhub_core::config::{make_workdir, workdir_of};
 use ctxhub_core::secrets::{redact_lines, scan_secrets};
 use regex::Regex;
 use serde_json::{json, Value};
@@ -265,7 +266,7 @@ pub fn work_note_ask_for(due: &[DueNote], now: chrono::DateTime<chrono::Utc>) ->
         });
     }
     let tpl = template("work-note.md").to_string_lossy().into_owned();
-    let tail = [format!("   {NOTE_RULE}"), "2. Không cần gọi tool để nộp: file được nộp ở lần dừng lượt kế tiếp. Danh sách file đã sửa do hook tự ghi.".to_string(), KNOWLEDGE_ASK.to_string()];
+    let tail = [format!("   {NOTE_RULE}"), "2. Không cần gọi tool để nộp: file được nộp ở lần dừng lượt kế tiếp. Danh sách file đã sửa do hook tự ghi. Không ghi được file ở đường dẫn trên (nằm ngoài thư mục dự án) thì gọi tool MCP hub_note thay thế.".to_string(), KNOWLEDGE_ASK.to_string()];
     let path = |d: &DueNote| {
         pending_note_file(&d.ctx, &d.session_id)
             .to_string_lossy()
@@ -420,7 +421,7 @@ pub fn stop_work(
             continue;
         }
         let Some(ctx) = context_of(t) else { continue };
-        if let Some(j) = load_journal(&ctx, session_id) {
+        if let Some(j) = enrolled_journal(&ctx, session_id) {
             if collect_pending_note(&ctx, &j, false, agent) {
                 collected.push(ctx);
             }
@@ -461,7 +462,7 @@ pub fn stop_work(
                 .iter()
                 .map(|ctx| {
                     s.spawn(move || {
-                        load_journal(ctx, session_id).and_then(|j| due_note(ctx, &j, now))
+                        enrolled_journal(ctx, session_id).and_then(|j| due_note(ctx, &j, now))
                     })
                 })
                 .collect();
@@ -521,7 +522,7 @@ fn ba_note_reason(cwd: &str) -> Option<String> {
     let workdir = resolve(&cwd_now, &workdir_of(&root));
     let last_note = workdir.join("last-note");
     let Ok(last) = std::fs::read_to_string(&last_note) else {
-        std::fs::create_dir_all(&workdir).ok()?;
+        make_workdir(&workdir).ok()?;
         std::fs::write(&last_note, format!("{head}\n")).ok()?;
         return None;
     };

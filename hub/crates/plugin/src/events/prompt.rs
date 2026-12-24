@@ -4,6 +4,7 @@ use crate::events::session_start::NO_SESSION;
 use crate::frame::{relevant, strip_hub_data};
 use crate::hub_client::{hub, Method};
 use crate::journal::{load_journal, start_journal, update_journal};
+use crate::local::start_unknown;
 use crate::render::{render_recall, render_recall_in};
 use crate::repo::{cached_context, resolve_repo, RepoContext};
 use crate::session_index::session_roots;
@@ -75,15 +76,29 @@ pub fn on_prompt(a: &AgentAdapter, input: &Value) -> Option<String> {
     let session_id = Some(a.session_id(input))
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| NO_SESSION.to_string());
-    let Some(ctx) = resolve_repo(Path::new(&a.cwd(input))) else {
+    let cwd = a.cwd(input);
+    let said = to_record(RecordKind::User, RawRecord::text(&prompt));
+    // kept on this machine before the hub is asked who this folder is
+    let local = start_unknown(Path::new(&cwd), &session_id);
+    let kept = local
+        .as_ref()
+        .and_then(|l| append_records(l, &session_id, said.clone().into_iter().collect()));
+    let Some(ctx) = resolve_repo(Path::new(&cwd)) else {
+        if let Some(local) = &local {
+            update_journal(local, &session_id, |_| {});
+        }
         let text = recall_touched(&session_id, &prompt)?;
         return Some(a.context(CanonicalEvent::Prompt, &text, None));
     };
-    let journal =
-        load_journal(&ctx, &session_id).unwrap_or_else(|| start_journal(&ctx, &session_id));
-    if let Some(said) = to_record(RecordKind::User, RawRecord::text(&prompt)) {
+    // the hub knows the repo: this prompt is taken back before the journal is settled, and recorded for the hub below; not when another
+    // hook merged it as local already
+    let for_hub = kept.is_none_or(|f| std::fs::remove_file(f).is_ok());
+    let journal = start_journal(&ctx, &session_id);
+    if let Some(said) = said {
         // before the recall: a silent hub still leaves the prompt in the log
-        append_records(&ctx, &session_id, vec![said]);
+        if for_hub {
+            append_records(&ctx, &session_id, vec![said]);
+        }
         update_journal(&ctx, &session_id, |_| {}); // the prompt is the natural point to merge what shell hooks appended since the last one
     }
     let items = answering(

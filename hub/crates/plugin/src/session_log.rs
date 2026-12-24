@@ -2,8 +2,11 @@
 //! appended by hooks without a lock as one file per batch under <workdir>/sessions, merged into the journal under its lock, queued in
 //! <workdir>/session-outbox.jsonl and sent to the hub in batches. Nothing here prints, and a log line carries counts only, never text.
 use crate::hub_client::{HubClient, Method};
-use crate::journal::{now_iso, rand_base36, safe_session_id, update_journal, with_lock, Journal};
-use crate::repo::{cached_context, real_path, root_of_dir, RepoContext};
+use crate::journal::{
+    load_journal, now_iso, rand_base36, safe_session_id, update_journal, with_lock, Journal,
+};
+use crate::local::session_context;
+use crate::repo::RepoContext;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -304,10 +307,15 @@ fn dir_names(dir: &Path) -> Vec<String> {
 /// Adds records for the session: each call writes its batch to a brand-new file (.tmp, then renamed to .jsonl so it appears complete), so
 /// no file is ever written by two processes and no merge can read one half-way. No lock, so parallel hooks never wait on each other. The
 /// records join the journal (and get their seq) at the next locked update, see `merge_pending`. Nothing happens for a session with no
-/// journal yet, or past the pending size cap; a failed write is skipped: a lost record must not break a hook. Never panics.
-pub fn append_records(ctx: &RepoContext, session_id: &str, recs: Vec<SessionRecord>) {
+/// journal yet, or past the pending size cap; a failed write is skipped: a lost record must not break a hook. Never panics. Returns the
+/// file written.
+pub fn append_records(
+    ctx: &RepoContext,
+    session_id: &str,
+    recs: Vec<SessionRecord>,
+) -> Option<PathBuf> {
     if recs.is_empty() || !session_log_enabled() {
-        return;
+        return None;
     }
     let dir = sessions_dir(ctx);
     let id = safe_session_id(session_id);
@@ -321,40 +329,40 @@ pub fn append_records(ctx: &RepoContext, session_id: &str, recs: Vec<SessionReco
         APPEND_COUNT.fetch_add(1, Ordering::Relaxed),
         rand_base36(5)
     );
-    let _ = (|| -> Option<()> {
-        if !dir.join(format!("{id}.json")).exists() {
-            return None;
-        }
-        // Both caps from one readdir and the names alone, never a stat per file: each batch file carries its byte size in its name, so the
-        // pending size is a sum over names.
-        let body: String = recs
-            .iter()
-            .filter_map(|r| serde_json::to_string(r).ok())
-            .map(|l| l + "\n")
-            .collect();
-        let prefix = rec_prefix(&id);
-        let (mut count, mut pending) = (0usize, 0usize);
-        for n in dir_names(&dir)
-            .iter()
-            .filter(|n| n.starts_with(&prefix) && n.ends_with(".jsonl"))
+    if !dir.join(format!("{id}.json")).exists() {
+        return None;
+    }
+    // Both caps from one readdir and the names alone, never a stat per file: each batch file carries its byte size in its name, so the
+    // pending size is a sum over names.
+    let body: String = recs
+        .iter()
+        .filter_map(|r| serde_json::to_string(r).ok())
+        .map(|l| l + "\n")
+        .collect();
+    let prefix = rec_prefix(&id);
+    let (mut count, mut pending) = (0usize, 0usize);
+    for n in dir_names(&dir)
+        .iter()
+        .filter(|n| n.starts_with(&prefix) && n.ends_with(".jsonl"))
+    {
+        count += 1;
+        pending += size_of_name(n);
+    }
+    if count >= MAX_PENDING_FILES || pending > MAX_PENDING_BYTES {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dropped_file(&dir, &id))
         {
-            count += 1;
-            pending += size_of_name(n);
+            let _ = writeln!(f, "{}", recs.len()); // the count is best effort
         }
-        if count >= MAX_PENDING_FILES || pending > MAX_PENDING_BYTES {
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(dropped_file(&dir, &id))
-            {
-                let _ = writeln!(f, "{}", recs.len()); // the count is best effort
-            }
-            return None;
-        }
-        let tmp = dir.join(format!("{stem}.tmp"));
-        std::fs::write(&tmp, &body).ok()?;
-        std::fs::rename(&tmp, dir.join(format!("{stem}-s{}.jsonl", body.len()))).ok()
-    })();
+        return None;
+    }
+    let tmp = dir.join(format!("{stem}.tmp"));
+    std::fs::write(&tmp, &body).ok()?;
+    let file = dir.join(format!("{stem}-s{}.jsonl", body.len()));
+    std::fs::rename(&tmp, &file).ok()?;
+    Some(file)
 }
 
 /// Moves the session's appended records into `j` and returns the step that finishes the move, or None when nothing is pending. Call it only
@@ -447,7 +455,8 @@ pub fn merge_pending(ctx: &RepoContext, j: &mut Journal) -> Option<Box<dyn FnOnc
     }))
 }
 
-/// Merges every session's pending records into its journal; for the flush, which must see them all.
+/// Merges every session's pending records into its journal; for the flush, which must see them all. Those of a journal that is still local
+/// are merged as local, so they reach no queue.
 fn merge_all_pending(ctx: &RepoContext) {
     static NAME: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r"^([A-Za-z0-9_-]+)\.(?:rec\.[^.]+\.jsonl|dropped(?:\.merging)?|records\.jsonl(?:\..+\.merging)?)$").unwrap()
@@ -460,20 +469,24 @@ fn merge_all_pending(ctx: &RepoContext) {
             }
         }
     }
+    let as_local = RepoContext {
+        cfg: Default::default(),
+        ..ctx.clone()
+    };
     for id in ids {
-        update_journal(ctx, &id, |_| {});
+        let local = load_journal(ctx, &id).is_some_and(|j| j.local);
+        update_journal(if local { &as_local } else { ctx }, &id, |_| {});
     }
 }
 
-/// Records for the enrolled repo that holds cwd, appended to the journal the session already has there. Cheap by design, it runs on every
-/// shell command: the repo comes from the cache file alone (no git, no hub call), and a folder without a cache, or a session without a
-/// journal, gets nothing.
+/// Records for the enrolled repo that holds cwd, else for the session's local folder, appended to the journal the session already has
+/// there. Cheap by design, it runs on every shell command: the folder comes from files alone (no git, no hub call), and a session without
+/// a journal gets nothing.
 pub fn record_at_cwd(cwd: &str, session_id: &str, recs: Vec<SessionRecord>) {
     if recs.is_empty() || cwd.is_empty() {
         return;
     }
-    let ctx = root_of_dir(&real_path(Path::new(cwd))).and_then(|root| cached_context(&root));
-    if let Some(ctx) = ctx {
+    if let Some(ctx) = session_context(Path::new(cwd), session_id) {
         append_records(&ctx, session_id, recs);
     }
 }
@@ -530,7 +543,7 @@ fn agent_id() -> String {
         .unwrap_or_else(|| "claude-code".to_string())
 }
 
-/// Appends one line per record (seq = base + 1 + index). Never panics.
+/// Appends one line per record (seq = base + 1 + index); nothing for a folder the hub does not know. Never panics.
 fn enqueue_records(
     ctx: &RepoContext,
     session_id: &str,
@@ -538,6 +551,9 @@ fn enqueue_records(
     base: u64,
     recs: &[SessionRecord],
 ) {
+    if ctx.is_local() {
+        return;
+    }
     let agent = agent_id();
     let lines: String = recs
         .iter()

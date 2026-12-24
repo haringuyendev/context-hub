@@ -5,7 +5,7 @@ use crate::events::spawn_detached;
 use crate::events::stop::{
     clean_refs, collect_pending_note, mark_noted, note_base, submit_note, touched_repos,
 };
-use crate::journal::load_journal;
+use crate::journal::enrolled_journal;
 use crate::repo::RepoContext;
 use crate::work::{note_refs, session_work, unnoted};
 use serde_json::Value;
@@ -41,11 +41,11 @@ pub fn run_session_end_job(cwd: &str, session_id: &str, agent: Option<&str>) {
 
 /// Submit the repo's pending note file, then record what is still un-noted as an automatic note.
 fn end_repo(ctx: &RepoContext, session_id: &str, agent: Option<&str>) {
-    let Some(j) = load_journal(ctx, session_id) else {
+    let Some(j) = enrolled_journal(ctx, session_id) else {
         return;
     };
     collect_pending_note(ctx, &j, true, agent);
-    let Some(fresh) = load_journal(ctx, session_id) else {
+    let Some(fresh) = enrolled_journal(ctx, session_id) else {
         return;
     };
     let work = unnoted(&session_work(ctx, &fresh), &fresh);

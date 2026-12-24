@@ -357,7 +357,7 @@ pub fn run_ctxhub(args: &[&str], stdin: &str, env: &[(&str, &str)]) -> HookRun {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     for (k, _) in std::env::vars_os().filter_map(|(k, v)| k.to_str().map(|k| (k.to_string(), v))) {
-        if k.starts_with("CTXHUB_") {
+        if k.starts_with("CTXHUB_") && k != "CTXHUB_HOME" {
             cmd.env_remove(k);
         }
     }

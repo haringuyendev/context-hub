@@ -4,6 +4,7 @@ use crate::config::read_config;
 use crate::events::{hub_get, spawn_detached, stop::pending_note_file};
 use crate::frame::{frame_items, own_label, FrameLine};
 use crate::journal::{load_journal, outbox_flush, start_journal, update_journal};
+use crate::local::start_unknown;
 use crate::render::render_state;
 use crate::repo::{cached_context, git, resolve_repo, RepoContext};
 use crate::server::ensure_server;
@@ -12,7 +13,7 @@ use crate::session_index::{
 };
 use crate::session_log::{session_log_enabled, SourceLabel};
 use crate::types::RepoStateView;
-use ctxhub_core::config::workdir_of;
+use ctxhub_core::config::{make_workdir, workdir_of};
 use regex::Regex;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -59,7 +60,7 @@ fn ensure_index_job(ctx: &RepoContext) {
     }
     // no index job is no reason to fail a hook
     let _ = (|| -> std::io::Result<()> {
-        std::fs::create_dir_all(&ctx.workdir)?;
+        make_workdir(&ctx.workdir)?;
         std::fs::write(
             lock_file(&ctx.workdir),
             json!({"head": ctx.head, "at": now_ms()}).to_string(),
@@ -143,7 +144,7 @@ pub fn run_index_job(root: &str, head: &str) {
         }
     }
     // nothing left to report to
-    let _ = std::fs::create_dir_all(&workdir);
+    let _ = make_workdir(&workdir);
     let _ = std::fs::write(
         last_index_file(&workdir),
         json!({"commit": head, "ok": ok, "at": crate::journal::now_iso()}).to_string(),
@@ -175,10 +176,10 @@ fn index_notice(ctx: &RepoContext, state: &RepoStateView) -> Option<String> {
         ensure_index_job(ctx);
         let mut lines = vec!["index: đang cập nhật index của thư mục".to_string()];
         if last_failed {
-            lines.push(
-                "index: cập nhật lần gần nhất thất bại (xem ctxhub.log trong thư mục .ctxhub)"
-                    .into(),
-            );
+            lines.push(format!(
+                "index: cập nhật lần gần nhất thất bại (xem {})",
+                ctx.workdir.join("ctxhub.log").display()
+            ));
         }
         return Some(lines.join("\n"));
     }
@@ -268,14 +269,16 @@ fn reset_shown(ctx: &RepoContext, session_id: &str) {
 }
 
 pub fn on_session_start(a: &AgentAdapter, input: &Value) -> Option<String> {
+    let cwd = a.cwd(input);
+    let session_id = Some(a.session_id(input))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| NO_SESSION.to_string());
+    start_unknown(Path::new(&cwd), &session_id);
     // a hub that is down answers nothing: start it (this binary's `serve`) before resolve_repo asks it which repo this is
     if let (Some(cfg), Ok(bin)) = (read_config(), std::env::current_exe()) {
         let _ = ensure_server(&cfg, &bin);
     }
-    let ctx = resolve_repo(Path::new(&a.cwd(input)))?;
-    let session_id = Some(a.session_id(input))
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| NO_SESSION.to_string());
+    let ctx = resolve_repo(Path::new(&cwd))?;
     touch_repo(&session_id, &ctx.root.to_string_lossy(), chrono::Utc::now()); // a touch in the session folder's own repo never shows a block again
     start_journal(&ctx, &session_id);
     outbox_flush(&ctx);

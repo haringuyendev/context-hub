@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { Database } from "bun:sqlite";
 import { join, resolve } from "node:path";
@@ -188,6 +189,12 @@ export async function startHarness(opts: { conventions?: "his-server" | "generic
       for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
     },
   };
+}
+
+/** Where the binary keeps the state of `root` (`workdir_of` in hub/crates/core/src/config.rs). */
+export function workdirOf(root: string): string {
+  const hash = createHash("sha256").update(realpathSync(root)).digest("hex").slice(0, 16);
+  return join(process.env.CTXHUB_HOME!, "projects", hash);
 }
 
 /** The `additionalContext` of a hook's stdout, or null when it printed nothing. */

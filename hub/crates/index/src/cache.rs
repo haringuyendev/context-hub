@@ -73,7 +73,8 @@ impl ParseCache {
     /// The cache under `workdir`; with `bypass` every file is parsed again (and the entry rewritten).
     pub fn open(workdir: &Path, engine_version: &str, bypass: bool) -> Result<Self> {
         let dir = workdir.join("cache");
-        std::fs::create_dir_all(&dir)
+        ctxhub_core::config::make_workdir(workdir)
+            .and_then(|()| std::fs::create_dir_all(&dir))
             .with_context(|| format!("cannot create {}", dir.display()))?;
         let texts: Vec<&str> = crate::lang::all().iter().map(|l| l.tags_query).collect();
         let queries = query_hash(&texts, FRAMEWORK_LAYER_VERSION);

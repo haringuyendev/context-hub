@@ -11,6 +11,8 @@ Kho ngữ cảnh dự án dùng chung: `ctxhub index` index repo (C# và các ng
 - Chuyển hub Bun cũ: `ctxhub admin backup <file>` rồi `ctxhub admin migrate` (dừng server Bun trước).
 
 ## Conventions
+- Dữ liệu theo repo (`repo.json`, index, nhật ký phiên) nằm ở `~/.ctxhub/projects/<hash>/` (`CTXHUB_HOME` ghi đè `~/.ctxhub`); chỉ lấy đường dẫn qua `workdir_of` của `ctxhub-core`. `hub/.cargo/config.toml` và `tests/teardown.ts` đặt `CTXHUB_HOME` cho test; helper test xóa biến `CTXHUB_*` phải giữ lại biến này, nếu không test ghi vào `~/.ctxhub` thật.
+- Phiên ở thư mục hub không biết ghi nhật ký cục bộ (`crates/plugin/src/local.rs`); không đưa gì từ đó vào hàng đợi gửi hub.
 - Dữ liệu runtime (SQLite, file nộp) chỉ nằm dưới `CTXHUB_DATA`; test dùng thư mục tạm, không chạy trên `./data` thật.
 - `src` được import từ `engine` (secrets, types); chiều ngược lại thì không.
 - Không tích hợp hệ thống ngoài (GitLab, Lark, Drive, Jira) trong code; dữ liệu được nộp vào hub.

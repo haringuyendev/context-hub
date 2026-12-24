@@ -2,7 +2,7 @@
 mod common;
 
 use common::{commit_all, copy_dir, fixture_repo, fixtures, git};
-use ctxhub_core::config::{load_repo_config, CtxhubConfig};
+use ctxhub_core::config::{load_repo_config, workdir_of, CtxhubConfig};
 use ctxhub_index::build::{build_index, BuildOptions};
 use ctxhub_index::walk::walk;
 use std::path::Path;
@@ -17,8 +17,8 @@ fn opts(dir: &Path) -> BuildOptions {
 }
 
 fn write_repo_json(root: &Path, body: &str) {
-    std::fs::create_dir_all(root.join(".ctxhub")).unwrap();
-    std::fs::write(root.join(".ctxhub/repo.json"), body).unwrap();
+    std::fs::create_dir_all(workdir_of(root)).unwrap();
+    std::fs::write(workdir_of(root).join("repo.json"), body).unwrap();
 }
 
 fn mini_his() -> (std::path::PathBuf, CtxhubConfig) {

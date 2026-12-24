@@ -115,7 +115,7 @@ git clone https://github.com/haringuyendev/context-hub.git && cd context-hub
 export PATH="$HOME/.local/bin:$PATH"
 
 # 2. tạo hub local: database, user admin, ~/.config/ctxhub/{config.json,token}
-export CTXHUB_DATA="$HOME/.ctxhub"   # nơi hub giữ dữ liệu (mặc định ./data); lệnh admin cũng đọc biến này
+export CTXHUB_DATA="$HOME/.ctxhub/data"   # nơi hub giữ dữ liệu (mặc định ./data); lệnh admin cũng đọc biến này
 ctxhub admin init --owner <tên-bạn>
 
 # 3. chạy server ở terminal khác (cùng CTXHUB_DATA), rồi ghi danh các repo;
@@ -224,7 +224,7 @@ ctxhub index graph export
 ctxhub index graph report > GRAPH_REPORT.md
 ```
 
-Mở `.ctxhub/graph.html` trong trình duyệt. Chọn một cụm hoặc tìm theo tên symbol, ID hay file nguồn\n\nXem [CONTRIBUTING.md](CONTRIBUTING.md) để biết cách chuẩn bị môi trường và chạy kiểm thử. trong toàn bộ snapshot. Khung chi tiết hiện file, dòng, chiều quan hệ và mức tin cậy nếu có. Bản đồ giới hạn số nút vẽ cùng lúc, còn thanh bên cho phép duyệt hết các nút.
+Mở file `graph.html` mà lệnh `export` in ra trong trình duyệt. Chọn một cụm hoặc tìm theo tên symbol, ID hay file nguồn\n\nXem [CONTRIBUTING.md](CONTRIBUTING.md) để biết cách chuẩn bị môi trường và chạy kiểm thử. trong toàn bộ snapshot. Khung chi tiết hiện file, dòng, chiều quan hệ và mức tin cậy nếu có. Bản đồ giới hạn số nút vẽ cùng lúc, còn thanh bên cho phép duyệt hết các nút.
 
 ```bash
 ctxhub index graph explain --symbol '<tên hoặc ID symbol>'

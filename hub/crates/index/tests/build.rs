@@ -159,7 +159,7 @@ fn fixture_repo_features_endpoints_commits_ancestors_no_warnings() {
     // plus scripts/run-tests.ts: every indexable language is parsed now
     assert_eq!(cache.misses(), 7);
     assert_eq!(cache.hits(), 0);
-    assert!(dir.path().join(".ctxhub/cache").exists());
+    assert!(workdir_of(dir.path()).join("cache").exists());
 }
 
 #[test]
@@ -172,7 +172,7 @@ fn second_run_hits_the_cache_an_edited_file_and_full_are_parsed_again() {
     assert_eq!(c2.hits(), parsed);
     assert_eq!(c2.misses(), 0);
     assert_eq!(cleared(second), cleared(first));
-    assert!(!dir.path().join(".ctxhub").exists());
+    assert!(!workdir_of(dir.path()).exists());
 
     let file = dir.path().join(CONTROLLER);
     std::fs::write(
@@ -354,9 +354,9 @@ fn a_parse_error_becomes_a_warning_not_a_failure() {
 #[test]
 fn the_index_is_named_after_the_enrolled_repo_not_the_folder_or_the_origin() {
     let cached = fixture_repo_two_commits(); // remoteless, folder basename is random: enrolled with --name billing
-    std::fs::create_dir_all(cached.path().join(".ctxhub")).unwrap();
+    std::fs::create_dir_all(workdir_of(cached.path())).unwrap();
     std::fs::write(
-        cached.path().join(".ctxhub/repo.json"),
+        workdir_of(cached.path()).join("repo.json"),
         r#"{"project":"example","repo":"billing","conventions":"his-server"}"#,
     )
     .unwrap();

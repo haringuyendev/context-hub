@@ -4,6 +4,7 @@
 mod common;
 
 use common::{binary, repo_root, run_ctxhub, Fake, HookRun};
+use ctxhub_core::config::workdir_of;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -109,7 +110,7 @@ fn cli_err(args: &[&str], e: &[(String, String)]) -> (i32, String, String) {
         .args(args)
         .stdin(std::process::Stdio::null());
     for (k, _) in std::env::vars() {
-        if k.starts_with("CTXHUB_") {
+        if k.starts_with("CTXHUB_") && k != "CTXHUB_HOME" {
             cmd.env_remove(k);
         }
     }
@@ -135,7 +136,7 @@ fn cwd_without_ctxhub_json_silent_exit_0() {
         &env(&mut d, &[]),
     );
     assert_eq!((r.code, r.stdout.as_str()), (0, ""));
-    assert!(!dir.join(".ctxhub").exists());
+    assert!(!workdir_of(&dir).exists());
 }
 
 #[test]
@@ -153,9 +154,9 @@ fn cwd_outside_any_git_repo_silent_exit_0() {
 fn stop_hook_active_silent_even_with_new_commits_loop_guard() {
     let mut d = Dirs::default();
     let dir = repo(&mut d, Some(json!({"project": "his"})), None);
-    std::fs::create_dir(dir.join(".ctxhub")).unwrap();
+    std::fs::create_dir_all(workdir_of(&dir)).unwrap();
     std::fs::write(
-        dir.join(".ctxhub").join("last-note"),
+        workdir_of(&dir).join("last-note"),
         "0000000000000000000000000000000000000000\n",
     )
     .unwrap();
@@ -177,7 +178,7 @@ fn no_last_note_records_head_as_the_baseline_without_blocking() {
     );
     assert_eq!((r.code, r.stdout.as_str()), (0, ""));
     assert_eq!(
-        std::fs::read_to_string(dir.join(".ctxhub").join("last-note"))
+        std::fs::read_to_string(workdir_of(&dir).join("last-note"))
             .unwrap()
             .trim(),
         head
@@ -201,7 +202,7 @@ fn new_commit_since_last_note_blocks_with_the_session_note_instructions() {
     assert!(reason.contains("hub_submit"));
     let call = json!({"kind": "session-note", "project": "his", "repo": dir.file_name().unwrap().to_string_lossy(), "branch": "feature/M02F00720-ke-don", "commit": head, "text": "<nội dung ghi chú>"});
     assert!(reason.contains(&call.to_string()), "{reason}");
-    let last = dir.join(".ctxhub").join("last-note");
+    let last = workdir_of(&dir).join("last-note");
     assert!(reason.contains(&format!("echo {head} > '{}'", s(&last))));
     assert!(reason.contains(&format!(
         "sau khi đã gọi hub_submit (kể cả khi lỗi), ghi last-note: echo {head} > '{}'",
@@ -215,8 +216,8 @@ fn new_commit_since_last_note_blocks_with_the_session_note_instructions() {
 fn last_note_that_is_not_a_commit_hash_blocks_once_so_the_agent_rewrites_it() {
     let mut d = Dirs::default();
     let dir = repo(&mut d, Some(json!({"project": "his"})), None);
-    std::fs::create_dir(dir.join(".ctxhub")).unwrap();
-    std::fs::write(dir.join(".ctxhub").join("last-note"), "HEAD\n").unwrap(); // HEAD..HEAD would look like "nothing new"
+    std::fs::create_dir_all(workdir_of(&dir)).unwrap();
+    std::fs::write(workdir_of(&dir).join("last-note"), "HEAD\n").unwrap(); // HEAD..HEAD would look like "nothing new"
     let r = stop(
         json!({"cwd": s(&dir), "stop_hook_active": false}),
         &env(&mut d, &[]),
@@ -234,7 +235,7 @@ fn last_note_equals_head_silent() {
     let e = env(&mut d, &[]);
     stop(json!({"cwd": s(&dir), "stop_hook_active": false}), &e);
     let head = commit(&dir, "B.cs", "thêm B");
-    std::fs::write(dir.join(".ctxhub").join("last-note"), format!("{head}\n")).unwrap();
+    std::fs::write(workdir_of(&dir).join("last-note"), format!("{head}\n")).unwrap();
     let r = stop(json!({"cwd": s(&dir), "stop_hook_active": false}), &e);
     assert_eq!((r.code, r.stdout.as_str()), (0, ""));
 }
@@ -247,7 +248,7 @@ fn honours_ctxhub_workdir_for_last_note() {
     let e = env(&mut d, &[("CTXHUB_WORKDIR", s(&work))]);
     stop(json!({"cwd": s(&dir), "stop_hook_active": false}), &e);
     assert!(work.join("last-note").exists());
-    assert!(!dir.join(".ctxhub").exists());
+    assert!(!workdir_of(&dir).exists());
 }
 
 #[test]
@@ -746,7 +747,7 @@ fn a_commit_after_setup_indexes_and_submits_in_the_background_repo_path_with_spa
     cmd.args(["commit", "-q", "--allow-empty", "-m", "M02F00720 sau setup"])
         .current_dir(&dir);
     for (k, _) in std::env::vars() {
-        if k.starts_with("CTXHUB_") {
+        if k.starts_with("CTXHUB_") && k != "CTXHUB_HOME" {
             cmd.env_remove(k);
         }
     }

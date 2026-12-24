@@ -293,6 +293,28 @@ fn restore_refuses_a_non_empty_directory_and_writes_nothing() {
 }
 
 #[test]
+fn restore_beside_the_projects_folder_of_the_plugin_keeps_it() {
+    let root = tempfile::tempdir().unwrap();
+    let cfg = root.path().join("cfg");
+    let hub = start_hub(root.path(), &cfg, 7777);
+    let file = root.path().join("bak").join("hub.tar.gz");
+    backup(&hub.data_dir, &file).unwrap();
+    // CTXHUB_DATA=~/.ctxhub: the hooks of this machine made projects/ there before the restore
+    let target = empty_target(root.path());
+    let journal = target.join("projects/0123456789abcdef/sessions/s.json");
+    std::fs::create_dir_all(journal.parent().unwrap()).unwrap();
+    std::fs::write(&journal, "nhật ký").unwrap();
+    ctxhub_store::backup::restore(&file, &target, None).unwrap();
+    assert!(target.join("hub.sqlite").is_file());
+    assert_eq!(mode(&target), 0o700);
+    assert_eq!(std::fs::read_to_string(&journal).unwrap(), "nhật ký");
+    assert_eq!(names(target.parent().unwrap()), ["restored hub"]); // no staging leftovers
+
+    let err = ctxhub_store::backup::restore(&file, &target, None).unwrap_err(); // a hub is there now
+    assert!(err.to_string().contains("không trống"), "{err}");
+}
+
+#[test]
 fn restore_into_an_existing_empty_directory_works() {
     let root = tempfile::tempdir().unwrap();
     let hub = start_hub(root.path(), &root.path().join("cfg"), 7777);

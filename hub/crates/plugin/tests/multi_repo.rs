@@ -5,6 +5,7 @@ use common::{
     context_of, git, init_repo, note_input, plain_lines, prompt, put, session_start, tool, HookRun,
     Silent, TestHub, FEATURE, ORIGIN,
 };
+use ctxhub_core::config::workdir_of;
 use ctxhub_plugin::repo::repo_root_of;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -46,13 +47,13 @@ fn child(parent: &Path, name: &str, origin: Option<&str>) -> PathBuf {
 }
 
 fn lock_index(root: &Path) {
-    std::fs::create_dir_all(root.join(".ctxhub")).unwrap();
+    std::fs::create_dir_all(workdir_of(root)).unwrap();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis();
     std::fs::write(
-        root.join(".ctxhub").join("indexing.json"),
+        workdir_of(root).join("indexing.json"),
         json!({"head": "x", "at": now}).to_string(),
     )
     .unwrap();
@@ -85,7 +86,7 @@ fn read_s(h: &TestHub, cwd: &Path, file: &Path, session: &str) -> HookRun {
 }
 
 fn journal_path(root: &Path) -> PathBuf {
-    root.join(".ctxhub").join("sessions").join("sess-a.json")
+    workdir_of(root).join("sessions").join("sess-a.json")
 }
 
 fn journal_of(root: &Path) -> Value {
@@ -395,11 +396,11 @@ fn enrolled_child(f: &Fx, name: &str) -> PathBuf {
 }
 
 fn note_path(root: &Path) -> PathBuf {
-    root.join(".ctxhub").join("notes").join("sess-a.md")
+    workdir_of(root).join("notes").join("sess-a.md")
 }
 
 fn write_note(root: &Path, done: &str) {
-    std::fs::create_dir_all(root.join(".ctxhub").join("notes")).unwrap();
+    std::fs::create_dir_all(workdir_of(root).join("notes")).unwrap();
     let text = TITLES
         .iter()
         .map(|t| format!("## {t}\n{}\n", if *t == "Đã xong" { done } else { "" }))
@@ -415,7 +416,7 @@ fn state_of(h: &TestHub, repo: &str) -> Value {
 }
 
 fn outbox_of(root: &Path) -> usize {
-    std::fs::read_dir(root.join(".ctxhub").join("outbox"))
+    std::fs::read_dir(workdir_of(root).join("outbox"))
         .map(|d| d.count())
         .unwrap_or(0)
 }

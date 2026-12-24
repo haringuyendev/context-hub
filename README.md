@@ -123,7 +123,7 @@ git clone https://github.com/haringuyendev/context-hub.git && cd context-hub
 export PATH="$HOME/.local/bin:$PATH"
 
 # 2. create the local hub: database, an admin user, ~/.config/ctxhub/{config.json,token}
-export CTXHUB_DATA="$HOME/.ctxhub"   # where the hub keeps its data (default ./data); admin commands read it too
+export CTXHUB_DATA="$HOME/.ctxhub/data"   # where the hub keeps its data (default ./data); admin commands read it too
 ctxhub admin init --owner <your-name>
 
 # 3. start the server in another terminal (same CTXHUB_DATA), then enroll your repos;
@@ -243,7 +243,7 @@ ctxhub index graph export
 ctxhub index graph report > GRAPH_REPORT.md
 ```
 
-Open `.ctxhub/graph.html` in a browser. Select a community, or search across the entire snapshot by symbol name, ID, or source file. The inspector shows file and line, relationship direction, and confidence when available. The map shows a limited number of nodes at once and the sidebar lets you browse the rest.
+Open the `graph.html` that `export` prints in a browser. Select a community, or search across the entire snapshot by symbol name, ID, or source file. The inspector shows file and line, relationship direction, and confidence when available. The map shows a limited number of nodes at once and the sidebar lets you browse the rest.
 
 ```bash
 ctxhub index graph explain --symbol '<symbol label or ID>'

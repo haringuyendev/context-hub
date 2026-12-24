@@ -2,6 +2,7 @@
 //! source the plan names for this file, tests the Claude Code PostToolUse hook; it is ported with the hook (Task 21), not here.
 mod hubtest;
 
+use ctxhub_core::config::workdir_of;
 use hubtest::{ctxhub, git, make_repo, read_json, Hub, Tmp};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -73,7 +74,7 @@ fn run_writes_the_index_and_its_meta_and_says_so() {
     assert!(r.stdout.starts_with("indexed "), "{}", r.stdout);
     assert!(r.stdout.contains(" files in ") && r.stdout.contains("KB, "));
     assert!(out.exists());
-    let meta = read_json(&repo.join(".ctxhub").join("index.meta.json"));
+    let meta = read_json(&workdir_of(&repo).join("index.meta.json"));
     assert_eq!(meta["size_bytes"], std::fs::metadata(&out).unwrap().len());
     assert!(meta["ms"].is_u64() && meta["warnings"].is_u64());
 }
@@ -108,7 +109,7 @@ fn submit_builds_the_index_and_posts_it_to_the_hub() {
         "{}",
         r.stdout
     );
-    let meta = read_json(&repo.join(".ctxhub").join("index.meta.json"));
+    let meta = read_json(&workdir_of(&repo).join("index.meta.json"));
     assert_eq!(meta["commit"], git(&repo, &["rev-parse", "HEAD"]));
 }
 
@@ -141,7 +142,7 @@ fn submit_with_a_secret_in_the_summary_exits_2_and_sends_nothing() {
     );
     assert_eq!(r.code, 2);
     assert!(r.stderr.contains("secrets found in summary"));
-    assert!(!repo.join(".ctxhub").join("index.json.gz").exists());
+    assert!(!workdir_of(&repo).join("index.json.gz").exists());
 }
 
 #[test]
@@ -214,9 +215,9 @@ fn setup_writes_config_hook_exclude_and_token_and_is_safe_to_run_again() {
 fn setup_writes_the_convention_the_enrolment_cache_holds() {
     let (hub, mut tmp) = (Hub::start(), Tmp::default());
     let repo = make_repo(&tmp.dir(), Some(HIS), true);
-    std::fs::create_dir_all(repo.join(".ctxhub")).unwrap();
+    std::fs::create_dir_all(workdir_of(&repo)).unwrap();
     std::fs::write(
-        repo.join(".ctxhub").join("repo.json"),
+        workdir_of(&repo).join("repo.json"),
         r#"{"conventions":"his-server"}"#,
     )
     .unwrap();

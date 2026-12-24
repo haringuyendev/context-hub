@@ -2,6 +2,7 @@
 mod common;
 
 use common::{context_of, init_repo, prompt, session_start, tool, TestHub, ORIGIN};
+use ctxhub_core::config::workdir_of;
 use ctxhub_plugin::render::render_state;
 use ctxhub_plugin::repo::RepoContext;
 use ctxhub_plugin::types::*;
@@ -53,9 +54,9 @@ fn parent_with_two_repos(h: &mut TestHub) -> (PathBuf, PathBuf, PathBuf) {
         let root = parent.join(name);
         std::fs::create_dir_all(&root).unwrap();
         init_repo(&root, Some(origin));
-        std::fs::create_dir_all(root.join(".ctxhub")).unwrap();
+        std::fs::create_dir_all(workdir_of(&root)).unwrap();
         std::fs::write(
-            root.join(".ctxhub").join("indexing.json"),
+            workdir_of(&root).join("indexing.json"),
             json!({"head": "x", "at": now_ms()}).to_string(),
         )
         .unwrap(); // no index job outlives the test
@@ -109,7 +110,7 @@ fn folder_with_item(h: &mut TestHub) -> PathBuf {
     );
     assert_eq!(run.code, 0, "{} {}", run.stdout, run.stderr);
     std::fs::write(
-        root.join(".ctxhub").join("indexing.json"),
+        workdir_of(&root).join("indexing.json"),
         json!({"head": "", "at": now_ms()}).to_string(),
     )
     .unwrap(); // no index job outlives the test
@@ -599,7 +600,7 @@ fn a_project_wide_item_is_recalled_from_a_parent_folder_once_a_repo_is_touched_o
     );
     assert!(first.contains("Báo cáo đọc từ PostgreSQL bản sao."));
     let his_journal: Value = serde_json::from_str(
-        &std::fs::read_to_string(his.join(".ctxhub").join("sessions").join("sess-a.json")).unwrap(),
+        &std::fs::read_to_string(workdir_of(&his).join("sessions").join("sess-a.json")).unwrap(),
     )
     .unwrap();
     assert!(

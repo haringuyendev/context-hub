@@ -17,7 +17,7 @@ ctxhub admin user add an --role ba
 # 2. chạy server (mặc định cổng 7777, dữ liệu ở ./data)
 ctxhub serve
 
-# 3. index một repo (kết quả: <repo>/.ctxhub/index.json.gz)
+# 3. index một repo (kết quả: ~/.ctxhub/projects/<hash>/index.json.gz, xem "Thư mục dữ liệu"; thêm --out <file> để chọn chỗ khác)
 ctxhub index run --repo <path-to-repo>
 ```
 
@@ -28,7 +28,7 @@ curl -X POST http://localhost:7777/api/submit \
   -H "Authorization: Bearer <token>" \
   -F kind=code-index -F project=shop \
   -F "summary=index lần đầu" \
-  -F index=@<repo>/.ctxhub/index.json.gz
+  -F index=@<file index.json.gz>
 ```
 
 Server trả `{"id":…,"status":…}`; status `stale` (HTTP 409) nghĩa là index cũ hơn bản đã có.
@@ -60,24 +60,36 @@ claude plugin install context-hub@context-hub
 `setup` làm:
 - tạo `ctxhub.json` nếu chưa có (`project`, `repo`, `conventions`, `default_branch` lấy từ `origin/HEAD`, `server_url` nếu có `--server`). File này để ngoài git; team có thể commit để dùng chung.
 - cài `post-commit` tại `git rev-parse --git-path hooks/post-commit` với đường dẫn tuyệt đối tới binary `ctxhub` (chạy `ctxhub index run` rồi `ctxhub index submit`). Hook có sẵn của người khác thì không ghi đè, chỉ in dòng cần thêm vào; hook do bản Bun sinh ra (đúng nguyên văn mẫu 9 dòng) được viết lại bằng bản Rust. Hook chạy `$HOME/.local/bin/ctxhub` nếu file đó có và chạy được (đường dẫn không đổi khi dời checkout hay build lại; `ctxhub install plugin` đặt binary ở đó), không thì binary đang chạy lệnh.
-- thêm `.ctxhub/` vào `.git/info/exclude`.
+- thêm `.ctxhub/` vào `.git/info/exclude` (thư mục của bản cũ có thể vẫn còn trong repo).
 - `--token`: lưu token vào `~/.config/ctxhub/token` (quyền 0600), không bao giờ ghi vào repo.
 
-Lệnh nộp `ctxhub index submit [--summary <file>] [--repo <path>]`: index lại nếu `.ctxhub/index.json.gz` chưa có hoặc cũ hơn HEAD, rồi gửi lên `/api/submit`. Token lấy từ `CTXHUB_TOKEN`, không có thì từ `~/.config/ctxhub/token`; địa chỉ server lấy từ `CTXHUB_URL`, không có thì từ `server_url` trong `ctxhub.json`. Tóm tắt mặc định là tiêu đề commit HEAD kèm mã chức năng. Thoát 0 khi nộp xong hoặc `stale, bỏ qua` (409), 1 khi thiếu token/địa chỉ, lỗi mạng hoặc server từ chối, 2 khi còn secret.
+Lệnh nộp `ctxhub index submit [--summary <file>] [--repo <path>]`: index lại nếu `index.json.gz` chưa có hoặc cũ hơn HEAD, rồi gửi lên `/api/submit`. Token lấy từ `CTXHUB_TOKEN`, không có thì từ `~/.config/ctxhub/token`; địa chỉ server lấy từ `CTXHUB_URL`, không có thì từ `server_url` trong `ctxhub.json`. Tóm tắt mặc định là tiêu đề commit HEAD kèm mã chức năng. Thoát 0 khi nộp xong hoặc `stale, bỏ qua` (409), 1 khi thiếu token/địa chỉ, lỗi mạng hoặc server từ chối, 2 khi còn secret.
 
 Cầu nối MCP của plugin (`ctxhub bridge`) đọc địa chỉ hub (`server_url` trong `~/.config/ctxhub/config.json`) và token (`~/.config/ctxhub/token`, hoặc `CTXHUB_TOKEN` nếu có đặt); người dùng không cần đặt biến môi trường. Hub local: `ctxhub admin init` ghi sẵn cả hai file. Hub ở máy khác: tự tạo `~/.config/ctxhub/config.json` với `{"server_url": "https://<hub>"}` (xem mục "Dùng cho nhóm" trong [README.vi.md](../README.vi.md)).
 
 Hook của plugin:
 - `post-commit` (git): chạy nền `ctxhub index run` rồi `submit`, không làm chậm commit; log ở `.git/ctxhub.log`.
-- `Stop` (Claude Code, `ctxhub stop`): chỉ chạy ở repo có `ctxhub.json`. Lần đầu ghi HEAD vào `.ctxhub/last-note`; các lần sau, nếu có commit mới hơn `last-note` thì yêu cầu agent viết ghi chú theo `plugin/templates/summary.md`, nộp bằng `hub_submit` (`kind: "session-note"`) rồi ghi HEAD vào `last-note`.
+- `Stop` (Claude Code, `ctxhub stop`): chỉ chạy ở repo có `ctxhub.json`. Lần đầu ghi HEAD vào `last-note` trong thư mục dữ liệu của repo; các lần sau, nếu có commit mới hơn `last-note` thì yêu cầu agent viết ghi chú theo `plugin/templates/summary.md`, nộp bằng `hub_submit` (`kind: "session-note"`) rồi ghi HEAD vào `last-note`.
 
-Biến môi trường khác: `CTXHUB_WORKDIR` (thư mục thay cho `<repo>/.ctxhub`), `CTXHUB_CONFIG_DIR` (thay cho `~/.config/ctxhub`, dùng cho test).
+Biến môi trường khác: `CTXHUB_HOME` (thay cho `~/.ctxhub`), `CTXHUB_WORKDIR` (một thư mục dùng chung thay cho `~/.ctxhub/projects/<hash>` của mọi repo), `CTXHUB_CONFIG_DIR` (thay cho `~/.config/ctxhub`, dùng cho test).
+
+### Thư mục dữ liệu
+
+Dữ liệu của mỗi repo hoặc thư mục (`repo.json`, index, cache, nhật ký phiên, hàng đợi, file ghi chú) nằm ở `~/.ctxhub/projects/<hash>/`, không nằm trong repo. `<hash>` là 16 ký tự hex đầu của SHA-256 đường dẫn thật của thư mục gốc:
+
+```bash
+printf %s "$(pwd -P)" | shasum -a 256 | cut -c1-16   # chạy ở gốc repo
+```
+
+- **Từ bản cũ:** lần đầu dùng một repo còn `<repo>/.ctxhub/`, dữ liệu được chép sang chỗ mới, trừ cache (lần index sau dựng lại). Bản cũ để nguyên và không còn được đọc; xóa được khi không dùng bản ctxhub cũ nữa.
+- **Thư mục hub không biết** (chưa ghi danh, git hay không): phiên vẫn có nhật ký, nên `hub_resume` chạy được ở đó. Dữ liệu này chỉ ở trên máy, không gửi lên hub; ghi danh sau này cũng không gửi lại phần đã ghi. Tắt bằng `CTXHUB_SESSION_LOG=0`.
+- **Dời hoặc đổi tên thư mục:** thư mục mới có hash mới, nên nhật ký cũ không đi theo.
 
 ### Làm việc ở thư mục cha chứa nhiều repo
 
 Mở Claude Code ở thư mục cha (ví dụ chứa nhiều checkout) vẫn được:
-- Mỗi file agent đọc/sửa được tính cho repo gần nhất chứa file đó: nhật ký phiên nằm ở `<repo>/.ctxhub/sessions/<session_id>.json` của chính repo ấy. Danh sách repo phiên đã chạm nằm ở `~/.config/ctxhub/sessions/<session_id>.json`.
-- Khi dừng lượt, hook nộp file ghi chú đang chờ của từng repo và, nếu có repo có việc chưa ghi chú, chặn dừng một lần duy nhất với một yêu cầu: mỗi repo một dòng gồm `project/repo`, số file và đường dẫn file ghi chú của repo đó (`<repo>/.ctxhub/notes/<session_id>.md`).
+- Mỗi file agent đọc/sửa được tính cho repo gần nhất chứa file đó: nhật ký phiên nằm ở `sessions/<session_id>.json` trong thư mục dữ liệu của chính repo ấy. Danh sách repo phiên đã chạm nằm ở `~/.config/ctxhub/sessions/<session_id>.json`.
+- Khi dừng lượt, hook nộp file ghi chú đang chờ của từng repo và, nếu có repo có việc chưa ghi chú, chặn dừng một lần duy nhất với một yêu cầu: mỗi repo một dòng gồm `project/repo`, số file và đường dẫn file ghi chú của repo đó (`notes/<session_id>.md` trong thư mục dữ liệu của repo). File này nằm ngoài repo, nên agent có thể phải xin quyền ghi; không ghi được thì agent gọi `hub_note`.
 - File ghi chú đã viết của mọi repo được nộp ở mỗi lần dừng lượt, không giới hạn. Một yêu cầu nêu tối đa 5 repo, chỉ repo có file đã sửa chưa ghi chú và đã quá 30 phút từ lần hỏi trước; repo chưa hỏi lần nào trước, rồi repo hỏi lâu nhất. Repo còn lại tới lượt ở lần dừng sau; commit ở repo khác mà không sửa file qua tool thì vào ghi chú tự động cuối phiên.
 - Khi kết thúc phiên, mọi repo phiên đã chạm (không giới hạn 5) được nộp file ghi chú đang chờ, rồi ghi một ghi chú tự động cho việc chưa ghi chú.
 - Ghi chú do plugin nộp mang trường `agent` là id của adapter đang dùng (`claude-code`, `codex`, `antigravity`); trường này chỉ để biết ai ghi, không dùng để lọc.
@@ -192,13 +204,13 @@ Ra một file `.tar.gz` quyền 0600: bản chụp nhất quán của `hub.sqlit
 
 ```bash
 git clone <context_hub> && cd context_hub && (cd hub && cargo build --release)
-ctxhub admin restore <file.tar.gz>   # CTXHUB_DATA phải trống hoặc chưa có; lệnh không ghi gì nếu thư mục không trống
+ctxhub admin restore <file.tar.gz>   # CTXHUB_DATA phải trống hoặc chưa có (không tính projects/ của plugin); nếu không, lệnh không ghi gì
 # cài plugin (xem mục "Cài plugin cho dev"), rồi clone lại repo như bình thường
 ```
 
 `restore` cấp token mới cho admin tạo sớm nhất (hoặc `--owner <tên>`), ghi `config.json` và `token`; token cũ hết hiệu lực. Không cần ghi danh lại và không cần hook git để plugin nhận ra repo.
 
-**Không nằm trong file sao lưu**: token (hub chỉ giữ hash, nên có token mới), thư mục `.ctxhub/` của từng repo (index, cache và `repo.json`, được tạo lại), hook git (cài lại bằng `enroll --git-hooks`), `config.json` và checkout của chính các repo.
+**Không nằm trong file sao lưu**: token (hub chỉ giữ hash, nên có token mới), `~/.ctxhub/projects/` (index, cache và `repo.json`, được tạo lại; nhật ký phiên thì không), hook git (cài lại bằng `enroll --git-hooks`), `config.json` và checkout của chính các repo.
 
 ## Chuyển từ hub Bun (plugin 0.6) sang binary Rust (1.0.0)
 

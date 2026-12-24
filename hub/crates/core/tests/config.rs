@@ -1,18 +1,19 @@
 //! Port of tests/engine-config.test.ts (the loadConfig case; walk and feature cases belong to the index crate)
 use ctxhub_core::config::{
-    config_dir, load_client_config, load_client_config_with, load_repo_config, Conventions,
+    config_dir, load_client_config, load_client_config_with, load_repo_config, workdir_of,
+    Conventions,
 };
 use std::fs;
 use std::path::Path;
 
-/// The TS tests reset `CTXHUB_WORKDIR` per case; here no test sets it, so unsetting pins `<root>/.ctxhub`.
+/// The TS tests reset `CTXHUB_WORKDIR` per case; here no test sets it, so unsetting pins the root's own directory under `CTXHUB_HOME`.
 fn pin_workdir() {
     std::env::remove_var("CTXHUB_WORKDIR");
 }
 
 fn write_repo_json(root: &Path, body: &str) {
-    fs::create_dir_all(root.join(".ctxhub")).unwrap();
-    fs::write(root.join(".ctxhub/repo.json"), body).unwrap();
+    fs::create_dir_all(workdir_of(root)).unwrap();
+    fs::write(workdir_of(root).join("repo.json"), body).unwrap();
 }
 
 #[test]
@@ -191,8 +192,8 @@ fn ctxhub_json_wins_over_repo_json() {
 fn malformed_repo_json_is_ignored() {
     pin_workdir();
     let root = tempfile::tempdir().unwrap();
-    fs::create_dir_all(root.path().join(".ctxhub")).unwrap();
-    fs::write(root.path().join(".ctxhub/repo.json"), "{ not json").unwrap();
+    fs::create_dir_all(workdir_of(root.path())).unwrap();
+    fs::write(workdir_of(root.path()).join("repo.json"), "{ not json").unwrap();
     assert_eq!(
         load_repo_config(root.path()).unwrap().conventions,
         Conventions::Generic
